@@ -920,10 +920,16 @@ const entries = {
     note: 'On by default. It adds a few cents and about a minute.',
     more: 'Anthropic bills about 1 cent per search, up to six searches, plus the tokens to read the results. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
   },
+  marketSessions: {
+    title: 'US trading sessions',
+    what: 'From Dec 6, 2026, Nasdaq and NYSE Arca trade Sunday 9 p.m. to Friday 8 p.m. Eastern: overnight 9 p.m.–4 a.m., pre-market 4–9:30 a.m., regular 9:30–4, and after-hours 4–8 p.m.',
+    note: 'Prices here use the 4 p.m. official close. Fidelity has no overnight session yet; its extended hours take limit orders on whole shares only.',
+    more: 'Outside regular hours fewer people trade, so prices jump more and the gap between buy and sell prices is wider. Fidelity’s pre-market runs 7 to 9:28 a.m.',
+  },
   refreshSchedule: {
     title: 'How often it refreshes',
     what: 'Which days the refresh runs, at most once a day. The default runs after each New York Stock Exchange session, so every refresh has a new day of prices.',
-    good: 'After each trading day, in the evening: closing prices are ready about two hours after the 4 p.m. Eastern close.',
+    good: 'After each trading day, in the evening: closing prices are ready about two hours after the 4 p.m. Eastern close, and after-hours trading ends at 8 p.m.',
     note: 'A refresh starts on the hourly check after its time.',
     more: 'With an early-morning time, each run takes the day before’s session, so Saturday’s takes Friday’s. Other choices run every night, on weeknights, one day a week or a month, or on calendar days you pick; any weekday can have its own time. Nothing changes on a closed day except the rare Good Friday filing; news is never part of it. Closures for one-off events cannot be known ahead, so they count as open.',
   },
@@ -1104,7 +1110,7 @@ const entries = {
     what: 'The orders to enter at your broker, in order. Market buys at the next price; limit buys only at its price or lower; a stop-loss sells if the price falls to it.',
     good: 'A buy limit within a day’s usual move usually fills within a few sessions; a stop-loss beyond normal swings avoids being triggered by noise.',
     note: 'Performance follows these orders: a pick counts as bought only when its order would have filled.',
-    more: 'A stop-limit waits for the price to rise to its stop, then buys at its limit or lower. Good ’til canceled (GTC) stays open across sessions, up to 180 days at Fidelity; a day order cancels at the close. Fractional shares take only market and day limit orders in market hours, so the fraction is re-entered each morning, guarded by a price alert. A stop-loss can sell below its price when a stock opens lower.',
+    more: 'A stop-limit waits for the price to rise to its stop, then buys at its limit or lower. Good ’til canceled (GTC) stays open across sessions, up to 180 days at Fidelity; a day order cancels at the 4 p.m. Eastern close. Fractional shares are bought in dollars, with a market or day limit order filled 9:30 a.m. to 4 p.m. Eastern, so a fractional limit is re-entered each morning; they take no stop or conditional orders, so a price alert guards them. A stop-loss can sell below its price when a stock opens lower.',
   },
   pickOrderStatus: {
     title: 'Orders',
@@ -1180,7 +1186,8 @@ const entries = {
   fractionalShares: {
     title: 'Fractional order',
     what: 'An order for part of a share, used when your broker trades fractions, or where whole shares would round a trade away.',
-    note: 'Some brokers, including Fidelity, take fractional limits only as day orders and no stops; if yours refuses, trade at market or round to whole shares.',
+    note: 'Fidelity takes fractions in dollars, as market or day limit orders filled 9:30 a.m.–4 p.m. Eastern, with no stops or conditional orders.',
+    more: 'If your broker refuses a fractional order, trade at market or round to whole shares.',
   },
   stance: {
     title: 'Stance',
@@ -1277,7 +1284,7 @@ const entries = {
   fractionalBroker: {
     title: 'Fractional shares',
     what: 'Many brokers, such as Fidelity, Schwab, and Robinhood, trade part of a share. Ticked, every order is sized to the exact fraction its target needs.',
-    note: 'Brokers limit fractional orders, often to market or day limit orders; check yours trades each security in fractions.',
+    note: 'Brokers limit fractional orders, often to market or day limit orders in regular hours, with no stops; check yours trades each security in fractions.',
   },
   nightlyUniverse: {
     title: 'What to refresh',

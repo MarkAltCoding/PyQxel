@@ -114,9 +114,16 @@ function MarketsDetails() {
         <div>
           <h1>Markets</h1>
           <div className="subtitle">
-            {status
-              ? `US markets ${status.is_open ? `open · ${status.session ?? 'trading'}` : 'closed'}${status.holiday ? ` · ${status.holiday}` : ''}`
-              : 'Market-moving dates and the latest market news'}
+            {status ? (
+              <span className="heading-with-info">
+                <span>
+                  {`US markets ${status.is_open ? `open · ${status.session ?? 'trading'}` : 'closed'}${status.holiday ? ` · ${status.holiday}` : ''}`}
+                </span>
+                <InfoTip topic="marketSessions" />
+              </span>
+            ) : (
+              'Market-moving dates and the latest market news'
+            )}
           </div>
         </div>
       </header>

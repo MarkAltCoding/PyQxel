@@ -8115,7 +8115,7 @@
                 "type": "null"
               }
             ],
-            "description": "The shortened session, e.g. 09:30-13:00; null when closed.",
+            "description": "The shortened regular session, e.g. 09:30-13:00; null when closed.",
             "title": "Trading Hours"
           }
         },
@@ -8285,7 +8285,7 @@
                 "type": "null"
               }
             ],
-            "description": "``pre-market``, ``regular``, or ``post-market``.",
+            "description": "``pre-market``, ``regular``, or ``post-market``, as Finnhub names them (and whatever it names the overnight session Nasdaq and NYSE Arca open from December 6, 2026).",
             "title": "Session"
           }
         },
@@ -9013,8 +9013,8 @@
             "type": "object"
           },
           "refresh_time": {
-            "default": "19:00",
-            "description": "Local time of day the refresh starts, as HH:MM in 24-hour time. It starts within the hour after it and takes an hour or two.",
+            "default": "20:30",
+            "description": "Local time of day the refresh starts, as HH:MM in 24-hour time. It starts within the hour after it and takes an hour or two. The default, 8:30 p.m. in New York, comes after the after-hours session ends at 8 p.m.",
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "title": "Refresh Time",
             "type": "string"

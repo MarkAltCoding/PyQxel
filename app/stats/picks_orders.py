@@ -1,8 +1,11 @@
 """The orders behind Claude's Picks: checked when the picks are made, and replayed on daily
 bars to say whether, when, and at what price each would have filled.
 
-Daily bars hold a session's open, high, low, and close, not the order prices came in, so
-the replay takes the conservative reading where a bar allows two:
+Daily bars hold the regular session's open, high, low, and close (9:30 a.m. to the 4 p.m.
+official close), not the order prices came in. That is the session the orders are for:
+Fidelity fills market, day, and fractional orders only then, and offers no overnight
+session, so the trading Nasdaq and NYSE Arca add outside it from December 6, 2026 is left
+out. The replay takes the conservative reading where a bar allows two:
 
 - A buy limit fills on the first session whose low reaches the limit, at the limit, or at
   the open when the session opens below it (a gap down fills at the better price).

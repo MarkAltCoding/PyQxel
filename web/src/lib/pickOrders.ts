@@ -4,12 +4,16 @@
 //
 // The account is assumed to be at Fidelity, the steps follow its rules, and the page says
 // so. Whole shares take every order type: market, limit, stop-limit, stop-loss, good 'til
-// canceled (up to 180 days), and conditional orders (OTOCO, one-triggers-a-one-cancels-
-// the-other). Fractional shares, bought in dollars (from $1), take only market orders and
-// day limit orders during market hours, and no stop or conditional orders. So the picks
-// keep their ideal sizes: the whole shares take Claude's order as given, and the fraction
-// left over is bought with a day limit at the same price, entered again each morning
-// until the order's last day, which is what a good-'til-canceled order would do.
+// canceled (up to 180 days), and conditional orders (OCO, one-cancels-the-other, and
+// OTOCO, one-triggers-a-one-cancels-the-other). Fractional shares, entered in dollars (from
+// $1), take a market order or a day limit order, filled only in the regular session (9:30
+// a.m. to 4 p.m. Eastern), and no stop or conditional orders. Fidelity does not offer the
+// overnight session that began on December 6, 2026, and its pre-market and after-hours
+// sessions take limit orders on whole shares only, so every step is for the regular
+// session. The picks keep their ideal sizes: the whole shares take Claude's order as
+// given, and the fraction left over is bought with an order of the same kind in dollars:
+// at market, or with a day limit at the same price, entered again each morning until the
+// order's last day, which is what a good-'til-canceled order would do.
 
 import type { ClaudePick } from '../api/types'
 import { money, shortDate } from './format'
@@ -64,7 +68,7 @@ export function orderSteps(
   if (what) {
     if (order.order_type === 'market') {
       steps.push(
-        `Buy ${what} with a market order${until ? ` at the open on ${until}` : ''}. Time in force: Day. A market order fills at the next price available, which can differ from the last close.`,
+        `Buy ${what} with a market order${until ? ` at the open on ${until}` : ''}, during regular hours (9:30 a.m. to 4 p.m. Eastern). Time in force: Day. A market order fills at the next price available, which can differ from the last close.`,
       )
     } else if (order.order_type === 'limit' && order.limit_price) {
       steps.push(
@@ -82,7 +86,7 @@ export function orderSteps(
     const lead = what ? 'For the rest, buy' : 'Buy'
     if (order.order_type === 'market') {
       steps.push(
-        `${lead} ${dollars} of ${pick.symbol} as a fractional share, with a market order in dollars, during market hours.`,
+        `${lead} ${dollars} of ${pick.symbol} as a fractional share, with a market order in dollars, during regular hours (9:30 a.m. to 4 p.m. Eastern).`,
       )
     } else {
       const limit = order.limit_price ?? price ?? 0
@@ -91,7 +95,7 @@ export function orderSteps(
           ? ` once ${pick.symbol} has traded at ${money(order.stop_price)}`
           : ''
       steps.push(
-        `${lead} ${dollars} of ${pick.symbol} as a fractional share with a day limit order at ${money(limit)}${trigger}. Fidelity takes fractional orders only at market or as day limits, so if it does not fill, enter it again each morning${until ? ` through ${until}` : ''}, as a GTC order would stay open.`,
+        `${lead} ${dollars} of ${pick.symbol} as a fractional share with a day limit order in dollars at ${money(limit)}${trigger}. Fidelity takes fractional orders only at market or as day limits, filled 9:30 a.m. to 4 p.m. Eastern, so if it does not fill, enter it again each morning${until ? ` through ${until}` : ''}, as a GTC order would stay open.`,
       )
     }
   }

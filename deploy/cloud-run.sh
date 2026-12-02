@@ -17,7 +17,10 @@
 #   SERVICE=pyqxel            service name; the screener job is "$SERVICE-screener"
 #   MAX_INSTANCES=2           cap on concurrent instances, which bounds the bill
 #   CORS_ORIGINS='["https://app.example"]'   browser origins allowed to call the API
-#   SCREENER_SCHEDULE="30 18 * * 1-5"        cron, New York time; "" skips scheduling
+#   SCREENER_SCHEDULE="30 20 * * 1-5"        cron, New York time; "" skips scheduling.
+#                                            8:30 p.m. Monday to Friday: after
+#                                            after-hours trading ends at 8 p.m.,
+#                                            in the pause before the overnight session
 #   SCREENER_FMP_REQUESTS_PER_MINUTE=300     the screener's FMP plan's rate limit
 #   KEEP_WARM_SCHEDULE="*/10 * * * *"        cron for a request to /health that keeps an
 #                             instance warm, so the site rarely takes ~20 s to wake; ""
@@ -54,7 +57,7 @@ REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-pyqxel}"
 MAX_INSTANCES="${MAX_INSTANCES:-2}"
 CORS_ORIGINS="${CORS_ORIGINS:-}"
-SCREENER_SCHEDULE="${SCREENER_SCHEDULE-30 18 * * 1-5}"
+SCREENER_SCHEDULE="${SCREENER_SCHEDULE-30 20 * * 1-5}"
 SCREENER_FMP_REQUESTS_PER_MINUTE="${SCREENER_FMP_REQUESTS_PER_MINUTE:-300}"
 NIGHTLY_SCHEDULE="${NIGHTLY_SCHEDULE-7 * * * *}"
 KEEP_WARM_SCHEDULE="${KEEP_WARM_SCHEDULE-*/10 * * * *}"

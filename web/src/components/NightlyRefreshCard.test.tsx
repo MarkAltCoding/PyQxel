@@ -72,7 +72,7 @@ describe('NightlyRefreshCard', () => {
     const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(put).toBeDefined()
     expect(JSON.parse(String(put![1]!.body))).toEqual({
-      refresh_time: '19:00',
+      refresh_time: '20:30',
       time_zone: 'America/New_York',
       use_keys: ['finnhub'],
       price_history_limits: {},

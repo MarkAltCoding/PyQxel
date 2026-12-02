@@ -28,10 +28,11 @@ TIDY_SLACK: float = 0.0025
 its target: a quarter of a percent, $25 of a $10,000 portfolio."""
 
 FRACTIONAL_NOTE: str = (
-    "Fractional orders ({symbols}): not every broker trades fractions of every security, "
-    "and many take them only as market orders. Stop and trailing-stop orders are not "
-    "available for fractional shares at some brokers, including Fidelity. If yours does not "
-    "take the fraction, sell it at market, or round the order to whole shares."
+    "Fractional orders ({symbols}): not every broker trades fractions of every security. "
+    "Fidelity takes them in dollars, as market or day limit orders filled only in regular "
+    "hours (9:30 a.m. to 4 p.m. Eastern), and not as stop, trailing-stop, or conditional "
+    "orders (OCO, OTO, and the like). If yours does not take the fraction, trade it at "
+    "market, or round the order to whole shares."
 )
 
 TOP_UP_NOTE: str = (
@@ -46,9 +47,9 @@ LEFT_AS_CASH_NOTE: str = (
 
 FRACTIONAL_LIMIT_NOTE: str = (
     "Fractional limit orders ({symbols}): some brokers, including Fidelity, accept them only "
-    "as day orders (time in force: day), so an unfilled limit expires at the close and must "
-    "be placed again; others do not accept them, and a market order is the way to trade "
-    "the fraction."
+    "in dollars and as day orders (time in force: day), so an unfilled limit expires at the "
+    "4 p.m. close and must be placed again; others do not accept them, and a market order "
+    "is the way to trade the fraction."
 )
 
 

@@ -69,10 +69,11 @@ class NightlyRefreshSettings(BaseModel):
     """
 
     refresh_time: str = Field(
-        default="19:00",
+        default="20:30",
         pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
         description="Local time of day the refresh starts, as HH:MM in 24-hour time. It "
-        "starts within the hour after it and takes an hour or two.",
+        "starts within the hour after it and takes an hour or two. The default, 8:30 p.m. "
+        "in New York, comes after the after-hours session ends at 8 p.m.",
     )
     time_zone: str = Field(
         default="America/New_York",

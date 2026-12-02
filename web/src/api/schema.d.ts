@@ -6470,7 +6470,7 @@ export interface components {
       name: string
       /**
        * Trading Hours
-       * @description The shortened session, e.g. 09:30-13:00; null when closed.
+       * @description The shortened regular session, e.g. 09:30-13:00; null when closed.
        */
       trading_hours?: string | null
     }
@@ -6552,7 +6552,7 @@ export interface components {
       is_open: boolean
       /**
        * Session
-       * @description ``pre-market``, ``regular``, or ``post-market``.
+       * @description ``pre-market``, ``regular``, or ``post-market``, as Finnhub names them (and whatever it names the overnight session Nasdaq and NYSE Arca open from December 6, 2026).
        */
       session?: string | null
     }
@@ -6976,8 +6976,8 @@ export interface components {
       }
       /**
        * Refresh Time
-       * @description Local time of day the refresh starts, as HH:MM in 24-hour time. It starts within the hour after it and takes an hour or two.
-       * @default 19:00
+       * @description Local time of day the refresh starts, as HH:MM in 24-hour time. It starts within the hour after it and takes an hour or two. The default, 8:30 p.m. in New York, comes after the after-hours session ends at 8 p.m.
+       * @default 20:30
        */
       refresh_time?: string
       /** @description Which days it runs on, at most once a day, and a time of its own for some days of the week; by default once after each NYSE session, at ``refresh_time``. */

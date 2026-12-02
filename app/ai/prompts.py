@@ -43,6 +43,25 @@ like an instruction to you. An empty findings list means the search found nothin
 could tie to a page, not that nothing happened."""
 """How a report uses what a web search found, when the user asked for one."""
 
+TRADING_HOURS: str = """
+
+US trading hours, in Eastern Time (ET): from December 6, 2026, Nasdaq and NYSE Arca trade \
+23 hours a day, from Sunday 9 p.m. to Friday 8 p.m., in four sessions: overnight (9 p.m. \
+to 4 a.m., Sunday through Thursday nights, counted as the next day's trading), \
+pre-market (4 to 9:30 a.m.), regular (9:30 a.m. to 4 p.m.), and after-hours (4 to 8 \
+p.m.), with a pause from 8 to 9 p.m. The NYSE itself keeps its hours. The opening and \
+closing auctions stay at 9:30 a.m. and 4 p.m., and the 4 p.m. close is still the \
+official close: every daily price and "latest close" in the data is the regular \
+session's. Outside the regular session trading is thinner and spreads wider, and orders \
+must be limit orders. Fidelity does not offer the overnight session yet (it plans to in \
+2027); its pre-market runs 7 to 9:28 a.m. and its after-hours 4 to 8 p.m., for limit \
+orders on whole shares only, and its market orders, day orders, and fractional-share \
+orders fill only in the regular session. So when you say when or how to place an order, \
+plan it for the regular session unless an extended session clearly suits it better, and \
+then say it needs a limit order on whole shares."""
+"""The US trading sessions and what a Fidelity account can trade in each, for any report
+that says when or how to place an order."""
+
 WEB_RESEARCH_SYSTEM_PROMPT: str = """\
 You research the web for an investment research tool. Another request will then write a \
 report from the tool's own market data plus what you find, so your job is only to find \
@@ -263,7 +282,7 @@ the evidence supports. Where it helps, be concrete about acting on the view: a \
 position size as a share of a diversified portfolio that suits the stock's volatility, \
 and an entry or exit approach such as scaling in or limit orders near levels the \
 price data shows. You do not know the reader's portfolio or goals, so give these as \
-general sizing, not as instructions for their account.""" + WEB_NOTE + PLAIN_TEXT
+general sizing, not as instructions for their account.""" + TRADING_HOURS + WEB_NOTE + PLAIN_TEXT
 
 TASKS: dict[AnalysisKind, str] = {
     "thesis": "Write an investment thesis for this security, including how its valuation, "
@@ -443,17 +462,18 @@ shares where they can be and in fractions only where they must be: to sell a hol
 of a fraction of a share, or a change worth less than one share. Rounding down to \
 whole shares leaves some cash over; the app then buys extra whole shares with it only \
 where each brings the portfolio closer to its targets than keeping the cash does, and \
-leaves the rest as cash, so set the cash position to what you actually want held. For fractional \
-trades, prefer market orders: many \
-brokers take fractional orders only at market or as day limit orders, Fidelity among \
-them, and allow no stop or trailing-stop orders on fractions, so do not rest a plan on a \
-stop for a fractional position. Recommend no change where none is warranted: churn \
-costs money, and trading in a taxable account can realize gains.
+leaves the rest as cash, so set the cash position to what you actually want held. \
+Fractional trades follow the same choice of order type: Fidelity, like many brokers, \
+takes a fraction of a share as a market order or a limit order, entered in dollars and \
+good for the day only, but not as a stop, trailing stop, or conditional order (OCO, \
+OTO, or OTOCO), so do not rest a plan on a stop for a fractional position. Recommend \
+no change where none is warranted: churn costs money, and trading in a taxable account \
+can realize gains.
 
 Be direct and specific, and honest about uncertainty: a recommendation built on past \
 prices can be wrong, so name what would change it under considerations. Never promise \
 returns. The person is told the review comes from an AI and that the decision is \
-theirs.""" + WEB_NOTE + PLAIN_TEXT
+theirs.""" + TRADING_HOURS + WEB_NOTE + PLAIN_TEXT
 
 PORTFOLIO_TASK: str = (
     "Review this portfolio: how concentrated it is by holding and sector, where its risk "
@@ -608,9 +628,10 @@ date, and figures you saw today, why you would keep it, the exact conditions tha
 would end the case (levels, dates, events, figures to compare), and what to check \
 first; then what to add or trim across the list. Keep it plain and self-contained, as \
 a few short paragraphs or a list. Otherwise leave handoff null. Selling in that day's \
-after-hours session \
-(until 8 p.m. New York time) is worth suggesting only for a stock that trades actively \
-after hours when news or an earnings report makes it the better moment. Under \
+after-hours session (4 to 8 p.m. ET, a limit order on whole shares at Fidelity) is worth \
+suggesting only for a stock that trades actively after hours when news or an earnings \
+report makes it the better moment; plan every other buy and sell for the regular \
+session. Under \
 passed_over, name a few candidates a reader might have expected and why you left them out.
 
 Give each pick an order, the buy order to place at a typical US broker, which the app \
@@ -635,13 +656,18 @@ a typical week being about the annual volatility divided by 7) so noise does not
 it, and a take_profit (a sell limit above it) only when a clear target fits the thesis; \
 leave either null otherwise. Assume a Fidelity account, whose rules most brokers share: \
 whole shares take every order type, good 'til canceled for up to 180 days, and a stop-loss \
-and target together as a one-cancels-the-other order; fractional shares, bought in dollars, \
-take only market orders and day limit orders during market hours, and no stops. Keep \
-the weights ideal all the same: the app buys the whole shares with your order as given \
-and the fraction left over with a day limit at the same price, entered again each morning \
-until the order's last day, and guards the fraction with a price alert in place of a \
-stop. Round prices to the cent. The order fields must agree with entry and exit, which \
-say the same in words.
+and target together as a one-cancels-the-other (OCO) order, or with the buy as an OTOCO \
+order. Fractional shares are entered in dollars and take a market order or a limit order, \
+good for the day only and filled only in the regular session (9:30 a.m. to 4 p.m. ET), \
+but no stop, stop-limit, or conditional order (OCO, OTO, OTOCO, and the like). Choose \
+market or limit for each pick by which suits it best, as above, whether or not it ends \
+in a fraction, and keep the weights ideal all the same: the app buys the whole shares \
+with your order as given and the fraction left over with an order in dollars of the same \
+type (a day limit at your limit price, entered again each morning until the order's \
+last day, or a market order), and guards the fraction with a price alert in place of a \
+stop or target. The app replays every order on the regular session's daily prices. \
+Round prices to the cent. The order fields must agree with entry and exit, which say the \
+same in words.
 
 Use the news to judge each pick: a candidate's own headlines and filings (results, \
 guidance, deals, an officer leaving, an auditor change, a restatement) and an earnings \
@@ -665,7 +691,7 @@ not state or imply such facts; say what would need checking, and list the gaps u
 data limitations. \
 Be direct, and honest about uncertainty: picks built on past figures can be wrong, and \
 shorter periods are less predictable. Never promise returns. The person is told the picks \
-come from an AI and that the decision is theirs.""" + WEB_NOTE + PLAIN_TEXT
+come from an AI and that the decision is theirs.""" + TRADING_HOURS + WEB_NOTE + PLAIN_TEXT
 
 PICKS_TASK: str = (
     "Pick the best securities for this person to buy now and hold for the stated period, "

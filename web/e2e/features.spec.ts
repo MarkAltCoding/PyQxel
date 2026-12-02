@@ -375,3 +375,31 @@ test('the portfolio links to Claude’s Picks, which the review can weigh', asyn
   await expect(page).toHaveURL(/\/picks$/)
   await expect(page.getByText('Cheap growth, with a bond fund to steady it.')).toBeVisible()
 })
+
+test('the Markets page explains the trading sessions beside its status', async ({ page }) => {
+  await signIn(page)
+  // With no Finnhub key the server knows no status, so give the page one in the overnight
+  // session that begins on December 6, 2026.
+  await page.route('**/api/v1/markets/calendar**', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        status: {
+          is_open: true,
+          session: 'overnight',
+          holiday: null,
+          as_of: '2026-12-07T03:00:00Z',
+        },
+      },
+    })
+  })
+  await page.goto('/markets')
+
+  await expect(page.getByText('US markets open · overnight')).toBeVisible()
+  await page.getByRole('button', { name: 'About US trading sessions' }).click()
+  await expect(page.getByRole('tooltip')).toContainText('overnight 9 p.m.–4 a.m.')
+  await expect(page.getByRole('tooltip')).toContainText('Fidelity has no overnight session yet')
+})

@@ -102,7 +102,7 @@ export function NightlyRefreshCard({
   const data = status.data
   const busy = enable.isPending || disable.isPending
   const hasFinnhub = Boolean(account.finnhub?.configured)
-  const shownTime = time ?? data?.refresh_time ?? '19:00'
+  const shownTime = time ?? data?.refresh_time ?? '20:30'
   const shownZone = zone ?? data?.time_zone ?? DEFAULT_TIME_ZONE
   const savedSchedule = data?.schedule ?? DEFAULT_SCHEDULE
   const shownSchedule = schedule ?? savedSchedule

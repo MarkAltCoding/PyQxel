@@ -62,7 +62,8 @@ class MarketHoliday(BaseModel):
     date: Day
     name: str
     trading_hours: str | None = Field(
-        default=None, description="The shortened session, e.g. 09:30-13:00; null when closed."
+        default=None,
+        description="The shortened regular session, e.g. 09:30-13:00; null when closed.",
     )
 
 
@@ -71,7 +72,10 @@ class MarketStatus(BaseModel):
 
     is_open: bool
     session: str | None = Field(
-        default=None, description="``pre-market``, ``regular``, or ``post-market``."
+        default=None,
+        description="``pre-market``, ``regular``, or ``post-market``, as Finnhub names "
+        "them (and whatever it names the overnight session Nasdaq and NYSE Arca open from "
+        "December 6, 2026).",
     )
     holiday: str | None = None
     as_of: datetime

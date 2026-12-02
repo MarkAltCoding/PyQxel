@@ -75,7 +75,7 @@ Deploy, and redeploy after each change:
 PROJECT_ID=YOUR_PROJECT_ID SEC_USER_AGENT="PyQxel you@example.com" deploy/cloud-run.sh
 ```
 
-It deploys the service (1 CPU, 2 GiB, at most 2 instances; a revision takes traffic only once it is ready), the shared screener's weekday job, the nightly job that runs users' own refreshes when one is due, and a scheduler that keeps an instance warm. To roll back, send traffic to an earlier revision with `gcloud run services update-traffic`; a rollback does not undo a migration.
+It deploys the service (1 CPU, 2 GiB, at most 2 instances; a revision takes traffic only once it is ready), the shared screener's weekday job (8:30 p.m. New York time, after after-hours trading ends), the nightly job that runs users' own refreshes when one is due, and a scheduler that keeps an instance warm. To roll back, send traffic to an earlier revision with `gcloud run services update-traffic`; a rollback does not undo a migration.
 
 #### Signing in with GitHub and Google
 

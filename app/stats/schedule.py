@@ -122,7 +122,10 @@ after the 4 p.m. close, as :data:`app.data.fetcher.DAILY_BAR_READY_HOUR` takes t
 
 
 SESSION_OPEN: time = time(9, 30)
-"""When an NYSE session opens, New York time."""
+"""When an NYSE session opens, New York time: the regular session, whose opening and
+closing auctions the 23-hour trading day on Nasdaq and NYSE Arca (from December 6, 2026)
+leaves at 9:30 a.m. and 4 p.m. Daily prices, and the orders PyQxel replays on them, are
+this session's alone."""
 
 REGULAR_CLOSE: time = time(16)
 EARLY_CLOSE: time = time(13)
@@ -130,7 +133,8 @@ EARLY_CLOSE: time = time(13)
 when they fall Monday to Thursday (a Friday one is the observed holiday itself)."""
 
 AFTER_HOURS_END: time = time(20)
-"""When US after-hours trading ends, New York time."""
+"""When US after-hours trading ends, New York time. From December 6, 2026, Nasdaq and NYSE
+Arca pause then until their overnight session opens at 9 p.m."""
 
 
 def early_closes(year: int) -> frozenset[date]:

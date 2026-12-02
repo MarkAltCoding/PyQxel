@@ -736,6 +736,25 @@ def test_claude_is_told_not_to_hide_in_the_index() -> None:
     assert "when it is, pick it" in PICKS_SYSTEM_PROMPT
 
 
+def test_claude_knows_the_trading_sessions_and_fidelitys_order_rules() -> None:
+    """Every report that may say when or how to trade knows the 23-hour day that begins on
+    December 6, 2026, that the 4 p.m. close stays the daily one, and what Fidelity takes
+    in each session; the picks and reviews know its rules for fractional shares."""
+    from app.ai.prompts import SYSTEM_PROMPT, TRADING_HOURS
+
+    for prompt in (SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT):
+        assert TRADING_HOURS in prompt
+    assert "overnight (9 p.m." in TRADING_HOURS
+    assert "official close" in TRADING_HOURS
+    assert "Fidelity does not offer the overnight session" in TRADING_HOURS
+    for prompt in (PORTFOLIO_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT):
+        assert "entered in dollars" in prompt
+        assert "OCO" in prompt
+    assert "market or limit for each pick by which suits it best" in PICKS_SYSTEM_PROMPT
+    assert "only market orders and day limit orders" not in PICKS_SYSTEM_PROMPT
+    assert "prefer market orders" not in PORTFOLIO_SYSTEM_PROMPT
+
+
 # The screener's filter.
 
 

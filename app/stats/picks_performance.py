@@ -35,8 +35,9 @@ MARKET_TIME = ZoneInfo("America/New_York")
 """Where US exchanges keep time."""
 
 MARKET_CLOSE = time(16, 0)
-"""When US exchanges close; a list made before then that day could not have bought at that
-day's close."""
+"""When the regular session's closing auction sets the official close, which daily prices
+hold (after-hours and overnight trading do not move it); a list made before then that day
+could not have bought at that day's close."""
 
 MAX_POINTS: int = 400
 """Most points the series is thinned to, keeping its last."""

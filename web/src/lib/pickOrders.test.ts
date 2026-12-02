@@ -33,6 +33,9 @@ describe('orderSteps', () => {
     expect(steps[0]).toMatch(/Good 'til canceled .* Nov 25, 2026/)
     expect(steps[1]).toMatch(/\$37\.50 of ACME as a fractional share with a day limit order/)
     expect(steps[1]).toMatch(/enter it again each morning through Nov 25, 2026/)
+    // Fidelity takes a fractional limit in dollars, filled only in regular hours.
+    expect(steps[1]).toMatch(/day limit order in dollars at \$98\.50/)
+    expect(steps[1]).toMatch(/9:30 a\.m\. to 4 p\.m\. Eastern/)
     expect(steps[2]).toMatch(/keep the money in cash/)
     expect(steps[3]).toMatch(/stop-loss\) at \$90\.00.*sell limit order at \$120\.00.*OCO/)
     expect(steps[4]).toMatch(/price alert .* \$90\.00 and below and at \$120\.00 and above/)
