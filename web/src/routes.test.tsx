@@ -68,11 +68,12 @@ describe('sign-in', () => {
     })
     const router = renderAt('/screener')
 
-    expect(router.state.location.pathname).toBe('/signin')
+    // The page's code loads first, then the visitor without a key is sent to sign in.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
     await userEvent.type(screen.getByLabelText('API key'), 'pq_good')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with key' }))
 
-    expect(router.state.location.pathname).toBe('/screener')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/screener'))
     expect(calls.find((call) => call.path === '/api/v1/me')?.authorization).toBe('Bearer pq_good')
     expect(window.localStorage.getItem('pyqxel.apiKey')).toBe('pq_good')
   })
@@ -84,7 +85,8 @@ describe('sign-in', () => {
     })
     const router = renderAt('/backtest?mode=universe&view=code#backtest-form')
 
-    expect(router.state.location.pathname).toBe('/signin')
+    // The page's code loads first, then the visitor without a key is sent to sign in.
+    await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
     await userEvent.type(screen.getByLabelText('API key'), 'pq_good')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with key' }))
 

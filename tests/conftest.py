@@ -28,6 +28,7 @@ from pydantic import SecretStr
 # Settings read the environment before .env, so these win over both.
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
 
+from app.api.v1.endpoints.picks import clear_leaders_memory  # noqa: E402
 from app.api.auth import authenticate  # noqa: E402
 from app.core.cache import configure_cache  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
@@ -253,6 +254,7 @@ def isolated_storage() -> Iterator[None]:
     clear_fomc_memory()
     clear_local_counts()
     clear_usage_memory()
+    clear_leaders_memory()
     yield
     configure_cache(None)
     clear_factor_memory()

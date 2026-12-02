@@ -13,6 +13,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, st
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.text import listed
 from app.core.clock import market_today
 from app.api.v1.endpoints.stocks import (
     PERIODS_PER_YEAR,
@@ -596,7 +597,7 @@ def _ranking_notice(result: CrossSectionalResult) -> str | None:
     ]
     parts = []
     if never:
-        parts.append(f"{', '.join(never)} never had enough history in the window to be ranked.")
+        parts.append(f"{listed(never)} never had enough history in the window to be ranked.")
     if late:
         parts.append(
             f"Some stocks joined the ranking only once they had enough history: "

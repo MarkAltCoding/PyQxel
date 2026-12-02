@@ -177,16 +177,17 @@ export function ClaudesPicks() {
     refresh,
   })
   // What each wait would gather for these picks; worked out on the server, fetching nothing.
-  const planned = request(false)
+  // It turns on the holding period, the kinds of security, the holdings, and the tickers
+  // added alone, so only they are sent: typing notes or an amount asks nothing again.
+  const full = request(false)
+  const planned: PicksRequest = {
+    profile: { horizon: full.profile?.horizon, asset_types: full.profile?.asset_types },
+    holdings_portfolios: full.holdings_portfolios,
+    added_symbols: full.added_symbols,
+    added_first: full.added_first,
+  }
   const waitPlans = useQuery({
-    queryKey: [
-      'picks-wait-plans',
-      planned.profile,
-      planned.holdings_portfolios,
-      planned.rebuild,
-      planned.added_symbols,
-      planned.added_first,
-    ],
+    queryKey: ['picks-wait-plans', planned],
     queryFn: () => getPicksWaitPlans(planned),
     staleTime: 60_000,
     enabled: problem === null,

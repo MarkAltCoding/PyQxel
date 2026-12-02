@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 
+from app.core.text import listed
 from app.core.clock import market_today
 from app.api.v1.endpoints.stocks import Symbol
 from app.data.alpha_vantage import fetch_financials_filled
@@ -87,7 +88,7 @@ def _source_notices(financials: Financials) -> list[str]:
             "Alpha Vantage."
         ]
     if financials.filled_items:
-        names = ", ".join(ITEM_LABELS.get(name, name) for name in financials.filled_items)
+        names = listed([ITEM_LABELS.get(name, name) for name in financials.filled_items])
         return [
             f"The SEC filings do not report {names} in a recognized form; Alpha Vantage's "
             "figures for the same period fill them in."
@@ -120,7 +121,7 @@ def _freshness_notices(financials: Financials, today: date) -> list[str]:
         if item is not None and item.ttm_end is not None and latest and item.ttm_end < latest
     ]
     if lagging:
-        notices.append(f"TTM {', '.join(lagging)} end before {latest}, the latest period reported.")
+        notices.append(f"TTM {listed(lagging)} end before {latest}, the latest period reported.")
     return notices
 
 

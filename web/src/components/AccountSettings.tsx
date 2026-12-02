@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getContributionLimits, saveAccountSettings } from '../api/endpoints'
 import type { AccountType, ContributionLimits, PortfolioSummary } from '../api/types'
 import { ACCOUNT_TYPES, CAPPED_ACCOUNT_TYPES } from '../lib/accounts'
-import { money, shortDate } from '../lib/format'
+import { listed, money, shortDate } from '../lib/format'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 
@@ -110,7 +110,7 @@ function LimitsBody({ limits }: { limits: ContributionLimits }) {
       <Notice tone="warning">
         {limits.outdated
           ? `These are the ${limits.current.year} limits, the newest PyQxel has, and are likely out of date: check irs.gov before contributing.`
-          : `These limits are for the ${years.map((y) => y.year).join(' and ')} tax year${years.length > 1 ? 's' : ''}, from the IRS, as of ${shortDate(limits.as_of)}. No data source PyQxel uses publishes them automatically, so they are updated by hand each year and may lag a new announcement.`}
+          : `These limits are for the ${listed(years.map((y) => String(y.year)))} tax year${years.length > 1 ? 's' : ''}, from the IRS, as of ${shortDate(limits.as_of)}. No data source PyQxel uses publishes them automatically, so they are updated by hand each year and may lag a new announcement.`}
       </Notice>
       <div className="table-wrap">
         <table className="data">

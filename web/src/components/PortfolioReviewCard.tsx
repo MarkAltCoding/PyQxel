@@ -403,9 +403,11 @@ export function PortfolioReviewCard({
   }
 
   // What each wait would gather for this review; worked out on the server, fetching nothing.
+  // It turns on which holdings are reviewed, the picks, and the horizon alone, so only they
+  // are sent: typing notes or cash asks nothing again.
   const planned: PortfolioAnalysisRequest = {
-    ...scopeRequest(),
-    profile: profile(),
+    ...(grouped ? { portfolios: members, group_mode: mode } : { portfolio }),
+    profile: { horizon_years: profile().horizon_years },
     include_picks: withPicks,
   }
   const waitPlans = useQuery({

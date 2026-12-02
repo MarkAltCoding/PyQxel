@@ -12,6 +12,7 @@ from typing import Literal, cast
 import numpy as np
 import pandas as pd
 
+from app.core.text import listed
 from app.stats.volatility import InsufficientDataError
 
 MIN_PANEL_OBSERVATIONS: int = 200
@@ -224,6 +225,7 @@ def return_panel(
     flat = [symbol for symbol in returns.columns if float(returns[symbol].std(ddof=1)) == 0.0]
     if flat:
         raise InsufficientDataError(
-            f"Prices never change over the window for {', '.join(flat)}; leave them out."
+            f"Prices never change over the window for {listed(flat)}; leave "
+            f"{'it' if len(flat) == 1 else 'them'} out."
         )
     return ReturnPanel(returns=returns, excluded_dates=excluded, closes=common)

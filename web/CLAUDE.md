@@ -1,7 +1,8 @@
 # The web app (`web/`)
 
 React 19 + TypeScript on Vite, TanStack Query for data, ECharts for charts, CodeMirror 6
-for the strategy editor. Routes are in `src/routes.tsx`, inside `components/Layout.tsx`.
+for the strategy editor. Routes are in `src/routes.tsx`, inside `components/Layout.tsx`. The
+signed-in pages load lazily (`page()` in `routes.tsx`), each its own chunk.
 Styles are one file, `src/styles/global.css`, with color tokens on `:root` and dark-mode
 overrides. Use the tokens (`--surface`, `--text-secondary`, `--good-mark`, …), never raw
 colors. Blue text (links, labels) uses `--accent-ink`, not `--accent`, which is too light for

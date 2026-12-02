@@ -3,21 +3,19 @@ import { RequireKey } from './components/RequireKey'
 import { Layout } from './components/Layout'
 import { MovedTo } from './components/MovedTo'
 import { PublicLayout } from './components/PublicLayout'
-import { BacktestPage } from './pages/BacktestPage'
 import { HomePage } from './pages/HomePage'
-import { MarketsPage } from './pages/MarketsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { PicksPage } from './pages/PicksPage'
-import { RefreshSchedulePage } from './pages/RefreshSchedulePage'
-import { PortfolioPage } from './pages/PortfolioPage'
 import { PrivacyPage } from './pages/PrivacyPage'
 import { RefundPage } from './pages/RefundPage'
 import { TermsPage } from './pages/TermsPage'
-import { ScreenerPage } from './pages/ScreenerPage'
 import { SetPasswordPage } from './pages/SetPasswordPage'
-import { SettingsPage } from './pages/SettingsPage'
 import { SignInPage } from './pages/SignInPage'
-import { StockPage } from './pages/StockPage'
+
+/** A page loaded only when it is first opened, so the app's first load carries the page
+ * it shows and not every other: each is its own chunk. */
+function page<M extends Record<string, unknown>>(load: () => Promise<M>, name: keyof M) {
+  return async () => ({ Component: (await load())[name] as React.ComponentType })
+}
 
 export const routes = [
   {
@@ -45,16 +43,22 @@ export const routes = [
         ),
         children: [
           { path: '/', element: <HomePage /> },
-          { path: '/stocks/:symbol', element: <StockPage /> },
-          { path: '/markets', element: <MarketsPage /> },
-          { path: '/portfolio', element: <PortfolioPage /> },
-          { path: '/backtest', element: <BacktestPage /> },
-          { path: '/screener', element: <ScreenerPage /> },
-          { path: '/picks', element: <PicksPage /> },
+          { path: '/stocks/:symbol', lazy: page(() => import('./pages/StockPage'), 'StockPage') },
+          { path: '/markets', lazy: page(() => import('./pages/MarketsPage'), 'MarketsPage') },
+          {
+            path: '/portfolio',
+            lazy: page(() => import('./pages/PortfolioPage'), 'PortfolioPage'),
+          },
+          { path: '/backtest', lazy: page(() => import('./pages/BacktestPage'), 'BacktestPage') },
+          { path: '/screener', lazy: page(() => import('./pages/ScreenerPage'), 'ScreenerPage') },
+          { path: '/picks', lazy: page(() => import('./pages/PicksPage'), 'PicksPage') },
           // Claude's Picks was a tab of the Screener before it had its own page.
           { path: '/screener/picks', element: <MovedTo to="/picks" /> },
-          { path: '/screener/refresh', element: <RefreshSchedulePage /> },
-          { path: '/settings', element: <SettingsPage /> },
+          {
+            path: '/screener/refresh',
+            lazy: page(() => import('./pages/RefreshSchedulePage'), 'RefreshSchedulePage'),
+          },
+          { path: '/settings', lazy: page(() => import('./pages/SettingsPage'), 'SettingsPage') },
           { path: '*', element: <NotFoundPage /> },
         ],
       },

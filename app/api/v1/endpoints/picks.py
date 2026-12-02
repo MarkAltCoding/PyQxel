@@ -12,6 +12,8 @@ import hashlib
 import logging
 import math
 import re
+import time
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -409,9 +411,10 @@ async def read_picks_wait_plans(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
     try:
         candidates, _ = await gather_candidates(session, universe, request)
-        companies = await universe_companies(session, universe)
+        # Only how many holdings there are matters here, not their sector ranks, so the
+        # whole universe's companies are not read.
         held, held_figures = await _holdings(
-            session, user.id, universe, request.holdings_portfolios, companies
+            session, user.id, universe, request.holdings_portfolios, []
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
@@ -950,6 +953,44 @@ async def rebuild_values(held: list[PicksHolding], cash_available: float) -> Reb
     return RebuildValues(holdings=weighted, cash=cash, total=total, unpriced=unpriced)
 
 
+LEADERS_TTL_SECONDS: float = 10 * 60
+"""How long the screener's leaders on every lens are reused for the same universe and kinds
+of security: screening the whole universe once per lens takes seconds, and the wait plans,
+the candidate list, and the picks themselves all ask for them."""
+
+_leaders_memory: OrderedDict[tuple[object, ...], tuple[float, list[PickCandidate]]] = OrderedDict()
+"""(universe, its refresh, kinds) -> (when, the leaders), the most recent few."""
+
+
+def clear_leaders_memory() -> None:
+    """Forget the screener's leaders kept in memory."""
+    _leaders_memory.clear()
+
+
+async def _leaders(
+    session: AsyncSession, universe: Universe, kinds: tuple[str, ...]
+) -> list[PickCandidate]:
+    """The screener's leaders on each lens for ``kinds``, merged, reused for
+    :data:`LEADERS_TTL_SECONDS` while the universe is not refreshed. A user's own universe
+    is kept for that user alone."""
+    owner = current_provider_keys().user_id if universe.own else None
+    key = (universe.own, owner, universe.refreshed_at, kinds)
+    found = _leaders_memory.get(key)
+    if found is not None and time.monotonic() - found[0] < LEADERS_TTL_SECONDS:
+        _leaders_memory.move_to_end(key)
+        return list(found[1])
+    leaders = merge_candidates(
+        [
+            (lens, (await screen(session, lens.request(), universe)).items)
+            for lens in lenses_for(list(kinds))  # type: ignore[arg-type]
+        ]
+    )
+    _leaders_memory[key] = (time.monotonic(), leaders)
+    while len(_leaders_memory) > 32:
+        _leaders_memory.popitem(last=False)
+    return list(leaders)
+
+
 async def gather_candidates(
     session: AsyncSession, universe: Universe, request: PicksRequest
 ) -> tuple[list[PickCandidate], list[str]]:
@@ -957,11 +998,7 @@ async def gather_candidates(
     security asked for, then each added ticker the screener holds that they do not already
     include, with its figures as any candidate has them; and the added tickers the screener
     does not hold, which are left out. Reading the stored screener costs no request."""
-    found = [
-        (lens, (await screen(session, lens.request(), universe)).items)
-        for lens in lenses_for(request.profile.asset_types)
-    ]
-    candidates = merge_candidates(found)
+    candidates = await _leaders(session, universe, tuple(request.profile.asset_types))
     offered = {candidate.symbol for candidate in candidates}
     added = request.added_symbols
     held = await universe_stocks(session, universe, added)

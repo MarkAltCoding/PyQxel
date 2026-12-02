@@ -75,3 +75,29 @@ def test_a_filing_table_keeps_its_columns_with_signs_joined_to_numbers() -> None
         "| Revenue | $1,234 | $1,000 |",
         "| Net loss | (12) | (3) |",
     ]
+
+
+class _Stream:
+    """Stands in for the connection behind a response, at ``address``."""
+
+    def __init__(self, address: str) -> None:
+        self.address = address
+
+    def get_extra_info(self, name: str) -> object:
+        return (self.address, 443) if name == "server_addr" else None
+
+
+@pytest.mark.parametrize(
+    ("address", "public"),
+    [("23.14.92.70", True), ("10.0.0.7", False), ("169.254.169.254", False), ("::1", False)],
+)
+def test_a_connection_that_reached_a_private_address_is_refused(address: str, public: bool) -> None:
+    """A host that resolves to a public address when checked and a private one when
+    connected to (DNS rebinding) is caught by where the connection actually went."""
+    import httpx2
+
+    from app.data.articles import _reached_public
+
+    response = httpx2.Response(200, extensions={"network_stream": _Stream(address)})
+    assert _reached_public(response) is public
+    assert _reached_public(httpx2.Response(200)) is True

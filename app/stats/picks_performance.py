@@ -225,7 +225,7 @@ def track(
         )
     if missing:
         notices.append(
-            f"No prices for {', '.join(missing)}: the list's return counts the other picks, "
+            f"No prices for {listed(missing)}: the list's return counts the other picks, "
             "their weights scaled up to fill its share."
         )
     if bench_return is None:

@@ -20,6 +20,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.text import listed
 from app.core.clock import market_today
 from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
@@ -1368,8 +1369,9 @@ async def _portfolio_context(
                 else None
             ),
             (
-                f"Counted as cash: {', '.join(usable.cash)}, money-market funds earning "
-                "nothing in these statistics."
+                f"Counted as cash: {listed(list(usable.cash))}, money-market "
+                f"{'fund' if len(usable.cash) == 1 else 'funds'} earning nothing in these "
+                "statistics."
                 if usable.cash
                 else None
             ),
@@ -1883,7 +1885,10 @@ async def _orders(
     )
     notes = list(plan.notes)
     if unpriced:
-        notes.append(f"No order for {', '.join(unpriced)}: it could not be priced.")
+        notes.append(
+            f"No order for {listed(unpriced)}: "
+            f"{'it' if len(unpriced) == 1 else 'they'} could not be priced."
+        )
     if start.note:
         notes.append(start.note)
     return RebalancePlan(

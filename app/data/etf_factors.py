@@ -27,6 +27,7 @@ import logging
 
 import pandas as pd
 
+from app.core.text import listed
 from app.data.fetcher import DataFetchError, fetch_price_history
 from app.data.treasury import fetch_bill_returns
 from app.models.factors import MODEL_FACTORS, RISK_FREE, FactorModel, FactorName
@@ -81,7 +82,8 @@ async def fetch_etf_factors(model: FactorModel, market_only: bool = False) -> pd
     missing = [name for name in names if name not in LEGS]
     if missing:
         raise NoEtfStandInError(
-            f"The {', '.join(missing)} factor has no ETF stand-in, so the {model.upper()} "
+            f"The {listed(missing)} {'factor has' if len(missing) == 1 else 'factors have'} no "
+            f"ETF stand-in, so the {model.upper()} "
             "model needs Ken French's factor data, which is not used here."
         )
     symbols = sorted({etf for name in names for etf in LEGS[name] if etf is not None})

@@ -98,6 +98,20 @@ async def _public(url: str) -> bool:
     return bool(infos)
 
 
+def _reached_public(response: httpx2.Response) -> bool:
+    """Whether the connection behind ``response`` reached a public address; true when the
+    transport does not say, as a test's does not."""
+    stream = response.extensions.get("network_stream")
+    peer = None if stream is None else stream.get_extra_info("server_addr")
+    if not peer:
+        return True
+    try:
+        ip = ipaddress.ip_address(peer[0])
+    except ValueError:
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
 def story_markdown(html: str) -> str:
     """The story on an article page as Markdown: its ``<article>`` (the longest, when a
     page has several), else its ``<main>``, else its body, without menus and footers."""
@@ -119,6 +133,11 @@ async def _page(client: httpx2.AsyncClient, url: str) -> str | None:
         if not await _public(url):
             return None
         async with client.stream("GET", url) as response:
+            # The name was checked above, but the connection resolved it again: a host
+            # that answers differently the second time (DNS rebinding) is refused here,
+            # by the address actually reached, before anything is read.
+            if not _reached_public(response):
+                return None
             if response.is_redirect:
                 location = response.headers.get("location")
                 if not location:
