@@ -75,6 +75,10 @@ class Account(BaseModel):
     tiingo: ProviderCredential = Field(default_factory=lambda: ProviderCredential(configured=False))
     eodhd: ProviderCredential = Field(default_factory=lambda: ProviderCredential(configured=False))
     limits: AiLimits
+    server_version: str | None = Field(
+        default=None,
+        description="The server's PyQxel version, which an installed app compares with its own.",
+    )
     usage: AiUsage
     rate_limit_per_minute: int = Field(description="Requests allowed per minute, server-wide.")
     market_data_fallback: bool = Field(

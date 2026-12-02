@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Match
 
 import stripe
+from app.version import __version__
 from app.api.auth import CurrentUser, authenticate, uses_restricted_sources
 from app.billing import stripe_api
 from app.core.config import get_settings
@@ -130,6 +131,7 @@ def _sent(keys: ProviderKeys, provider: str) -> ProviderCredential:
 async def _account(session: AsyncSession, user: User) -> Account:
     keys = current_provider_keys()
     return Account(
+        server_version=__version__,
         id=UUID(user.id),
         email=user.email,
         created_at=user.created_at,

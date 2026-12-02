@@ -575,6 +575,12 @@ class AccountOrders(BaseModel):
 class PortfolioAnalysisResponse(BaseModel):
     """A portfolio review together with the data it was written from."""
 
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
+
     id: UUID | None = Field(
         default=None, description="ID of the stored review; null if it could not be saved."
     )
@@ -618,6 +624,12 @@ class PortfolioAnalysisResponse(BaseModel):
 
 class PortfolioReviewSummary(BaseModel):
     """A stored portfolio review, without its plan or data: a row of the saved reviews."""
+
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
 
     id: UUID
     generated_at: datetime

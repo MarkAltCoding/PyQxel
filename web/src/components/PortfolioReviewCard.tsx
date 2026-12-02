@@ -907,6 +907,7 @@ function Review({ response }: { response: PortfolioAnalysisResponse }) {
         items={reviewAskedFor(response.context)}
         model={response.model}
         effort={response.effort}
+        version={response.app_version}
       />
       <ReportViewToggle view={view} onChange={setView} />
       {view === 'text' ? <TextReview response={response} /> : <VisualReview response={response} />}

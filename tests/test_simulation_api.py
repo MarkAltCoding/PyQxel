@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
+from app.version import __version__
 from app.api.v1.endpoints import portfolio
 from app.data.fetcher import DataFetchError, SymbolNotFoundError
 from app.data.panel import ClosePanel
@@ -179,6 +180,7 @@ def test_stored_simulation_is_read_back_listed_and_deleted(
     item = listing["items"][0]
     simulation = created["simulation"]
     assert item == {
+        "app_version": __version__,
         "id": created["id"],
         "saved_at": created["saved_at"],
         "symbols": ["SPY", "TLT"],

@@ -183,6 +183,9 @@ class BacktestRecord(Base):
     symbols: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     """Every symbol a strategy run on several allocated between; null for one symbol,
     which ``symbol`` holds alone."""
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class AnalysisRecord(Base):
@@ -224,6 +227,9 @@ class AnalysisRecord(Base):
     context_version: Mapped[int] = mapped_column(Integer, server_default="1")
     headline: Mapped[str] = mapped_column(Text)
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class SimulationRecord(Base):
@@ -251,6 +257,9 @@ class SimulationRecord(Base):
     value_at_risk_95: Mapped[float] = mapped_column(Float)
     conditional_value_at_risk_95: Mapped[float] = mapped_column(Float)
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class PortfolioRecord(Base):
@@ -317,6 +326,9 @@ class PortfolioAnalysisRecord(Base):
     model: Mapped[str] = mapped_column(String(64))
     headline: Mapped[str] = mapped_column(Text)
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class PicksRecord(Base):
@@ -345,6 +357,9 @@ class PicksRecord(Base):
     headline: Mapped[str] = mapped_column(Text)
     symbols: Mapped[list[str]] = mapped_column(JSON)
     result: Mapped[dict[str, Any]] = mapped_column(JSON)
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class SavedStateRecord(Base):
@@ -364,6 +379,9 @@ class SavedStateRecord(Base):
     key: Mapped[str] = mapped_column(String(120), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    """The PyQxel version that made it (``app.version``); null for one made before versions
+    were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
 
 
 class AssistantRequestRecord(Base):

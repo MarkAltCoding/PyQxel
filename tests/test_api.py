@@ -1315,6 +1315,7 @@ def test_stored_backtests_are_listed_and_filtered(monkeypatch: pytest.MonkeyPatc
     assert everything["total"] == 2
     assert [item["id"] for item in everything["items"]] == [qqq["id"], spy["id"]]
     assert everything["items"][1] == {
+        "app_version": __version__,
         "id": spy["id"],
         "saved_at": spy["saved_at"],
         "symbol": "SPY",
@@ -2060,6 +2061,7 @@ def test_stored_analyses_are_listed_and_read_back(monkeypatch: pytest.MonkeyPatc
     assert listing["total"] == 2
     assert [item["id"] for item in listing["items"]] == [risk["id"], thesis["id"]]
     assert listing["items"][1] == {
+        "app_version": __version__,
         "id": thesis["id"],
         "generated_at": thesis["generated_at"],
         "symbol": "AAPL",

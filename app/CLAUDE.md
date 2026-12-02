@@ -52,6 +52,10 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
   EODHD's and Anthropic's headers) and PyQxel's count otherwise. `data/estimates.py` says
   what a page would send before it loads. A limit reached raises `ProviderLimitError`
   with `resets_at`.
+- **Versions:** `web/package.json`'s version is the one place it is set (`app/version.py`
+  reads it; `/health` and `/me`'s `server_version` report it). Everything saved records it
+  in `app_version` (migration 0036); `jobs/versions.py backfill` marks one account's older
+  work. Release notes are `docs/releases/vX.Y.Z.md`.
 - **Dates:** every "today" and every day a moment falls on is New York's (`core/clock.py`:
   `market_today`, `market_day`), since the server runs in UTC; moments are stored in UTC.
 - **Errors:** providers raise `DataFetchError` subclasses. Endpoints turn them into HTTP

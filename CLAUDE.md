@@ -87,8 +87,9 @@ people use the website and installed apps. Every change must keep it secure and 
   storage. Building sets `DEVELOPMENT_TEAM` in `project.pbxproj`; do not commit that. A
   debug build's web view is inspectable (`ios_webkit_debug_proxy`). On a phone it runs at
   `tauri://localhost`, an origin the server already allows.
-- **Releases and updates:** `scripts/release.sh 0.2.0` sets the version, commits, tags,
-  and pushes; the Release workflow builds the `.dmg`, the signed update, and `latest.json`,
+- **Releases and updates:** write `docs/releases/v0.2.0.md` first (changes since the last
+  release), then `scripts/release.sh 0.2.0` sets the version in `web/package.json` (its one
+  place: the server, the web app, and `tauri.conf.json` read it), commits, tags, and pushes; the Release workflow builds the `.dmg`, the signed update, and `latest.json`,
   which installed Mac apps read to offer "Update and restart" (`lib/appUpdates.ts`,
   `UpdateBanner`). The Mac app on GitHub is not sandboxed, so it can replace itself; the
   App Store build adds the sandbox with `--config src-tauri/tauri.appstore.conf.json` and

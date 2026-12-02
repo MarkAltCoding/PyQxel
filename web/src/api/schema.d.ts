@@ -2553,6 +2553,11 @@ export interface components {
        */
       sec_filings: boolean
       /**
+       * Server Version
+       * @description The server's PyQxel version, which an installed app compares with its own.
+       */
+      server_version?: string | null
+      /**
        * Style Factors
        * @description Whether the size, value, and momentum factors are offered to you; without them, factor models fit the market factor alone.
        * @default true
@@ -3075,6 +3080,11 @@ export interface components {
      */
     AnalysisResponse: {
       /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
+      /**
        * Cached
        * @description Whether this report was written earlier, at ``generated_at``, and reused.
        * @default false
@@ -3121,6 +3131,11 @@ export interface components {
      * @description A stored analysis's headline, without the report body or its data.
      */
     AnalysisSummary: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /**
        * Effort
        * @description How much effort Claude was asked to put in (low, medium, high, xhigh, or max); null when it was written outside the app.
@@ -3536,6 +3551,11 @@ export interface components {
      */
     BacktestResponse: {
       /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
+      /**
        * Assets
        * @description Each symbol's part, with several symbols; null for one.
        */
@@ -3629,6 +3649,11 @@ export interface components {
      * @description A stored backtest's headline numbers, without its equity curve.
      */
     BacktestSummary: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /** Benchmark Total Return */
       benchmark_total_return: number
       /**
@@ -8593,6 +8618,11 @@ export interface components {
      */
     PicksResponse: {
       /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
+      /**
        * Cached
        * @description Whether these picks were made earlier, at ``generated_at``, and reused.
        * @default false
@@ -8696,6 +8726,11 @@ export interface components {
      * @description A stored list of picks, without its reasons or data.
      */
     PicksSummary: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /**
        * Effort
        * @description How much effort Claude was asked to put in (low, medium, high, xhigh, or max); null when it was written outside the app.
@@ -8934,6 +8969,11 @@ export interface components {
        * @description In a review giving each account its own plan: the orders for each.
        */
       account_orders?: components['schemas']['AccountOrders'][]
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /**
        * Cached
        * @description Whether this review was written earlier, at ``generated_at``, and reused.
@@ -9329,6 +9369,11 @@ export interface components {
      * @description A stored portfolio review, without its plan or data: a row of the saved reviews.
      */
     PortfolioReviewSummary: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /**
        * Effort
        * @description How much effort Claude was asked to put in (low, medium, high, xhigh, or max); null when it was written outside the app.
@@ -10257,6 +10302,11 @@ export interface components {
      * @description A stored list of picks with how it has done, for the list of saved picks.
      */
     SavedPicks: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /** Benchmark Return */
       benchmark_return?: number | null
       /**
@@ -11033,6 +11083,11 @@ export interface components {
      * @description A stored simulation's headline figures, without its distributions and fan chart.
      */
     SimulationOverview: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /** Conditional Value At Risk 95 */
       conditional_value_at_risk_95: number
       /**
@@ -11140,6 +11195,11 @@ export interface components {
      * @description A portfolio simulation, the history it was fitted on, and where it is stored.
      */
     SimulationResponse: {
+      /**
+       * App Version
+       * @description The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.
+       */
+      app_version?: string | null
       /**
        * Cash
        * @description Holdings simulated as cash, keeping their value with no return: money-market funds, whose price stays at $1.

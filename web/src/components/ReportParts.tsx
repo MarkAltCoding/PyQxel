@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { madeWith } from '../lib/appVersion'
 import type { RiskFactor } from '../api/types'
 import type { InfoKey } from '../lib/glossary'
 import { modelName } from '../lib/modelName'
@@ -391,11 +392,15 @@ export function AskedFor({
   items,
   model,
   effort,
+  version,
 }: {
   items: string[]
   model: string
   effort?: string | null
+  /** The PyQxel version that made it, when saved with one. */
+  version?: string | null
 }) {
+  const made = madeWith(version)
   return (
     <p className="asked-for">
       <span className="heading-with-info">
@@ -403,6 +408,7 @@ export function AskedFor({
         <InfoTip topic="askedFor" />
       </span>{' '}
       {items.join(' · ')} · <strong>written by</strong> {modelName(model, effort)}
+      {made ? ` · ${made}` : ''}
     </p>
   )
 }

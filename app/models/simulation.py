@@ -201,6 +201,12 @@ class SimulationRequest(Portfolio):
 class SimulationResponse(BaseModel):
     """A portfolio simulation, the history it was fitted on, and where it is stored."""
 
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
+
     id: UUID | None = Field(
         default=None,
         description="ID of the stored result, for GET /portfolio/simulations/{id}; null if "
@@ -240,6 +246,12 @@ class SimulationResponse(BaseModel):
 
 class SimulationOverview(BaseModel):
     """A stored simulation's headline figures, without its distributions and fan chart."""
+
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
 
     id: UUID
     saved_at: datetime

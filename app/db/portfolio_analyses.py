@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db.tables import AssistantRequestRecord, PortfolioAnalysisRecord, stated_effort
 from app.models.portfolio import HoldingShares
 from app.models.portfolio_analysis import (
@@ -40,7 +41,12 @@ class ReviewGroup:
 
 def _response(record: PortfolioAnalysisRecord) -> PortfolioAnalysisResponse:
     return PortfolioAnalysisResponse.model_validate(
-        {**record.result, "id": record.id, "effort": stated_effort(record.effort)}
+        {
+            **record.result,
+            "id": record.id,
+            "effort": stated_effort(record.effort),
+            "app_version": record.app_version,
+        }
     )
 
 
@@ -61,7 +67,12 @@ async def save_portfolio_analysis(
         sqlalchemy.exc.SQLAlchemyError: If the database cannot be written.
     """
     saved = response.model_copy(
-        update={"id": uuid4(), "cached": False, "effort": stated_effort(effort)}
+        update={
+            "id": uuid4(),
+            "cached": False,
+            "effort": stated_effort(effort),
+            "app_version": __version__,
+        }
     )
     session.add(
         PortfolioAnalysisRecord(
@@ -77,7 +88,8 @@ async def save_portfolio_analysis(
             effort=effort,
             model=saved.model,
             headline=saved.report.headline,
-            result=saved.model_dump(mode="json", exclude={"id"}),
+            app_version=__version__,
+            result=saved.model_dump(mode="json", exclude={"id", "app_version"}),
         )
     )
     await session.commit()
@@ -176,6 +188,7 @@ async def list_portfolio_analyses(
                 risk_tolerance=profile.get("risk_tolerance"),
                 horizon_years=profile.get("horizon_years"),
                 notes=profile.get("notes"),
+                app_version=record.app_version,
             )
         )
     return PortfolioReviewList(items=items)

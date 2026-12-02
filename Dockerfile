@@ -38,6 +38,8 @@ FROM base AS app
 COPY --from=deps /opt/venv /opt/venv
 COPY alembic.ini .
 COPY app ./app
+# The version is set in web/package.json, which app/version.py reads.
+COPY web/package.json ./web/package.json
 COPY --from=web /web/dist ./web/dist
 RUN mkdir -p data_cache && chown pyqxel:pyqxel data_cache
 USER pyqxel

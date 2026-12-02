@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from app.version import __version__
 from app.ai import web
 from app.ai.claude import AIRefusalError, Written
 from app.ai.picks import COLUMNS, candidates_table, picks_messages, picks_research_task
@@ -528,6 +529,7 @@ def test_picks_come_with_the_screeners_figures_and_are_stored(
     assert latest["id"] == body["id"] == one["id"] and latest["cached"] is True
     assert listed == [
         {
+            "app_version": __version__,
             "id": body["id"],
             "generated_at": listed[0]["generated_at"],
             "horizon": "6 months and 2 weeks",

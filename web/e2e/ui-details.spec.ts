@@ -321,3 +321,13 @@ test('the Stock page compares the stock with its peers, and fits a phone', async
   await card.screenshot({ path: info.outputPath('peers.png') })
   expect(await overflow(page)).toBeLessThanOrEqual(0)
 })
+
+test('Settings says which version of PyQxel this is', async ({ page }, info) => {
+  await page.goto('/settings')
+  const version = page.locator('#app-version')
+  await expect(version).toHaveText(/^PyQxel \d+\.\d+\.\d+/)
+  // The server here is this build, so no separate server version is shown.
+  await expect(version).not.toContainText('server')
+  await version.scrollIntoViewIfNeeded()
+  await version.screenshot({ path: info.outputPath('version.png') })
+})

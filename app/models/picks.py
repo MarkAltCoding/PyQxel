@@ -600,6 +600,12 @@ class PicksReport(BaseModel):
 class PicksResponse(BaseModel):
     """A list of Claude's Picks together with the data it was written from."""
 
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
+
     id: UUID | None = Field(
         default=None, description="ID of the stored picks; null if they could not be saved."
     )
@@ -631,6 +637,12 @@ class PicksResponse(BaseModel):
 
 class PicksSummary(BaseModel):
     """A stored list of picks, without its reasons or data."""
+
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
 
     id: UUID
     generated_at: datetime

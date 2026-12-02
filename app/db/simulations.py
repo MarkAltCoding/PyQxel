@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db.tables import SimulationRecord, as_utc
 from app.models.simulation import SimulationList, SimulationOverview, SimulationResponse
 
@@ -30,6 +31,7 @@ def _listing(record: SimulationRecord) -> SimulationOverview:
         probability_of_loss=record.probability_of_loss,
         value_at_risk_95=record.value_at_risk_95,
         conditional_value_at_risk_95=record.conditional_value_at_risk_95,
+        app_version=record.app_version,
     )
 
 
@@ -41,7 +43,9 @@ async def save_simulation(
     Raises:
         sqlalchemy.exc.SQLAlchemyError: If the database cannot be written.
     """
-    saved = result.model_copy(update={"id": uuid4(), "saved_at": datetime.now(timezone.utc)})
+    saved = result.model_copy(
+        update={"id": uuid4(), "saved_at": datetime.now(timezone.utc), "app_version": __version__}
+    )
     assert saved.id is not None and saved.saved_at is not None
     summary = saved.simulation
     at_95 = next(measure for measure in summary.risk if measure.confidence == 0.95)
@@ -60,7 +64,8 @@ async def save_simulation(
             probability_of_loss=summary.probability_of_loss,
             value_at_risk_95=at_95.value_at_risk,
             conditional_value_at_risk_95=at_95.conditional_value_at_risk,
-            result=saved.model_dump(mode="json", exclude={"id", "saved_at"}),
+            app_version=__version__,
+            result=saved.model_dump(mode="json", exclude={"id", "saved_at", "app_version"}),
         )
     )
     await session.commit()
@@ -75,7 +80,12 @@ async def get_simulation(
     if record is None or record.user_id != user_id:
         return None
     return SimulationResponse.model_validate(
-        {**record.result, "id": record.id, "saved_at": as_utc(record.created_at)}
+        {
+            **record.result,
+            "id": record.id,
+            "saved_at": as_utc(record.created_at),
+            "app_version": record.app_version,
+        }
     )
 
 

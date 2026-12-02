@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db.tables import SavedStateRecord
 from app.models.saved_state import MAX_SAVED_KEYS, MAX_SAVED_TOTAL_LENGTH
 
@@ -53,5 +54,9 @@ async def update_saved_state(
         )
     now = datetime.now(timezone.utc)
     for key, value in kept.items():
-        await session.merge(SavedStateRecord(user_id=user_id, key=key, value=value, updated_at=now))
+        await session.merge(
+            SavedStateRecord(
+                user_id=user_id, key=key, value=value, updated_at=now, app_version=__version__
+            )
+        )
     await session.commit()

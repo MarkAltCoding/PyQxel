@@ -4,7 +4,8 @@ name: Release
 #
 # Pushing a version tag (git tag v0.2.0 && git push origin v0.2.0) builds it and attaches
 # it to a GitHub Release for that tag, made if it does not exist. The tag must match
-# "version" in web/src-tauri/tauri.conf.json. Running the workflow by hand (Actions,
+# "version" in web/package.json, the one place the version is set, and the release's
+# description is docs/releases/<tag>.md, which scripts/release.sh requires. Running the workflow by hand (Actions,
 # Release, Run workflow) only builds it and keeps it as the run's artifact, to try a
 # build without publishing anything.
 #
@@ -44,12 +45,16 @@ jobs:
           # last release.
           fetch-depth: 0
 
-      - name: The tag matches the app's version
+      - name: The tag matches the app's version, and has notes
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          version=$(node -p "require('./package.json').version")
           if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in tauri.conf.json."
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in package.json."
+            exit 1
+          fi
+          if [ ! -s "../docs/releases/$GITHUB_REF_NAME.md" ]; then
+            echo "::error::No release notes in docs/releases/$GITHUB_REF_NAME.md."
             exit 1
           fi
 
@@ -125,11 +130,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          notes="docs/releases/$GITHUB_REF_NAME.md"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
           else
             gh release create "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" \
-              --title "PyQxel ${GITHUB_REF_NAME#v}" --generate-notes
+              --title "PyQxel ${GITHUB_REF_NAME#v}" --notes-file "$notes"
           fi
 
       # latest.json names the version, its notes, and where its signed update is, for both
@@ -142,11 +149,8 @@ jobs:
           SIGNATURE: ${{ steps.update.outputs.signature }}
         run: |
           gh release upload "$GITHUB_REF_NAME" "${{ steps.update.outputs.archive }}" --clobber
-          # The app shows these: what changed since the last release, by commit subject
-          # (without the "Release x.y.z" commits the release script makes).
-          previous="$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)"
-          git log --no-merges --format='%s' ${previous:+"$previous.."}"$GITHUB_REF_NAME" \
-            | grep -v '^Release [0-9]' | head -20 > notes.txt
+          # The app shows these: the release's notes, what changed since the last release.
+          cp "docs/releases/$GITHUB_REF_NAME.md" notes.txt
           python3 - <<'PY'
           import datetime, json, os
           tag = os.environ["GITHUB_REF_NAME"]

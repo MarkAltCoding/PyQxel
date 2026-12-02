@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { madeWith } from '../lib/appVersion'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import {
@@ -301,6 +302,7 @@ function Report({ response }: { response: AnalysisResponse }) {
       <WebSources research={response.context.web_research} />
       <p className="disclaimer" style={{ marginTop: 16 }}>
         Written by {modelName(response.model, response.effort)} · {dateTime(response.generated_at)}
+        {madeWith(response.app_version) && ` · ${madeWith(response.app_version)}`}
         {response.cached && ' · reused, not billed again'} · {response.disclaimer}
       </p>
     </article>

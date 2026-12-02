@@ -6,13 +6,19 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db.tables import PicksRecord, as_utc, stated_effort
 from app.models.picks import PicksList, PicksResponse, PicksSummary
 
 
 def _response(record: PicksRecord) -> PicksResponse:
     return PicksResponse.model_validate(
-        {**record.result, "id": record.id, "effort": stated_effort(record.effort)}
+        {
+            **record.result,
+            "id": record.id,
+            "effort": stated_effort(record.effort),
+            "app_version": record.app_version,
+        }
     )
 
 
@@ -31,7 +37,12 @@ async def save_picks(
         sqlalchemy.exc.SQLAlchemyError: If the database cannot be written.
     """
     saved = response.model_copy(
-        update={"id": uuid4(), "cached": False, "effort": stated_effort(effort)}
+        update={
+            "id": uuid4(),
+            "cached": False,
+            "effort": stated_effort(effort),
+            "app_version": __version__,
+        }
     )
     profile = saved.context.profile
     session.add(
@@ -47,7 +58,8 @@ async def save_picks(
             risk_tolerance=profile.risk_tolerance,
             headline=saved.report.headline,
             symbols=[pick.symbol for pick in saved.report.picks],
-            result=saved.model_dump(mode="json", exclude={"id"}),
+            app_version=__version__,
+            result=saved.model_dump(mode="json", exclude={"id", "app_version"}),
         )
     )
     await session.commit()
@@ -114,6 +126,7 @@ async def list_picks(session: AsyncSession, user_id: str, limit: int = 20) -> Pi
                 effort=stated_effort(record.effort),
                 headline=record.headline,
                 symbols=list(record.symbols),
+                app_version=record.app_version,
             )
             for record in records
         ]

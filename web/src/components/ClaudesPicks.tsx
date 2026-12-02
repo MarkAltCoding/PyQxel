@@ -1010,7 +1010,12 @@ function PicksReportView({
   ]
   return (
     <article className="report">
-      <AskedFor items={picksAskedFor(context)} model={response.model} effort={response.effort} />
+      <AskedFor
+        items={picksAskedFor(context)}
+        model={response.model}
+        effort={response.effort}
+        version={response.app_version}
+      />
       <Verdict headline={report.headline}>
         <div className="picks-facts">
           <span className="badge">Hold for {context.horizon}</span>

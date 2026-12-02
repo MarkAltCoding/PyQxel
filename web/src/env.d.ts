@@ -13,3 +13,6 @@ interface ImportMetaEnv {
    * not look for releases on GitHub (`lib/appUpdates.ts`). */
   readonly VITE_APP_UPDATES?: string
 }
+
+/** The app's version, from package.json, built in by vite.config.ts. */
+declare const __APP_VERSION__: string

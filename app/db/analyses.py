@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db.tables import AnalysisRecord, as_utc, stated_effort
 from app.models.research import (
     AnalysisList,
@@ -18,7 +19,12 @@ from app.models.research import (
 def _response(record: AnalysisRecord) -> AnalysisResponse:
     """Rebuild a stored response, with its ID."""
     return AnalysisResponse.model_validate(
-        {**record.result, "id": record.id, "effort": stated_effort(record.effort)}
+        {
+            **record.result,
+            "id": record.id,
+            "effort": stated_effort(record.effort),
+            "app_version": record.app_version,
+        }
     )
 
 
@@ -37,7 +43,12 @@ async def save_analysis(
         sqlalchemy.exc.SQLAlchemyError: If the database cannot be written.
     """
     saved = response.model_copy(
-        update={"id": uuid4(), "cached": False, "effort": stated_effort(effort)}
+        update={
+            "id": uuid4(),
+            "cached": False,
+            "effort": stated_effort(effort),
+            "app_version": __version__,
+        }
     )
     session.add(
         AnalysisRecord(
@@ -53,7 +64,8 @@ async def save_analysis(
             context_version=context_version,
             model=saved.model,
             headline=saved.report.headline,
-            result=saved.model_dump(mode="json", exclude={"id"}),
+            app_version=__version__,
+            result=saved.model_dump(mode="json", exclude={"id", "app_version"}),
         )
     )
     await session.commit()
@@ -135,6 +147,7 @@ async def list_analyses(
                 model=record.model,
                 effort=stated_effort(record.effort),
                 headline=record.headline,
+                app_version=record.app_version,
             )
             for record in records
         ],

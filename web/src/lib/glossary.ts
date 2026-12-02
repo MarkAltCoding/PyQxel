@@ -1054,6 +1054,11 @@ const entries = {
     title: 'Dollars or percentages',
     what: 'Shows each order in dollars and shares, from the amount or the portfolio’s value, or as a share of the money.',
   },
+  appVersion: {
+    title: 'Version',
+    what: 'The version of PyQxel you are using, and the server’s when it is newer, as an installed app’s may be.',
+    note: 'Saved reports, reviews, picks, and backtests say which version made them.',
+  },
   keyFeatures: {
     title: 'Where this key is used',
     what: 'Each part of PyQxel that can use this key, with a switch and a daily limit, so one part cannot use up what another needs.',

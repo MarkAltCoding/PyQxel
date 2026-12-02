@@ -537,6 +537,12 @@ class EquityPoint(BaseModel):
 class BacktestResponse(BaseModel):
     """A strategy's performance, with buy-and-hold on the same bars as the benchmark."""
 
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
+
     id: UUID | None = Field(
         default=None,
         description="ID of the stored result, for GET /backtests/{id}; null if it could not "
@@ -586,6 +592,12 @@ class BacktestResponse(BaseModel):
 
 class BacktestSummary(BaseModel):
     """A stored backtest's headline numbers, without its equity curve."""
+
+    app_version: str | None = Field(
+        default=None,
+        description="The PyQxel version that made it, as saved; null when it was made before "
+        "versions were recorded, or ``pre-release`` before v0.1.0.",
+    )
 
     id: UUID
     saved_at: datetime

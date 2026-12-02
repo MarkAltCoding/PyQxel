@@ -19,6 +19,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.version import __version__
 from app.db import session as db_session
 from app.db.backtests import delete_backtest, get_backtest, list_backtests, save_backtest
 from app.db.session import (
@@ -112,9 +113,11 @@ async def test_saved_backtest_reads_back_unchanged(session: AsyncSession) -> Non
     assert saved.id is not None
     assert saved.saved_at is not None and saved.saved_at.tzinfo is not None
     assert loaded == saved
-    assert loaded.model_dump(exclude={"id", "saved_at"}) == original.model_dump(
-        exclude={"id", "saved_at"}
+    assert loaded.model_dump(exclude={"id", "saved_at", "app_version"}) == original.model_dump(
+        exclude={"id", "saved_at", "app_version"}
     )
+    # It says which version made it.
+    assert loaded.app_version == __version__
 
 
 async def test_unknown_id_reads_as_none(session: AsyncSession) -> None:

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { APP_VERSION } from '../lib/appVersion'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -290,6 +291,7 @@ export function SettingsPage() {
             )}
             <SignInsCard />
             <DeleteAccount email={account.data.email} />
+            <AppVersion server={account.data.server_version} />
           </div>
         </div>
       )}
@@ -760,6 +762,20 @@ function AdminSwitch({
       <span>{label}</span>
       <span className={`badge ${on ? 'good' : 'warning'}`}>{on ? '✓ On' : '! Off'}</span>
     </label>
+  )
+}
+
+/** The app's version, and the server's when it differs, as an installed app's may. */
+function AppVersion({ server }: { server?: string | null }) {
+  const differs = server && server !== APP_VERSION
+  return (
+    <p className="disclaimer heading-with-info" id="app-version">
+      <span>
+        PyQxel {APP_VERSION}
+        {differs ? ` · server ${server}` : ''}
+      </span>
+      <InfoTip topic="appVersion" />
+    </p>
   )
 }
 

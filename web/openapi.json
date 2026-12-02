@@ -51,6 +51,18 @@
             "title": "Sec Filings",
             "type": "boolean"
           },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The server's PyQxel version, which an installed app compares with its own.",
+            "title": "Server Version"
+          },
           "style_factors": {
             "default": true,
             "description": "Whether the size, value, and momentum factors are offered to you; without them, factor models fit the market factor alone.",
@@ -1151,6 +1163,18 @@
       "AnalysisResponse": {
         "description": "An AI-written report together with the data it was written from.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "cached": {
             "default": false,
             "description": "Whether this report was written earlier, at ``generated_at``, and reused.",
@@ -1238,6 +1262,18 @@
       "AnalysisSummary": {
         "description": "A stored analysis's headline, without the report body or its data.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "effort": {
             "anyOf": [
               {
@@ -2087,6 +2123,18 @@
       "BacktestResponse": {
         "description": "A strategy's performance, with buy-and-hold on the same bars as the benchmark.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "assets": {
             "anyOf": [
               {
@@ -2323,6 +2371,18 @@
       "BacktestSummary": {
         "description": "A stored backtest's headline numbers, without its equity curve.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "benchmark_total_return": {
             "title": "Benchmark Total Return",
             "type": "number"
@@ -12340,6 +12400,18 @@
       "PicksResponse": {
         "description": "A list of Claude's Picks together with the data it was written from.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "cached": {
             "default": false,
             "description": "Whether these picks were made earlier, at ``generated_at``, and reused.",
@@ -12582,6 +12654,18 @@
       "PicksSummary": {
         "description": "A stored list of picks, without its reasons or data.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "effort": {
             "anyOf": [
               {
@@ -12985,6 +13069,18 @@
             },
             "title": "Account Orders",
             "type": "array"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
           },
           "cached": {
             "default": false,
@@ -13857,6 +13953,18 @@
       "PortfolioReviewSummary": {
         "description": "A stored portfolio review, without its plan or data: a row of the saved reviews.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "effort": {
             "anyOf": [
               {
@@ -15564,6 +15672,18 @@
       "SavedPicks": {
         "description": "A stored list of picks with how it has done, for the list of saved picks.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "benchmark_return": {
             "anyOf": [
               {
@@ -17369,6 +17489,18 @@
       "SimulationOverview": {
         "description": "A stored simulation's headline figures, without its distributions and fan chart.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "conditional_value_at_risk_95": {
             "title": "Conditional Value At Risk 95",
             "type": "number"
@@ -17568,6 +17700,18 @@
       "SimulationResponse": {
         "description": "A portfolio simulation, the history it was fitted on, and where it is stored.",
         "properties": {
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The PyQxel version that made it, as saved; null when it was made before versions were recorded, or ``pre-release`` before v0.1.0.",
+            "title": "App Version"
+          },
           "cash": {
             "description": "Holdings simulated as cash, keeping their value with no return: money-market funds, whose price stays at $1.",
             "items": {

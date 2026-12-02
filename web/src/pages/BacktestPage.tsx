@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useRef, useState, type FormEvent } from 'react'
+import { madeWith } from '../lib/appVersion'
 import { Link, useSearchParams } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
@@ -1319,7 +1320,12 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                     <td className="num">{signedPercent(item.benchmark_total_return)}</td>
                     <td className="num">{number(item.sharpe_ratio)}</td>
                     <td className="num">{percent(item.max_drawdown)}</td>
-                    <td className="muted">{dateTime(item.saved_at)}</td>
+                    <td className="muted" title={madeWith(item.app_version) ?? undefined}>
+                      {dateTime(item.saved_at)}
+                      {item.app_version && (
+                        <div className="subtitle">PyQxel {item.app_version}</div>
+                      )}
+                    </td>
                     <td>
                       <button
                         type="button"
