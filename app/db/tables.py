@@ -766,6 +766,22 @@ class BillingAccountRecord(Base):
     closed_country: Mapped[str | None] = mapped_column(String(2), nullable=True)
     """The country, in the European Union or the United Kingdom, a payment of this
     account's came from and was turned away for; set, it cannot pay again."""
+    payment_method_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """The card saved with a top-up for automatic top-ups, a Stripe PaymentMethod."""
+    card_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    """The saved card in words, such as ``Visa ending in 4242``."""
+    auto_top_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    """Whether credit is bought on the saved card when it falls below ``auto_top_up_below``."""
+    auto_top_up_below_micros: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    """The credit below which an automatic top-up is made."""
+    auto_top_up_cents: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """How much credit an automatic top-up buys, in cents, before Stripe's fee."""
+    auto_top_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the last automatic top-up was tried."""
+    auto_top_up_pending: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """An automatic top-up's PaymentIntent still processing, credited once it succeeds."""
+    auto_top_up_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """Why the last automatic top-up failed, which turned them off; ``None`` after one works."""
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

@@ -44,7 +44,7 @@ people use the website and installed apps. Every change must keep it secure and 
 | `app/data/` | Fetching from providers (async, with fallbacks) |
 | `app/stats/` | Pure computation on pandas: models (GARCH with `arch`), backtests, risk |
 | `app/ai/` | Claude: prompts (`prompts.py`), streaming, the coding assistant |
-| `app/billing/` | Stripe: prepaid credit and usage subscriptions that pay for nightly refreshes at cost |
+| `app/billing/` | Stripe: prepaid credit, topped up by hand or automatically on a saved card, that pays for nightly refreshes at cost (older usage subscriptions still work) |
 | `app/models/` | Pydantic request/response schemas, the API contract |
 | `app/db/` | SQLAlchemy async tables (`tables.py`), storage helpers, Alembic `migrations/` |
 | `app/jobs/` | CLIs: `users` (accounts, keys), `screener` (the shared screener's nightly refresh), `nightly` (each user's own screener, started by the service when one is due), `billing` (Stripe's catalog and webhook, usage reports), `openapi` |

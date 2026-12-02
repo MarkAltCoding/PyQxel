@@ -72,15 +72,19 @@ export function TermsPage() {
             taken from the credit. Each refresh uses the credit up.
           </li>
           <li>
-            <strong>Subscription:</strong> Stripe bills your card at the end of each week, month, or
-            year, as you choose, for what your refreshes cost in that period after any credit, plus
-            Stripe’s fees on that bill. You can cancel any time in Settings, through Stripe’s
-            billing page; the subscription then ends at the end of the period, billing the refreshes
-            up to then.
+            <strong>Automatic top-ups:</strong> if you check “Top up automatically” when buying
+            credit, Stripe saves your card, and the same credit, with the same fees, is bought on it
+            whenever your credit falls below the amount you choose, at most once a day. You can
+            change them, turn them off, or have the card forgotten in Settings at any time.
           </li>
           <li>
-            With neither credit nor a subscription, your refresh pauses until you add one; nothing
-            else changes.
+            <strong>Subscriptions</strong> are no longer started. One started before bills your card
+            at the end of each week, month, or year for what your refreshes cost in that period
+            after any credit, plus Stripe’s fees on that bill, until you cancel it in Settings
+            through Stripe’s billing page; it then ends at the end of the period.
+          </li>
+          <li>
+            Without enough credit, your refresh pauses until you add some; nothing else changes.
           </li>
           <li>
             <strong>Taxes:</strong> where PyQxel is registered to collect sales tax or VAT, Stripe
@@ -92,7 +96,7 @@ export function TermsPage() {
             Union or the United Kingdom, since it is not registered to collect their VAT. Your card
             is only held when you buy credit, and charged once Stripe confirms the payment; a
             payment whose billing address or card is from there is released instead, so nothing is
-            charged, and a subscription started from there ends before it bills.
+            charged.
           </li>
         </ul>
         <p>
@@ -108,8 +112,9 @@ export function TermsPage() {
       <LegalSection title="Ending Your Use">
         <p>
           You can delete your account at any time under Delete account in Settings, which also ends
-          any subscription and refunds your unused credit. PyQxel may stop offering a feature, or
-          the whole service, with notice on this site; if it does, unused credit is refunded.
+          any subscription, forgets any saved card, and refunds your unused credit. PyQxel may stop
+          offering a feature, or the whole service, with notice on this site; if it does, unused
+          credit is refunded.
         </p>
       </LegalSection>
 

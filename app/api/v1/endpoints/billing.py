@@ -1,4 +1,5 @@
-"""Paying for the nightly refresh: prepaid credit, usage subscriptions, and their history.
+"""Paying for the nightly refresh: prepaid credit, bought by hand or automatically on a
+saved card, the usage subscriptions older accounts may have, and their history.
 
 PyQxel charges each user, at cost, what their nightly screener refreshes cost it to
 compute; using the website and app is free. Payments happen on Stripe's own pages: these
@@ -22,6 +23,8 @@ from app.db import billing
 from app.db.session import get_session
 from app.db.tables import BillingAccountRecord, BillingEntryRecord
 from app.models.billing import (
+    DEFAULT_TOP_UP_BELOW_CENTS,
+    DEFAULT_TOP_UP_CENTS,
     BILLING_FEE_RATE,
     DISPUTE_FEE_CENTS,
     INTERNATIONAL_FEE_RATE,
@@ -30,6 +33,8 @@ from app.models.billing import (
     MAX_TOP_UP_CENTS,
     MIN_CHARGE_CENTS,
     MIN_TOP_UP_CENTS,
+    AutoTopUp,
+    AutoTopUpRequest,
     BillingEntry,
     BillingStatus,
     CheckoutLink,
@@ -78,6 +83,28 @@ def _subscription(account: BillingAccountRecord | None) -> Subscription | None:
     )
 
 
+def _auto_top_up(account: BillingAccountRecord | None) -> AutoTopUp:
+    """``account``'s automatic top-ups as the API shows them."""
+    below = (
+        account.auto_top_up_below_micros
+        if account is not None and account.auto_top_up_below_micros is not None
+        else DEFAULT_TOP_UP_BELOW_CENTS * billing.MICROS_PER_CENT
+    )
+    cents = (account.auto_top_up_cents if account else None) or DEFAULT_TOP_UP_CENTS
+    return AutoTopUp(
+        enabled=bool(account and account.auto_top_up and account.payment_method_id),
+        card=(
+            None
+            if account is None or account.payment_method_id is None
+            else account.card_label or "Saved card"
+        ),
+        below_usd=_dollars(below),
+        amount_usd=cents / 100,
+        last_at=None if account is None else account.auto_top_up_at,
+        error=None if account is None else account.auto_top_up_error,
+    )
+
+
 def _return_url(origin: str | None) -> str:
     """The Settings page Stripe's pages send the browser back to: the site that asked, if
     the server allows it, else the public one."""
@@ -101,9 +128,9 @@ def _require_billing() -> None:
 
 @router.get("", response_model=BillingStatus, summary="Your billing")
 async def read_billing(user: CurrentUser, session: Session) -> BillingStatus:
-    """Your prepaid credit, usage subscription, what your nightly refreshes cost in the
-    last 30 days, what the next is expected to cost and whether your credit covers it, and
-    your latest billing history.
+    """Your prepaid credit, automatic top-ups, any usage subscription, what your nightly
+    refreshes cost in the last 30 days, what the next is expected to cost and whether your
+    credit covers it, and your latest billing history.
 
     Returns 503 when the database is unavailable.
     """
@@ -141,6 +168,8 @@ async def read_billing(user: CurrentUser, session: Session) -> BillingStatus:
         dispute_fee_cents=DISPUTE_FEE_CENTS,
         min_charge_cents=MIN_CHARGE_CENTS,
         closed_country=account.closed_country if account else None,
+        auto_top_up=_auto_top_up(account) if enabled else None,
+        subscriptions_offered=False,
     )
 
 
@@ -170,7 +199,8 @@ async def buy_credit(
 ) -> CheckoutLink:
     """A Stripe Checkout page that buys ``amount_cents`` of credit, from $5 to $500, charging
     Stripe's fee on top so the credit is the amount asked for. The credit is added when
-    Stripe reports the payment, usually within seconds.
+    Stripe reports the payment, usually within seconds. With ``save_card``, the card is
+    saved and the same amount is bought on it automatically whenever the credit runs low.
 
     Returns 403 when an earlier payment came from the European Union or the United Kingdom,
     where PyQxel does not take payments, 404 when this server does not bill, 422 for an
@@ -180,7 +210,9 @@ async def buy_credit(
     _require_billing()
     try:
         account = await _account(session, user)
-        url = await stripe_api.top_up_link(account, request.amount_cents, _return_url(origin))
+        url = await stripe_api.top_up_link(
+            account, request.amount_cents, _return_url(origin), save_card=request.save_card
+        )
     except SQLAlchemyError as exc:
         raise _unavailable("The database is unavailable.") from exc
     except (stripe.StripeError, stripe_api.BillingCatalogError) as exc:
@@ -196,30 +228,69 @@ async def subscribe(
     request: SubscriptionRequest,
     origin: Annotated[str | None, Header()] = None,
 ) -> CheckoutLink:
-    """A Stripe Checkout page that starts a subscription billing your refreshes' cost each
-    week, month, or year, after any credit you have is used.
+    """No longer starts a subscription: automatic top-ups replaced them. A subscription
+    started before keeps working until it is canceled in the billing portal.
 
-    Returns 403 when an earlier payment came from the European Union or the United Kingdom,
-    where PyQxel does not take payments, 404 when this server does not bill, 409 when you
-    already have a subscription
-    (change or cancel it in the billing portal), 502 when Stripe cannot be reached, and
-    503 when the database is unavailable.
+    Returns 404 when this server does not bill, and 409 otherwise, saying what to use
+    instead.
+    """
+    _require_billing()
+    raise HTTPException(
+        status.HTTP_409_CONFLICT,
+        "Usage subscriptions are no longer offered. Buy credit with “Top up automatically” "
+        "checked instead: the same amount is bought again whenever your credit runs low.",
+    )
+
+
+@router.put("/auto-top-up", response_model=AutoTopUp, summary="Change automatic top-ups")
+async def change_auto_top_up(
+    user: CurrentUser, session: Session, request: AutoTopUpRequest
+) -> AutoTopUp:
+    """Turn automatic top-ups on or off, and set the credit below which one is made and
+    how much each buys. Turning them on needs a card saved by an earlier top-up.
+
+    Returns 404 when this server does not bill, 409 when turning them on with no card
+    saved, and 503 when the database is unavailable.
     """
     _require_billing()
     try:
-        account = await _account(session, user)
-        if billing.has_subscription(account) or account.subscription_status == "past_due":
+        account = await billing.get_account(session, user.id)
+        if request.enabled and (account is None or account.payment_method_id is None):
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
-                "You already have a subscription; change or cancel it in the billing portal.",
+                "Save a card first: buy credit with “Top up automatically” checked.",
             )
-        url = await stripe_api.subscribe_link(account, request.interval, _return_url(origin))
+        if account is not None:
+            await billing.set_auto_top_up(
+                session,
+                account,
+                enabled=request.enabled,
+                below_cents=request.below_cents,
+                amount_cents=request.amount_cents,
+            )
     except SQLAlchemyError as exc:
         raise _unavailable("The database is unavailable.") from exc
-    except (stripe.StripeError, stripe_api.BillingCatalogError) as exc:
-        logger.warning("No subscription page for user %s: %s", user.id, exc)
+    return _auto_top_up(account)
+
+
+@router.delete("/card", status_code=status.HTTP_204_NO_CONTENT, summary="Forget the saved card")
+async def forget_card(user: CurrentUser, session: Session) -> None:
+    """Remove the card saved for automatic top-ups, from Stripe too, which turns them off.
+
+    Returns 404 when this server does not bill or no card is saved, 502 when Stripe cannot
+    be reached, and 503 when the database is unavailable.
+    """
+    _require_billing()
+    try:
+        account = await billing.get_account(session, user.id)
+        if account is None or account.payment_method_id is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No card is saved.")
+        await stripe_api.forget_card(session, account)
+    except SQLAlchemyError as exc:
+        raise _unavailable("The database is unavailable.") from exc
+    except stripe.StripeError as exc:
+        logger.warning("The card of user %s was not forgotten: %s", user.id, exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Stripe could not be reached.") from exc
-    return CheckoutLink(url=url)
 
 
 @router.post("/portal", response_model=CheckoutLink, summary="Manage your billing")

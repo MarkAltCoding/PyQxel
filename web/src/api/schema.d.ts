@@ -643,9 +643,9 @@ export interface paths {
     }
     /**
      * Your billing
-     * @description Your prepaid credit, usage subscription, what your nightly refreshes cost in the
-     *     last 30 days, what the next is expected to cost and whether your credit covers it, and
-     *     your latest billing history.
+     * @description Your prepaid credit, automatic top-ups, any usage subscription, what your nightly
+     *     refreshes cost in the last 30 days, what the next is expected to cost and whether your
+     *     credit covers it, and your latest billing history.
      *
      *     Returns 503 when the database is unavailable.
      */
@@ -653,6 +653,53 @@ export interface paths {
     put?: never
     post?: never
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/billing/auto-top-up': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Change automatic top-ups
+     * @description Turn automatic top-ups on or off, and set the credit below which one is made and
+     *     how much each buys. Turning them on needs a card saved by an earlier top-up.
+     *
+     *     Returns 404 when this server does not bill, 409 when turning them on with no card
+     *     saved, and 503 when the database is unavailable.
+     */
+    put: operations['change_auto_top_up_api_v1_me_billing_auto_top_up_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/billing/card': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Forget the saved card
+     * @description Remove the card saved for automatic top-ups, from Stripe too, which turns them off.
+     *
+     *     Returns 404 when this server does not bill or no card is saved, 502 when Stripe cannot
+     *     be reached, and 503 when the database is unavailable.
+     */
+    delete: operations['forget_card_api_v1_me_billing_card_delete']
     options?: never
     head?: never
     patch?: never
@@ -693,14 +740,11 @@ export interface paths {
     put?: never
     /**
      * Start a usage subscription
-     * @description A Stripe Checkout page that starts a subscription billing your refreshes' cost each
-     *     week, month, or year, after any credit you have is used.
+     * @description No longer starts a subscription: automatic top-ups replaced them. A subscription
+     *     started before keeps working until it is canceled in the billing portal.
      *
-     *     Returns 403 when an earlier payment came from the European Union or the United Kingdom,
-     *     where PyQxel does not take payments, 404 when this server does not bill, 409 when you
-     *     already have a subscription
-     *     (change or cancel it in the billing portal), 502 when Stripe cannot be reached, and
-     *     503 when the database is unavailable.
+     *     Returns 404 when this server does not bill, and 409 otherwise, saying what to use
+     *     instead.
      */
     post: operations['subscribe_api_v1_me_billing_subscription_post']
     delete?: never
@@ -722,7 +766,8 @@ export interface paths {
      * Buy credit
      * @description A Stripe Checkout page that buys ``amount_cents`` of credit, from $5 to $500, charging
      *     Stripe's fee on top so the credit is the amount asked for. The credit is added when
-     *     Stripe reports the payment, usually within seconds.
+     *     Stripe reports the payment, usually within seconds. With ``save_card``, the card is
+     *     saved and the same amount is bought on it automatically whenever the credit runs low.
      *
      *     Returns 403 when an earlier payment came from the European Union or the United Kingdom,
      *     where PyQxel does not take payments, 404 when this server does not bill, 422 for an
@@ -3467,6 +3512,65 @@ export interface components {
       role: 'user' | 'assistant'
     }
     /**
+     * AutoTopUp
+     * @description Credit bought automatically on a saved card when it runs low.
+     */
+    AutoTopUp: {
+      /**
+       * Amount Usd
+       * @description The credit each top-up buys, in dollars; Stripe's fee is added on top.
+       */
+      amount_usd: number
+      /**
+       * Below Usd
+       * @description The credit below which a top-up is made, in dollars.
+       */
+      below_usd: number
+      /**
+       * Card
+       * @description The card saved for it, such as 'Visa ending in 4242'; null when none is.
+       */
+      card: string | null
+      /**
+       * Enabled
+       * @description Whether credit is bought automatically.
+       */
+      enabled: boolean
+      /**
+       * Error
+       * @description Why the last one failed, which turned automatic top-ups off; null when none has failed since.
+       */
+      error: string | null
+      /**
+       * Last At
+       * @description When the last automatic top-up was tried.
+       */
+      last_at: string | null
+    }
+    /**
+     * AutoTopUpRequest
+     * @description Automatic top-ups to turn on or off.
+     */
+    AutoTopUpRequest: {
+      /**
+       * Amount Cents
+       * @description How much credit each top-up buys, in cents; Stripe's fee is added on top.
+       * @default 1000
+       */
+      amount_cents?: number
+      /**
+       * Below Cents
+       * @description The credit below which a top-up is made, in cents.
+       * @default 200
+       */
+      below_cents?: number
+      /**
+       * Enabled
+       * @description Whether to buy credit automatically on the saved card.
+       */
+      enabled: boolean
+    }
+    /**
      * BacktestList
      * @description One page of stored backtests, newest first.
      */
@@ -3751,6 +3855,8 @@ export interface components {
      * @description What the user pays for their nightly refresh, and how.
      */
     BillingStatus: {
+      /** @description Automatic top-ups: credit bought on a saved card when it runs low. Null on a server that does not bill. */
+      auto_top_up?: components['schemas']['AutoTopUp'] | null
       /**
        * Billing Fee Rate
        * @description Stripe Billing's share of each subscription bill (0.007 = 0.7%), on top of the card fee.
@@ -3848,6 +3954,12 @@ export interface components {
       scheduled_picks_usd: number
       /** @description The usage subscription, if any. */
       subscription: components['schemas']['Subscription'] | null
+      /**
+       * Subscriptions Offered
+       * @description Whether a new usage subscription may be started. False: automatic top-ups replaced them; an existing subscription still works until canceled.
+       * @default false
+       */
+      subscriptions_offered?: boolean
     }
     /**
      * BollingerBands
@@ -11623,6 +11735,12 @@ export interface components {
        * @description How much credit, in cents; the payment adds Stripe's fee to it.
        */
       amount_cents: number
+      /**
+       * Save Card
+       * @description Save the card for automatic top-ups, and turn them on: this amount is bought again whenever the credit falls below $2, until changed or turned off.
+       * @default false
+       */
+      save_card?: boolean
     }
     /**
      * UniverseStatus
@@ -12998,6 +13116,57 @@ export interface operations {
         content: {
           'application/json': components['schemas']['BillingStatus']
         }
+      }
+    }
+  }
+  change_auto_top_up_api_v1_me_billing_auto_top_up_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutoTopUpRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutoTopUp']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  forget_card_api_v1_me_billing_card_delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
     }
   }

@@ -2,8 +2,11 @@
 reports, and the events Stripe sends back.
 
 PyQxel bills at cost. A user pays for their nightly refreshes with prepaid credit, bought
-on a Stripe Checkout page in any amount from $5 to $500, or a usage subscription that
-Stripe bills weekly, monthly, or yearly for what the refreshes cost in that period. Users
+on a Stripe Checkout page in any amount from $5 to $500. A top-up may save its card, and
+then more credit is bought on it automatically whenever the credit runs low
+(:func:`run_auto_top_ups`, called hourly). Usage subscriptions, which Stripe bills
+weekly, monthly, or yearly for what the refreshes cost in that period, are no longer
+started, but one started before still works. Users
 pay Stripe's fees on their own payments too (:mod:`app.billing.fees`), so none costs
 PyQxel's owner anything. The
 ledger of credit and usage is PyQxel's own (:mod:`app.db.billing`); Stripe takes the
@@ -44,7 +47,14 @@ from app.core.config import get_settings
 from app.billing import fees
 from app.db import billing
 from app.db.tables import BillingAccountRecord, BillingEntryRecord
-from app.models.billing import CLOSED_COUNTRIES, DISPUTE_FEE_CENTS, BillingInterval
+from app.models.billing import (
+    CLOSED_COUNTRIES,
+    DEFAULT_TOP_UP_CENTS,
+    DISPUTE_FEE_CENTS,
+    MAX_TOP_UP_CENTS,
+    MIN_TOP_UP_CENTS,
+    BillingInterval,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +82,21 @@ TAX_CHECK_SECONDS: float = 3600
 """How long the answer to whether Stripe Tax is on is kept before asking Stripe again."""
 NOT_COLLECTING: str = "not_collecting"
 """The reason Stripe gives for no tax where PyQxel is not registered to collect it."""
+SAVE_CARD_KEY: str = "pyqxel_save_card"
+"""The metadata a top-up's Checkout Session carries when its card is to be saved."""
+
+AUTO_TOP_UP_KEY: str = "pyqxel_auto_top_up"
+"""The metadata marking a PaymentIntent as an automatic top-up, naming its user."""
+
+TAX_CENTS_KEY: str = "pyqxel_tax_cents"
+"""The metadata on an automatic top-up holding the tax in it, in cents."""
+
+TAX_REGISTERED_KEY: str = "pyqxel_tax_registered"
+"""The metadata on an automatic top-up saying its tax was collected where PyQxel is
+registered, so Stripe Tax kept its fee."""
+
+TAX_CALCULATION_KEY: str = "pyqxel_tax_calculation"
+
 PORTAL_TAG: str = "pyqxel"
 """The metadata key that marks the customer portal configuration PyQxel made."""
 
@@ -345,7 +370,17 @@ def _tax_of(document: Any) -> tuple[int, bool]:
 
 
 async def _top_up_tax(checkout_id: str) -> tuple[int, int]:
-    """A top-up's whole payment and the tax in it, in cents, from its Checkout Session."""
+    """A top-up's whole payment and the tax in it, in cents, from its Checkout Session, or
+    for an automatic top-up (``checkout_id`` is then its PaymentIntent) from the tax it
+    recorded there."""
+    if checkout_id.startswith("pi_"):
+        try:
+            intent = (await client().v1.payment_intents.retrieve_async(checkout_id)).to_dict()
+        except stripe.StripeError as exc:
+            logger.warning("Automatic top-up %s could not be read: %s", checkout_id, exc)
+            return 0, 0
+        metadata = intent.get("metadata") or {}
+        return int(intent.get("amount") or 0), int(metadata.get(TAX_CENTS_KEY) or 0)
     try:
         checkout = (await client().v1.checkout.sessions.retrieve_async(checkout_id)).to_dict()
     except stripe.StripeError as exc:
@@ -379,9 +414,13 @@ async def account_of(session: AsyncSession, user_id: str, email: str) -> Billing
     return await billing.create_account(session, user_id, customer.id)
 
 
-async def top_up_link(account: BillingAccountRecord, cents: int, return_url: str) -> str:
+async def top_up_link(
+    account: BillingAccountRecord, cents: int, return_url: str, save_card: bool = False
+) -> str:
     """A Checkout page that buys ``cents`` of credit, charging Stripe's fee on top so the
-    user, not PyQxel, pays it (:func:`app.billing.fees.checkout_cents`)."""
+    user, not PyQxel, pays it (:func:`app.billing.fees.checkout_cents`). With
+    ``save_card``, the card is kept for automatic top-ups of the same amount, which
+    start once it has paid (:func:`_checkout_paid`)."""
     charged = fees.checkout_cents(cents)
     message = (
         f"${cents / 100:,.2f} goes to your PyQxel credit; the other "
@@ -416,11 +455,21 @@ async def top_up_link(account: BillingAccountRecord, cents: int, return_url: str
         "success_url": f"{return_url}?billing=paid#billing",
         "cancel_url": f"{return_url}#billing",
         # Held, then taken once the webhook sees where it came from (_checkout_paid).
-        "payment_intent_data": {"capture_method": "manual"},
+        "payment_intent_data": {
+            "capture_method": "manual",
+            **({"setup_future_usage": "off_session"} if save_card else {}),
+        },
         "integration_identifier": TOP_UP_FLOW,
         "managed_payments": NOT_MANAGED,
         **tax,
     }
+    if save_card:
+        params["metadata"] = {SAVE_CARD_KEY: "1"}
+        message += (
+            " Your card is saved, and this amount is bought again on it whenever your credit "
+            "runs low; turn that off in Settings at any time."
+        )
+        params["custom_text"]["submit"]["message"] = message
     checkout = await client().v1.checkout.sessions.create_async(params)
     return _url(checkout.url)
 
@@ -533,6 +582,183 @@ async def refund_unused_credit(session: AsyncSession, account: BillingAccountRec
         cents_left -= credit
         refunded += amount
     return refunded
+
+
+# --- Automatic top-ups ---------------------------------------------------------------
+
+
+AUTH_NEEDED: str = (
+    "Your bank asked to confirm the payment, which an automatic top-up cannot do. Buy "
+    "credit by hand with “Top up automatically” checked to confirm the card again."
+)
+
+
+async def run_auto_top_ups(session: AsyncSession) -> int:
+    """Settle automatic top-ups still processing, then make every one due
+    (:func:`app.db.billing.due_auto_top_ups`); return how many added credit. Called hourly
+    by the service, so a top-up Stripe could not be asked for is tried again next hour."""
+    added = 0
+    for account in await billing.pending_auto_top_ups(session):
+        pending = account.auto_top_up_pending or ""
+        try:
+            intent = (
+                await client().v1.payment_intents.retrieve_async(
+                    pending, {"expand": ["latest_charge"]}
+                )
+            ).to_dict()
+        except stripe.StripeError as exc:
+            logger.warning("Automatic top-up %s could not be read: %s", pending, exc)
+            continue
+        added += await _settle_auto_top_up(session, account, intent)
+    for account in await billing.due_auto_top_ups(session, datetime.now(timezone.utc)):
+        added += await auto_top_up(session, account)
+    return added
+
+
+async def auto_top_up(session: AsyncSession, account: BillingAccountRecord) -> int:
+    """Buy ``account``'s chosen amount of credit on its saved card, with Stripe's fee on
+    top and any tax Stripe Tax finds due at the saved billing address; return 1 when the
+    credit was added. A declined card, or one whose bank asks the cardholder to confirm,
+    turns automatic top-ups off with the reason, shown in Settings."""
+    cents = account.auto_top_up_cents or DEFAULT_TOP_UP_CENTS
+    charged = fees.checkout_cents(cents)
+    now = datetime.now(timezone.utc)
+    metadata: dict[str, str] = {AUTO_TOP_UP_KEY: account.user_id}
+    tax = 0
+    try:
+        if await collects_tax():
+            calculation = (
+                await client().v1.tax.calculations.create_async(
+                    {
+                        "currency": "usd",
+                        "customer": account.stripe_customer_id,
+                        "line_items": [
+                            {
+                                "amount": charged,
+                                "reference": "credit",
+                                "product": CREDIT_PRODUCT,
+                                "tax_behavior": EXCLUSIVE,
+                            }
+                        ],
+                    }
+                )
+            ).to_dict()
+            tax = int(calculation.get("tax_amount_exclusive") or 0)
+            breakdown = calculation.get("tax_breakdown") or []
+            registered = any(
+                part.get("taxability_reason") != NOT_COLLECTING and int(part.get("amount") or 0) > 0
+                for part in breakdown
+            )
+            metadata[TAX_CENTS_KEY] = str(tax)
+            metadata[TAX_REGISTERED_KEY] = "1" if registered else "0"
+            metadata[TAX_CALCULATION_KEY] = str(calculation.get("id"))
+        intent = (
+            await client().v1.payment_intents.create_async(
+                {
+                    "amount": charged + tax,
+                    "currency": "usd",
+                    "customer": account.stripe_customer_id,
+                    "payment_method": account.payment_method_id or "",
+                    "off_session": True,
+                    "confirm": True,
+                    "description": f"PyQxel credit, ${cents / 100:,.2f}, topped up automatically",
+                    "metadata": metadata,
+                    "expand": ["latest_charge"],
+                },
+                # Two hourly calls at once make one payment: the key is the same within an
+                # hour, and top-ups are at least AUTO_TOP_UP_GAP_HOURS apart.
+                {"idempotency_key": f"pyqxel-auto-{account.user_id}-{now:%Y%m%d%H}"},
+            )
+        ).to_dict()
+    except stripe.CardError as exc:
+        reason = (
+            AUTH_NEEDED
+            if exc.code == "authentication_required"
+            else (f"The card was declined ({exc.user_message or exc.code or 'no reason given'}).")
+        )
+        logger.info("User %s's automatic top-up failed: %s", account.user_id, exc.code)
+        await billing.auto_top_up_tried(session, account, error=reason[:255])
+        return 0
+    except stripe.StripeError as exc:
+        logger.warning("User %s's automatic top-up was not made: %s", account.user_id, exc)
+        return 0
+    return await _settle_auto_top_up(session, account, intent)
+
+
+async def _settle_auto_top_up(
+    session: AsyncSession, account: BillingAccountRecord, intent: dict[str, Any]
+) -> int:
+    """Credit an automatic top-up that succeeded, keep one still processing pending, and
+    record one that needs the cardholder or failed; return 1 when credit was added."""
+    status = intent.get("status")
+    payment_intent = str(intent.get("id"))
+    if status == "processing":
+        await billing.auto_top_up_tried(session, account, pending=payment_intent)
+        return 0
+    if status != "succeeded":
+        if status in ("requires_action", "requires_confirmation", "requires_payment_method"):
+            try:
+                await client().v1.payment_intents.cancel_async(payment_intent)
+            except stripe.StripeError as exc:
+                logger.info("Automatic top-up %s was not canceled: %s", payment_intent, exc)
+        reason = AUTH_NEEDED if status == "requires_action" else "The card was declined."
+        await billing.auto_top_up_tried(session, account, error=reason)
+        return 0
+    metadata = intent.get("metadata") or {}
+    paid = int(intent.get("amount") or 0)
+    tax = int(metadata.get(TAX_CENTS_KEY) or 0)
+    added = await billing.add_credit(
+        session,
+        account,
+        fees.credit_micros(paid) - tax * billing.MICROS_PER_CENT,
+        stripe_ref=payment_intent,
+        payment_intent=payment_intent,
+    )
+    await billing.auto_top_up_tried(session, account)
+    if not added:
+        return 0
+    logger.info("User %s's credit was topped up automatically: $%.2f.", account.user_id, paid / 100)
+    charge = intent.get("latest_charge")
+    charge = charge if isinstance(charge, dict) else {}
+    if not fees.is_domestic(_card_country(charge.get("payment_method_details"))):
+        await billing.charge_usage(
+            session,
+            account.user_id,
+            fees.international_micros(paid),
+            None,
+            kind=billing.FEE,
+            stripe_ref=f"abroad-{payment_intent}",
+        )
+    if metadata.get(TAX_REGISTERED_KEY) == "1":
+        await billing.charge_usage(
+            session,
+            account.user_id,
+            fees.tax_fee_micros(paid),
+            None,
+            kind=billing.FEE,
+            stripe_ref=f"tax-{payment_intent}",
+        )
+    if metadata.get(TAX_CALCULATION_KEY):
+        # Recorded so Stripe Tax's reports include it, as Checkout does by itself.
+        try:
+            await client().v1.tax.transactions.create_from_calculation_async(
+                {"calculation": metadata[TAX_CALCULATION_KEY], "reference": payment_intent},
+                {"idempotency_key": f"pyqxel-tax-{payment_intent}"},
+            )
+        except stripe.StripeError as exc:
+            logger.warning("The tax on %s was not recorded: %s", payment_intent, exc)
+    return 1
+
+
+async def forget_card(session: AsyncSession, account: BillingAccountRecord) -> None:
+    """Remove ``account``'s saved card from Stripe and from PyQxel, which turns automatic
+    top-ups off. A card Stripe no longer has is forgotten all the same."""
+    if account.payment_method_id is not None:
+        try:
+            await client().v1.payment_methods.detach_async(account.payment_method_id)
+        except stripe.InvalidRequestError as exc:
+            logger.info("Card %s was not detached: %s", account.payment_method_id, exc)
+    await billing.forget_card(session, account)
 
 
 # --- Usage reports -------------------------------------------------------------------
@@ -691,6 +917,12 @@ async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
     if not added:
         return
     logger.info("User %s paid $%.2f for credit.", account.user_id, cents / 100)
+    method = _id(intent.get("payment_method"))
+    if (checkout.get("metadata") or {}).get(SAVE_CARD_KEY) == "1" and method is not None:
+        details = charge.get("payment_method_details")
+        await billing.save_card(
+            session, account, method, _card_label(details), _credit_cents(cents, tax)
+        )
     if not fees.is_domestic(card_country):
         # Stripe's checkout priced the credit for a US card before the card was known.
         await billing.charge_usage(
@@ -768,6 +1000,25 @@ async def _registered_checkout(checkout_id: str) -> bool:
         logger.warning("Checkout Session %s's tax could not be read: %s", checkout_id, exc)
         return True
     return _tax_of(checkout.to_dict())[1]
+
+
+def _card_label(payment_method: Any) -> str | None:
+    """A payment method's card in words, such as ``Visa ending in 4242``."""
+    if not isinstance(payment_method, dict):
+        return None
+    card = payment_method.get("card") or {}
+    brand = str(card.get("brand") or "card").replace("_", " ")
+    brand = {"amex": "American Express", "mastercard": "Mastercard", "visa": "Visa"}.get(
+        brand, brand.title()
+    )
+    return f"{brand} ending in {card['last4']}" if card.get("last4") else brand
+
+
+def _credit_cents(paid_cents: int, tax_cents: int) -> int:
+    """The credit a top-up of ``paid_cents`` asked for, before Stripe's fee and the tax:
+    what automatic top-ups buy again."""
+    asked = fees.credit_micros(paid_cents - tax_cents) // billing.MICROS_PER_CENT
+    return min(max(asked, MIN_TOP_UP_CENTS), MAX_TOP_UP_CENTS)
 
 
 def _card_country(payment_method: Any) -> str | None:

@@ -132,9 +132,10 @@ export function PrivacyPage() {
           <p>
             If you pay for the nightly refresh, you pay on Stripe’s pages, and your card or bank
             details go to Stripe, never to PyQxel. PyQxel keeps your Stripe customer ID, your credit
-            left, your subscription’s state (how often it bills, and when it renews or ends), and a
-            history of your top-ups, refunds, and each refresh’s cost, with your account, seen only
-            by you.
+            left, your automatic top-up choices and the saved card’s brand and last four digits (the
+            card itself stays with Stripe), any subscription’s state (how often it bills, and when
+            it renews or ends), and a history of your top-ups, refunds, and each refresh’s cost,
+            with your account, seen only by you.
           </p>
           <p>
             Custom strategy code runs in your own browser. When you backtest it, its code and the
@@ -190,11 +191,12 @@ export function PrivacyPage() {
             To delete your account and everything it holds, including any keys the nightly screener
             refresh stored, use Delete account in Settings. It takes effect at once and cannot be
             undone. It also ends any subscription at the end of its period, billing the refreshes up
-            to then, and refunds the credit you have left to the card that paid for it; Stripe keeps
-            its own records of payments, as the law requires. To delete only the stored keys, turn
-            the nightly refresh off. If you can no longer sign in, email <ContactLink /> and I will
-            delete it for you. Removing PyQxel’s access in your GitHub or Google settings stops it
-            signing you in, but does not by itself delete your account.
+            to then, has Stripe forget any saved card, and refunds the credit you have left to the
+            card that paid for it; Stripe keeps its own records of payments, as the law requires. To
+            delete only the stored keys, turn the nightly refresh off. If you can no longer sign in,
+            email <ContactLink /> and I will delete it for you. Removing PyQxel’s access in your
+            GitHub or Google settings stops it signing you in, but does not by itself delete your
+            account.
           </p>
         </Section>
 

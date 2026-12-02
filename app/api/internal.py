@@ -56,6 +56,8 @@ async def start_nightly_refresh(
         async with get_sessionmaker()() as session:
             if stripe_api.billing_enabled():
                 await _report_usage(session)
+                # Before the due check, so a refresh the top-up pays for runs this hour.
+                await _top_up(session)
             now = datetime.now(timezone.utc)
             due = await any_due(session, now) or await any_picks_due(session, now)
     except SQLAlchemyError as exc:
@@ -72,6 +74,17 @@ async def start_nightly_refresh(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The job was not started.") from exc
     logger.info("A nightly refresh is due, so the job was started.")
     return NightlyTriggerResponse(started=True)
+
+
+async def _top_up(session: AsyncSession) -> None:
+    """Make the automatic top-ups due; a failure is logged and tried next hour."""
+    try:
+        added = await stripe_api.run_auto_top_ups(session)
+    except stripe.StripeError as exc:
+        logger.warning("Automatic top-ups were not made: %s", exc)
+        return
+    if added:
+        logger.info("Topped up %d accounts' credit automatically.", added)
 
 
 async def _report_usage(session: AsyncSession) -> None:

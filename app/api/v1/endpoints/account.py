@@ -488,9 +488,10 @@ async def delete_account(user: CurrentUser, session: Session) -> Response:
 
 
 async def _close_billing(session: AsyncSession, user_id: str) -> None:
-    """End the user's subscription and refund their credit left, before the account
-    that records them is deleted. Stripe's failures are logged, not raised: the account
-    is deleted either way, and a subscription with no usage reported bills nothing."""
+    """End the user's subscription, forget their saved card, and refund their credit left,
+    before the account that records them is deleted. Stripe's failures are logged, not
+    raised: the account is deleted either way, and a subscription with no usage reported
+    bills nothing."""
     if not stripe_api.billing_enabled():
         return
     account = await billing.get_account(session, user_id)
@@ -500,6 +501,8 @@ async def _close_billing(session: AsyncSession, user_id: str) -> None:
         # Usage not yet reported would be lost with the account; its last bill needs it.
         await stripe_api.report_usage(session)
         await stripe_api.cancel_subscription(account)
+        # No automatic top-up may charge the card once the account is gone.
+        await stripe_api.forget_card(session, account)
         refunded = await stripe_api.refund_unused_credit(session, account)
     except stripe.StripeError as exc:
         logger.warning("Billing for account %s was not closed: %s", user_id, exc)

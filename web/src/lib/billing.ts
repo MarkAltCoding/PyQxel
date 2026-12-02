@@ -1,5 +1,5 @@
-// Paying for the nightly refresh: the choices Settings offers, and what Stripe's fees
-// would take from each, so a user can see why a longer billing period costs less.
+// Paying for the nightly refresh: the top-ups Settings offers, automatic ones on a saved
+// card, and what Stripe's fees take from each.
 
 import type { BillingInterval, BillingStatus } from '../api/types'
 import { isNativeApp } from './native'
@@ -16,20 +16,18 @@ export const TOP_UP_PRESETS: readonly { value: number; label: string }[] = [
 
 export const DEFAULT_TOP_UP_CENTS = 1000
 
-export const INTERVAL_CHOICES: readonly { value: BillingInterval; label: string }[] = [
-  { value: 'week', label: 'Weekly' },
-  { value: 'month', label: 'Monthly' },
-  { value: 'year', label: 'Yearly' },
-]
-
-/** Days in each billing period, for spreading a month's cost over it. */
-const PERIOD_DAYS: Record<BillingInterval, number> = { week: 7, month: 30, year: 365 }
-
 export const INTERVAL_NAMES: Record<BillingInterval, string> = {
   week: 'week',
   month: 'month',
   year: 'year',
 }
+
+/** The credit below which an automatic top-up may be made, in cents. */
+export const TOP_UP_BELOW_PRESETS: readonly { value: number; label: string }[] = [
+  { value: 200, label: '$2' },
+  { value: 500, label: '$5' },
+  { value: 1000, label: '$10' },
+]
 
 /** Stripe's fee on one card payment of `cents`, in cents. */
 export function cardFee(cents: number, status: BillingStatus): number {
@@ -46,40 +44,6 @@ export function feeShare(cents: number, status: BillingStatus): number {
  * `app/billing/fees.py: checkout_cents`. */
 export function checkoutCents(creditCents: number, status: BillingStatus): number {
   return Math.ceil((creditCents + status.card_fee_cents) / (1 - status.card_fee_rate))
-}
-
-/** Stripe's fees on a subscription bill of `cents`: the card fee and Stripe Billing's share. */
-export function billFee(cents: number, status: BillingStatus): number {
-  return cardFee(cents, status) + cents * status.billing_fee_rate
-}
-
-export interface PeriodBill {
-  interval: BillingInterval
-  /** What one period's refreshes cost, in cents, at the last 30 days' pace. */
-  usageCents: number
-  /** What a card is charged at a time: the period's usage, or Stripe's minimum charge
-   * when usage is less, since a smaller bill waits until the usage reaches it. */
-  chargeCents: number
-  /** What Stripe's fees add to each charge, as a share of it: the card fee and Stripe
-   * Billing's, which the user pays on their next bill. */
-  feeShare: number
-}
-
-/** What each billing period would charge and lose to fees, at the pace of the last 30
- * days' refreshes; empty until refreshes have cost something. */
-export function periodBills(status: BillingStatus): PeriodBill[] {
-  const perDayCents = (status.last_30_days_usd * 100) / 30
-  if (perDayCents <= 0) return []
-  return INTERVAL_CHOICES.map(({ value }) => {
-    const usageCents = perDayCents * PERIOD_DAYS[value]
-    const chargeCents = Math.max(usageCents, status.min_charge_cents)
-    return {
-      interval: value,
-      usageCents,
-      chargeCents,
-      feeShare: billFee(chargeCents, status) / chargeCents,
-    }
-  })
 }
 
 /** Days the credit lasts at the last 30 days' pace, or null when nothing has been spent. */
@@ -103,7 +67,7 @@ export function creditShortfall(
   const expected = (run === 'refresh' ? status.next_refresh_usd : status.scheduled_picks_usd) ?? 0
   const credit = Math.max(status.credit_usd ?? 0, 0)
   const what = run === 'refresh' ? 'Your next screener refresh' : 'A run of scheduled picks'
-  return `${what} is expected to cost up to ${dollars(expected)} of PyQxel’s server time, more than your ${dollars(credit)} of credit, so it will not run until you add credit or start a usage subscription under Billing. PyQxel never runs past your credit: a run that reaches it is stopped there.`
+  return `${what} is expected to cost up to ${dollars(expected)} of PyQxel’s server time, more than your ${dollars(credit)} of credit, so it will not run until you add credit or turn on automatic top-ups under Billing. PyQxel never runs past your credit: a run that reaches it is stopped there.`
 }
 
 /** Dollars as a person reads a small bill: "4¢" under a dollar, else "$1.25". */

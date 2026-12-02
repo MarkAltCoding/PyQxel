@@ -13,7 +13,7 @@
 
 Using PyQxel is free. The one thing that costs its server real money is the [nightly refresh](models.md#each-users-own-screener) of your own screener, which runs on Cloud Run for minutes (the S&P 500, about a cent) to hours (every US stock and ETF, about 29 cents). You pay what it costs, with nothing added, through Stripe:
 
-* **Prepaid credit** ($5 to $500), or a **usage subscription** billed weekly, monthly, or yearly. Stripe's fees are passed on at cost, and Settings shows what each choice adds.
+* **Prepaid credit** ($5 to $500), bought by hand or **automatically**: a top-up can save its card, and the same credit is then bought whenever the credit falls below an amount you choose (at most once a day; a declined card turns this off and says why). Stripe's fees are passed on at cost. Usage subscriptions are no longer started; one started before still works until canceled.
 * **No run goes past your credit.** Without a subscription, a refresh or a run of scheduled picks starts only when the credit covers what it is expected to cost, and one that reaches the credit is stopped there; the Screener, its Refresh Schedule tab, the picks schedule, and Billing warn first.
 * **Claude's work is not billed by PyQxel**: Anthropic bills your API key, or your Claude plan for a prompt you paste into Claude yourself. Data providers bill their own paid plans.
 * **Refunds, disputes, and tax**: the [terms of service](/terms) and [refund policy](/refunds) cover them; deleting an account refunds the credit left. Sales tax comes from Stripe Tax where PyQxel is registered, and payments from the EU and UK are not accepted.

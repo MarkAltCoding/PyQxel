@@ -1,4 +1,5 @@
-"""Schemas for paying for the nightly refresh: prepaid credit and usage subscriptions."""
+"""Schemas for paying for the nightly refresh: prepaid credit, bought by hand or topped up
+automatically on a saved card, and the usage subscriptions older accounts may still have."""
 
 from datetime import datetime
 from typing import Literal
@@ -40,6 +41,15 @@ digital service sold to someone living there from the first sale, with no thresh
 seller based abroad, and PyQxel is not registered for their VAT."""
 MIN_CHARGE_CENTS: int = 50
 """The least Stripe charges a card; a smaller bill waits for the next one."""
+MIN_TOP_UP_BELOW_CENTS: int = 100
+"""The lowest credit an automatic top-up may wait for: $1, about a month of nightly
+refreshes of every US stock."""
+MAX_TOP_UP_BELOW_CENTS: int = 10_000
+"""The highest: $100."""
+DEFAULT_TOP_UP_BELOW_CENTS: int = 200
+AUTO_TOP_UP_GAP_HOURS: int = 20
+"""The least time between automatic top-ups, so a fault can never charge a card again and
+again: a day's refreshes cost far less than the smallest top-up."""
 
 
 class BillingEntry(BaseModel):
@@ -70,6 +80,24 @@ class Subscription(BaseModel):
     )
     renews_at: datetime | None = Field(description="When the current period ends and is billed.")
     cancels: bool = Field(description="Whether it ends at the end of the current period.")
+
+
+class AutoTopUp(BaseModel):
+    """Credit bought automatically on a saved card when it runs low."""
+
+    enabled: bool = Field(description="Whether credit is bought automatically.")
+    card: str | None = Field(
+        description="The card saved for it, such as 'Visa ending in 4242'; null when none is."
+    )
+    below_usd: float = Field(description="The credit below which a top-up is made, in dollars.")
+    amount_usd: float = Field(
+        description="The credit each top-up buys, in dollars; Stripe's fee is added on top."
+    )
+    last_at: datetime | None = Field(description="When the last automatic top-up was tried.")
+    error: str | None = Field(
+        description="Why the last one failed, which turned automatic top-ups off; null when "
+        "none has failed since."
+    )
 
 
 class BillingStatus(BaseModel):
@@ -123,6 +151,16 @@ class BillingStatus(BaseModel):
     min_charge_cents: int = Field(
         description="The least Stripe charges a card, in cents; a smaller bill carries over."
     )
+    auto_top_up: AutoTopUp | None = Field(
+        default=None,
+        description="Automatic top-ups: credit bought on a saved card when it runs low. "
+        "Null on a server that does not bill.",
+    )
+    subscriptions_offered: bool = Field(
+        default=False,
+        description="Whether a new usage subscription may be started. False: automatic "
+        "top-ups replaced them; an existing subscription still works until canceled.",
+    )
     closed_country: str | None = Field(
         default=None,
         description="The country (ISO code, in the European Union or the United Kingdom) "
@@ -138,6 +176,29 @@ class TopUpRequest(BaseModel):
         ge=MIN_TOP_UP_CENTS,
         le=MAX_TOP_UP_CENTS,
         description="How much credit, in cents; the payment adds Stripe's fee to it.",
+    )
+    save_card: bool = Field(
+        default=False,
+        description="Save the card for automatic top-ups, and turn them on: this amount is "
+        "bought again whenever the credit falls below $2, until changed or turned off.",
+    )
+
+
+class AutoTopUpRequest(BaseModel):
+    """Automatic top-ups to turn on or off."""
+
+    enabled: bool = Field(description="Whether to buy credit automatically on the saved card.")
+    below_cents: int = Field(
+        default=DEFAULT_TOP_UP_BELOW_CENTS,
+        ge=MIN_TOP_UP_BELOW_CENTS,
+        le=MAX_TOP_UP_BELOW_CENTS,
+        description="The credit below which a top-up is made, in cents.",
+    )
+    amount_cents: int = Field(
+        default=DEFAULT_TOP_UP_CENTS,
+        ge=MIN_TOP_UP_CENTS,
+        le=MAX_TOP_UP_CENTS,
+        description="How much credit each top-up buys, in cents; Stripe's fee is added on top.",
     )
 
 

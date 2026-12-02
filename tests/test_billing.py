@@ -608,7 +608,9 @@ def test_buying_credit_returns_a_checkout_page(user: User, monkeypatch: pytest.M
     async def account_of(session: Any, user_id: str, email: str) -> BillingAccountRecord:
         return await billing.create_account(session, user_id, CUSTOMER)
 
-    async def top_up_link(account: BillingAccountRecord, cents: int, return_url: str) -> str:
+    async def top_up_link(
+        account: BillingAccountRecord, cents: int, return_url: str, save_card: bool = False
+    ) -> str:
         asked.append((cents, return_url))
         return "https://checkout.stripe.com/c/pay/cs_test"
 
@@ -632,12 +634,17 @@ def test_buying_credit_returns_a_checkout_page(user: User, monkeypatch: pytest.M
 
 
 @pytest.mark.usefixtures("billed")
-def test_a_second_subscription_is_refused(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
-    _make_account(user, subscription="active")
-
+def test_a_new_subscription_is_refused_for_automatic_top_ups(user: User) -> None:
+    """Automatic top-ups replaced subscriptions; the route stays for released apps."""
     response = client.post("/api/v1/me/billing/subscription", json={"interval": "year"})
-
     assert response.status_code == 409
+    assert "Top up automatically" in response.json()["detail"]
+
+    _make_account(user, subscription="active")
+    assert (
+        client.post("/api/v1/me/billing/subscription", json={"interval": "year"}).status_code == 409
+    )
+    assert client.get("/api/v1/me/billing").json()["subscriptions_offered"] is False
 
 
 def test_an_unknown_site_returns_to_the_public_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -857,3 +864,209 @@ def test_a_subscription_from_the_eu_or_uk_ends_before_it_bills(
     assert fake.ended == ended
     account = _run(_account(user.id))
     assert account is not None and account.closed_country == ("IE" if ended else None)
+
+
+# --- Automatic top-ups -----------------------------------------------------------------
+
+
+class FakeAutoStripe:
+    """Stripe's calls for automatic top-ups: each PaymentIntent made is recorded and
+    answered with ``outcome`` (a status, or a card error's code)."""
+
+    def __init__(self, outcome: str = "succeeded", country: str = "US") -> None:
+        self.outcome = outcome
+        self.made: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        self.detached: list[str] = []
+        charge = {"payment_method_details": {"card": {"country": country}}}
+
+        async def create_intent(params: dict[str, Any], options: dict[str, Any]) -> Any:
+            self.made.append((params, options))
+            if self.outcome in ("card_declined", "authentication_required"):
+                error = stripe.CardError  # The SDK's constructor is untyped.
+                raise error("declined", None, code=self.outcome)  # type: ignore[no-untyped-call]
+            intent = {
+                "id": f"pi_auto_{len(self.made)}",
+                "status": self.outcome,
+                "amount": params["amount"],
+                "metadata": params["metadata"],
+                "latest_charge": charge,
+            }
+            return SimpleNamespace(to_dict=lambda: intent)
+
+        async def retrieve_intent(payment_intent: str, params: Any = None) -> Any:
+            intent = {
+                "id": payment_intent,
+                "status": "succeeded",
+                "amount": self.made[-1][0]["amount"],
+                "metadata": self.made[-1][0]["metadata"],
+                "latest_charge": charge,
+            }
+            return SimpleNamespace(to_dict=lambda: intent)
+
+        async def cancel_intent(payment_intent: str) -> None:
+            pass
+
+        async def detach(payment_method: str) -> None:
+            self.detached.append(payment_method)
+
+        async def tax_settings() -> Any:
+            return SimpleNamespace(status="inactive")
+
+        self.v1 = SimpleNamespace(
+            payment_intents=SimpleNamespace(
+                create_async=create_intent,
+                retrieve_async=retrieve_intent,
+                cancel_async=cancel_intent,
+            ),
+            payment_methods=SimpleNamespace(detach_async=detach),
+            tax=SimpleNamespace(settings=SimpleNamespace(retrieve_async=tax_settings)),
+        )
+
+
+def _with_card(user: User, credit: int, below_cents: int = 200, cents: int = 1000) -> None:
+    async def save() -> None:
+        async with get_sessionmaker()() as session:
+            account = await billing.get_account(session, user.id)
+            assert account is not None
+            account.credit_micros = credit
+            await session.commit()
+            await billing.save_card(session, account, "pm_1", "Visa ending in 4242", cents)
+            await billing.set_auto_top_up(
+                session, account, enabled=True, below_cents=below_cents, amount_cents=cents
+            )
+
+    _make_account(user)
+    _run(save())
+
+
+def _top_up_now() -> int:
+    async def run() -> int:
+        async with get_sessionmaker()() as session:
+            return await stripe_api.run_auto_top_ups(session)
+
+    return _run(run())
+
+
+@pytest.fixture
+def auto_stripe(monkeypatch: pytest.MonkeyPatch) -> FakeAutoStripe:
+    monkeypatch.setattr(get_settings(), "stripe_secret_key", SecretStr("sk_test_unused"))
+    stripe_api._tax_checked().clear()
+    fake = FakeAutoStripe()
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    return fake
+
+
+def test_credit_below_the_threshold_is_topped_up_once_with_the_fee_on_top(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    _with_card(user, credit=MICROS)  # $1, below $2.
+
+    assert _top_up_now() == 1
+    params, options = auto_stripe.made[0]
+    assert params["amount"] == stripe_fees.checkout_cents(1000)
+    assert params["off_session"] is True and params["payment_method"] == "pm_1"
+    assert options["idempotency_key"].startswith(f"pyqxel-auto-{user.id}-")
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == MICROS + stripe_fees.credit_micros(
+        stripe_fees.checkout_cents(1000)
+    )
+    # Topped up already: not again within the day, even if the credit fell.
+    assert _top_up_now() == 0 and len(auto_stripe.made) == 1
+
+
+def test_credit_above_the_threshold_and_the_next_run_is_left_alone(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    _with_card(user, credit=5 * MICROS)
+
+    assert _top_up_now() == 0 and auto_stripe.made == []
+
+
+def test_a_declined_card_turns_automatic_top_ups_off_with_the_reason(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    auto_stripe.outcome = "authentication_required"
+    _with_card(user, credit=0)
+
+    assert _top_up_now() == 0
+    status = client.get("/api/v1/me/billing").json()["auto_top_up"]
+    assert status["enabled"] is False and "confirm" in status["error"]
+    assert _top_up_now() == 0 and len(auto_stripe.made) == 1, "never retried by itself"
+
+
+def test_a_processing_top_up_is_credited_once_it_succeeds(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    auto_stripe.outcome = "processing"
+    _with_card(user, credit=0)
+
+    assert _top_up_now() == 0
+    assert (account := _run(_account(user.id))) is not None and account.credit_micros == 0
+    assert _top_up_now() == 1, "credited when Stripe says it succeeded"
+    assert len(auto_stripe.made) == 1
+
+
+def test_the_owners_credit_is_never_topped_up(
+    user: User, auto_stripe: FakeAutoStripe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "admin_email", user.email)
+    _with_card(user, credit=0)
+
+    assert _top_up_now() == 0 and auto_stripe.made == []
+
+
+def test_automatic_top_ups_need_a_saved_card_and_can_be_changed_or_forgotten(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    body = {"enabled": True, "below_cents": 500, "amount_cents": 2000}
+    assert client.put("/api/v1/me/billing/auto-top-up", json=body).status_code == 409
+    assert client.delete("/api/v1/me/billing/card").status_code == 404
+
+    _with_card(user, credit=10 * MICROS)
+    changed = client.put("/api/v1/me/billing/auto-top-up", json=body).json()
+    assert changed == {
+        "enabled": True,
+        "card": "Visa ending in 4242",
+        "below_usd": 5.0,
+        "amount_usd": 20.0,
+        "last_at": None,
+        "error": None,
+    }
+    too_low = {**body, "below_cents": 50}
+    assert client.put("/api/v1/me/billing/auto-top-up", json=too_low).status_code == 422
+
+    assert client.delete("/api/v1/me/billing/card").status_code == 204
+    assert auto_stripe.detached == ["pm_1"]
+    status = client.get("/api/v1/me/billing").json()["auto_top_up"]
+    assert status["enabled"] is False and status["card"] is None
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_top_up_that_saves_its_card_turns_automatic_top_ups_on(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeStripe("US")
+    original = fake.v1.payment_intents.retrieve_async
+
+    async def with_method(payment_intent: str, params: Any) -> Any:
+        intent = (await original(payment_intent, params)).to_dict()
+        intent["payment_method"] = "pm_saved"
+        intent["latest_charge"]["payment_method_details"]["card"].update(
+            {"brand": "visa", "last4": "4242"}
+        )
+        return SimpleNamespace(to_dict=lambda: intent)
+
+    fake.v1.payment_intents.retrieve_async = with_method
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    _make_account(user)
+    paid = {
+        **_top_up_session(stripe_fees.checkout_cents(1500)),
+        "metadata": {"pyqxel_save_card": "1"},
+    }
+
+    assert _send("checkout.session.completed", paid) == 204
+
+    account = _run(_account(user.id))
+    assert account is not None and account.payment_method_id == "pm_saved"
+    assert account.auto_top_up and account.auto_top_up_cents == 1500
+    assert account.card_label == "Visa ending in 4242"

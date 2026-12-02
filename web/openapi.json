@@ -1960,6 +1960,104 @@
         "title": "AssistantTurn",
         "type": "object"
       },
+      "AutoTopUp": {
+        "description": "Credit bought automatically on a saved card when it runs low.",
+        "properties": {
+          "amount_usd": {
+            "description": "The credit each top-up buys, in dollars; Stripe's fee is added on top.",
+            "title": "Amount Usd",
+            "type": "number"
+          },
+          "below_usd": {
+            "description": "The credit below which a top-up is made, in dollars.",
+            "title": "Below Usd",
+            "type": "number"
+          },
+          "card": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card saved for it, such as 'Visa ending in 4242'; null when none is.",
+            "title": "Card"
+          },
+          "enabled": {
+            "description": "Whether credit is bought automatically.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last one failed, which turned automatic top-ups off; null when none has failed since.",
+            "title": "Error"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the last automatic top-up was tried.",
+            "title": "Last At"
+          }
+        },
+        "required": [
+          "enabled",
+          "card",
+          "below_usd",
+          "amount_usd",
+          "last_at",
+          "error"
+        ],
+        "title": "AutoTopUp",
+        "type": "object"
+      },
+      "AutoTopUpRequest": {
+        "description": "Automatic top-ups to turn on or off.",
+        "properties": {
+          "amount_cents": {
+            "default": 1000,
+            "description": "How much credit each top-up buys, in cents; Stripe's fee is added on top.",
+            "maximum": 50000.0,
+            "minimum": 500.0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "below_cents": {
+            "default": 200,
+            "description": "The credit below which a top-up is made, in cents.",
+            "maximum": 10000.0,
+            "minimum": 100.0,
+            "title": "Below Cents",
+            "type": "integer"
+          },
+          "enabled": {
+            "description": "Whether to buy credit automatically on the saved card.",
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "AutoTopUpRequest",
+        "type": "object"
+      },
       "BacktestList": {
         "description": "One page of stored backtests, newest first.",
         "properties": {
@@ -2557,6 +2655,17 @@
       "BillingStatus": {
         "description": "What the user pays for their nightly refresh, and how.",
         "properties": {
+          "auto_top_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoTopUp"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Automatic top-ups: credit bought on a saved card when it runs low. Null on a server that does not bill."
+          },
           "billing_fee_rate": {
             "description": "Stripe Billing's share of each subscription bill (0.007 = 0.7%), on top of the card fee.",
             "title": "Billing Fee Rate",
@@ -2672,6 +2781,12 @@
               }
             ],
             "description": "The usage subscription, if any."
+          },
+          "subscriptions_offered": {
+            "default": false,
+            "description": "Whether a new usage subscription may be started. False: automatic top-ups replaced them; an existing subscription still works until canceled.",
+            "title": "Subscriptions Offered",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18487,6 +18602,12 @@
             "minimum": 500.0,
             "title": "Amount Cents",
             "type": "integer"
+          },
+          "save_card": {
+            "default": false,
+            "description": "Save the card for automatic top-ups, and turn them on: this amount is bought again whenever the credit falls below $2, until changed or turned off.",
+            "title": "Save Card",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20693,7 +20814,7 @@
     },
     "/api/v1/me/billing": {
       "get": {
-        "description": "Your prepaid credit, usage subscription, what your nightly refreshes cost in the\nlast 30 days, what the next is expected to cost and whether your credit covers it, and\nyour latest billing history.\n\nReturns 503 when the database is unavailable.",
+        "description": "Your prepaid credit, automatic top-ups, any usage subscription, what your nightly\nrefreshes cost in the last 30 days, what the next is expected to cost and whether your\ncredit covers it, and your latest billing history.\n\nReturns 503 when the database is unavailable.",
         "operationId": "read_billing_api_v1_me_billing_get",
         "responses": {
           "200": {
@@ -20708,6 +20829,63 @@
           }
         },
         "summary": "Your billing",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/me/billing/auto-top-up": {
+      "put": {
+        "description": "Turn automatic top-ups on or off, and set the credit below which one is made and\nhow much each buys. Turning them on needs a card saved by an earlier top-up.\n\nReturns 404 when this server does not bill, 409 when turning them on with no card\nsaved, and 503 when the database is unavailable.",
+        "operationId": "change_auto_top_up_api_v1_me_billing_auto_top_up_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoTopUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoTopUp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change automatic top-ups",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/me/billing/card": {
+      "delete": {
+        "description": "Remove the card saved for automatic top-ups, from Stripe too, which turns them off.\n\nReturns 404 when this server does not bill or no card is saved, 502 when Stripe cannot\nbe reached, and 503 when the database is unavailable.",
+        "operationId": "forget_card_api_v1_me_billing_card_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Forget the saved card",
         "tags": [
           "billing"
         ]
@@ -20765,7 +20943,7 @@
     },
     "/api/v1/me/billing/subscription": {
       "post": {
-        "description": "A Stripe Checkout page that starts a subscription billing your refreshes' cost each\nweek, month, or year, after any credit you have is used.\n\nReturns 403 when an earlier payment came from the European Union or the United Kingdom,\nwhere PyQxel does not take payments, 404 when this server does not bill, 409 when you\nalready have a subscription\n(change or cancel it in the billing portal), 502 when Stripe cannot be reached, and\n503 when the database is unavailable.",
+        "description": "No longer starts a subscription: automatic top-ups replaced them. A subscription\nstarted before keeps working until it is canceled in the billing portal.\n\nReturns 404 when this server does not bill, and 409 otherwise, saying what to use\ninstead.",
         "operationId": "subscribe_api_v1_me_billing_subscription_post",
         "parameters": [
           {
@@ -20825,7 +21003,7 @@
     },
     "/api/v1/me/billing/top-up": {
       "post": {
-        "description": "A Stripe Checkout page that buys ``amount_cents`` of credit, from $5 to $500, charging\nStripe's fee on top so the credit is the amount asked for. The credit is added when\nStripe reports the payment, usually within seconds.\n\nReturns 403 when an earlier payment came from the European Union or the United Kingdom,\nwhere PyQxel does not take payments, 404 when this server does not bill, 422 for an\namount out of range, 502 when\nStripe cannot be reached, and 503 when the database is unavailable.",
+        "description": "A Stripe Checkout page that buys ``amount_cents`` of credit, from $5 to $500, charging\nStripe's fee on top so the credit is the amount asked for. The credit is added when\nStripe reports the payment, usually within seconds. With ``save_card``, the card is\nsaved and the same amount is bought on it automatically whenever the credit runs low.\n\nReturns 403 when an earlier payment came from the European Union or the United Kingdom,\nwhere PyQxel does not take payments, 404 when this server does not bill, 422 for an\namount out of range, 502 when\nStripe cannot be reached, and 503 when the database is unavailable.",
         "operationId": "buy_credit_api_v1_me_billing_top_up_post",
         "parameters": [
           {

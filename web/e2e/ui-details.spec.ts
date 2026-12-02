@@ -331,3 +331,61 @@ test('Settings says which version of PyQxel this is', async ({ page }, info) => 
   await version.scrollIntoViewIfNeeded()
   await version.screenshot({ path: info.outputPath('version.png') })
 })
+
+test('billing offers automatic top-ups on a saved card, not a subscription', async ({
+  page,
+}, info) => {
+  // The test server does not bill, so its answer is given here.
+  await page.route('**/api/v1/me/billing', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        exempt: false,
+        credit_usd: 1.5,
+        subscription: null,
+        can_refresh: true,
+        next_refresh_usd: 0.04,
+        can_make_scheduled_picks: true,
+        scheduled_picks_usd: 0.02,
+        last_30_days_usd: 0.9,
+        last_30_days_runs: 30,
+        entries: [
+          {
+            kind: 'top_up',
+            credit_usd: 10,
+            subscription_usd: 0,
+            created_at: '2026-11-30T12:00:00Z',
+          },
+        ],
+        min_top_up_cents: 500,
+        max_top_up_cents: 50000,
+        card_fee_cents: 30,
+        card_fee_rate: 0.029,
+        billing_fee_rate: 0.007,
+        international_fee_rate: 0.015,
+        dispute_fee_cents: 1500,
+        min_charge_cents: 50,
+        closed_country: null,
+        auto_top_up: {
+          enabled: true,
+          card: 'Visa ending in 4242',
+          below_usd: 2,
+          amount_usd: 10,
+          last_at: '2026-11-30T12:00:00Z',
+          error: null,
+        },
+        subscriptions_offered: false,
+      },
+    }),
+  )
+  await signIn(page)
+  await page.goto('/settings#billing')
+
+  const billing = page.locator('#billing')
+  await expect(billing.getByText(/On, with your Visa ending in 4242/)).toBeVisible()
+  await expect(billing.getByRole('button', { name: 'Turn off' })).toBeVisible()
+  await expect(billing.getByRole('button', { name: /subscribe/i })).toHaveCount(0)
+  // A saved card needs no second checkbox to save it.
+  await expect(billing.getByRole('checkbox', { name: /top up automatically/i })).toHaveCount(0)
+  await billing.screenshot({ path: info.outputPath('billing.png') })
+})

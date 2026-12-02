@@ -1,20 +1,25 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { apiUrl } from '../api/client'
-import { buyCredit, getBilling, openBillingPortal, startSubscription } from '../api/endpoints'
-import type { BillingEntry, BillingInterval, BillingStatus } from '../api/types'
+import {
+  buyCredit,
+  forgetCard,
+  getBilling,
+  openBillingPortal,
+  setAutoTopUp,
+} from '../api/endpoints'
+import type { BillingEntry, BillingStatus } from '../api/types'
 import {
   BILLING_QUERY_KEY,
   DEFAULT_TOP_UP_CENTS,
-  INTERVAL_CHOICES,
   INTERVAL_NAMES,
+  TOP_UP_BELOW_PRESETS,
   TOP_UP_PRESETS,
   creditDays,
   creditShortfall,
   checkoutCents,
   paymentPlace,
-  periodBills,
 } from '../lib/billing'
 import { dateTime, money, percent } from '../lib/format'
 import { InfoTip } from './InfoTip'
@@ -22,7 +27,6 @@ import { ContactLink } from './LegalSection'
 import { ErrorNotice, Notice } from './Notice'
 import { PresetOrCustom } from './PresetOrCustom'
 import { ReadMore } from './ReadMore'
-import { Segmented } from './Segmented'
 import { Stat } from './Stat'
 
 /** How long Settings keeps checking for a payment Stripe has not reported yet. */
@@ -51,8 +55,8 @@ const ENTRY_NAMES: Record<BillingEntry['kind'], string> = {
   dispute: 'Disputed payment',
 }
 
-/** Paying for the nightly refresh: prepaid credit, a usage subscription, and the history
- * of both. Payments happen on Stripe's own pages; in the native app, on the website. */
+/** Paying for the nightly refresh: prepaid credit, bought by hand or automatically on a
+ * saved card, any usage subscription started before, and the history. Payments happen on Stripe's own pages; in the native app, on the website. */
 export function BillingCard() {
   const [params, setParams] = useSearchParams()
   const returned = params.get('billing')
@@ -97,10 +101,10 @@ export function BillingCard() {
           more={
             <>
               <p>
-                Pay from prepaid credit, or a subscription that bills what your refreshes cost each
-                week, month, or year. Payments go through Stripe, whose fee you also pay, at cost;
-                PyQxel never sees your card. Payments from the European Union and the United Kingdom
-                are not accepted, since PyQxel is not registered to collect their VAT.
+                Pay from prepaid credit, bought by hand or automatically on a saved card when it
+                runs low. Payments go through Stripe, whose fee you also pay, at cost; PyQxel never
+                sees your card. Payments from the European Union and the United Kingdom are not
+                accepted, since PyQxel is not registered to collect their VAT.
               </p>
               <p>
                 Claude’s work is charged by Anthropic, not PyQxel: to your own Anthropic key, or to
@@ -151,7 +155,7 @@ export function BillingCard() {
 
       {place === 'website' && (
         <Notice>
-          Add credit or manage your subscription on the{' '}
+          Add credit or change automatic top-ups on the{' '}
           <a href={apiUrl('/settings#billing')} target="_blank" rel="noopener noreferrer">
             PyQxel website
           </a>
@@ -161,7 +165,7 @@ export function BillingCard() {
       {place === 'here' && !data.closed_country && (
         <>
           <TopUp status={data} />
-          <SubscriptionChoice status={data} />
+          <AutoTopUpChoice status={data} />
           <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
             Paying means you agree to the <Link to="/terms">terms of service</Link>; unused credit
             is refundable, as the <Link to="/refunds">refund policy</Link> explains.
@@ -197,32 +201,48 @@ function BillingStats({ status }: { status: BillingStatus }) {
         value={smallMoney(status.last_30_days_usd)}
         detail={`${status.last_30_days_runs.toLocaleString()} refreshes`}
       />
-      <Stat
-        info="billingSubscription"
-        label="Subscription"
-        value={subscription ? `Billed each ${INTERVAL_NAMES[subscription.interval]}` : 'None'}
-        detail={
-          subscription
-            ? subscription.status === 'past_due'
-              ? 'A payment failed; Stripe is retrying it'
-              : subscription.cancels
-                ? `Ends ${dateTime(subscription.renews_at)}`
-                : subscription.renews_at
-                  ? `Next bill ${dateTime(subscription.renews_at)}`
-                  : undefined
-            : undefined
-        }
-      />
+      {!subscription && (
+        <Stat
+          info="billingAutoTopUp"
+          label="Automatic top-ups"
+          value={status.auto_top_up?.enabled ? 'On' : 'Off'}
+          detail={
+            status.auto_top_up?.enabled
+              ? `${smallMoney(status.auto_top_up.amount_usd)} when below ${smallMoney(status.auto_top_up.below_usd)}`
+              : undefined
+          }
+        />
+      )}
+      {subscription && (
+        <Stat
+          info="billingSubscription"
+          label="Subscription"
+          value={subscription ? `Billed each ${INTERVAL_NAMES[subscription.interval]}` : 'None'}
+          detail={
+            subscription
+              ? subscription.status === 'past_due'
+                ? 'A payment failed; Stripe is retrying it'
+                : subscription.cancels
+                  ? `Ends ${dateTime(subscription.renews_at)}`
+                  : subscription.renews_at
+                    ? `Next bill ${dateTime(subscription.renews_at)}`
+                    : undefined
+              : undefined
+          }
+        />
+      )}
     </div>
   )
 }
 
 function TopUp({ status }: { status: BillingStatus }) {
   const [cents, setCents] = useState(DEFAULT_TOP_UP_CENTS)
+  const saved = Boolean(status.auto_top_up?.card)
+  const [saveCard, setSaveCard] = useState(false)
   const charged = checkoutCents(cents, status)
   const fee = charged - cents
   const buy = useMutation({
-    mutationFn: () => buyCredit(cents),
+    mutationFn: () => buyCredit(cents, saveCard && !saved),
     onSuccess: ({ url }) => window.location.assign(url),
   })
   return (
@@ -255,6 +275,19 @@ function TopUp({ status }: { status: BillingStatus }) {
         {money(status.max_top_up_cents / 100, 'USD', 0)}, plus Stripe’s fee: {money(fee / 100)} here
         ({percent(fee / charged)}), less on a larger top-up.
       </ReadMore>
+      {!saved && (
+        <span className="heading-with-info">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={saveCard}
+              onChange={(event) => setSaveCard(event.target.checked)}
+            />
+            Top up automatically: save my card and buy this again when my credit runs low
+          </label>
+          <InfoTip topic="billingAutoTopUp" />
+        </span>
+      )}
       <div>
         <button
           type="button"
@@ -272,74 +305,104 @@ function TopUp({ status }: { status: BillingStatus }) {
   )
 }
 
-function SubscriptionChoice({ status }: { status: BillingStatus }) {
-  const [interval, setInterval] = useState<BillingInterval>('month')
-  const subscribe = useMutation({
-    mutationFn: () => startSubscription(interval),
-    onSuccess: ({ url }) => window.location.assign(url),
+/** Automatic top-ups on the card a top-up saved: when the credit falls below a chosen
+ * amount, the same credit is bought again. Without a saved card, says how to save one. */
+function AutoTopUpChoice({ status }: { status: BillingStatus }) {
+  const queryClient = useQueryClient()
+  const auto = status.auto_top_up
+  const [below, setBelow] = useState(Math.round((auto?.below_usd ?? 2) * 100))
+  const [amount, setAmount] = useState(Math.round((auto?.amount_usd ?? 10) * 100))
+  const refresh = () => queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY })
+  const change = useMutation({
+    mutationFn: (enabled: boolean) => setAutoTopUp(enabled, below, amount),
+    onSuccess: refresh,
   })
+  const forget = useMutation({ mutationFn: forgetCard, onSuccess: refresh })
   const portal = useMutation({
     mutationFn: openBillingPortal,
     onSuccess: ({ url }) => window.location.assign(url),
   })
-  const bills = periodBills(status)
   const subscribed = status.subscription !== null && status.subscription !== undefined
   const paidBefore = status.entries.length > 0 || subscribed
 
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="heading-with-info">
-        <h3>Subscription</h3>
-        <InfoTip topic="billingSubscription" />
+        <h3>Automatic top-ups</h3>
+        <InfoTip topic="billingAutoTopUp" />
       </div>
-      <ReadMore
-        more={
-          <>
-            Each bill includes Stripe’s fees, {status.card_fee_cents} cents plus{' '}
-            {percent(status.card_fee_rate + status.billing_fee_rate)}, so billing less often pays
-            less in fees. Stripe charges nothing under {money(status.min_charge_cents / 100)}: a
-            smaller bill waits for the next one. Sales tax or VAT is added where PyQxel collects it.
-          </>
-        }
-      >
-        Or let Stripe bill what your refreshes cost each week, month, or year, after any credit.
-      </ReadMore>
-      {bills.length > 0 ? (
-        <ul className="stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
-          {bills.map((bill) => (
-            <li key={bill.interval}>
-              {INTERVAL_CHOICES.find((choice) => choice.value === bill.interval)?.label}: about{' '}
-              {smallMoney(bill.usageCents / 100)} of refreshes each {INTERVAL_NAMES[bill.interval]},
-              with fees adding {percent(bill.feeShare)} to it.
-            </li>
-          ))}
-        </ul>
-      ) : (
+      {auto?.error && <Notice tone="warning">{auto.error}</Notice>}
+      {!auto?.card ? (
         <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-          Once your refreshes have run, this shows what each choice would add in fees at your pace.
-        </p>
-      )}
-      {subscribed ? (
-        <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
-          Change your card, see your invoices, or cancel your subscription on Stripe’s billing page.
+          Off. To turn them on, add credit above with “Top up automatically” checked: your card is
+          saved, and refreshes never pause for lack of credit.
         </p>
       ) : (
-        <div className="filter-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-          <Segmented
-            label="How often to bill"
-            value={interval}
-            options={INTERVAL_CHOICES}
-            onChange={setInterval}
-          />
-          <button
-            type="button"
-            className="button"
-            onClick={() => subscribe.mutate()}
-            disabled={subscribe.isPending}
-          >
-            {subscribe.isPending ? 'Opening Stripe…' : 'Subscribe with Stripe'}
-          </button>
-        </div>
+        <>
+          <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
+            {auto.enabled ? 'On' : 'Off'}, with your {auto.card}. Each top-up adds Stripe’s fee on
+            top, as a top-up by hand does.
+            {auto.last_at ? ` Last tried ${dateTime(auto.last_at)}.` : ''}
+          </p>
+          <div className="filter-row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div className="field">
+              <span>When credit falls below</span>
+              <PresetOrCustom
+                label="When credit falls below"
+                presets={TOP_UP_BELOW_PRESETS}
+                value={below}
+                onChange={setBelow}
+                min={1}
+                max={100}
+                step={1}
+                unit="dollars"
+                scale={100}
+              />
+            </div>
+            <div className="field">
+              <span>Add</span>
+              <PresetOrCustom
+                label="Credit each automatic top-up adds"
+                presets={TOP_UP_PRESETS}
+                value={amount}
+                onChange={setAmount}
+                min={status.min_top_up_cents / 100}
+                max={status.max_top_up_cents / 100}
+                step={1}
+                unit="dollars"
+                scale={100}
+              />
+            </div>
+          </div>
+          <div className="filter-row" style={{ flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button"
+              onClick={() => change.mutate(true)}
+              disabled={change.isPending}
+            >
+              {auto.enabled ? 'Save changes' : 'Turn on'}
+            </button>
+            {auto.enabled && (
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => change.mutate(false)}
+                disabled={change.isPending}
+              >
+                Turn off
+              </button>
+            )}
+            <button
+              type="button"
+              className="button ghost"
+              onClick={() => forget.mutate()}
+              disabled={forget.isPending}
+            >
+              Forget my card
+            </button>
+          </div>
+        </>
       )}
       {paidBefore && (
         <div>
@@ -349,11 +412,16 @@ function SubscriptionChoice({ status }: { status: BillingStatus }) {
             onClick={() => portal.mutate()}
             disabled={portal.isPending}
           >
-            {portal.isPending ? 'Opening Stripe…' : 'Manage billing'}
+            {portal.isPending
+              ? 'Opening Stripe…'
+              : subscribed
+                ? 'Manage billing and your subscription'
+                : 'Receipts and invoices'}
           </button>
         </div>
       )}
-      {subscribe.error && <ErrorNotice error={subscribe.error} />}
+      {change.error && <ErrorNotice error={change.error} />}
+      {forget.error && <ErrorNotice error={forget.error} />}
       {portal.error && <ErrorNotice error={portal.error} />}
     </div>
   )

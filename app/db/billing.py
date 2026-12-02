@@ -1,4 +1,4 @@
-"""Each user's prepaid credit, usage subscription, and the history of both.
+"""Each user's prepaid credit, automatic top-ups, usage subscription, and their history.
 
 PyQxel charges users what their nightly refreshes cost it to compute, at cost. A
 refresh's cost is paid from the user's prepaid credit first; what credit does not cover is
@@ -11,12 +11,17 @@ scheduled picks, starts only when the credit covers what such a run is expected 
 reaches the credit is stopped there by the job; the credit is never taken below zero by
 usage (:func:`charge_usage`), so there is no debt to leave behind by closing the account.
 
+Automatic top-ups replaced usage subscriptions for new payers: when a user's credit falls
+below the amount they chose, or below what their next run is expected to cost, the
+service buys more on the card they saved (:func:`due_auto_top_ups`,
+:func:`app.billing.stripe_api.auto_top_up`). Subscriptions started before still work.
+
 Amounts are kept in millionths of a dollar ("micros"), since one night's refresh can cost
 a fraction of a cent.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -24,6 +29,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.models.billing import AUTO_TOP_UP_GAP_HOURS, DEFAULT_TOP_UP_BELOW_CENTS
 from app.db.tables import (
     BillingAccountRecord,
     BillingEntryRecord,
@@ -429,3 +435,118 @@ async def usage_since(session: AsyncSession, user_id: str, since: datetime) -> t
         )
     )
     return sum(-e.credit_micros + e.subscription_micros for e in entries), len(entries)
+
+
+async def due_auto_top_ups(session: AsyncSession, now: datetime) -> list[BillingAccountRecord]:
+    """Accounts whose credit should be topped up now: automatic top-ups are on with a card
+    saved, none is still processing or was tried in the last
+    :data:`~app.models.billing.AUTO_TOP_UP_GAP_HOURS`, and the credit is below their
+    threshold or below what their next refresh is expected to cost. The owner's account,
+    which is never billed, is left out."""
+    candidates = list(
+        await session.scalars(
+            select(BillingAccountRecord).where(
+                BillingAccountRecord.auto_top_up.is_(True),
+                BillingAccountRecord.payment_method_id.is_not(None),
+                BillingAccountRecord.auto_top_up_pending.is_(None),
+                BillingAccountRecord.closed_country.is_(None),
+            )
+        )
+    )
+    gap = timedelta(hours=AUTO_TOP_UP_GAP_HOURS)
+    due: list[BillingAccountRecord] = []
+    for account in candidates:
+        last = account.auto_top_up_at
+        if last is not None and _aware(last) > now - gap:
+            continue
+        if not await is_billed(session, account.user_id):
+            continue
+        below = max(
+            account.auto_top_up_below_micros or 0,
+            await expected_run_micros(session, account.user_id),
+        )
+        if account.credit_micros < below:
+            due.append(account)
+    return due
+
+
+async def pending_auto_top_ups(session: AsyncSession) -> list[BillingAccountRecord]:
+    """Accounts with an automatic top-up still processing at Stripe."""
+    return list(
+        await session.scalars(
+            select(BillingAccountRecord).where(
+                BillingAccountRecord.auto_top_up_pending.is_not(None)
+            )
+        )
+    )
+
+
+def _aware(moment: datetime) -> datetime:
+    """``moment`` in UTC, as SQLite returns it without a zone."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+async def save_card(
+    session: AsyncSession,
+    account: BillingAccountRecord,
+    payment_method_id: str,
+    label: str | None,
+    amount_cents: int,
+) -> None:
+    """Save ``account``'s card for automatic top-ups and turn them on, buying
+    ``amount_cents`` whenever the credit falls below the default threshold, or the one the
+    user chose before."""
+    account.payment_method_id = payment_method_id
+    account.card_label = label
+    account.auto_top_up = True
+    account.auto_top_up_cents = amount_cents
+    if account.auto_top_up_below_micros is None:
+        account.auto_top_up_below_micros = DEFAULT_TOP_UP_BELOW_CENTS * MICROS_PER_CENT
+    account.auto_top_up_error = None
+    account.updated_at = datetime.now(timezone.utc)
+    await session.commit()
+
+
+async def set_auto_top_up(
+    session: AsyncSession,
+    account: BillingAccountRecord,
+    *,
+    enabled: bool,
+    below_cents: int,
+    amount_cents: int,
+) -> None:
+    """Turn ``account``'s automatic top-ups on or off, with their threshold and amount."""
+    account.auto_top_up = enabled
+    account.auto_top_up_below_micros = below_cents * MICROS_PER_CENT
+    account.auto_top_up_cents = amount_cents
+    if enabled:
+        account.auto_top_up_error = None
+    account.updated_at = datetime.now(timezone.utc)
+    await session.commit()
+
+
+async def forget_card(session: AsyncSession, account: BillingAccountRecord) -> None:
+    """Forget ``account``'s saved card, which turns automatic top-ups off."""
+    account.payment_method_id = None
+    account.card_label = None
+    account.auto_top_up = False
+    account.updated_at = datetime.now(timezone.utc)
+    await session.commit()
+
+
+async def auto_top_up_tried(
+    session: AsyncSession,
+    account: BillingAccountRecord,
+    *,
+    pending: str | None = None,
+    error: str | None = None,
+) -> None:
+    """Record an automatic top-up just tried: still ``pending`` at Stripe, failed with
+    ``error`` (which turns them off until the user turns them on again), or done."""
+    account.auto_top_up_at = datetime.now(timezone.utc)
+    account.auto_top_up_pending = pending
+    account.auto_top_up_error = error
+    if error is not None:
+        account.auto_top_up = False
+    account.updated_at = account.auto_top_up_at
+    await session.commit()

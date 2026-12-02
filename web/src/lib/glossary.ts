@@ -1469,9 +1469,16 @@ const entries = {
     good: '$10 to $20 suits most refresh choices; larger top-ups pay less in fees.',
     more: 'A card from outside the US costs Stripe 1.5% more, taken from the credit. Sales tax or VAT is added where PyQxel collects it; Stripe’s fees on it come out of the credit. Unused credit is refunded if you delete your account. Payments from the EU or UK are released uncharged.',
   },
+  billingAutoTopUp: {
+    title: 'Automatic top-ups',
+    what: 'When your credit falls below the amount you choose, the same credit is bought on your saved card, with Stripe’s fee on top.',
+    good: 'On, so refreshes never pause for lack of credit.',
+    note: 'At most one a day. A declined card turns them off and says why.',
+    more: 'Your card is kept by Stripe, never by PyQxel. Forget it here at any time; deleting your account forgets it too.',
+  },
   billingSubscription: {
     title: 'Subscription',
-    what: 'Stripe bills your card each week, month, or year for what your refreshes cost, after any credit. The amount varies; there is no fixed price.',
+    what: 'A subscription started before automatic top-ups replaced them: Stripe bills what your refreshes cost each period, after any credit.',
     formula: 'Bill = usage + $0.30 + 3.6% (+ 1.5% for a card from abroad)',
     good: 'Yearly or monthly: the 30-cent part is a large share of a small weekly bill.',
     note: 'Cancel any time on Stripe’s billing page; it ends at the period’s end.',

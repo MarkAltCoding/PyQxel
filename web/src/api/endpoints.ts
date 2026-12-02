@@ -18,7 +18,7 @@ import type {
   LinkSent,
   PasswordSignedIn,
   PasswordSignInInfo,
-  BillingInterval,
+  AutoTopUp,
   BillingStatus,
   CheckoutLink,
   NightlyRefreshSettings,
@@ -129,14 +129,19 @@ export const revokeApiKey = (id: string) =>
   api<void>(`${V1}/me/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getBilling = () => api<BillingStatus>(`${V1}/me/billing`)
 
-export const buyCredit = (amountCents: number) =>
+export const buyCredit = (amountCents: number, saveCard = false) =>
   api<CheckoutLink>(`${V1}/me/billing/top-up`, {
     method: 'POST',
-    body: { amount_cents: amountCents },
+    body: { amount_cents: amountCents, save_card: saveCard },
   })
 
-export const startSubscription = (interval: BillingInterval) =>
-  api<CheckoutLink>(`${V1}/me/billing/subscription`, { method: 'POST', body: { interval } })
+export const setAutoTopUp = (enabled: boolean, belowCents: number, amountCents: number) =>
+  api<AutoTopUp>(`${V1}/me/billing/auto-top-up`, {
+    method: 'PUT',
+    body: { enabled, below_cents: belowCents, amount_cents: amountCents },
+  })
+
+export const forgetCard = () => api<void>(`${V1}/me/billing/card`, { method: 'DELETE' })
 
 export const openBillingPortal = () =>
   api<CheckoutLink>(`${V1}/me/billing/portal`, { method: 'POST' })

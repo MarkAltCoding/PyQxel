@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BillingStatus } from '../api/types'
-import { periodBills, type PeriodBill } from '../lib/billing'
 import { BillingCard } from './BillingCard'
 
 const STATUS: BillingStatus = {
@@ -35,6 +34,15 @@ const STATUS: BillingStatus = {
   international_fee_rate: 0.015,
   dispute_fee_cents: 1500,
   min_charge_cents: 50,
+  auto_top_up: {
+    enabled: false,
+    card: null,
+    below_usd: 2,
+    amount_usd: 10,
+    last_at: null,
+    error: null,
+  },
+  subscriptions_offered: false,
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -96,7 +104,7 @@ describe('BillingCard', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.com/c/pay/cs'))
     const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(String(post?.[0])).toMatch(/\/me\/billing\/top-up$/)
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ amount_cents: 2000 })
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ amount_cents: 2000, save_card: false })
   })
 
   it('says that Claude’s work is billed by Anthropic, not PyQxel', async () => {
@@ -132,21 +140,52 @@ describe('BillingCard', () => {
     expect(screen.queryByText(/your credit appears here/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /of credit/i })).not.toBeInTheDocument()
   })
-})
 
-describe('periodBills', () => {
-  it('shows a weekly bill losing far more to fees than a yearly one', () => {
-    const [week, month, year] = periodBills(STATUS) as [PeriodBill, PeriodBill, PeriodBill]
+  it('saves the card for automatic top-ups when asked', async () => {
+    const fetch = answer({})
+    vi.spyOn(window, 'location', 'get').mockReturnValue({
+      ...window.location,
+      assign: vi.fn(),
+    } as Location)
+    renderCard()
 
-    // $0.90 a month: 21 cents a week, charged at Stripe's 50-cent minimum.
-    expect(week.chargeCents).toBe(50)
-    expect(week.feeShare).toBeCloseTo((30 + 50 * 0.036) / 50, 5)
-    expect(month.feeShare).toBeCloseTo((30 + 90 * 0.036) / 90, 5)
-    // $10.95 a year: 30 cents plus 3.6% (the card's 2.9% and Billing's 0.7%).
-    expect(year.feeShare).toBeCloseTo((30 + 1095 * 0.036) / 1095, 5)
+    await userEvent.click(await screen.findByRole('checkbox', { name: /top up automatically/i }))
+    await userEvent.click(screen.getByRole('button', { name: /of credit/i }))
+
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
+    )
+    const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ amount_cents: 1000, save_card: true })
+    expect(screen.queryByRole('button', { name: /subscribe/i })).not.toBeInTheDocument()
   })
 
-  it('has nothing to show before refreshes have cost anything', () => {
-    expect(periodBills({ ...STATUS, last_30_days_usd: 0 })).toEqual([])
+  it('changes automatic top-ups on a saved card, and shows why one failed', async () => {
+    const fetch = answer({
+      auto_top_up: {
+        enabled: false,
+        card: 'Visa ending in 4242',
+        below_usd: 2,
+        amount_usd: 10,
+        last_at: null,
+        error: 'The card was declined.',
+      },
+    })
+    renderCard()
+
+    expect(await screen.findByText('The card was declined.')).toBeInTheDocument()
+    expect(screen.getByText(/with your Visa ending in 4242/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(true),
+    )
+    const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
+    expect(String(put?.[0])).toMatch(/\/me\/billing\/auto-top-up$/)
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({
+      enabled: true,
+      below_cents: 200,
+      amount_cents: 1000,
+    })
   })
 })
