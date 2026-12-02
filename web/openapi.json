@@ -2031,7 +2031,7 @@
         "description": "Automatic top-ups to turn on or off.",
         "properties": {
           "amount_cents": {
-            "default": 1000,
+            "default": 2000,
             "description": "How much credit each top-up buys, in cents; Stripe's fee is added on top.",
             "maximum": 50000.0,
             "minimum": 500.0,

@@ -3556,7 +3556,7 @@ export interface components {
       /**
        * Amount Cents
        * @description How much credit each top-up buys, in cents; Stripe's fee is added on top.
-       * @default 1000
+       * @default 2000
        */
       amount_cents?: number
       /**

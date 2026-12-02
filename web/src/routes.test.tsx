@@ -92,8 +92,16 @@ describe('sign-in', () => {
     await userEvent.type(await screen.findByLabelText('API key', {}, { timeout: 5000 }), 'pq_good')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with key' }))
 
-    const { pathname, search, hash } = router.state.location
-    expect(`${pathname}${search}${hash}`).toBe('/backtest?mode=universe&view=code#backtest-form')
+    // Signing in checks the key, then loads the page's code, before the address changes.
+    await waitFor(
+      () => {
+        const { pathname, search, hash } = router.state.location
+        expect(`${pathname}${search}${hash}`).toBe(
+          '/backtest?mode=universe&view=code#backtest-form',
+        )
+      },
+      { timeout: 5000 },
+    )
   })
 
   it('explains a rejected key and stays on the sign-in page', async () => {

@@ -1070,3 +1070,55 @@ def test_a_top_up_that_saves_its_card_turns_automatic_top_ups_on(
     assert account is not None and account.payment_method_id == "pm_saved"
     assert account.auto_top_up and account.auto_top_up_cents == 1500
     assert account.card_label == "Visa ending in 4242"
+
+
+# --- Refunding unused credit by hand --------------------------------------------------
+
+
+def test_a_credit_refund_returns_the_credit_not_stripes_fee_and_takes_it_once(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner's refund command returns what the refund policy promises (the credit left,
+    never Stripe's fee), takes it out of the credit as it is made, and turns automatic
+    top-ups off; Stripe's refund event afterwards takes nothing more."""
+    monkeypatch.setattr(get_settings(), "stripe_secret_key", SecretStr("sk_test_unused"))
+    monkeypatch.setattr(get_settings(), "stripe_webhook_secret", SecretStr(WEBHOOK_SECRET))
+    fake = FakeStripe("US")
+    refunds: list[dict[str, Any]] = []
+
+    async def refund_async(params: dict[str, Any], options: dict[str, Any]) -> Any:
+        refunds.append(params)
+        return SimpleNamespace(id=f"re_{len(refunds)}")
+
+    fake.v1.refunds = SimpleNamespace(create_async=refund_async)
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    _make_account(user)
+    paid = stripe_fees.checkout_cents(500)  # $5 of credit costs $5.46.
+    assert _send("checkout.session.completed", _top_up_session(paid)) == 204
+    _charge(user, 1_000_000)  # A dollar of refreshes leaves $4.00.
+
+    async def refund(apply: bool) -> list[stripe_api.CreditRefund]:
+        async with get_sessionmaker()() as session:
+            account = await billing.get_account(session, user.id)
+            assert account is not None
+            account.auto_top_up = True
+            await session.commit()
+            return await stripe_api.refund_credit(session, account, apply)
+
+    planned = _run(refund(apply=False))
+    assert [(r.credit_cents, r.amount_cents, r.refunded) for r in planned] == [(400, 400, False)]
+    assert refunds == [], "a dry run asks Stripe for nothing"
+
+    made = _run(refund(apply=True))
+    assert refunds == [{"payment_intent": "pi_1", "amount": 400, "reason": "requested_by_customer"}]
+    assert made[0].refunded
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros < 10_000, "only a fraction of a cent"
+    assert account.auto_top_up is False
+
+    # Stripe then reports the refund; the credit is not taken twice.
+    charge = {"id": "ch_1", "payment_intent": "pi_1", "amount_refunded": 400}
+    assert _send("charge.refunded", charge, "evt_refund") == 204
+    after = _run(_account(user.id))
+    assert after is not None and after.credit_micros == account.credit_micros
+    assert _run(refund(apply=True)) == [], "nothing left to refund"

@@ -156,7 +156,7 @@ describe('BillingCard', () => {
       expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true),
     )
     const post = fetch.mock.calls.find(([, init]) => init?.method === 'POST')
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ amount_cents: 1000, save_card: true })
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ amount_cents: 2000, save_card: true })
     expect(screen.queryByRole('button', { name: /subscribe/i })).not.toBeInTheDocument()
   })
 

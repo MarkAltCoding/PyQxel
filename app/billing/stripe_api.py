@@ -31,6 +31,7 @@ refunded before it can become a dispute.
 """
 
 import logging
+from dataclasses import dataclass
 import math
 import time
 from datetime import datetime, timezone
@@ -539,12 +540,11 @@ async def cancel_subscription(account: BillingAccountRecord) -> None:
         logger.info("Subscription %s was not canceled: %s", account.subscription_id, exc)
 
 
-async def refund_unused_credit(session: AsyncSession, account: BillingAccountRecord) -> int:
-    """Refund the credit ``account`` has left to the cards that paid for it, latest
-    top-up first, as when the account is deleted; return the cents refunded. A whole cent
-    or more is refunded; what is less, or a refund Stripe refuses, is logged and kept."""
-    cents_left = account.credit_micros // billing.MICROS_PER_CENT
-    refunded = 0
+async def _refundable(
+    session: AsyncSession, account: BillingAccountRecord
+) -> list[tuple[BillingEntryRecord, int]]:
+    """``account``'s top-ups, latest first, each with the credit it added that no refund or
+    dispute has taken back yet, in whole cents."""
     top_ups = await session.scalars(
         select(BillingEntryRecord)
         .where(
@@ -553,20 +553,36 @@ async def refund_unused_credit(session: AsyncSession, account: BillingAccountRec
         )
         .order_by(BillingEntryRecord.created_at.desc())
     )
+    found: list[tuple[BillingEntryRecord, int]] = []
     for top_up in list(top_ups):
-        if cents_left <= 0 or top_up.payment_intent is None:
+        if top_up.payment_intent is None:
             continue
         returned = await _taken_back(session, top_up.payment_intent, billing.REFUND)
         returned += await _taken_back(session, top_up.payment_intent, billing.DISPUTE)
-        refundable = (top_up.credit_micros - returned) // billing.MICROS_PER_CENT
+        found.append((top_up, (top_up.credit_micros - returned) // billing.MICROS_PER_CENT))
+    return found
+
+
+async def _with_tax(top_up: BillingEntryRecord, credit: int) -> int:
+    """What refunding ``credit`` cents of ``top_up``'s credit returns to the card: the
+    credit and the tax paid on it, as Stripe splits a refund, but never Stripe's fee."""
+    total, tax = (0, 0) if top_up.stripe_ref is None else await _top_up_tax(top_up.stripe_ref)
+    if tax > 0:
+        return min(math.ceil(credit * total / (total - tax)), total)
+    return credit
+
+
+async def refund_unused_credit(session: AsyncSession, account: BillingAccountRecord) -> int:
+    """Refund the credit ``account`` has left to the cards that paid for it, latest
+    top-up first, as when the account is deleted; return the cents refunded. A whole cent
+    or more is refunded; what is less, or a refund Stripe refuses, is logged and kept."""
+    cents_left = account.credit_micros // billing.MICROS_PER_CENT
+    refunded = 0
+    for top_up, refundable in await _refundable(session, account):
         credit = min(cents_left, refundable)
-        if credit <= 0:
+        if credit <= 0 or top_up.payment_intent is None:
             continue
-        amount = credit
-        total, tax = (0, 0) if top_up.stripe_ref is None else await _top_up_tax(top_up.stripe_ref)
-        if tax > 0:
-            # The tax paid on the credit is refunded with it, as Stripe splits a refund.
-            amount = min(math.ceil(credit * total / (total - tax)), total)
+        amount = await _with_tax(top_up, credit)
         try:
             await client().v1.refunds.create_async(
                 {
@@ -582,6 +598,77 @@ async def refund_unused_credit(session: AsyncSession, account: BillingAccountRec
         cents_left -= credit
         refunded += amount
     return refunded
+
+
+@dataclass(frozen=True)
+class CreditRefund:
+    """One top-up's share of a refund of unused credit."""
+
+    payment_intent: str
+    credit_cents: int
+    """The credit it returns, taken out of the account's credit."""
+    amount_cents: int
+    """What the card gets back: the credit and any tax paid on it, never Stripe's fee."""
+    refunded: bool
+    """Whether Stripe made it; false in a dry run, or when Stripe refused it."""
+    error: str | None = None
+
+
+async def refund_credit(
+    session: AsyncSession, account: BillingAccountRecord, apply: bool
+) -> list[CreditRefund]:
+    """Refund the credit ``account`` has left, as its owner asked, to the cards that paid
+    for it, latest top-up first, and take each refund out of the credit as it is made, so
+    no one keeps both; Stripe's refund event then finds nothing more to take. Automatic
+    top-ups are turned off first, so the next hour does not buy the credit back. Only the
+    credit and the tax on it are returned, as the refund policy says: Stripe keeps its fee
+    on every payment, refunded or not. Without ``apply``, nothing changes and the refunds
+    it would make are returned."""
+    if apply and account.auto_top_up:
+        await billing.set_auto_top_up(
+            session,
+            account,
+            enabled=False,
+            below_cents=(account.auto_top_up_below_micros or 0) // billing.MICROS_PER_CENT,
+            amount_cents=account.auto_top_up_cents or DEFAULT_TOP_UP_CENTS,
+        )
+    cents_left = account.credit_micros // billing.MICROS_PER_CENT
+    made: list[CreditRefund] = []
+    for top_up, refundable in await _refundable(session, account):
+        credit = min(cents_left, refundable)
+        if credit <= 0 or top_up.payment_intent is None:
+            continue
+        amount = await _with_tax(top_up, credit)
+        if not apply:
+            made.append(CreditRefund(top_up.payment_intent, credit, amount, refunded=False))
+            cents_left -= credit
+            continue
+        try:
+            refund = await client().v1.refunds.create_async(
+                {
+                    "payment_intent": top_up.payment_intent,
+                    "amount": amount,
+                    "reason": "requested_by_customer",
+                },
+                # The same refund asked for twice (a command run again) is made once.
+                {"idempotency_key": f"pyqxel-refund-{top_up.id}-{account.credit_micros}"},
+            )
+        except stripe.StripeError as exc:
+            logger.warning("Top-up %s was not refunded: %s", top_up.payment_intent, exc)
+            made.append(
+                CreditRefund(top_up.payment_intent, credit, amount, refunded=False, error=str(exc))
+            )
+            continue
+        await billing.take_back_credit(
+            session,
+            top_up.payment_intent,
+            credit * billing.MICROS_PER_CENT,
+            kind=billing.REFUND,
+            stripe_ref=f"refund-{refund.id}",
+        )
+        made.append(CreditRefund(top_up.payment_intent, credit, amount, refunded=True))
+        cents_left -= credit
+    return made
 
 
 # --- Automatic top-ups ---------------------------------------------------------------

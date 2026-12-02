@@ -311,7 +311,10 @@ function AutoTopUpChoice({ status }: { status: BillingStatus }) {
   const queryClient = useQueryClient()
   const auto = status.auto_top_up
   const [below, setBelow] = useState(Math.round((auto?.below_usd ?? 2) * 100))
-  const [amount, setAmount] = useState(Math.round((auto?.amount_usd ?? 10) * 100))
+  const [amount, setAmount] = useState(
+    auto?.amount_usd ? Math.round(auto.amount_usd * 100) : DEFAULT_TOP_UP_CENTS,
+  )
+  const charged = checkoutCents(amount, status)
   const refresh = () => queryClient.invalidateQueries({ queryKey: BILLING_QUERY_KEY })
   const change = useMutation({
     mutationFn: (enabled: boolean) => setAutoTopUp(enabled, below, amount),
@@ -374,6 +377,11 @@ function AutoTopUpChoice({ status }: { status: BillingStatus }) {
               />
             </div>
           </div>
+          <p className="subtitle" style={{ color: 'var(--text-secondary)' }}>
+            Each costs {money(charged / 100)}, of which Stripe’s fee is{' '}
+            {money((charged - amount) / 100)} ({percent((charged - amount) / charged)}); a larger
+            amount pays less in fees.
+          </p>
           <div className="filter-row" style={{ flexWrap: 'wrap' }}>
             <button
               type="button"

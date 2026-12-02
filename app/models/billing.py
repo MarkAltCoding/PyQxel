@@ -16,7 +16,10 @@ MIN_TOP_UP_CENTS: int = 500
 MAX_TOP_UP_CENTS: int = 50_000
 """The largest top-up, $500: years of a full refresh, and a limit on what a stolen card
 could put in."""
-DEFAULT_TOP_UP_CENTS: int = 1_000
+DEFAULT_TOP_UP_CENTS: int = 2_000
+"""The top-up offered first, by hand and automatically: $20, whose Stripe fee is 4.4% of
+the payment, against 5.7% for $10 and 9% for $5, and which lasts months at most refresh
+choices, so the fee is paid rarely."""
 
 CARD_FEE_CENTS: int = 30
 """Stripe's fixed fee on each US card payment."""
