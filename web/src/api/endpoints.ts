@@ -82,6 +82,7 @@ import type {
   SearchResponse,
   SignInProvider,
   SimulationRequest,
+  SimulationList,
   SimulationResponse,
   TickerInfo,
   FundProfile,
@@ -221,6 +222,11 @@ export const getNews = (symbol: string) =>
 export const listAnalyses = (symbol: string) =>
   api<AnalysisList>(`${V1}/analyses`, { query: { symbol, limit: 10 } })
 export const getAnalysis = (id: string) => api<AnalysisResponse>(`${V1}/analyses/${id}`)
+/** Stored reports, newest first: one stock's, or every stock's when `symbol` is null. */
+export const listSavedReports = (symbol: string | null) =>
+  api<AnalysisList>(`${V1}/analyses`, { query: { symbol, limit: 200 } })
+export const deleteAnalysis = (id: string) =>
+  api<void>(`${V1}/analyses/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const streamAnalysis = (symbol: string, body: AnalysisRequest, signal: AbortSignal) =>
   send(`${path(symbol)}/analysis/stream`, { method: 'POST', body, signal })
 // Claude outside the app: the prompt to paste there, and the answer brought back.
@@ -309,6 +315,12 @@ export const saveHoldings = (portfolio: number, holdings: HoldingShares[], name?
   })
 export const simulate = (body: SimulationRequest) =>
   api<SimulationResponse>(`${V1}/portfolio/simulate`, { method: 'POST', body })
+export const listSimulations = () =>
+  api<SimulationList>(`${V1}/portfolio/simulations`, { query: { limit: 200 } })
+export const getSimulation = (id: string) =>
+  api<SimulationResponse>(`${V1}/portfolio/simulations/${encodeURIComponent(id)}`)
+export const deleteSimulation = (id: string) =>
+  api<void>(`${V1}/portfolio/simulations/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const fitCopula = (symbols: string[], period: string, maxHistoryCut: number | null) =>
   api<CopulaFitResponse>(`${V1}/portfolio/copula`, {
     method: 'POST',

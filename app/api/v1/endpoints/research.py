@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
 import pandas as pd
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
@@ -106,7 +106,7 @@ from app.data.sec_edgar import (
     fetch_latest_filings,
 )
 from app.api.v1.endpoints.peers import PEER_FINNHUB_REQUESTS, build_peer_table
-from app.db.analyses import get_analysis, list_analyses, save_analysis
+from app.db.analyses import delete_analysis, get_analysis, list_analyses, save_analysis
 from app.db.screener import PeerGroup, peer_group, visible_universe
 from app.db.session import get_session, get_sessionmaker
 from app.db.users import User, ai_usage
@@ -1072,6 +1072,30 @@ async def read_analysis(analysis_id: UUID, session: Session, user: CurrentUser) 
             status_code=status.HTTP_404_NOT_FOUND, detail=f"No analysis with ID {analysis_id}."
         )
     return result
+
+
+@results_router.delete(
+    "/{analysis_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete a stored analysis",
+)
+async def remove_analysis(analysis_id: UUID, session: Session, user: CurrentUser) -> Response:
+    """Delete one of your stored analyses. It is not reused afterward: asking for the same
+    report again writes a new one.
+
+    Returns 404 for unknown IDs and other users' analyses, and 503 when the database is
+    unavailable.
+    """
+    try:
+        deleted = await delete_analysis(session, user.id, analysis_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"No analysis with ID {analysis_id}."
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # Claude outside the app: the prompt to paste there, and the answer brought back.

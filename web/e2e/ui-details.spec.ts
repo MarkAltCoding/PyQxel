@@ -399,3 +399,93 @@ test('billing offers automatic top-ups on a saved card, not a subscription', asy
   await expect(billing.getByText(/@/)).toHaveCount(0)
   await billing.screenshot({ path: info.outputPath('billing.png') })
 })
+
+test('saved stock reports and simulations are listed and can be deleted', async ({
+  page,
+}, info) => {
+  const reports = [
+    {
+      app_version: '0.1.0',
+      id: '00000000-0000-4000-8000-000000000001',
+      generated_at: '2026-11-30T15:00:00Z',
+      symbol: 'ALFA',
+      kind: 'thesis',
+      period: '1y',
+      include_filings: true,
+      model: 'claude-opus-5-5',
+      effort: 'medium',
+      headline: 'An old thesis to delete.',
+    },
+    {
+      app_version: '0.1.0',
+      id: '00000000-0000-4000-8000-000000000002',
+      generated_at: '2026-11-29T15:00:00Z',
+      symbol: 'BRAVO',
+      kind: 'risk',
+      period: '1y',
+      include_filings: true,
+      model: 'claude-opus-5-5',
+      effort: 'medium',
+      headline: 'Another stock’s risks.',
+    },
+  ]
+  const deleted: string[] = []
+  await page.route('**/api/v1/analyses?**', (route) => {
+    const symbol = new URL(route.request().url()).searchParams.get('symbol')
+    const items = reports.filter(
+      (r) => !deleted.includes(r.id) && (symbol === null || r.symbol === symbol),
+    )
+    return route.fulfill({ json: { items, total: items.length, limit: 200, offset: 0 } })
+  })
+  await page.route('**/api/v1/analyses/*', (route) => {
+    if (route.request().method() !== 'DELETE') return route.fulfill({ status: 404, json: {} })
+    deleted.push(route.request().url().split('/').pop()!)
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/stocks/ALFA#ai-report')
+  const panel = page.locator('#ai-report')
+  await panel.getByText(/^Saved reports/).click()
+  await expect(panel.getByText('An old thesis to delete.')).toBeVisible()
+  await expect(panel.getByText('Another stock’s risks.')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Every stock' }).click()
+  await expect(panel.getByRole('link', { name: 'BRAVO' })).toBeVisible()
+  await panel.getByRole('button', { name: /Delete the ALFA report/ }).click()
+  await expect(panel.getByText('An old thesis to delete.')).toHaveCount(0)
+  await panel.getByText(/^Saved reports/).scrollIntoViewIfNeeded()
+  await panel.screenshot({ path: info.outputPath('saved-reports.png') })
+
+  let simulations = [
+    {
+      app_version: '0.2.0',
+      id: '00000000-0000-4000-8000-000000000003',
+      saved_at: '2026-11-30T16:00:00Z',
+      symbols: ['ALFA', 'BRAVO'],
+      horizon: 63,
+      paths: 5000,
+      dependence: 'student_t',
+      marginals: 'empirical',
+      rebalancing: 'daily',
+      expected_return: 0.021,
+      probability_of_loss: 0.38,
+      value_at_risk_95: 0.09,
+      conditional_value_at_risk_95: 0.12,
+    },
+  ]
+  await page.route('**/api/v1/portfolio/simulations?**', (route) =>
+    route.fulfill({
+      json: { items: simulations, total: simulations.length, limit: 200, offset: 0 },
+    }),
+  )
+  await page.route('**/api/v1/portfolio/simulations/*', (route) => {
+    simulations = []
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/portfolio')
+  const card = page.locator('#simulation')
+  await card.getByText(/^Saved simulations/).click()
+  await expect(card.getByText('Student t copula')).toBeVisible()
+  await expect(card.getByText('38%')).toBeVisible()
+  await card.screenshot({ path: info.outputPath('saved-simulations.png') })
+  await card.getByRole('button', { name: /Delete the simulation/ }).click()
+  await expect(card.getByText('No saved simulations.')).toBeVisible()
+})

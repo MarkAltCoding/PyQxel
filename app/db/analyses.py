@@ -115,6 +115,17 @@ async def get_analysis(
     return None if record is None or record.user_id != user_id else _response(record)
 
 
+async def delete_analysis(session: AsyncSession, user_id: str, analysis_id: UUID) -> bool:
+    """Delete ``user_id``'s stored analysis with ``analysis_id``; ``False`` if they have none.
+    A report deleted is never reused: the next request for it is written anew."""
+    record = await session.get(AnalysisRecord, str(analysis_id))
+    if record is None or record.user_id != user_id:
+        return False
+    await session.delete(record)
+    await session.commit()
+    return True
+
+
 async def list_analyses(
     session: AsyncSession,
     user_id: str,

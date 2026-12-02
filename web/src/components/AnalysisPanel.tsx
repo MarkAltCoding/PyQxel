@@ -32,7 +32,8 @@ import { contextForRequest, useAdditionalContext } from '../lib/additionalContex
 import { ExternalClaude } from './ExternalClaude'
 import { NoAnthropicKey } from './NoAnthropicKey'
 import { providerKeys } from '../lib/providerKeys'
-import { ErrorNotice } from './Notice'
+import { ErrorNotice, Notice } from './Notice'
+import { SavedReports } from './SavedReports'
 import {
   FinePrint,
   FullText,
@@ -88,6 +89,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
   const changeKind = (next: AnalysisKind) => {
     abort.current?.abort()
     setStreamError(null)
+    setOpened(null)
     setKind(next)
   }
 
@@ -102,13 +104,28 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
   // is sent; the choice itself, shared with reviews and picks, is kept.
   const reportWait = effectiveWait(wait, waitPlans.data)
   const latest = list.data?.items.find((item) => item.kind === kind)
+  // An earlier report opened from the saved ones, in place of the latest of its kind.
+  const [opened, setOpened] = useState<string | null>(null)
+  const shownId = opened ?? latest?.id
   const stored = useQuery({
-    queryKey: ['analysis', latest?.id],
-    queryFn: () => getAnalysis(latest!.id),
-    enabled: Boolean(latest) && !written,
+    queryKey: ['analysis', shownId],
+    queryFn: () => getAnalysis(shownId!),
+    enabled: Boolean(shownId) && (opened !== null || !written),
     staleTime: Infinity,
   })
-  const report = written ?? stored.data ?? null
+  const report = opened !== null ? (stored.data ?? null) : (written ?? stored.data ?? null)
+  const openSaved = (id: string, reportKind: AnalysisKind) => {
+    abort.current?.abort()
+    setKind(reportKind)
+    setOpened(id)
+  }
+  const forget = (id: string) => {
+    if (id === opened) setOpened(null)
+    // A report written in this visit and then deleted is shown no more.
+    setWritten((current) =>
+      Object.fromEntries(Object.entries(current).filter(([, r]) => r?.id !== id)),
+    )
+  }
 
   const write = async (refresh: boolean) => {
     const controller = new AbortController()
@@ -146,8 +163,10 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
           )
         } else if (event.event === 'result') {
           const result = JSON.parse(event.data) as AnalysisResponse
+          setOpened(null)
           setWritten((current) => ({ ...current, [result.kind]: result }))
           void queryClient.invalidateQueries({ queryKey: ['analyses', symbol] })
+          void queryClient.invalidateQueries({ queryKey: ['saved-reports'] })
         } else if (event.event === 'error') {
           const failure = JSON.parse(event.data) as {
             status: number
@@ -184,8 +203,10 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
     const kept = keptExport<{ request: AnalysisRequest; context: AnalysisContext }>(exportName)
     if (!kept) throw new Error('Get the prompt first: the answer is saved with its data.')
     const result = await importAnalysis(symbol, { ...kept, effort_used: effort, response })
+    setOpened(null)
     setWritten((current) => ({ ...current, [result.kind]: result }))
     void queryClient.invalidateQueries({ queryKey: ['analyses', symbol] })
+    void queryClient.invalidateQueries({ queryKey: ['saved-reports'] })
   }
 
   const writing = progress !== null
@@ -262,7 +283,24 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
           />
         </div>
       ) : report ? (
-        <Report response={report} />
+        <>
+          {opened !== null && (
+            <div className="filter-row" style={{ alignItems: 'center' }}>
+              <Notice>An earlier report, opened from your saved ones.</Notice>
+              <button type="button" className="button" onClick={() => setOpened(null)}>
+                Show the latest
+              </button>
+            </div>
+          )}
+          <Report response={report} />
+        </>
+      ) : opened !== null && stored.error !== null ? (
+        <div className="filter-row" style={{ alignItems: 'center' }}>
+          <ErrorNotice error={stored.error} />
+          <button type="button" className="button" onClick={() => setOpened(null)}>
+            Show the latest
+          </button>
+        </div>
       ) : stored.isLoading || list.isLoading ? (
         <div className="empty">
           <div className="spinner" style={{ margin: '0 auto' }} />
@@ -272,6 +310,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
           No {kind === 'thesis' ? 'thesis' : 'risk summary'} for {symbol} yet.
         </div>
       )}
+      <SavedReports symbol={symbol} openedId={opened} onOpen={openSaved} onDeleted={forget} />
       <ExternalClaude
         getPrompt={getPrompt}
         onPaste={pasteAnswer}

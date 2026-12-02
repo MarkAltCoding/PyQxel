@@ -7,6 +7,7 @@ import {
   getPortfolios,
   getSavedHoldings,
   saveHoldings,
+  getSimulation,
   simulate,
 } from '../api/endpoints'
 import { HoldingsTable, type HoldingRow } from '../components/HoldingsTable'
@@ -23,6 +24,7 @@ import { CopulaHeatmap, CopulaTable } from '../charts/CopulaHeatmap'
 import { FanChart, FanTable } from '../charts/FanChart'
 import { useChartTheme } from '../charts/theme'
 import { ErrorNotice, Notice } from '../components/Notice'
+import { SavedSimulations } from '../components/SavedSimulations'
 import { SearchBox } from '../components/SearchBox'
 import { PresetOrCustom } from '../components/PresetOrCustom'
 import { Segmented } from '../components/Segmented'
@@ -446,10 +448,20 @@ function SimulationCard({
   const theme = useChartTheme()
   const [horizon, setHorizon] = useState(63)
   const [dependence, setDependence] = useState<(typeof DEPENDENCE)[number]['value']>('student_t')
+  const queryClient = useQueryClient()
   const run = useMutation({
     mutationFn: (request: SimulationRequest) => simulate(request),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['saved-simulations'] }),
   })
-  const result: SimulationResponse | undefined = run.data
+  // An earlier simulation opened from the saved ones, in place of the latest run.
+  const [opened, setOpened] = useState<string | null>(null)
+  const earlier = useQuery({
+    queryKey: ['simulation', opened],
+    queryFn: () => getSimulation(opened!),
+    enabled: opened !== null,
+    staleTime: Infinity,
+  })
+  const result: SimulationResponse | undefined = opened !== null ? earlier.data : run.data
   const summary = result?.simulation
   const risk95 = summary?.risk.find((r) => Math.abs(r.confidence - 0.95) < 1e-9)
   const drawdown = summary?.max_drawdown.percentiles.find((p) => p.percentile === 50)
@@ -494,7 +506,8 @@ function SimulationCard({
             type="button"
             className="button primary"
             disabled={disabled}
-            onClick={() =>
+            onClick={() => {
+              setOpened(null)
               run.mutate({
                 holdings: normalized(holdings),
                 horizon,
@@ -504,15 +517,15 @@ function SimulationCard({
                 period: '5y',
                 max_history_cut: maxHistoryCut,
               })
-            }
+            }}
           >
             {run.isPending ? 'Simulating…' : summary ? 'Run again' : 'Run simulation'}
           </button>
         </>
       }
-      loading={run.isPending && !summary}
+      loading={(run.isPending && !summary) || (opened !== null && earlier.isLoading)}
       refreshing={run.isPending}
-      error={run.error ?? undefined}
+      error={(opened !== null ? earlier.error : run.error) ?? undefined}
       empty={
         holdings.length === 0
           ? 'Save holdings with prices to simulate them.'
@@ -532,75 +545,92 @@ function SimulationCard({
       chart={summary && <FanChart fan={summary.fan_chart} initial={summary.initial_value} />}
       table={summary && <FanTable fan={summary.fan_chart} />}
       footer={
-        summary && (
-          <div className="stack" style={{ gap: 12, marginTop: 14 }}>
-            <div className="stats">
-              <Stat
-                info="expectedReturn"
-                label="Expected return"
-                value={signedPercent(summary.expected_return)}
-                className={tone(summary.expected_return)}
-              />
-              <Stat
-                info="medianReturn"
-                label="Median return"
-                value={signedPercent(summary.median_return)}
-              />
-              <Stat
-                info="chanceOfLoss"
-                label="Chance of a loss"
-                value={percent(summary.probability_of_loss, 0)}
-              />
-              <Stat
-                info="valueAtRisk"
-                label="95% Value at Risk"
-                value={money(risk95?.value_at_risk_amount, 'USD', 0)}
-                detail={`${percent(risk95?.value_at_risk)} of value`}
-              />
-              <Stat
-                info="expectedShortfall"
-                label="95% Expected shortfall"
-                value={money(risk95?.conditional_value_at_risk_amount, 'USD', 0)}
-                detail="Average loss in the worst 5%"
-              />
-              <Stat
-                info="medianMaxDrawdown"
-                label="Median max drawdown"
-                value={percent(drawdown?.value)}
-                detail={
-                  summary.copula_degrees_of_freedom
-                    ? `Copula t, ${number(summary.copula_degrees_of_freedom, 1)} d.f.`
-                    : undefined
-                }
-              />
+        <>
+          {opened !== null && summary && (
+            <div className="filter-row" style={{ alignItems: 'center', marginTop: 14 }}>
+              <Notice>An earlier simulation, opened from your saved ones.</Notice>
+              <button type="button" className="button" onClick={() => setOpened(null)}>
+                Show the latest run
+              </button>
             </div>
-            <LeftOutNotice
-              leftOut={result.left_out ?? []}
-              share={leftOutShare}
-              rest="The simulation covers the other holdings, scaled up in proportion to make up the whole portfolio."
-            />
-            {cash.length > 0 && (
-              <Notice>
-                <span className="heading-with-info">
-                  <span>
-                    {listed(cash)}{' '}
-                    {cash.length > 1 ? 'are money-market funds' : 'is a money-market fund'},
-                    simulated as cash: {cash.length > 1 ? 'they keep their' : 'it keeps its'} value,
-                    with no gains, losses, or interest.
+          )}
+          {summary && (
+            <div className="stack" style={{ gap: 12, marginTop: 14 }}>
+              <div className="stats">
+                <Stat
+                  info="expectedReturn"
+                  label="Expected return"
+                  value={signedPercent(summary.expected_return)}
+                  className={tone(summary.expected_return)}
+                />
+                <Stat
+                  info="medianReturn"
+                  label="Median return"
+                  value={signedPercent(summary.median_return)}
+                />
+                <Stat
+                  info="chanceOfLoss"
+                  label="Chance of a loss"
+                  value={percent(summary.probability_of_loss, 0)}
+                />
+                <Stat
+                  info="valueAtRisk"
+                  label="95% Value at Risk"
+                  value={money(risk95?.value_at_risk_amount, 'USD', 0)}
+                  detail={`${percent(risk95?.value_at_risk)} of value`}
+                />
+                <Stat
+                  info="expectedShortfall"
+                  label="95% Expected shortfall"
+                  value={money(risk95?.conditional_value_at_risk_amount, 'USD', 0)}
+                  detail="Average loss in the worst 5%"
+                />
+                <Stat
+                  info="medianMaxDrawdown"
+                  label="Median max drawdown"
+                  value={percent(drawdown?.value)}
+                  detail={
+                    summary.copula_degrees_of_freedom
+                      ? `Copula t, ${number(summary.copula_degrees_of_freedom, 1)} d.f.`
+                      : undefined
+                  }
+                />
+              </div>
+              <LeftOutNotice
+                leftOut={result.left_out ?? []}
+                share={leftOutShare}
+                rest="The simulation covers the other holdings, scaled up in proportion to make up the whole portfolio."
+              />
+              {cash.length > 0 && (
+                <Notice>
+                  <span className="heading-with-info">
+                    <span>
+                      {listed(cash)}{' '}
+                      {cash.length > 1 ? 'are money-market funds' : 'is a money-market fund'},
+                      simulated as cash: {cash.length > 1 ? 'they keep their' : 'it keeps its'}{' '}
+                      value, with no gains, losses, or interest.
+                    </span>
+                    <InfoTip topic="moneyMarketCash" />
                   </span>
-                  <InfoTip topic="moneyMarketCash" />
-                </span>
-              </Notice>
-            )}
-            {(summary.warnings ?? []).map((warning) => (
-              <Notice key={warning} tone="warning">
-                {warning}
-              </Notice>
-            ))}
-            {result.notice && <Notice tone="warning">{result.notice}</Notice>}
-            <p className="disclaimer">{result.disclaimer}</p>
-          </div>
-        )
+                </Notice>
+              )}
+              {(summary.warnings ?? []).map((warning) => (
+                <Notice key={warning} tone="warning">
+                  {warning}
+                </Notice>
+              ))}
+              {result.notice && <Notice tone="warning">{result.notice}</Notice>}
+              <p className="disclaimer">{result.disclaimer}</p>
+            </div>
+          )}
+          <SavedSimulations
+            openedId={opened}
+            onOpen={setOpened}
+            onDeleted={(id) => {
+              if (id === opened) setOpened(null)
+            }}
+          />
+        </>
       }
     />
   )

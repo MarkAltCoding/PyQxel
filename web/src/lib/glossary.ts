@@ -1088,6 +1088,15 @@ const entries = {
     note: 'Up to 25. A ticker must be in your screener for Claude to see its figures.',
     more: 'The list below shows every ticker the next picks would weigh; search it to check one. A ticker not in your screener can be added to your nightly refresh. Added stocks get their news looked up first, and the screener’s size and trading cutoffs do not apply, so check how thinly a small one trades.',
   },
+  savedReports: {
+    title: 'Saved reports',
+    what: 'Every stock report Claude has written for you, this stock’s or every stock’s. Open one of this stock’s to read it again, or delete any.',
+    note: 'A report asked for again within a day is reused from here at no charge; a deleted one is written anew.',
+  },
+  savedSimulations: {
+    title: 'Saved simulations',
+    what: 'Every Monte Carlo simulation you have run, with its holdings, horizon, and results. Open one to see it again, or delete any.',
+  },
   savedReviews: {
     title: 'Saved reviews',
     what: 'Every portfolio review Claude has written for you, newest first. Open one to read it again with its data; it costs nothing.',

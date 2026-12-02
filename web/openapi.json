@@ -19852,6 +19852,41 @@
       }
     },
     "/api/v1/analyses/{analysis_id}": {
+      "delete": {
+        "description": "Delete one of your stored analyses. It is not reused afterward: asking for the same\nreport again writes a new one.\n\nReturns 404 for unknown IDs and other users' analyses, and 503 when the database is\nunavailable.",
+        "operationId": "remove_analysis_api_v1_analyses__analysis_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "analysis_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Analysis Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a stored analysis",
+        "tags": [
+          "research"
+        ]
+      },
       "get": {
         "description": "Return one of your stored analyses with the data it was written from.\n\nReturns 404 for unknown IDs and other users' analyses, and 503 when the database is\nunavailable.",
         "operationId": "read_analysis_api_v1_analyses__analysis_id__get",

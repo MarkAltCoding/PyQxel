@@ -2077,6 +2077,26 @@ def test_stored_analyses_are_listed_and_read_back(monkeypatch: pytest.MonkeyPatc
     assert full.json() == thesis
 
 
+def test_a_stored_analysis_can_be_deleted_and_is_then_written_anew(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deleting a report removes it from the list, and asking again writes a new one
+    instead of reusing it."""
+    calls = _serve_analysis(
+        monkeypatch, TickerInfo(symbol="AAPL", source="t"), _recent_frame(), THESIS
+    )
+    first = client.post("/api/v1/stocks/AAPL/analysis", json={"kind": "thesis"}).json()
+
+    assert client.delete(f"/api/v1/analyses/{first['id']}").status_code == 204
+    assert client.get("/api/v1/analyses").json()["total"] == 0
+    assert client.get(f"/api/v1/analyses/{first['id']}").status_code == 404
+    assert client.delete(f"/api/v1/analyses/{first['id']}").status_code == 404
+
+    again = client.post("/api/v1/stocks/AAPL/analysis", json={"kind": "thesis"}).json()
+    assert again["cached"] is False and again["id"] != first["id"]
+    assert len(calls) == 2
+
+
 def test_unknown_analysis_is_404() -> None:
     """IDs never stored are 404s, and IDs that are not UUIDs are 422s."""
     missing = client.get("/api/v1/analyses/00000000-0000-4000-8000-000000000000")

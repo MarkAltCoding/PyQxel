@@ -397,6 +397,11 @@ def test_analyses_are_billed_to_the_requesters_key_and_not_shared(
     assert analysis_calls[1] == "sk-ant-bob-key"
     assert len(analysis_calls) == 2
     assert client.get("/api/v1/analyses", headers=_headers(bob_key)).json()["total"] == 1
+    # One account cannot delete another's report.
+    alice_report = first.json()["id"]
+    gone = client.delete(f"/api/v1/analyses/{alice_report}", headers=_headers(bob_key))
+    assert gone.status_code == 404
+    assert client.get("/api/v1/analyses", headers=_headers(alice_key)).json()["total"] == 1
 
 
 def test_analyses_need_the_users_own_anthropic_key(

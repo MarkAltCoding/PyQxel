@@ -43,7 +43,15 @@ export interface paths {
     get: operations['read_analysis_api_v1_analyses__analysis_id__get']
     put?: never
     post?: never
-    delete?: never
+    /**
+     * Delete a stored analysis
+     * @description Delete one of your stored analyses. It is not reused afterward: asking for the same
+     *     report again writes a new one.
+     *
+     *     Returns 404 for unknown IDs and other users' analyses, and 503 when the database is
+     *     unavailable.
+     */
+    delete: operations['remove_analysis_api_v1_analyses__analysis_id__delete']
     options?: never
     head?: never
     patch?: never
@@ -12432,6 +12440,35 @@ export interface operations {
         content: {
           'application/json': components['schemas']['AnalysisResponse']
         }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  remove_analysis_api_v1_analyses__analysis_id__delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        analysis_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Validation Error */
       422: {
