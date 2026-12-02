@@ -129,6 +129,12 @@ def _article(row: Any, start: datetime) -> NewsArticle | None:
     summary = _clean(row.get("summary"))
     if _headline_key(summary) == _headline_key(headline):
         summary = ""
+    # Finnhub lists the tickers an article bears on in "related", separated by commas.
+    tickers = [
+        ticker.strip().upper().replace(".", "-")
+        for ticker in _clean(row.get("related")).split(",")
+        if ticker.strip()
+    ]
     return NewsArticle(
         published_at=published,
         headline=headline,
@@ -136,6 +142,7 @@ def _article(row: Any, start: datetime) -> NewsArticle | None:
         source=source,
         url=url,
         category=_clean(row.get("category")) or None,
+        tickers=tickers or None,
     )
 
 

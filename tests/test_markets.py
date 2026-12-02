@@ -29,8 +29,11 @@ from app.main import app
 from app.models.markets import EarningsEvent, IpoEvent, MarketHoliday, MarketNews
 from app.models.news import NewsArticle
 from app.stats.markets import (
+    REPEAT_FACTOR,
     headline_importance,
     major_earnings,
+    market_importances,
+    story_groups,
     market_context,
     score_headlines,
 )
@@ -433,3 +436,33 @@ def test_claude_gets_the_most_market_moving_headlines_newest_first() -> None:
     assert len(context.headlines) == 3
     times = [h.published_at for h in context.headlines]
     assert times == sorted(times, reverse=True)
+
+
+def test_a_story_several_outlets_run_counts_once_and_more() -> None:
+    """Rewrites of one story from several outlets raise its best copy and push the others
+    down, while a different story with shared words stays apart."""
+    copies = [
+        _article("Oil jumps as OPEC agrees to deeper output cuts", "Reuters", 1),
+        _article("Oil jumps after OPEC agrees to deeper output cuts", "CNBC", 2),
+        _article("OPEC Agrees to Deeper Output Cuts; Oil Jumps", "MarketWatch", 3),
+    ]
+    other = _article("OPEC agrees to talks on output as oil slips", "Reuters", 1.5)
+    old_copy = _article("Oil jumps as OPEC agrees to deeper output cuts", "AP", 60)
+    articles = [copies[0], other, copies[1], copies[2], old_copy]
+
+    groups = story_groups(articles)
+    scores = market_importances(articles, NOW)
+    alone = headline_importance(copies[0], NOW)
+
+    assert groups == [0, 1, 0, 0, 4]
+    assert scores[0] > alone  # three outlets ran it
+    assert scores[2] < scores[0] and scores[3] < scores[0]
+    assert scores[3] == round(headline_importance(copies[2], NOW, 3) * REPEAT_FACTOR, 4)
+    assert scores[1] == headline_importance(other, NOW)
+    assert scores[4] == headline_importance(old_copy, NOW)  # two days later, a new story
+
+
+def test_short_headlines_are_not_matched() -> None:
+    articles = [_article("Fed holds rates", "Reuters", 1), _article("Fed holds rates", "CNBC", 2)]
+
+    assert story_groups(articles) == [0, 1]

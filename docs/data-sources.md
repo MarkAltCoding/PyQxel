@@ -459,6 +459,14 @@ Each list of picks is made from data that is nearly all on hand already:
   ones that matter most for each company's shares; and the most market-moving 80
   general, 30 deal, 20 currency, and 10 crypto headlines. They cost tokens, about 70 a
   headline, not requests: the articles are already fetched.
+- **Telling a company's news from passing mentions:** both providers tag an article with
+  every company its text names, so a story about Dell's servers lands in Nvidia's news.
+  Ranking reads what each sends at no extra request: Finnhub's `related` tickers and
+  Alpha Vantage's per-ticker `relevance_score` (and its full ticker list), with the name
+  the SEC's ticker list gives (public, read once a day for search and filings). Neither
+  sends a per-article score on Finnhub's free plan; Finnhub's `news-sentiment` is
+  company-wide and premium, and Alpha Vantage's per-ticker sentiment is unused, since it
+  says how an article leans, not whether it is about the company.
 - **Alpha Vantage (a paid plan), without Finnhub:** the one shared news feed stands in for
   both the market's news and each company's, a single request however many companies.
   Without either key the picks are still made, and the context's notice says what is

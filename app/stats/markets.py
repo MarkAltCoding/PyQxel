@@ -107,7 +107,7 @@ def market_context(
     ipo_count: int = CONTEXT_IPOS,
 ) -> MarketContext:
     """The upcoming FOMC meetings, holidays, major earnings reports, and IPOs, and the
-    ``headlines`` market headlines that look most market-moving (:func:`headline_importance`),
+    ``headlines`` market headlines that look most market-moving (:func:`market_importances`),
     newest first; parts passed as ``None`` are left empty.
 
     Args:
@@ -149,13 +149,11 @@ def market_context(
 
 def top_headlines(news: MarketNews | None, count: int) -> list[NewsHeadline]:
     """The ``count`` headlines of ``news`` that look most market-moving
-    (:func:`headline_importance`), newest first, with shortened summaries."""
+    (:func:`market_importances`), newest first, with shortened summaries."""
     if news is None:
         return []
-    ranked = sorted(
-        enumerate(news.articles),
-        key=lambda item: (-headline_importance(item[1], news.fetched_at), item[0]),
-    )[:count]
+    scores = market_importances(news.articles, news.fetched_at)
+    ranked = sorted(enumerate(news.articles), key=lambda item: (-scores[item[0]], item[0]))[:count]
     order = {index: rank for rank, (index, _) in enumerate(ranked)}
     return [
         NewsHeadline(
@@ -221,15 +219,73 @@ IMPORTANCE_HALF_LIFE_HOURS: float = 24.0
 """Hours after which a headline's recency counts half."""
 
 
-def headline_importance(article: NewsArticle, now: datetime) -> float:
+STORY_SIMILARITY: float = 0.6
+"""Share of their key words two headlines must have in common (of the words either has)
+to count as one story run by several outlets."""
+STORY_MIN_WORDS: int = 4
+"""Key words a headline needs to be matched with another; shorter ones are too vague."""
+STORY_HOURS: float = 36.0
+"""Hours apart within which two similar headlines count as one story."""
+OUTLET_WEIGHT: float = 0.4
+"""Topic weight each further outlet running a story adds, up to :data:`MAX_EXTRA_OUTLETS`:
+a story many outlets run matters more."""
+MAX_EXTRA_OUTLETS: int = 3
+REPEAT_FACTOR: float = 0.6
+"""What a story's other copies score, as a share of their own score, so one story does not
+fill the top of the list."""
+
+_STORY_STOPWORDS: frozenset[str] = frozenset(
+    {"the", "and", "for", "with", "from", "into", "over", "after", "amid", "as", "its",
+     "his", "her", "their", "this", "that", "than", "but", "are", "was", "were", "has",
+     "have", "had", "will", "says", "said", "new", "how", "why", "what", "who", "not"}
+)  # fmt: skip
+_STORY_WORD = re.compile(r"[a-z0-9&$%.]+")
+
+
+def _story_words(headline: str) -> frozenset[str]:
+    """A headline's key words, lower case, without short and common words, with a plural's
+    "s" dropped, for telling whether two headlines tell one story."""
+    words = (word.strip(".") for word in _STORY_WORD.findall(headline.lower()))
+    return frozenset(
+        word[:-1] if len(word) > 3 and word.endswith("s") else word
+        for word in words
+        if len(word) >= 3 and word not in _STORY_STOPWORDS
+    )
+
+
+def story_groups(articles: list[NewsArticle]) -> list[int]:
+    """For each of ``articles``, the index of the first article telling the same story: one
+    published within :data:`STORY_HOURS` hours whose headline shares at least
+    :data:`STORY_SIMILARITY` of its key words (itself when none does)."""
+    leaders: list[tuple[int, frozenset[str]]] = []
+    groups: list[int] = []
+    for index, article in enumerate(articles):
+        words = _story_words(article.headline)
+        group = index
+        if len(words) >= STORY_MIN_WORDS:
+            for leader, leader_words in leaders:
+                apart = abs((articles[leader].published_at - article.published_at).total_seconds())
+                shared = len(words & leader_words) / len(words | leader_words)
+                if apart <= STORY_HOURS * 3600 and shared >= STORY_SIMILARITY:
+                    group = leader
+                    break
+            else:
+                leaders.append((index, words))
+        groups.append(group)
+    return groups
+
+
+def headline_importance(article: NewsArticle, now: datetime, outlets: int = 1) -> float:
     """Score how market-moving ``article`` looks, from 0 to 1.
 
     A heuristic, not a model: the topics its headline names (monetary policy and the
-    economy most, then market-wide moves and large corporate events), whether a major
-    publisher ran it, and how recent it is, halving every
+    economy most, then market-wide moves and large corporate events), how many
+    ``outlets`` ran the story (:data:`OUTLET_WEIGHT` for each beyond the first), whether a
+    major publisher ran it, and how recent it is, halving every
     :data:`IMPORTANCE_HALF_LIFE_HOURS` hours.
     """
     topics = sum(weight for pattern, weight in HEADLINE_TOPICS if pattern.search(article.headline))
+    topics += OUTLET_WEIGHT * min(max(outlets - 1, 0), MAX_EXTRA_OUTLETS)
     relevance = min(topics / TOPIC_SATURATION, 1.0)
     publisher = 1.0 if article.source.strip().lower() in MAJOR_PUBLISHERS else 0.4
     hours = max((now - article.published_at).total_seconds() / 3600.0, 0.0)
@@ -237,13 +293,37 @@ def headline_importance(article: NewsArticle, now: datetime) -> float:
     return round((0.6 * relevance + 0.4 * publisher) * (0.4 + 0.6 * recency), 4)
 
 
+def market_importances(articles: list[NewsArticle], now: datetime) -> list[float]:
+    """Each of ``articles``' :func:`headline_importance`, counting the outlets that ran its
+    story (:func:`story_groups`); a story's copies other than its best-scoring one count
+    :data:`REPEAT_FACTOR` as much."""
+    groups = story_groups(articles)
+    outlets: dict[int, set[str]] = {}
+    for article, group in zip(articles, groups, strict=True):
+        outlets.setdefault(group, set()).add(article.source.strip().lower())
+    scores = [
+        headline_importance(article, now, len(outlets[group]))
+        for article, group in zip(articles, groups, strict=True)
+    ]
+    best: dict[int, int] = {}
+    for index, group in enumerate(groups):
+        if group not in best or scores[index] > scores[best[group]]:
+            best[group] = index
+    return [
+        score if best[group] == index else round(score * REPEAT_FACTOR, 4)
+        for index, (score, group) in enumerate(zip(scores, groups, strict=True))
+    ]
+
+
 def score_headlines(news: MarketNews, now: datetime) -> MarketNews:
-    """``news`` with every article's :func:`headline_importance`, still newest first."""
+    """``news`` with every article's importance (:func:`market_importances`), still newest
+    first."""
+    scores = market_importances(news.articles, now)
     return news.model_copy(
         update={
             "articles": [
-                article.model_copy(update={"importance": headline_importance(article, now)})
-                for article in news.articles
+                article.model_copy(update={"importance": score})
+                for article, score in zip(news.articles, scores, strict=True)
             ]
         }
     )

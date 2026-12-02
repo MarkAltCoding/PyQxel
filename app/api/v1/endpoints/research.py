@@ -297,9 +297,10 @@ STOCK_ARTICLE_CHARS: int = 6000
 
 
 def _news_context(
-    symbol: str, result: CompanyNews | BaseException
+    symbol: str, result: CompanyNews | BaseException, name: str | None = None
 ) -> tuple[NewsContext | None, str | None]:
-    """The recent news, or why there is none.
+    """The recent news, or why there is none; ``name`` is the company's, which tells
+    articles about it from those that only mention it.
 
     News adds context but is not essential, so a failure becomes a notice rather than an
     error.
@@ -321,7 +322,7 @@ def _news_context(
             f"Finnhub could not be reached, so the news is as of "
             f"{result.fetched_at:%Y-%m-%d %H:%M} UTC."
         )
-    return news_context(result, datetime.now(timezone.utc)), notice
+    return news_context(result, datetime.now(timezone.utc), [name]), notice
 
 
 def _signals_context(
@@ -658,7 +659,9 @@ async def gather_analysis_data(
 
     volatility_forecast, garch_notice = _garch_context(garch_result)
     peers, peer_notice = _peer_context(symbol, peers_result)
-    news, news_notice = _news_context(symbol, news_result)
+    news, news_notice = _news_context(
+        symbol, news_result, None if market_info is None else market_info.name
+    )
     if news is not None:
         [read] = await with_article_texts([news.articles], STOCK_ARTICLES_READ, STOCK_ARTICLE_CHARS)
         news = news.model_copy(update={"articles": read})

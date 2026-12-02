@@ -524,6 +524,7 @@ async def _candidate_events(
             found,
             now,
             each,
+            candidate.name,
         )
         for candidate, found_news, found in zip(shortlist, news, filings, strict=True)
     ]

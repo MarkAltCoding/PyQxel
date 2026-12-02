@@ -225,14 +225,20 @@ def market_news_from_feed(
 
 def company_news_from_feed(feed: list[FeedArticle], symbol: str, now: datetime) -> CompanyNews:
     """The feed's articles about ``symbol`` (at least :data:`MIN_RELEVANCE` relevant) from
-    the last :data:`COMPANY_DAYS` days, newest first. A company the latest thousand articles
+    the last :data:`COMPANY_DAYS` days, newest first, each with the tickers it names and
+    its relevance to ``symbol``. A company the latest thousand articles
     do not mention gets none, so this covers the most talked-about companies best."""
     symbol = symbol.strip().upper()
     end: date = market_day(now)
     start = end - timedelta(days=COMPANY_DAYS - 1)
     window = datetime.combine(start, datetime.min.time(), MARKET_ZONE)
     articles = [
-        item.article
+        item.article.model_copy(
+            update={
+                "tickers": [ticker for ticker in item.tickers if ":" not in ticker],
+                "relevance": min(max(item.tickers[symbol], 0.0), 1.0),
+            }
+        )
         for item in feed
         if item.tickers.get(symbol, 0.0) >= MIN_RELEVANCE and item.article.published_at >= window
     ]

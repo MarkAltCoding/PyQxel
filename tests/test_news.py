@@ -28,8 +28,11 @@ from app.data.news import (
 from app.main import app
 from app.models.news import CompanyNews, NewsArticle
 from app.stats.news import (
+    ABOUT_COMPANY,
     CONTEXT_ARTICLES,
+    company_focus,
     company_headline_importance,
+    company_names,
     news_context,
     score_company_news,
     summarize_news,
@@ -439,11 +442,11 @@ def test_company_headlines_are_scored_by_what_they_mean_for_the_shares() -> None
     )
 
     assert 0 <= passing < stale < big <= 1
-    assert big > 0.95
+    assert big > 0.9
     scored = score_company_news(
-        [article("Apple to buy a chip maker in $3 billion deal")], "AAPL", now
+        [article("Apple to buy a chip maker in $3 billion deal")], "AAPL", now, ["Apple Inc."]
     )
-    assert scored[0].importance is not None and scored[0].importance > passing
+    assert scored[0].importance is not None and scored[0].importance > stale
 
 
 def test_context_keeps_the_headlines_that_matter_over_the_newest_chatter() -> None:
@@ -457,3 +460,208 @@ def test_context_keeps_the_headlines_that_matter_over_the_newest_chatter() -> No
 
     assert len(context.articles) == CONTEXT_ARTICLES
     assert context.articles[-1].headline == results.headline
+
+
+# Nvidia's news on November 25, 2026: Finnhub tagged results from Dick's Sporting Goods,
+# Dell, and Hewlett Packard Enterprise with NVDA, since each mentions Nvidia's chips or
+# names it among other stocks, and they topped the list.
+NVDA_NOW = datetime(2026, 11, 25, 6, 25, tzinfo=timezone.utc)
+NVDA_NAME = "NVIDIA CORP"
+
+
+def _nvda(
+    headline: str,
+    summary: str | None,
+    source: str,
+    hours: float,
+    tickers: list[str] | None = None,
+    relevance: float | None = None,
+) -> NewsArticle:
+    return NewsArticle(
+        published_at=NVDA_NOW - timedelta(hours=hours),
+        headline=headline,
+        summary=summary,
+        source=source,
+        url=f"https://news.example.com/{abs(hash(headline)) % 100_000}",
+        tickers=tickers,
+        relevance=relevance,
+    )
+
+
+ELSEWHERE = [
+    _nvda(
+        "Dick's Sporting Goods (DKS) Q3 earnings beat estimates, raises full-year guidance",
+        "Dick's Sporting Goods reported adjusted earnings of $3.21 a share, topping estimates "
+        "as comparable sales rose 4.5%. Retail stocks rallied while Nvidia slipped.",
+        "Reuters",
+        2,
+    ),
+    _nvda(
+        "Dell stock jumps as AI server orders hit a record; outlook raised",
+        "Dell Technologies lifted its full-year revenue forecast after orders for AI servers "
+        "built on Nvidia chips surged to $12.3 billion in the quarter.",
+        "CNBC",
+        3,
+    ),
+    _nvda(
+        "Hewlett Packard Enterprise to cut jobs after quarterly profit misses",
+        "HPE said it would lay off about 2,500 people as demand for its networking gear "
+        "slowed. It also sells servers with Nvidia's GPUs.",
+        "Bloomberg",
+        4,
+        tickers=["HPE", "NVDA", "DELL", "SMCI"],
+    ),
+]
+"""Stories about other companies, on topics and from publishers that score high."""
+
+ABOUT_NVDA = [
+    _nvda(
+        "Nvidia stock slips as investors weigh AI spending",
+        "Shares of Nvidia fell 2% in premarket trading.",
+        "Motley Fool",
+        20,
+    ),
+    _nvda("Is NVDA a buy before the holidays?", None, "Zacks", 40),
+    _nvda(
+        "Chipmaker's record quarter lifts its shares",
+        "Nvidia reported record data center revenue. Nvidia's chief executive said demand "
+        "for its Blackwell chips stays strong.",
+        "Investor's Business Daily",
+        70,
+    ),
+    _nvda(
+        "Why one analyst sees more upside for the AI leader",
+        "A note on the chip designer's data center business and its supply of memory.",
+        "Benzinga",
+        30,
+        tickers=["NVDA"],
+        relevance=0.82,
+    ),
+]
+"""Stories about Nvidia, some plain, minor, or days old."""
+
+
+def test_articles_about_other_companies_rank_below_every_one_about_the_company() -> None:
+    """Results from Dick's, Dell, and HPE that mention Nvidia rank below Nvidia's own news,
+    however strong their topics and publishers, and with or without Nvidia's name."""
+    for names in ([NVDA_NAME], []):
+        company = company_names("NVDA", *names)
+        own = [company_headline_importance(a, company, NVDA_NOW) for a in ABOUT_NVDA]
+        if not names:
+            # Without the name, only the articles naming the ticker or scored by the
+            # provider count as Nvidia's.
+            own = own[1:2] + own[3:]
+        other = [company_headline_importance(a, company, NVDA_NOW) for a in ELSEWHERE]
+        assert min(own) > max(other), (names, own, other)
+
+
+def test_the_route_ranks_news_by_the_name_the_sec_lists(
+    user: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    articles = sorted(ELSEWHERE + ABOUT_NVDA, key=lambda a: a.published_at, reverse=True)
+
+    async def fake_news(symbol: str) -> CompanyNews:
+        return CompanyNews(
+            symbol="NVDA",
+            start=date(2026, 11, 12),
+            end=date(2026, 11, 25),
+            articles=articles,
+            fetched_at=NVDA_NOW,
+        )
+
+    async def fake_name(symbol: str) -> str | None:
+        assert symbol == "NVDA"
+        return NVDA_NAME
+
+    monkeypatch.setattr(news_route, "fetch_company_news", fake_news)
+    monkeypatch.setattr(news_route, "company_name", fake_name)
+
+    body = client.get("/api/v1/stocks/NVDA/news").json()
+
+    ranked = sorted(body["articles"], key=lambda a: -a["importance"])
+    assert {a["headline"] for a in ranked[:4]} == {a.headline for a in ABOUT_NVDA}
+    assert ranked[3]["importance"] > ranked[4]["importance"]
+    hpe = next(a for a in body["articles"] if a["headline"].startswith("Hewlett"))
+    assert hpe["tickers"] == ["HPE", "NVDA", "DELL", "SMCI"]
+
+
+def test_stock_reports_get_the_company_s_own_news_first() -> None:
+    """Claude is given the articles about the company when only a few fit."""
+    articles = sorted(ELSEWHERE + ABOUT_NVDA, key=lambda a: a.published_at, reverse=True)
+    news = CompanyNews(
+        symbol="NVDA",
+        start=date(2026, 11, 12),
+        end=date(2026, 11, 25),
+        articles=articles,
+        fetched_at=NVDA_NOW,
+    )
+
+    context = news_context(news, NVDA_NOW, [NVDA_NAME])
+    best = sorted(context.articles, key=lambda headline: headline.rank or 0)[: len(ABOUT_NVDA)]
+
+    assert {headline.headline for headline in best} == {a.headline for a in ABOUT_NVDA}
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "text", "named"),
+    [
+        ("NVDA", "NVIDIA CORP", "Nvidia's chips sell out", True),
+        ("NVDA", "NVIDIA CORP", "NVDA slips", True),
+        ("NVDA", "NVIDIA CORP", "$NVDA slips", True),
+        ("NVDA", "NVIDIA CORP", "nvda slips", False),
+        ("NVDA", "NVIDIA CORP", "NVDAX fund grows", False),
+        ("HPE", "HEWLETT PACKARD ENTERPRISE CO", "Hewlett-Packard Enterprise cuts jobs", True),
+        ("HPE", "HEWLETT PACKARD ENTERPRISE CO", "Hewlett cuts jobs", True),
+        ("DKS", "DICK'S SPORTING GOODS, INC.", "Dick's lifts its outlook", True),
+        ("META", "Meta Platforms, Inc.", "Meta launches glasses", True),
+        ("META", "Meta Platforms, Inc.", "Metaverse spending slows", False),
+        ("AXP", "AMERICAN EXPRESS CO", "American Express beats", True),
+        ("AXP", "AMERICAN EXPRESS CO", "American Airlines beats", False),
+        ("AMZN", "AMAZON COM INC", "Amazon opens a store", True),
+        ("BRK-B", "BERKSHIRE HATHAWAY INC", "BRK.B rises", True),
+        ("F", "FORD MOTOR CO", "Ford (F) recalls trucks", True),
+        ("F", "FORD MOTOR CO", "Grade F for the quarter", False),
+        ("ON", "ON SEMICONDUCTOR CORP", "Stocks rise on hopes", False),
+        ("ON", "ON SEMICONDUCTOR CORP", "Onsemi (ON) tops estimates", True),
+        ("AAPL", "Apple Inc.", "APPLE AND AAPL SHARES", True),
+    ],
+)
+def test_headlines_name_a_company_by_ticker_or_name(
+    symbol: str, name: str, text: str, named: bool
+) -> None:
+    assert bool(company_names(symbol, name).mentions(text)) is named
+
+
+def test_focus_weighs_the_headline_the_summary_and_the_provider() -> None:
+    company = company_names("NVDA", NVDA_NAME)
+
+    def focus(
+        headline: str,
+        summary: str | None = None,
+        tickers: list[str] | None = None,
+        relevance: float | None = None,
+    ) -> float:
+        return company_focus(_nvda(headline, summary, "Reuters", 1, tickers, relevance), company)
+
+    late = "Chip stocks were mixed in a quiet session on Tuesday, while Nvidia edged up."
+    assert focus("Nvidia unveils a chip") >= ABOUT_COMPANY
+    assert focus("Chip stocks drift", late) < ABOUT_COMPANY
+    assert focus("Chip stocks drift", "Nvidia rose. Nvidia's chips sold out.") >= ABOUT_COMPANY
+    assert focus("Chip stocks drift", relevance=0.7) >= ABOUT_COMPANY
+    assert focus("Chip stocks drift", relevance=0.1) == 0
+    # Another company's ticker in the headline marks it as that company's story.
+    assert focus("Dell (DELL) jumps", "Nvidia rose. Nvidia's chips sold out.") < ABOUT_COMPANY
+    assert focus("Nvidia and Dell (DELL) jump") >= ABOUT_COMPANY
+    # Each further company tagged takes a little off, never enough to drop a headline.
+    one = focus("Chip stocks drift", "Nvidia rose. Nvidia's chips sold out.", ["NVDA"])
+    many = focus("Chip stocks drift", "Nvidia rose. Nvidia's chips sold out.", ["NVDA", "AMD"])
+    assert many < one
+    assert focus("Nvidia jumps", tickers=["NVDA", "A", "B", "C", "D", "E", "F"]) >= ABOUT_COMPANY
+
+
+def test_finnhub_tags_are_kept() -> None:
+    [article] = parse_articles([_row(1, "Chips rally", related="NVDA, dell,brk.b")], WINDOW_START)
+    [untagged] = parse_articles([_row(1, "Chips rally", related="")], WINDOW_START)
+
+    assert article.tickers == ["NVDA", "DELL", "BRK-B"]
+    assert untagged.tickers is None

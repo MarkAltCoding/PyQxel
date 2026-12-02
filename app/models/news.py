@@ -29,8 +29,22 @@ class NewsArticle(BaseModel):
         le=1,
         description="How much the headline looks to matter, from 0 to 1: for market news, "
         "how market-moving it looks; for a company's news, how much it looks to matter for "
-        "its shares. Both weigh the topics it names, its publisher, and how recent it is; "
-        "null where not scored.",
+        "its shares, where an article mainly about another company scores below every one "
+        "about this company. Both weigh the topics it names, its publisher, and how recent "
+        "it is; null where not scored.",
+    )
+    tickers: list[str] | None = Field(
+        default=None,
+        description="The tickers the provider tagged the article with, as PyQxel writes "
+        "them (BRK-B); null when it sends none.",
+    )
+    relevance: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="The provider's own score of how much a company's article is about "
+        "the company, from 0 to 1 (Alpha Vantage's relevance score); null when it sends "
+        "none.",
     )
 
 

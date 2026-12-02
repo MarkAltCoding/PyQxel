@@ -36,7 +36,7 @@ from app.models.screener import (
     ScreenRequest,
     ScreenSort,
 )
-from app.stats.news import company_headline_importance
+from app.stats.news import company_headline_importance, company_names
 from app.stats.peers import percentile_of
 
 MIN_MARKET_CAP: float = 300_000_000.0
@@ -461,15 +461,18 @@ def candidate_events(
     filings: list[SecFiling] | None,
     now: datetime,
     headlines_kept: int = HEADLINES_PER_CANDIDATE,
+    name: str | None = None,
 ) -> CandidateEvents:
     """One candidate's news, its headlines that matter most first chosen then shown
     newest first, and its filings, without the forms in :data:`QUIET_FORMS`. ``None``
-    means the source could not be read."""
+    means the source could not be read. ``name`` is the company's, which tells articles
+    about it from those that only mention it."""
     headlines: list[NewsHeadline] = []
     if articles:
+        company = company_names(symbol, name)
         scored = sorted(
             articles,
-            key=lambda article: company_headline_importance(article, symbol, now),
+            key=lambda article: company_headline_importance(article, company, now),
             reverse=True,
         )[:headlines_kept]
         headlines = [

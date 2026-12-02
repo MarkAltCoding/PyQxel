@@ -8623,7 +8623,7 @@
                 "type": "null"
               }
             ],
-            "description": "How much the headline looks to matter, from 0 to 1: for market news, how market-moving it looks; for a company's news, how much it looks to matter for its shares. Both weigh the topics it names, its publisher, and how recent it is; null where not scored.",
+            "description": "How much the headline looks to matter, from 0 to 1: for market news, how market-moving it looks; for a company's news, how much it looks to matter for its shares, where an article mainly about another company scores below every one about this company. Both weigh the topics it names, its publisher, and how recent it is; null where not scored.",
             "title": "Importance"
           },
           "published_at": {
@@ -8631,6 +8631,20 @@
             "format": "date-time",
             "title": "Published At",
             "type": "string"
+          },
+          "relevance": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The provider's own score of how much a company's article is about the company, from 0 to 1 (Alpha Vantage's relevance score); null when it sends none.",
+            "title": "Relevance"
           },
           "source": {
             "description": "Publisher or aggregator, e.g. Reuters.",
@@ -8648,6 +8662,21 @@
             ],
             "description": "The publisher's summary, shortened; null when it has none, or only repeats the headline.",
             "title": "Summary"
+          },
+          "tickers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tickers the provider tagged the article with, as PyQxel writes them (BRK-B); null when it sends none.",
+            "title": "Tickers"
           },
           "url": {
             "title": "Url",
@@ -23293,7 +23322,7 @@
     },
     "/api/v1/stocks/{symbol}/news": {
       "get": {
-        "description": "Return the last two weeks of news about ``symbol`` from Finnhub, newest first.\n\n``overview`` counts every article in the window by day and by publisher, while\n``articles`` holds the newest ``limit`` of them. Each article's ``importance``, from 0\nto 1, scores how much it looks to matter for the company's shares: the company events\nits headline names (results and guidance, analyst ratings, deals, leadership, legal,\nand regulatory news), whether it names the ticker, its publisher, and how recent it\nis. Copies of a syndicated story under the same headline count once. News is fetched\non your own Finnhub key (``X-Finnhub-Key``), whose free plan covers North American\ncompanies, and reused for ten minutes. When Finnhub cannot be reached, the last news\nfetched in the past day is returned with a ``notice``.\n\nReturns 403 without a valid Finnhub key, 402 when your plan does not cover the\ncompany, 503 when Finnhub rate limits your key, and 502 when Finnhub fails.",
+        "description": "Return the last two weeks of news about ``symbol`` from Finnhub, newest first.\n\n``overview`` counts every article in the window by day and by publisher, while\n``articles`` holds the newest ``limit`` of them. Each article's ``importance``, from 0\nto 1, scores how much it looks to matter for the company's shares. First, whether it\nis about the company or only mentions it: whether its headline names the company (by\nticker or by the name the SEC lists), how early and often its summary does, and the\nprovider's relevance score and tags; an article about another company scores below\nevery one about this company. Then the company events its headline names (results\nand guidance, analyst ratings, deals, leadership, legal, and regulatory news), its\npublisher, and how recent it is. Copies of a syndicated story under the same headline\ncount once. News is fetched on your own Finnhub key (``X-Finnhub-Key``), whose free\nplan covers North American companies, and reused for ten minutes. When Finnhub cannot\nbe reached, the last news fetched in the past day is returned with a ``notice``.\n\nReturns 403 without a valid Finnhub key, 402 when your plan does not cover the\ncompany, 503 when Finnhub rate limits your key, and 502 when Finnhub fails.",
         "operationId": "get_news_api_v1_stocks__symbol__news_get",
         "parameters": [
           {

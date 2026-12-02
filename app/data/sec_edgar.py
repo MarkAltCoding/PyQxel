@@ -265,6 +265,22 @@ async def search_tickers(query: str, limit: int) -> list[tuple[str, str]]:
     return [(ticker, name) for *_, ticker, name in ranked[:limit]]
 
 
+async def company_name(symbol: str) -> str | None:
+    """The name the SEC lists for ``symbol``'s company, as it writes it ("NVIDIA CORP"), or
+    ``None`` when it lists none or its list cannot be read. Needs no API key, and the list
+    is the one search and filings read, at most once a day."""
+    symbol = symbol.strip().upper()
+    try:
+        async with edgar_client() as client:
+            with edgar_errors("the SEC's list of tickers"):
+                _, listed = await _tickers(client)
+    except FilingFetchError as exc:
+        logger.info("No SEC name for %s: %s", symbol, exc)
+        return None
+    wanted = {symbol, symbol.replace(".", "-")}
+    return next((name for ticker, name in listed if ticker in wanted and name), None)
+
+
 async def cik_for(symbol: str, client: httpx2.AsyncClient) -> int:
     """Return the SEC CIK registered for ``symbol``."""
     mapping, _ = await _tickers(client)

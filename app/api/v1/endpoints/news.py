@@ -14,6 +14,7 @@ from app.data.news import (
     NewsRateLimitError,
     fetch_company_news,
 )
+from app.data.sec_edgar import company_name
 from app.models.news import NewsResponse
 from app.stats.news import score_company_news, summarize_news
 
@@ -47,13 +48,16 @@ async def get_news(
 
     ``overview`` counts every article in the window by day and by publisher, while
     ``articles`` holds the newest ``limit`` of them. Each article's ``importance``, from 0
-    to 1, scores how much it looks to matter for the company's shares: the company events
-    its headline names (results and guidance, analyst ratings, deals, leadership, legal,
-    and regulatory news), whether it names the ticker, its publisher, and how recent it
-    is. Copies of a syndicated story under the same headline count once. News is fetched
-    on your own Finnhub key (``X-Finnhub-Key``), whose free plan covers North American
-    companies, and reused for ten minutes. When Finnhub cannot be reached, the last news
-    fetched in the past day is returned with a ``notice``.
+    to 1, scores how much it looks to matter for the company's shares. First, whether it
+    is about the company or only mentions it: whether its headline names the company (by
+    ticker or by the name the SEC lists), how early and often its summary does, and the
+    provider's relevance score and tags; an article about another company scores below
+    every one about this company. Then the company events its headline names (results
+    and guidance, analyst ratings, deals, leadership, legal, and regulatory news), its
+    publisher, and how recent it is. Copies of a syndicated story under the same headline
+    count once. News is fetched on your own Finnhub key (``X-Finnhub-Key``), whose free
+    plan covers North American companies, and reused for ten minutes. When Finnhub cannot
+    be reached, the last news fetched in the past day is returned with a ``notice``.
 
     Returns 403 without a valid Finnhub key, 402 when your plan does not cover the
     company, 503 when Finnhub rate limits your key, and 502 when Finnhub fails.
@@ -68,12 +72,15 @@ async def get_news(
             f"Finnhub could not be reached, so this is the news as of "
             f"{news.fetched_at:%Y-%m-%d %H:%M} UTC."
         )
+    now = datetime.now(timezone.utc)
+    articles = news.articles[:limit]
+    name = await company_name(news.symbol) if articles else None
     return NewsResponse(
         symbol=news.symbol,
         start=news.start,
         end=news.end,
-        overview=summarize_news(news, datetime.now(timezone.utc)),
-        articles=score_company_news(news.articles[:limit], news.symbol, datetime.now(timezone.utc)),
+        overview=summarize_news(news, now),
+        articles=score_company_news(articles, news.symbol, now, [name]),
         fetched_at=news.fetched_at,
         notice=notice,
         provider=news.provider,

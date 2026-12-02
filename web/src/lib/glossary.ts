@@ -1249,15 +1249,15 @@ const entries = {
     formula:
       'Score = (0.6 × topic + 0.4 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 24})\ntopic and publisher run from 0 to 1',
     note: 'A rule of thumb that reads headlines for key words, so an important story with a plain headline can rank low.',
-    more: 'The Fed, interest rates, inflation, jobs, and the economy count most, then big market moves, trade, and large company events. Major publishers such as Reuters, Bloomberg, and The Wall Street Journal count more.',
+    more: 'The Fed, interest rates, inflation, jobs, and the economy count most, then big market moves, trade, and large company events. Major publishers such as Reuters, Bloomberg, and The Wall Street Journal count more. A story several outlets run counts more, and its repeats rank lower.',
   },
   companyNewsOrder: {
     title: 'Most important company news',
-    what: 'Puts first the headlines most likely to matter for this stock, scored on topic, whether they name the ticker, publisher, and age. Newest lists them by time.',
+    what: 'Puts first the articles about this company that look likeliest to matter for the stock. One mainly about another company always ranks below them. Newest lists them by time.',
     formula:
-      'Score = (0.6 × topic + 0.4 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 48})\ntopic and publisher run from 0 to 1',
-    note: 'A rule of thumb that reads headlines for key words, not a judgment of each story.',
-    more: 'Results and guidance count most, then analyst changes, deals, buybacks and dividends, leadership, lawsuits and regulators, and drug approvals. A market-wide story that mentions the company can rank high.',
+      'Score = 0.4 + 0.6 × base if focus ≥ 0.5, else 0.35 × base\nbase = (0.45 × focus + 0.35 × topic + 0.2 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 48})\nfocus: 0.7 if the headline names the company, up to 0.6 from the summary, up to 0.5 from the provider',
+    note: 'A rule of thumb that reads headlines and summaries for names and key words, not a judgment of each story.',
+    more: 'Focus asks whether the article is about this company or only mentions it: its name or ticker in the headline, how early and often the summary names it, and the provider’s relevance score. Topics: results and guidance count most, then analyst changes, deals, buybacks and dividends, leadership, lawsuits and regulators, and drug approvals.',
   },
 
   // ── Nightly screener refresh ──

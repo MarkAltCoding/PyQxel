@@ -249,3 +249,12 @@ def test_an_estimate_counts_the_shared_feed_once() -> None:
     alpha_vantage_news._refused[alpha_vantage_news._refused_key("av-key")] = time.monotonic()
     requests, _, _ = asyncio.run(estimate(fetches))
     assert requests["alpha_vantage"] == 0
+
+
+def test_company_news_carries_the_relevance_and_tags_alpha_vantage_sends() -> None:
+    feed = alpha_vantage_news.parse_feed(FEED)
+
+    apple = alpha_vantage_news.company_news_from_feed(feed, "AAPL", NOW)
+
+    assert [a.relevance for a in apple.articles] == [0.91]
+    assert apple.articles[0].tickers == ["AAPL", "MSFT"]
