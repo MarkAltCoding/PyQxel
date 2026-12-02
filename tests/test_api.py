@@ -557,7 +557,7 @@ def _screened(symbol: str, rank: int, **metrics: Any) -> ScreenedStock:
     return ScreenedStock(**(fields | metrics))
 
 
-ANALYZABLE = TickerInfo(symbol="AAPL", market_cap=4e12, source="t")
+ANALYZABLE = TickerInfo(symbol="AAPL", name="Apple Inc.", market_cap=4e12, source="t")
 """A snapshot complete enough that a full analysis carries no notice."""
 
 PEER_GROUP = PeerGroup(

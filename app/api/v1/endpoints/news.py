@@ -16,7 +16,7 @@ from app.data.news import (
 )
 from app.data.sec_edgar import company_name
 from app.models.news import NewsResponse
-from app.stats.news import score_company_news, summarize_news
+from app.stats.news import own_news, score_company_news, summarize_news
 
 router = APIRouter()
 
@@ -46,8 +46,9 @@ async def get_news(
 ) -> NewsResponse:
     """Return the last two weeks of news about ``symbol`` from Finnhub, newest first.
 
-    ``overview`` counts every article in the window by day and by publisher, while
-    ``articles`` holds the newest ``limit`` of them. Each article's ``importance``, from 0
+    ``overview`` counts the window's articles about the company (not those that only
+    mention it) by day and by publisher, while ``articles`` holds the newest ``limit`` of
+    every article. Each article's ``importance``, from 0
     to 1, scores how much it looks to matter for the company's shares. First, whether it
     is about the company or only mentions it: whether its headline names the company (by
     ticker or by the name the SEC lists), how early and often its summary does, and the
@@ -74,12 +75,12 @@ async def get_news(
         )
     now = datetime.now(timezone.utc)
     articles = news.articles[:limit]
-    name = await company_name(news.symbol) if articles else None
+    name = await company_name(news.symbol) if news.articles else None
     return NewsResponse(
         symbol=news.symbol,
         start=news.start,
         end=news.end,
-        overview=summarize_news(news, now),
+        overview=summarize_news(own_news(news, [name]), now),
         articles=score_company_news(articles, news.symbol, now, [name]),
         fetched_at=news.fetched_at,
         notice=notice,

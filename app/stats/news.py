@@ -69,7 +69,7 @@ def news_context(news: CompanyNews, now: datetime, names: Sequence[str | None] =
     the window's counts. A busy company draws hundreds of articles in two weeks, so the
     newest alone could be a single day's chatter. ``names`` are the company's names, as
     the SEC or a profile writes them, which tell articles about it from passing mentions."""
-    overview = summarize_news(news, now)
+    overview = summarize_news(own_news(news, names), now)
     company = company_names(news.symbol, *names)
     ranked = sorted(
         enumerate(news.articles),
@@ -340,3 +340,19 @@ def score_company_news(
         )
         for article in articles
     ]
+
+
+def own_news(news: CompanyNews, names: Sequence[str | None] = ()) -> CompanyNews:
+    """``news`` with only the articles about the company (:func:`company_focus` of at least
+    :data:`ABOUT_COMPANY`), for counting how much news it drew: providers tag a company in
+    many stories about others."""
+    company = company_names(news.symbol, *names)
+    return news.model_copy(
+        update={
+            "articles": [
+                article
+                for article in news.articles
+                if company_focus(article, company) >= ABOUT_COMPANY
+            ]
+        }
+    )

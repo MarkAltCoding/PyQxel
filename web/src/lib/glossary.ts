@@ -640,7 +640,7 @@ const entries = {
   // ── News ──
   newsChart: {
     title: 'News coverage',
-    what: 'How many articles mentioned the company each day over the last two weeks.',
+    what: 'How many articles were about the company each day over the last two weeks; ones that only mention it are left out.',
     note: 'A spike usually marks an event; read that day’s headlines.',
   },
   newsLastDay: {

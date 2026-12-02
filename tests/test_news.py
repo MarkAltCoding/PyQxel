@@ -291,7 +291,7 @@ def _news(hours: list[float], sources: list[str] | None = None) -> CompanyNews:
     articles = [
         NewsArticle(
             published_at=NOW - timedelta(hours=h),
-            headline=f"Story {i}",
+            headline=f"AAPL story {i}",
             summary="s " * 300,
             source=(sources or ["Reuters"] * len(hours))[i],
             url=f"https://news.example.com/{i}",
@@ -335,7 +335,7 @@ def test_context_gives_the_newest_articles_briefly() -> None:
 
     assert context.total_articles == CONTEXT_ARTICLES + 10
     assert len(context.articles) == CONTEXT_ARTICLES
-    assert context.articles[0].headline == "Story 0"
+    assert context.articles[0].headline == "AAPL story 0"
     assert context.articles[0].summary is not None and len(context.articles[0].summary) <= 301
 
 
@@ -359,7 +359,7 @@ def test_route_returns_overview_and_newest_articles(
     assert response.status_code == 200
     body = response.json()
     assert body["overview"]["total_articles"] == 3
-    assert [a["headline"] for a in body["articles"]] == ["Story 0", "Story 1"]
+    assert [a["headline"] for a in body["articles"]] == ["AAPL story 0", "AAPL story 1"]
     assert body["notice"] is None
 
 

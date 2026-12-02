@@ -94,6 +94,7 @@ from app.data.fetcher import (
 )
 from app.data.sec_edgar import (
     CompanyNotFoundError,
+    company_name,
     EdgarNotConfiguredError,
     FilingFetchError,
     fetch_latest_filings,
@@ -659,9 +660,12 @@ async def gather_analysis_data(
 
     volatility_forecast, garch_notice = _garch_context(garch_result)
     peers, peer_notice = _peer_context(symbol, peers_result)
-    news, news_notice = _news_context(
-        symbol, news_result, None if market_info is None else market_info.name
-    )
+    # The name tells the company's articles from passing mentions: the snapshot's, else the
+    # one the SEC lists (keyless, read once a day).
+    name = market_info.name if market_info is not None and market_info.name else None
+    if name is None and isinstance(news_result, CompanyNews) and news_result.articles:
+        name = await company_name(symbol)
+    news, news_notice = _news_context(symbol, news_result, name)
     if news is not None:
         [read] = await with_article_texts([news.articles], STOCK_ARTICLES_READ, STOCK_ARTICLE_CHARS)
         news = news.model_copy(update={"articles": read})

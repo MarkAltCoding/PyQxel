@@ -2255,8 +2255,9 @@ export interface paths {
      * Recent company news
      * @description Return the last two weeks of news about ``symbol`` from Finnhub, newest first.
      *
-     *     ``overview`` counts every article in the window by day and by publisher, while
-     *     ``articles`` holds the newest ``limit`` of them. Each article's ``importance``, from 0
+     *     ``overview`` counts the window's articles about the company (not those that only
+     *     mention it) by day and by publisher, while ``articles`` holds the newest ``limit`` of
+     *     every article. Each article's ``importance``, from 0
      *     to 1, scores how much it looks to matter for the company's shares. First, whether it
      *     is about the company or only mentions it: whether its headline names the company (by
      *     ticker or by the name the SEC lists), how early and often its summary does, and the
