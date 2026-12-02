@@ -29,6 +29,7 @@ from app.api.v1.endpoints.markets import PicksBackdrop
 from app.data.alternative import form_8k_items
 from app.data.fetcher import DataFetchError
 from app.data.index_members import IndexMembers
+from app.db import screener as screener_storage
 from app.data.news import NewsNotConfiguredError
 from app.models.alternative import SecFiling
 from app.models.markets import EarningsEvent, MarketContext
@@ -151,7 +152,7 @@ def screener(monkeypatch: pytest.MonkeyPatch) -> list[PicksContext]:
 
     monkeypatch.setattr(picks_route, "fetch_picks_backdrop", no_calendar)
     monkeypatch.setattr(picks_route, "fetch_company_news", no_news)
-    monkeypatch.setattr(picks_route, "cached_index_members", no_members)
+    monkeypatch.setattr(screener_storage, "cached_index_members", no_members)
     monkeypatch.setattr(picks_route, "fetch_company_filings", no_filings)
     monkeypatch.setattr(picks_route, "write_picks", write)
     return asked
@@ -372,7 +373,7 @@ def test_picks_get_news_filings_earnings_dates_and_the_index(
 
     monkeypatch.setattr(picks_route, "fetch_picks_backdrop", backdrop)
     monkeypatch.setattr(picks_route, "fetch_company_news", news)
-    monkeypatch.setattr(picks_route, "cached_index_members", members)
+    monkeypatch.setattr(screener_storage, "cached_index_members", members)
     monkeypatch.setattr(picks_route, "fetch_company_filings", filings)
 
     class Edgar:

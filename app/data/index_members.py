@@ -25,6 +25,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from app.data.fund_filings import fetch_fund_filing
@@ -105,6 +106,8 @@ class IndexMembers:
     """Every listing of each company in the index, including its notes and preferreds."""
     classes: dict[int, int]
     """CIK -> how many classes of the company's shares the index holds."""
+    as_of: date | None = None
+    """The date of the fund's holdings they were read from."""
 
 
 async def index_members(index: Index, listings: Iterable[Listing]) -> IndexMembers:
@@ -143,6 +146,7 @@ async def index_members(index: Index, listings: Iterable[Listing]) -> IndexMembe
     return IndexMembers(
         listings=[listing for listing in listings if listing.cik in classes],
         classes=dict(classes),
+        as_of=filing.as_of,
     )
 
 

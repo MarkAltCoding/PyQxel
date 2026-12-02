@@ -15,14 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import CurrentUser
 from app.data.fetcher import DataFetchError
-from app.data.index_members import cached_index_members
 from app.db.screener import (
+    index_classes,
     Universe,
-    load_listings,
     screen,
     shared_universe,
     shows_universe,
-    universe_listings,
     universe_status,
     user_universe,
 )
@@ -80,12 +78,9 @@ async def screen_stocks(
         shown = universe is not None or await shows_universe(session)
         classes = None
         if shown and request.universe == "sp500":
-            listings = [listing for listing, _ in await load_listings(session)]
-            if not listings:
-                listings = await universe_listings(
-                    session, universe or await shared_universe(session)
-                )
-            classes = (await cached_index_members("sp500", listings)).classes
+            classes = await index_classes(
+                session, "sp500", universe or await shared_universe(session)
+            )
         result = await screen(session, request, universe, classes) if shown else None
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc

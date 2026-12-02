@@ -238,7 +238,8 @@ reads them with no key and may show them to every account (`app/data/fund_filing
   SPY do not file N-PORT. Ticker search uses it too, so a fund is found with no key; it
   gives no names, so about fifty widely held funds are named in the code
   (`POPULAR_FUND_NAMES`) and the rest show as "Mutual fund or ETF".
-- **Latest filing:** EDGAR's feed of the series' `NPORT-P` filings, then the filing's
+- **Latest filing:** EDGAR's feed of the series' `NPORT-P` filings (asked for 10 at a
+  time: since November 2026 EDGAR refuses any page size but 10, 20, … 100, or 500), then the filing's
   `primary_doc.xml`: every holding's name, CUSIP, value, share of net assets, kind of asset
   (stock, bond, mortgage-backed, cash) and issuer (company, Treasury, agency,
   municipality), and a bond's maturity and coupon. Holdings carry no tickers, so they are
@@ -250,12 +251,15 @@ reads them with no key and may show them to every account (`app/data/fund_filing
 
 The same filings give the **S&P 500's and the Nasdaq-100's companies**, whose official
 lists their owners license: IVV holds the S&P 500 and QQQM the Nasdaq-100 (SPY and QQQ are
-unit investment trusts, which file none). A user's nightly refresh of one of those indexes
-keeps only its companies (`app/data/index_members.py`). Names are matched without EDGAR's
+unit investment trusts, which file none). The screener refresh's shared SEC stage reads
+both each day and stores the companies, so a screen or Claude's Picks narrowed to the
+S&P 500, and a user's nightly refresh of either index, read them from the database with no
+SEC request (`app/data/index_members.py`). Names are matched without EDGAR's
 state suffixes (`APPLIED MATERIALS INC /DE`), punctuation, and legal endings, run together
-or in either order. Tested November 9, 2026: 492 of IVV's 503 companies (June 30) and 101
-of QQQM's 102 (August 31) matched; those left out had changed their names since filing
-(GE Aerospace, still General Electric at the SEC). The filing does not say which of a
+or in either order, with a few renamed companies listed by hand (GE Aerospace, still
+General Electric at the SEC). Tested December 2, 2026: 501 of IVV's 503 companies
+(September 30) and 101 of QQQM's 102 (August 31) matched; those left out (Warner Bros.
+Discovery and Kenvue) were taken over since. The filing does not say which of a
 company's listings it holds, so the refresh keeps as many of its listings as the fund holds
 share classes, the most traded first (GOOG and GOOGL, not the GOOGM notes). A company that
 joined or left the index shows up a quarter or two late.

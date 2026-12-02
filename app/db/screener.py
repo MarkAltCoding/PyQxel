@@ -13,12 +13,14 @@ from sqlalchemy.orm import InstrumentedAttribute
 from app.core.text import tidy_name
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
+from app.data.index_members import Index, cached_index_members
 from app.data.universe import Listing
 from app.db.nightly import latest_success
 from app.db.tables import (
     ScreenedStockColumns,
     ScreenerCompanyRecord,
     ScreenerFundamentalsRecord,
+    ScreenerIndexMemberRecord,
     ScreenerListingRecord,
     ScreenerRunRecord,
     ScreenerStockRecord,
@@ -363,6 +365,50 @@ async def universe_listings(session: AsyncSession, universe: Universe) -> list[L
         Listing(symbol=symbol, cik=cik, name=name, exchange=exchange)
         for symbol, cik, name, exchange in rows
     ]
+
+
+async def replace_index_members(
+    session: AsyncSession, index: Index, classes: Mapping[int, int], as_of: date
+) -> None:
+    """Replace the stored companies of ``index``: CIK -> share classes the fund holds."""
+    await session.execute(
+        delete(ScreenerIndexMemberRecord).where(ScreenerIndexMemberRecord.index_name == index)
+    )
+    session.add_all(
+        ScreenerIndexMemberRecord(index_name=index, cik=cik, classes=count, as_of=as_of)
+        for cik, count in classes.items()
+    )
+    await session.commit()
+
+
+async def stored_index_members(session: AsyncSession, index: Index) -> dict[int, int]:
+    """The stored companies of ``index`` (CIK -> share classes held); empty before the
+    screener refresh has read the index's fund filing."""
+    rows = await session.execute(
+        select(ScreenerIndexMemberRecord.cik, ScreenerIndexMemberRecord.classes).where(
+            ScreenerIndexMemberRecord.index_name == index
+        )
+    )
+    return {cik: classes for cik, classes in rows}
+
+
+async def index_classes(
+    session: AsyncSession, index: Index, universe: Universe | None = None
+) -> dict[int, int]:
+    """The companies of ``index`` (CIK -> share classes held): those the screener refresh
+    stored, else read from the fund's SEC filing now and matched to the stored SEC
+    listings, or to ``universe``'s when none are stored.
+
+    Raises:
+        DataFetchError: If none are stored and the fund's filing cannot be read.
+    """
+    stored = await stored_index_members(session, index)
+    if stored:
+        return stored
+    listings = [listing for listing, _ in await load_listings(session)]
+    if not listings and universe is not None:
+        listings = await universe_listings(session, universe)
+    return (await cached_index_members(index, listings)).classes
 
 
 async def index_symbols(

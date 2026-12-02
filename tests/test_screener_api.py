@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import markets, research
-from app.api.v1.endpoints import screener as screener_route
 from app.data.fetcher import DataFetchError
 from app.data.index_members import IndexMembers
 from app.data.universe import Listing
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, use_provider_keys
-from app.db.screener import finish_run, replace_universe, start_run
+from app.db import screener as screener_storage
+from app.db.screener import finish_run, replace_index_members, replace_universe, start_run
 from app.db.session import get_sessionmaker
 from app.db.tables import ScreenerStockRecord
 from app.main import app
@@ -231,7 +231,7 @@ def test_an_sp500_screen_keeps_the_index_companies_share_classes(
         assert index == "sp500"
         return IndexMembers(listings=[], classes={1: 1, 3: 2})
 
-    monkeypatch.setattr(screener_route, "cached_index_members", members)
+    monkeypatch.setattr(screener_storage, "cached_index_members", members)
     _store(
         STOCKS
         + [
@@ -243,13 +243,33 @@ def test_an_sp500_screen_keeps_the_index_companies_share_classes(
     assert _symbols(_screen(universe="sp500")) == ["BIG", "LOSS", "LOSSB"]
 
 
+def test_an_sp500_screen_reads_the_stored_companies_without_asking_the_sec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once the screener refresh has stored the index's companies, a screen asks no one."""
+
+    async def unreachable(index: str, listings: list[Listing]) -> IndexMembers:
+        raise AssertionError("The SEC was asked during a screen.")
+
+    monkeypatch.setattr(screener_storage, "cached_index_members", unreachable)
+    _store(STOCKS)
+
+    async def store() -> None:
+        async with get_sessionmaker()() as session:
+            await replace_index_members(session, "sp500", {1: 1, 3: 1}, date(2026, 9, 30))
+
+    asyncio.run(store())
+
+    assert _symbols(_screen(universe="sp500")) == ["BIG", "LOSS"]
+
+
 def test_an_sp500_screen_without_the_secs_list_says_so(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def down(index: str, listings: list[Listing]) -> IndexMembers:
         raise DataFetchError("The SEC is down.")
 
-    monkeypatch.setattr(screener_route, "cached_index_members", down)
+    monkeypatch.setattr(screener_storage, "cached_index_members", down)
     _store(STOCKS)
 
     response = client.post("/api/v1/screener", json={"universe": "sp500"})

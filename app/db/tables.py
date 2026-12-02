@@ -467,6 +467,23 @@ class ScreenerListingRecord(Base):
     single listed share class, whose market cap is then price times shares."""
 
 
+class ScreenerIndexMemberRecord(Base):
+    """A company in the S&P 500 or the Nasdaq-100, from the SEC filing of a fund that
+    tracks the index (:mod:`app.data.index_members`): public data, stored by the shared
+    first stage of the screener refresh so a screen needs no live SEC request. Each
+    refresh that reads an index's filing replaces that index's rows."""
+
+    __tablename__ = "screener_index_members"
+
+    index_name: Mapped[str] = mapped_column(String(16), primary_key=True)
+    """``sp500`` or ``nasdaq100``."""
+    cik: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    classes: Mapped[int] = mapped_column(Integer)
+    """How many classes of the company's shares the fund holds (two of Alphabet's)."""
+    as_of: Mapped[date] = mapped_column(Date)
+    """The date of the fund's holdings the row was read from."""
+
+
 class ScreenerCompanyRecord(Base):
     """A listed company's Standard Industrial Classification (SIC) code and its title, from
     its EDGAR submissions: public data, shared by every user's own screener, where the code

@@ -11,7 +11,9 @@ own nightly refresh (:mod:`app.jobs.nightly`) starts from:
    leaving out preferreds, notes, warrants, units and rights by ticker and by name, and
    stores them with the SEC's shares outstanding.
 2. Reads each listed company's industry code (SIC) from its EDGAR submissions, which
-   gives users' own screeners their sectors and industries, every 90 days.
+   gives users' own screeners their sectors and industries, every 90 days, and stores the
+   S&P 500's and Nasdaq-100's companies from the SEC filings of IVV and QQQM, so a screen
+   narrowed to an index needs no live SEC request.
 3. Rebuilds the listed companies' financials from the SEC's bulk company facts archive
    when the stored ones are older than ``SCREENER_FUNDAMENTALS_REFRESH_DAYS`` (weekly by
    default), fetches any company that is new on its own, and refetches companies whose
@@ -65,6 +67,7 @@ from app.data.fundamentals import (
     fetch_financials,
     read_bulk_financials,
 )
+from app.data.index_members import INDEX_FUNDS, INDEX_NAMES, index_members
 from app.data.sec_edgar import FilingFetchError, edgar_client, fetch_industry_code
 from app.data.universe import (
     FmpSession,
@@ -83,6 +86,7 @@ from app.db.screener import (
     load_companies,
     load_fundamentals,
     previous_share_counts,
+    replace_index_members,
     replace_listings,
     replace_universe,
     save_companies,
@@ -481,11 +485,31 @@ async def _sec_stage(force_fundamentals: bool, today: date) -> SecStage:
     for listing in listings:
         symbols.setdefault(listing.cik, listing.symbol)
     await _refresh_companies(ciks)
+    await _refresh_index_members(listings)
     refreshed = await _refresh_fundamentals(ciks, force_fundamentals)
     if not refreshed:
         await _fill_missing_fundamentals(ciks, symbols)
     await _catch_up_fundamentals(ciks, symbols, today)
     return SecStage(listings=listings, shares=shares, fundamentals_refreshed=refreshed)
+
+
+async def _refresh_index_members(listings: list[Listing]) -> None:
+    """Store each index's companies, read from its fund's latest SEC filing. An index
+    whose filing cannot be read, or matches no listing, keeps the companies stored before."""
+    for index in INDEX_FUNDS:
+        try:
+            members = await index_members(index, listings)
+        except (DataFetchError, FilingFetchError) as exc:
+            logger.warning("Kept the stored %s companies: %s", INDEX_NAMES[index], exc)
+            continue
+        if not members.classes or members.as_of is None:
+            logger.warning(
+                "No %s company matched a listing; kept the stored ones.", INDEX_NAMES[index]
+            )
+            continue
+        async with get_sessionmaker()() as session:
+            await replace_index_members(session, index, members.classes, members.as_of)
+        logger.info("Stored the %s's %d companies.", INDEX_NAMES[index], len(members.classes))
 
 
 async def _refresh_companies(ciks: set[int]) -> None:

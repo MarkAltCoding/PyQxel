@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="ISO-8859-1" ?>
+  <feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+      <email>webmaster@sec.gov</email>
+      <name>Webmaster</name>
+    </author>
+    <company-info>
+      <addresses>
+        <address type="mailing">
+          <city>DOWNERS GROVE</city>
+          <state>IL</state>
+          <street1>3500 LACEY ROAD</street1>
+          <street2>SUITE 700</street2>
+          <zip>60515</zip>
+        </address>
+        <address type="business">
+          <city>DOWNERS GROVE</city>
+          <phone>800-983-0903</phone>
+          <state>IL</state>
+          <street1>3500 LACEY ROAD</street1>
+          <street2>SUITE 700</street2>
+          <zip>60515</zip>
+        </address>
+      </addresses>
+      <cik>0001378872</cik>
+      <cik-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001378872&amp;owner=include&amp;count=10</cik-href>
+      <conformed-name>Invesco Exchange-Traded Fund Trust II</conformed-name>
+      <fiscal-year-end>1031</fiscal-year-end>
+      <formerly-names count="3">
+        <names>
+          <date>2026-11-27</date>
+          <name>Invesco Exchange-Traded Fund Trust II</name>
+        </names>
+        <names>
+          <date>2018-05-22</date>
+          <name>PowerShares Exchange-Traded Fund Trust II</name>
+        </names>
+        <names>
+          <date>2007-09-18</date>
+          <name>PowerShares Global Exchange-Traded Fund Trust</name>
+        </names>
+      </formerly-names>
+      <state-location>IL</state-location>
+      <state-location-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;State=IL&amp;owner=include&amp;count=10</state-location-href>
+    </company-info>
+    <entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="NPORT-P" />
+      <content type="text/xml">
+        <accession-number>0001378872-26-001969</accession-number>
+        <act>40</act>
+        <file-number>811-21977</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=811-21977&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-10-30</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1378872/000137887226001969/0001378872-26-001969-index.htm</filing-href>
+        <filing-type>NPORT-P</filing-type>
+        <film-number>261507437</film-number>
+        <form-name>Monthly Portfolio Investments Report on Form N-PORT (Public)</form-name>
+        <size>118 KB</size>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001378872-26-001969</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1378872/000137887226001969/0001378872-26-001969-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-10-30 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001378872-26-001969  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 118 KB</summary>
+      <title>NPORT-P  - Monthly Portfolio Investments Report on Form N-PORT (Public)</title>
+      <updated>2026-10-30T14:41:14-04:00</updated>
+    </entry>
+<entry>
+      <category label="form type" scheme="https://www.sec.gov/" term="NPORT-P" />
+      <content type="text/xml">
+        <accession-number>0001378872-26-001400</accession-number>
+        <act>40</act>
+        <file-number>811-21977</file-number>
+        <file-number-href>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;filenum=811-21977&amp;owner=include&amp;count=10</file-number-href>
+        <filing-date>2026-07-30</filing-date>
+        <filing-href>https://www.sec.gov/Archives/edgar/data/1378872/000137887226001400/0001378872-26-001400-index.htm</filing-href>
+        <filing-type>NPORT-P</filing-type>
+        <film-number>261220384</film-number>
+        <form-name>Monthly Portfolio Investments Report on Form N-PORT (Public)</form-name>
+        <size>2 MB</size>
+      </content>
+      <id>urn:tag:sec.gov,2008:accession-number=0001378872-26-001400</id>
+      <link href="https://www.sec.gov/Archives/edgar/data/1378872/000137887226001400/0001378872-26-001400-index.htm" rel="alternate" type="text/html" />
+      <summary type="html">&amp;lt;b&amp;gt;Filed:&amp;lt;/b&amp;gt; 2026-07-30 &amp;lt;b&amp;gt;AccNo:&amp;lt;/b&amp;gt; 0001378872-26-001400  &amp;lt;b&amp;gt;Size:&amp;lt;/b&amp;gt; 2 MB</summary>
+      <title>NPORT-P  - Monthly Portfolio Investments Report on Form N-PORT (Public)</title>
+      <updated>2026-07-30T08:43:01-04:00</updated>
+    </entry>
+    <id>https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=0001378872</id>
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=S000069448&amp;type=NPORT-P&amp;owner=include&amp;start=0&amp;count=10" rel="alternate" type="text/html" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=S000069448&amp;type=NPORT-P&amp;owner=include&amp;start=0&amp;count=10&amp;output=atom" rel="self" type="application/atom+xml" />
+    <link href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&amp;CIK=S000069448&amp;scd=filings&amp;type=NPORT-P%25&amp;datea=&amp;dateb=&amp;owner=include&amp;count=10&amp;output=atom&amp;start=10" rel="next" type="application/atom+xml" />
+    <title>Invesco Exchange-Traded Fund Trust II (0001378872)</title>
+    <updated>2026-12-02T02:24:18-05:00</updated>
+</feed>

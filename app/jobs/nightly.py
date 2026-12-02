@@ -129,6 +129,7 @@ from app.db.screener import (
     load_companies,
     load_fundamentals,
     load_listings,
+    stored_index_members,
     user_universe,
 )
 from app.db.session import close_database, get_sessionmaker, init_db
@@ -415,15 +416,20 @@ async def choose_listings(
     for index in ("sp500", "nasdaq100") if "us_stocks" not in chosen else ():
         if index not in chosen:
             continue
-        try:
-            members = await index_members(index, (listing for listing, _ in listings))
-        except DataFetchError as exc:
-            raise RuntimeError(
-                f"The {INDEX_NAMES[index]}'s companies could not be read from the SEC ({exc}); "
-                "your universe was kept."
-            ) from exc
-        in_indexes |= {listing.symbol for listing in members.listings}
-        for cik, count in members.classes.items():
+        async with get_sessionmaker()() as session:
+            members = await stored_index_members(session, index)
+        if not members:
+            try:
+                members = (await index_members(index, (listing for listing, _ in listings))).classes
+            except DataFetchError as exc:
+                raise RuntimeError(
+                    f"The {INDEX_NAMES[index]}'s companies could not be read from the SEC "
+                    f"({exc}); your universe was kept."
+                ) from exc
+        in_indexes |= {
+            symbol for symbol, (listing, _) in by_symbol.items() if listing.cik in members
+        }
+        for cik, count in members.items():
             classes[cik] = max(classes.get(cik, 0), count)
 
     added: set[str] = set()

@@ -68,7 +68,6 @@ from app.data.fetcher import (
     finnhub_requests_per_minute,
 )
 from app.data.finnhub import fetch_earnings_surprises, fetch_insider_trades, fetch_recommendations
-from app.data.index_members import cached_index_members
 from app.data.markets import uncached_earnings_weeks
 from app.data.news import NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
@@ -84,15 +83,14 @@ from app.db.picks import (
 )
 from app.db.holdings import get_holdings, get_portfolio_name
 from app.db.screener import (
+    index_classes,
     Universe,
     index_symbols,
-    load_listings,
     screen,
     shared_universe,
     shows_universe,
     universe_companies,
     universe_counts,
-    universe_listings,
     universe_stocks,
     user_universe,
 )
@@ -830,12 +828,9 @@ async def security_facts(
 
 async def _sp500(session: AsyncSession, universe: Universe) -> set[str] | None:
     """The symbols in ``universe`` the S&P 500 holds, from the SEC's filings of a fund that
-    tracks it (keyless, cached for a day); ``None`` when they cannot be read."""
+    tracks it (keyless, stored by the screener refresh); ``None`` when they cannot be read."""
     try:
-        listings = [listing for listing, _ in await load_listings(session)]
-        if not listings:
-            listings = await universe_listings(session, universe)
-        classes = (await cached_index_members("sp500", listings)).classes
+        classes = await index_classes(session, "sp500", universe)
     except (DataFetchError, FilingFetchError) as exc:
         logger.info("No S&P 500 members for Claude's Picks: %s", exc)
         return None

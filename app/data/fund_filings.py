@@ -36,7 +36,7 @@ FUND_TICKERS_URL: str = "https://www.sec.gov/files/company_tickers_mf.json"
 """The SEC's list of mutual fund and ETF share classes: CIK, series, class, and ticker."""
 SERIES_FILINGS_URL: str = (
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={series}&type=NPORT-P"
-    "&dateb=&owner=include&count=5&output=atom"
+    "&dateb=&owner=include&count=10&output=atom"
 )
 """EDGAR's feed of a fund series' N-PORT filings, newest first."""
 FUND_TICKERS_TTL_SECONDS: float = 24 * 60 * 60

@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+
+from app.data.index_members import IndexMembers
 from pydantic import SecretStr
 from sqlalchemy import select
 
@@ -155,6 +157,11 @@ def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Fakes]:
         return 7372, "SERVICES-PREPACKAGED SOFTWARE"
 
     monkeypatch.setattr(job, "fetch_industry_code", fake_industry)
+
+    async def fake_members(index: str, listings: Iterable[Listing]) -> IndexMembers:
+        return IndexMembers(listings=[], classes={}, as_of=None)
+
+    monkeypatch.setattr(job, "index_members", fake_members)
     yield recorded
 
 
