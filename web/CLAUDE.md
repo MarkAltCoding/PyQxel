@@ -112,7 +112,8 @@ Web Worker that goes off the network once loaded (`runners/lockdown.ts`).
   `/me/saved` a moment later, removed from the browser on signing out) unless it is in
   `LOCAL_ONLY`: add a key there if it is a secret, a sign-in, or truly this device's own. In the native app, `pyqxel.apiKey` and
   `pyqxel.providerKeys` go to secure storage instead (`lib/secureStorage.ts`, loaded before
-  the first render; the Keychain on iOS, a private file on macOS, `src-tauri/src/secrets.rs`),
+  the first render; the Keychain on iOS, a private file on macOS that outlives the app
+  until signing out, `src-tauri/src/secrets.rs`),
   whose header holds the app's threat model. `AuthContext` renews a sign-in key in use.
 - **Lint:** oxlint fails on exporting non-components from a component file. Put shared
   constants and hooks in `lib/`.

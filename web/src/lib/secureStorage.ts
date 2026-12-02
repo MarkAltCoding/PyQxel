@@ -36,13 +36,18 @@
 // - A lost or stolen device: on iOS, the Keychain item is encrypted with the device's
 //   passcode and stays on the device, never in iCloud or in a backup restored to another
 //   phone, so a locked phone does not give it up. On a Mac, FileVault protects it while
-//   the Mac is off or locked. Either way, signing in from another device and revoking the
-//   key in Settings (or deleting the account) cuts it off, and the key expires 30 days
-//   after the app was last used.
+//   the Mac is off or locked. Either way, the key expires 30 days after the app was last
+//   used, and deleting the account (from another device) revokes it at once. Settings has
+//   no way yet to revoke one device's key from another; the API does
+//   (`DELETE /api/v1/me/api-keys/{id}`).
 // - A shared device: anyone who can use the unlocked device and open the app is signed in
 //   as its owner. Signing out revokes the API key on the server and deletes both the key
-//   and the provider keys from the device. Deleting the app deletes them too: on iOS, the
+//   and the provider keys from the device. On iOS, deleting the app deletes them too: the
 //   first launch of a new installation clears what the Keychain kept from an earlier one.
+//   On macOS it does not: moving the app to the Trash leaves its data folder
+//   (`~/Library/Application Support/com.markaltcoding.pyqxel`, or the sandbox's container
+//   for an App Store build) with the keys in it, and a reinstalled app is still signed
+//   in, so the privacy page tells people to sign out first or delete that folder.
 //
 // Not covered: a device that is jailbroken or already compromised, and someone who knows
 // the device's passcode or the person's account password.

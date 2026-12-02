@@ -154,13 +154,18 @@ mod store {
     Ok(())
   }
 
-  /// Nothing outlives the app here: its data folder goes with it.
+  /// Nothing to do here. A fresh installation finds no file only when the data folder is
+  /// gone, and the folder outlives the app on macOS: moving the app to the Trash leaves
+  /// `~/Library/Application Support/<identifier>` (in the sandbox's container for an App
+  /// Store build), so a reinstalled app finds the file and is still signed in. Signing
+  /// out before deleting the app, or deleting that folder, removes the keys.
   pub fn forget_all<R: Runtime>(_app: &AppHandle<R>) {}
 }
 
 /// On the first launch after installing, deletes secrets an earlier installation left
-/// behind (the iOS Keychain keeps them after the app is deleted). The data folder, which
-/// goes with the app, marks that this installation has launched before.
+/// behind (the iOS Keychain keeps them after the app is deleted). A marker in the data
+/// folder says this installation has launched before; deleting an iPhone app deletes its
+/// folder, but on macOS the folder stays, so the marker and the keys stay with it.
 pub fn forget_earlier_installations<R: Runtime>(app: &AppHandle<R>) {
   let Ok(folder) = app.path().app_data_dir() else {
     return;
