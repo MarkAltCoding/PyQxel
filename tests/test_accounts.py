@@ -22,7 +22,6 @@ from app.api.v1.endpoints import backtest, research, stocks
 from app.api.v1.endpoints import news as news_route
 from app.core.config import Settings, get_settings
 from app.core.credentials import PROVIDER_HEADERS, current_provider_keys
-from app.data import fetcher
 from app.data.fetcher import DataFetchError
 from app.data.news import NewsNotConfiguredError
 from app.data.sec_edgar import FilingFetchError
@@ -755,104 +754,30 @@ def test_command_line_delete_refuses_an_unknown_email(monkeypatch: pytest.Monkey
 # Admin settings.
 
 
-def _yfinance_seen(monkeypatch: pytest.MonkeyPatch, key: str) -> bool:
-    """Whether a request with ``key`` would fall back to yfinance."""
-    seen: list[bool] = []
-
-    async def fake_info(symbol: str) -> TickerInfo:
-        seen.append(fetcher.yfinance_fallback_on())
-        return TickerInfo(symbol=symbol, source="fmp")
-
-    monkeypatch.setattr(stocks, "fetch_ticker_info", fake_info)
-    client.get("/api/v1/stocks/AAPL", headers=_headers(key))
-    return seen[0]
-
-
-def test_only_the_admin_can_turn_yfinance_on_and_only_for_themselves(
+def test_released_apps_can_still_send_and_read_the_yfinance_switch(
     monkeypatch: pytest.MonkeyPatch, alice: tuple[User, str], bob: tuple[User, str]
 ) -> None:
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
+    """yfinance is gone, but released apps' admin cards still send ``yfinance_fallback``
+    and read its fields: the switch is accepted and ignored, and every field says off."""
     monkeypatch.setattr(get_settings(), "admin_email", "tester@example.com")
     _, alice_key = alice
     _, bob_key = bob
 
-    before = client.get("/api/v1/me", headers=_headers(alice_key)).json()
     refused = client.put(
         "/api/v1/me/admin", headers=_headers(bob_key), json={"yfinance_fallback": True}
     )
-    turned_on = client.put(
+    accepted = client.put(
         "/api/v1/me/admin", headers=_headers(alice_key), json={"yfinance_fallback": True}
-    ).json()
-
-    assert before["admin"]["yfinance_fallback"] is False
-    assert before["admin"]["yfinance_fallback_from_server"] is False
-    assert before["market_data_fallback"] is False
-    assert "admin" not in client.get("/api/v1/me", headers=_headers(bob_key)).json()
-    assert refused.status_code in (404, 405)
-    assert turned_on["admin"]["yfinance_fallback"] is True
-    assert turned_on["market_data_fallback"] is True
-    assert _yfinance_seen(monkeypatch, alice_key) is True
-    assert _yfinance_seen(monkeypatch, bob_key) is False
-
-
-def test_the_switch_does_nothing_for_an_account_that_is_not_admin(
-    monkeypatch: pytest.MonkeyPatch, alice: tuple[User, str]
-) -> None:
-    """A switch left on is ignored once ADMIN_EMAIL names someone else, or no one."""
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
-    monkeypatch.setattr(get_settings(), "admin_email", "tester@example.com")
-    _, key = alice
-    client.put("/api/v1/me/admin", headers=_headers(key), json={"yfinance_fallback": True})
-
-    for admin in ("someone@example.com", None):
-        monkeypatch.setattr(get_settings(), "admin_email", admin)
-        account = client.get("/api/v1/me", headers=_headers(key)).json()
-        assert "admin" not in account
-        assert account["market_data_fallback"] is False
-        assert _yfinance_seen(monkeypatch, key) is False
-
-
-def test_the_server_setting_turns_yfinance_on_for_the_admin_alone(
-    monkeypatch: pytest.MonkeyPatch, alice: tuple[User, str], bob: tuple[User, str]
-) -> None:
-    """YFINANCE_FALLBACK answers the admin's requests only, and no request can turn it on
-    for anyone else; with no ADMIN_EMAIL, a development server, it answers everyone."""
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", True)
-    monkeypatch.setattr(get_settings(), "admin_email", "tester@example.com")
-    (_, alice_key), (_, bob_key) = alice, bob
-
-    refused = client.put(
-        "/api/v1/me/admin",
-        headers=_headers(bob_key),
-        json={"yfinance_fallback": True, "yfinance_fallback_for_everyone": True},
     )
-    ignored = client.put(
-        "/api/v1/me/admin",
-        headers=_headers(alice_key),
-        json={"yfinance_fallback_for_everyone": True},
-    ).json()
 
     assert refused.status_code in (404, 405)
-    assert "yfinance_fallback_for_everyone" not in ignored["admin"]
-    assert _yfinance_seen(monkeypatch, alice_key) is True
-    assert _yfinance_seen(monkeypatch, bob_key) is False
+    assert accepted.status_code == 200
+    account = accepted.json()
+    assert account["admin"]["yfinance_fallback"] is False
+    assert account["admin"]["yfinance_fallback_from_server"] is False
+    assert account["market_data_fallback"] is False
     bob_account = client.get("/api/v1/me", headers=_headers(bob_key)).json()
     assert bob_account["market_data_fallback"] is False and "admin" not in bob_account
-
-    monkeypatch.setattr(get_settings(), "admin_email", None)
-    assert _yfinance_seen(monkeypatch, bob_key) is True
-
-
-def test_the_admin_sees_when_the_server_forces_the_fallback_on(
-    monkeypatch: pytest.MonkeyPatch, alice: tuple[User, str]
-) -> None:
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", True)
-    monkeypatch.setattr(get_settings(), "admin_email", "tester@example.com")
-    _, key = alice
-
-    admin = client.get("/api/v1/me", headers=_headers(key)).json()["admin"]
-
-    assert admin["yfinance_fallback_from_server"] is True
 
 
 def test_admin_email_is_matched_ignoring_case_and_spaces() -> None:

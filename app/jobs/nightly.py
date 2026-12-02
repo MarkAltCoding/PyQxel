@@ -73,7 +73,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_day
-from app.api.auth import sees_unlicensed_data, uses_restricted_sources, uses_yfinance
+from app.api.auth import uses_restricted_sources
 from app.api.v1.endpoints.picks import gather_candidates, make_scheduled_picks
 from app.api.v1.endpoints.research import check_ai_limits
 from app.core.config import get_settings
@@ -795,14 +795,11 @@ async def refresh_user(
         run_id = await start_run(
             session, due.user_id, now, run_choice(due.choice, due.price_history_limits)
         )
-    # The user's stored keys, with the same data access their own requests have.
     # The user's stored keys, with the same data access their own requests have. Its
     # thousands of price histories are not kept in the user's stored prices.
     use_provider_keys(
         replace(
             due.keys,
-            yfinance=user is not None and uses_yfinance(user),
-            unlicensed=user is not None and sees_unlicensed_data(user),
             restricted_sources=user is not None and uses_restricted_sources(user),
             user_id=due.user_id,
             store_history=False,
@@ -902,8 +899,6 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     use_provider_keys(
         replace(
             due.keys,
-            yfinance=uses_yfinance(user),
-            unlicensed=sees_unlicensed_data(user),
             restricted_sources=uses_restricted_sources(user),
             admin=user.is_admin,
             user_id=due.user_id,

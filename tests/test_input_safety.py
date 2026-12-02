@@ -92,7 +92,7 @@ def test_a_pasted_plan_prices_only_real_symbols_and_few_of_them(
     from app.api.v1.endpoints import portfolio
 
     looked_up: list[str] = []
-    # The market fixture's offline quotes, counted; the real fetcher would ask yfinance.
+    # The market fixture's offline quotes, counted; the real fetcher would ask a provider.
     faked = getattr(portfolio, "fetch_ticker_info")
 
     async def counted(symbol: str, client: Any = None) -> Any:

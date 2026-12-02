@@ -20,7 +20,6 @@ mkdir -p "$data"
 # Settings from the environment override .env (an empty one does not), so a local .env's
 # database is not touched; CI has no .env at all.
 export DATABASE_URL="sqlite+aiosqlite:///$data/e2e.db"
-export YFINANCE_FALLBACK=false
 export EMAIL_TO_CONSOLE=true
 # Every test signs in as the one seeded account, which loads far more pages a minute than
 # a person does.

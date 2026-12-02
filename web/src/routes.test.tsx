@@ -434,10 +434,10 @@ describe('admin settings', () => {
 
     expect(await screen.findByRole('heading', { name: 'Delete Account' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Admin Settings' })).toBeNull()
-    expect(screen.queryByText(/Fall back to yfinance/)).toBeNull()
   })
 
   const ADMIN = {
+    // Still sent, always false, for released apps' admin cards; this one shows no switch.
     yfinance_fallback: false,
     yfinance_fallback_from_server: false,
     restricted_sources: true,
@@ -446,27 +446,27 @@ describe('admin settings', () => {
     restricted_source_uses: ["Ken French's data library: factor models"],
   }
 
-  it('turn the yfinance fallback on for the admin alone', async () => {
+  it('turn a source on for the admin alone, with no yfinance switch', async () => {
     window.localStorage.setItem('pyqxel.apiKey', 'pq_mine')
-    const admin = { ...ACCOUNT, admin: ADMIN }
+    const settings = { ...ADMIN, restricted_sources: false }
+    const admin = { ...ACCOUNT, admin: settings }
     const sent: unknown[] = []
     const calls = serve({
       '/api/v1/me': () => json(admin),
       '/api/v1/me/admin': (init) => {
         sent.push(JSON.parse(String(init?.body)))
-        return json({ ...admin, admin: { ...ADMIN, yfinance_fallback: true } })
+        return json({ ...admin, admin: { ...settings, own_restricted_sources: true } })
       },
     })
     renderAt('/settings')
 
-    const mine = await screen.findByRole('checkbox', { name: /yfinance for my own requests/ })
+    const mine = await screen.findByRole('checkbox', { name: /for my own requests/ })
+    expect(screen.queryByText(/yfinance/)).toBeNull()
     expect(mine).not.toBeChecked()
     await userEvent.click(mine)
 
     await waitFor(() => expect(mine).toBeChecked())
-    // There is no way to turn it on for anyone else.
-    expect(screen.queryByRole('checkbox', { name: /for everyone/ })).toBeNull()
-    expect(sent).toEqual([{ yfinance_fallback: true }])
+    expect(sent).toEqual([{ own_restricted_sources: true }])
     expect(calls.find((call) => call.path === '/api/v1/me/admin')).toEqual({
       path: '/api/v1/me/admin',
       method: 'PUT',
@@ -541,18 +541,6 @@ describe('admin settings', () => {
 
     await waitFor(() => expect(models).not.toBeChecked())
     expect(sent).toEqual([{ style_factors: false }])
-  })
-
-  it('say when the server forces the fallback on', async () => {
-    window.localStorage.setItem('pyqxel.apiKey', 'pq_mine')
-    const admin = { ...ACCOUNT, admin: { ...ADMIN, yfinance_fallback_from_server: true } }
-    serve({ '/api/v1/me': () => json(admin) })
-    renderAt('/settings')
-
-    expect(await screen.findByText(/YFINANCE_FALLBACK is on/)).toBeInTheDocument()
-    const mine = screen.getByRole('checkbox', { name: /yfinance for my own requests/ })
-    expect(mine).toBeChecked()
-    expect(mine).toBeDisabled()
   })
 })
 

@@ -1,4 +1,4 @@
-"""Tests for exchange rates. Fakes stand in for FMP and yfinance."""
+"""Tests for exchange rates. Fakes stand in for FMP and Alpha Vantage."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -8,9 +8,8 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.cache import configure_cache
-from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, current_provider_keys, use_provider_keys
-from app.data import exchange_rates, fetcher
+from app.data import exchange_rates
 from app.data.exchange_rates import fetch_exchange_rate, fetch_exchange_rates
 from app.data.fetcher import DataFetchError, ProviderNotConfiguredError, ProviderPlanError
 
@@ -18,11 +17,12 @@ RATES = {("TWD", "USD"): 0.031, ("EUR", "USD"): 1.12}
 
 
 @pytest.fixture(autouse=True)
-def _fake_yfinance(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str]]]:
-    """Serve :data:`RATES` without Redis, recording each lookup."""
+def _fake_rates(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, str]]]:
+    """Serve :data:`RATES` from Alpha Vantage on the request's key, without Redis,
+    recording each lookup."""
     lookups: list[tuple[str, str]] = []
 
-    def fake_rate(base: str, quote: str) -> float:
+    async def fake_rate(base: str, quote: str, api_key: str) -> float:
         lookups.append((base, quote))
         if (base, quote) not in RATES:
             raise DataFetchError(f"No {base}/{quote} exchange rate is available.")
@@ -30,25 +30,26 @@ def _fake_yfinance(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, 
 
     configure_cache(None)
     exchange_rates.clear_memory()
-    monkeypatch.setattr(exchange_rates, "_yfinance_rate", fake_rate)
-    # As for the admin's own requests: yfinance answers when YFINANCE_FALLBACK is on.
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: get_settings().yfinance_fallback)
+    monkeypatch.setattr(exchange_rates, "_alpha_vantage_rate", fake_rate)
+    previous = current_provider_keys()
+    use_provider_keys(ProviderKeys(alpha_vantage=SecretStr("av-key")))
     yield lookups
+    use_provider_keys(previous)
     exchange_rates.clear_memory()
 
 
 @pytest.mark.asyncio
-async def test_rates_are_fetched_once_and_reused(_fake_yfinance: list[tuple[str, str]]) -> None:
+async def test_rates_are_fetched_once_and_reused(_fake_rates: list[tuple[str, str]]) -> None:
     """A rate is looked up once, whatever the codes' case, and then served from memory."""
     assert await fetch_exchange_rate("twd") == 0.031
     assert await fetch_exchange_rate("TWD", "usd") == 0.031
-    assert _fake_yfinance == [("TWD", "USD")]
+    assert _fake_rates == [("TWD", "USD")]
 
 
 @pytest.mark.asyncio
-async def test_same_currency_needs_no_lookup(_fake_yfinance: list[tuple[str, str]]) -> None:
+async def test_same_currency_needs_no_lookup(_fake_rates: list[tuple[str, str]]) -> None:
     assert await fetch_exchange_rate("USD", "USD") == 1.0
-    assert _fake_yfinance == []
+    assert _fake_rates == []
 
 
 @pytest.mark.asyncio
@@ -93,37 +94,39 @@ def fmp_requests(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[tuple[str, st
 
 @pytest.mark.asyncio
 async def test_fmp_rates_come_first_and_are_inverted_when_needed(
-    fmp_requests: list[tuple[str, str]], _fake_yfinance: list[tuple[str, str]]
+    fmp_requests: list[tuple[str, str]], _fake_rates: list[tuple[str, str]]
 ) -> None:
     """FMP answers on the current key; a pair quoted the other way round is inverted."""
     assert await fetch_exchange_rate("EUR") == 1.1
     assert await fetch_exchange_rate("TWD") == pytest.approx(1 / 32.0)
 
     assert fmp_requests == [("EURUSD", "fmp-key"), ("TWDUSD", "fmp-key"), ("USDTWD", "fmp-key")]
-    assert _fake_yfinance == []
+    assert _fake_rates == []
 
 
 @pytest.mark.asyncio
-async def test_pairs_outside_the_plan_fall_back_only_in_development(
+async def test_pairs_outside_the_fmp_plan_go_to_alpha_vantage(
     fmp_requests: list[tuple[str, str]],
-    _fake_yfinance: list[tuple[str, str]],
+    _fake_rates: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With the fallback off, a plan error is reported rather than asking Yahoo."""
+    """A pair FMP's plan refuses is asked of Alpha Vantage; with no Alpha Vantage key, the
+    plan error is reported."""
     monkeypatch.setitem(RATES, ("JPY", "USD"), 0.0063)
+    use_provider_keys(ProviderKeys(fmp=SecretStr("fmp-key"), alpha_vantage=SecretStr("av")))
     assert await fetch_exchange_rate("JPY") == 0.0063
-    assert _fake_yfinance == [("JPY", "USD")]
+    assert _fake_rates == [("JPY", "USD")]
 
     exchange_rates.clear_memory()
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
+    use_provider_keys(ProviderKeys(fmp=SecretStr("fmp-key")))
     with pytest.raises(ProviderPlanError):
         await fetch_exchange_rate("JPY")
-    assert _fake_yfinance == [("JPY", "USD")]
+    assert _fake_rates == [("JPY", "USD")]
 
 
 @pytest.mark.asyncio
-async def test_no_key_and_no_fallback_means_no_rate(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
+async def test_no_key_means_no_rate() -> None:
+    use_provider_keys(ProviderKeys())
 
     with pytest.raises(ProviderNotConfiguredError):
         await fetch_exchange_rate("EUR")
@@ -179,7 +182,7 @@ def test_the_ecb_feed_is_read_with_the_euro_itself() -> None:
 
 @pytest.mark.asyncio
 async def test_the_ecb_answers_first_with_cross_rates_and_its_credit(
-    ecb: list[str], _fake_yfinance: list[tuple[str, str]]
+    ecb: list[str], _fake_rates: list[tuple[str, str]]
 ) -> None:
     eur = await exchange_rates.fetch_sourced_exchange_rate("EUR", "USD")
     jpy = await exchange_rates.fetch_sourced_exchange_rate("jpy")
@@ -194,22 +197,22 @@ async def test_the_ecb_answers_first_with_cross_rates_and_its_credit(
         "a rate worked out from the European Central Bank's euro reference rates for "
         "Oct 30, 2026"
     )
-    assert _fake_yfinance == [], "no provider is asked for a pair the ECB publishes"
+    assert _fake_rates == [], "no provider is asked for a pair the ECB publishes"
     assert len(ecb) == 1, "the day's rates are fetched once and reused"
 
 
 @pytest.mark.asyncio
 async def test_currencies_the_ecb_does_not_publish_come_from_the_providers(
-    ecb: list[str], _fake_yfinance: list[tuple[str, str]]
+    ecb: list[str], _fake_rates: list[tuple[str, str]]
 ) -> None:
     twd = await exchange_rates.fetch_sourced_exchange_rate("TWD")
-    assert twd.rate == 0.031 and twd.source == "yfinance's latest quote"
-    assert _fake_yfinance == [("TWD", "USD")]
+    assert twd.rate == 0.031 and twd.source == "Alpha Vantage's latest rate"
+    assert _fake_rates == [("TWD", "USD")]
 
 
 @pytest.mark.asyncio
 async def test_when_the_ecb_is_down_the_providers_answer(
-    monkeypatch: pytest.MonkeyPatch, _fake_yfinance: list[tuple[str, str]]
+    monkeypatch: pytest.MonkeyPatch, _fake_rates: list[tuple[str, str]]
 ) -> None:
     monkeypatch.setattr(exchange_rates, "fetch_ecb_rates", ECB_FETCH)
 
@@ -224,7 +227,7 @@ async def test_when_the_ecb_is_down_the_providers_answer(
     )
 
     assert await fetch_exchange_rate("EUR") == 1.12
-    assert _fake_yfinance == [("EUR", "USD")]
+    assert _fake_rates == [("EUR", "USD")]
 
 
 def test_a_converted_valuation_credits_the_rates_source() -> None:

@@ -12,7 +12,7 @@ from app.data.fetcher import DataFetchError, finnhub_key
 from app.data.finnhub import search_symbols
 from app.data.fund_filings import search_fund_tickers
 from app.data.sec_edgar import FilingFetchError, search_tickers
-from app.db.screener import search_stocks, shows_universe
+from app.db.screener import search_stocks, visible_universe
 from app.db.session import get_session
 from app.models.screener import SearchMatch, SearchResponse
 
@@ -69,8 +69,9 @@ async def search(
 ) -> SearchResponse:
     """Find US listings by symbol prefix or part of the company name.
 
-    A listing whose ticker is exactly ``q`` comes first. Searches the screened universe of
-    US common stocks, which the screener refresh job builds, first. With a Finnhub key,
+    A listing whose ticker is exactly ``q`` comes first. Searches the user's own screened
+    universe, which their nightly refresh builds, else the shared one when it may be shown,
+    first, with each match's sector and market cap. With a Finnhub key,
     Finnhub's search of US listings fills the rest of the ``limit``, or adds the exact
     ticker when the universe lacks it, finding ETFs, ADRs, and stocks outside the universe
     (``source`` is ``finnhub``, with their ``kind`` and no market cap). The SEC's list of listed
@@ -82,7 +83,7 @@ async def search(
     Returns 503 when the database is unavailable and Finnhub finds nothing.
     """
     try:
-        items = await search_stocks(session, q, limit, details=await shows_universe(session))
+        items = await search_stocks(session, q, limit, await visible_universe(session))
     except SQLAlchemyError as exc:
         logger.error("Search failed: %s", exc)
         items = None

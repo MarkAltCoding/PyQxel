@@ -41,8 +41,8 @@ async def fetch_close_panel(
 
     Args:
         symbols: Distinct ticker symbols.
-        period: yfinance lookback period, as for :func:`fetch_price_history`.
-        interval: yfinance bar size.
+        period: Lookback period, as for :func:`fetch_price_history`.
+        interval: Bar size, as for :func:`fetch_price_history`.
         tolerate_failures: Leave out symbols that are unknown or fail to download,
             naming them in ``failed``, rather than raising, unless every one fails.
 

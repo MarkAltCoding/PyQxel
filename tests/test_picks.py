@@ -122,7 +122,7 @@ def _store(stocks: list[ScreenedStock]) -> None:
         async with get_sessionmaker()() as session:
             await replace_universe(session, stocks)
             run_id = await start_run(session)
-            await finish_run(session, run_id, error=None, stocks=len(stocks))
+            await finish_run(session, run_id, error=None, stocks=len(stocks), licensed=True)
 
     asyncio.run(run())
 

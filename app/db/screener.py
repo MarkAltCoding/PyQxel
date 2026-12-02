@@ -315,10 +315,10 @@ async def universe_is_licensed(session: AsyncSession) -> bool:
 
 
 async def shows_universe(session: AsyncSession) -> bool:
-    """Whether the current request may be shown the stored universe: always when it was
-    built from licensed data, and otherwise only to an account allowed to see unlicensed
-    data (see :class:`app.core.credentials.ProviderKeys`)."""
-    return current_provider_keys().unlicensed or await universe_is_licensed(session)
+    """Whether the stored shared universe may be shown: to every account when it was built
+    from licensed data, as every refresh since yfinance was removed is, and to no one
+    otherwise."""
+    return await universe_is_licensed(session)
 
 
 async def universe_status(
@@ -571,50 +571,59 @@ def _like_pattern(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+async def visible_universe(session: AsyncSession) -> Universe | None:
+    """The universe the current request may read figures from: the user's own, built
+    nightly from their keys, else the shared one when it may be shown, else ``None``."""
+    user_id = current_provider_keys().user_id
+    own = None if user_id is None else await user_universe(session, user_id)
+    if own is not None:
+        return own
+    return await shared_universe(session) if await shows_universe(session) else None
+
+
 async def search_stocks(
-    session: AsyncSession, query: str, limit: int, details: bool = True
+    session: AsyncSession, query: str, limit: int, universe: Universe | None
 ) -> list[SearchMatch]:
-    """Return up to ``limit`` stocks whose symbol starts with or name contains ``query``.
+    """Return up to ``limit`` securities in ``universe`` whose symbol starts with or name
+    contains ``query``; none without a universe.
 
     An exact symbol comes first, then symbols starting with ``query``, then names
-    containing it; within each, larger companies first. Matching ignores case. Without
-    ``details``, matches carry only their symbol, name, and exchange, which come from the
-    SEC's list of listings, in alphabetical order within each group.
+    containing it; within each, larger companies first. Matching ignores case.
     """
     text = query.strip().lower()
-    if not text:
+    if not text or universe is None:
         return []
+    table = universe.table
     escaped = _like_pattern(text)
-    symbol = func.lower(ScreenerStockRecord.symbol)
-    name = func.lower(ScreenerStockRecord.name)
+    symbol = func.lower(getattr(table, "symbol"))
+    name = func.lower(getattr(table, "name"))
     starts = symbol.like(f"{escaped}%", escape="\\")
     contains = name.like(f"%{escaped}%", escape="\\")
     relevance = case((symbol == text, 0), (starts, 1), else_=2)
-    size = ScreenerStockRecord.market_cap.desc() if details else ScreenerStockRecord.symbol
+    size: InstrumentedAttribute[Any] = getattr(table, "market_cap")
     records = await session.scalars(
-        select(ScreenerStockRecord)
-        .where(or_(starts, contains))
-        .order_by(relevance, size)
+        select(table)
+        .where(universe.rows, or_(starts, contains))
+        .order_by(relevance, size.desc().nulls_last(), getattr(table, "symbol"))
         .limit(limit)
     )
-    matches = [SearchMatch.model_validate(record, from_attributes=True) for record in records]
-    if details:
-        return matches
-    return [match.model_copy(update={"sector": None, "market_cap": None}) for match in matches]
+    return [SearchMatch.model_validate(record, from_attributes=True) for record in records]
 
 
 async def market_caps(
-    session: AsyncSession, symbols: Iterable[str]
+    session: AsyncSession, symbols: Iterable[str], universe: Universe
 ) -> dict[str, tuple[str, float]]:
-    """The name and market cap of each of ``symbols`` in the screened universe."""
+    """The name and market cap of each of ``symbols`` in ``universe``."""
+    table = universe.table
+    column: InstrumentedAttribute[Any] = getattr(table, "symbol")
     wanted = sorted(set(symbols))
     found: dict[str, tuple[str, float]] = {}
     # SQLite allows a limited number of bound parameters per statement.
     for start in range(0, len(wanted), 500):
         rows = await session.execute(
-            select(
-                ScreenerStockRecord.symbol, ScreenerStockRecord.name, ScreenerStockRecord.market_cap
-            ).where(ScreenerStockRecord.symbol.in_(wanted[start : start + 500]))
+            select(column, getattr(table, "name"), getattr(table, "market_cap")).where(
+                universe.rows, column.in_(wanted[start : start + 500])
+            )
         )
         found.update({symbol: (name, cap) for symbol, name, cap in rows if cap is not None})
     return found
@@ -622,7 +631,7 @@ async def market_caps(
 
 @dataclass(frozen=True)
 class PeerGroup:
-    """A stock in the screened universe and the stocks it is compared with."""
+    """A stock in a screened universe and the stocks it is compared with."""
 
     stock: ScreenedStock
     market_cap_rank: int
@@ -633,50 +642,50 @@ class PeerGroup:
     prices_as_of: date | None
 
 
-async def peer_group(session: AsyncSession, symbol: str) -> PeerGroup | None:
-    """``symbol`` and its peers: its industry, else its sector, else the whole universe.
+async def peer_group(session: AsyncSession, symbol: str, universe: Universe) -> PeerGroup | None:
+    """``symbol`` and its peers in ``universe``: its industry, else its sector, else the
+    whole universe's companies.
 
     The narrowest group with at least :data:`MIN_PEERS` other stocks is used. Returns
-    ``None`` when ``symbol`` is not in the screened universe.
+    ``None`` when ``symbol`` is not a company's stock in ``universe``.
     """
-    record = await session.get(ScreenerStockRecord, symbol)
+    table = universe.table
+    symbols: InstrumentedAttribute[Any] = getattr(table, "symbol")
+    ciks: InstrumentedAttribute[Any] = getattr(table, "cik")
+    kinds: InstrumentedAttribute[Any] = getattr(table, "asset_type")
+    record = await session.scalar(select(table).where(universe.rows, symbols == symbol))
     if record is None:
         return None
     stock = ScreenedStock.model_validate(record, from_attributes=True)
     if stock.market_cap_rank is None:
         # An ETF is no company, so it has no peers among companies.
         return None
-    universe_size = await session.scalar(select(func.count()).select_from(ScreenerStockRecord))
+    companies = and_(universe.rows, kinds == "stock")
+    universe_size = await session.scalar(select(func.count()).select_from(table).where(companies))
     # The stock's other share classes are the same company, not a peer.
-    others = (
-        ScreenerStockRecord.symbol != symbol
-        if stock.cik is None
-        else and_(
-            ScreenerStockRecord.symbol != symbol,
-            or_(ScreenerStockRecord.cik.is_(None), ScreenerStockRecord.cik != stock.cik),
-        )
+    others = and_(
+        companies,
+        symbols != symbol,
+        true() if stock.cik is None else or_(ciks.is_(None), ciks != stock.cik),
     )
 
     kind: PeerGroupKind = "universe"
     name = "screened universe"
     condition = others
     groups: tuple[tuple[PeerGroupKind, InstrumentedAttribute[Any], str | None], ...] = (
-        ("industry", ScreenerStockRecord.industry, stock.industry),
-        ("sector", ScreenerStockRecord.sector, stock.sector),
+        ("industry", getattr(table, "industry"), stock.industry),
+        ("sector", getattr(table, "sector"), stock.sector),
     )
     for group, column, value in groups:
         if value is None:
             continue
         in_group = and_(others, column == value)
-        members = await session.scalar(
-            select(func.count()).select_from(ScreenerStockRecord).where(in_group)
-        )
+        members = await session.scalar(select(func.count()).select_from(table).where(in_group))
         if (members or 0) >= MIN_PEERS:
             kind, name, condition = group, value, in_group
             break
 
-    records = await session.scalars(select(ScreenerStockRecord).where(condition))
-    succeeded = await _latest_run(session, SUCCEEDED, with_universe=True)
+    records = await session.scalars(select(table).where(condition))
     return PeerGroup(
         stock=stock,
         market_cap_rank=stock.market_cap_rank,
@@ -684,7 +693,7 @@ async def peer_group(session: AsyncSession, symbol: str) -> PeerGroup | None:
         name=name,
         peers=[ScreenedStock.model_validate(peer, from_attributes=True) for peer in records],
         universe_size=universe_size or 1,
-        prices_as_of=None if succeeded is None else succeeded.prices_as_of,
+        prices_as_of=universe.prices_as_of,
     )
 
 

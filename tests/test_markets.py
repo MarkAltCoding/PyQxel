@@ -73,8 +73,7 @@ def _json(payload: Any) -> Callable[[httpx2.Request], httpx2.Response]:
 
 @pytest.fixture(autouse=True)
 def finnhub_user(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Act as a user with a Finnhub key, the yfinance fallback off, and nothing kept."""
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
+    """Act as a user with a Finnhub key, and nothing kept."""
     fetcher.clear_alpha_vantage_memory()
     finnhub.clear_signals_memory()
     fomc.clear_fomc_memory()

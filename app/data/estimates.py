@@ -83,8 +83,6 @@ async def _first_open(kind: fetcher.DataKind, symbol: str) -> tuple[Provider, st
     except ProviderNotConfiguredError, ProviderPlanError:
         return None
     for provider, api_key in providers:
-        if provider == "yfinance" or api_key is None:
-            continue
         if not await paused(provider, api_key):
             return provider, api_key
     return None
@@ -97,7 +95,7 @@ async def _history_cost(symbol: str, period: str, interval: str) -> tuple[Provid
     intraday = interval in INTRADAY_INTERVALS
     if not intraday and interval in STORE_INTERVALS and keys.user_id is not None:
         try:
-            providers = [p for p, _ in available_providers("history", symbol) if p != "yfinance"]
+            providers = [p for p, _ in available_providers("history", symbol)]
         except ProviderNotConfiguredError, ProviderPlanError:
             return None, False
         stored = await fetcher._load_stored(keys.user_id, symbol, providers)

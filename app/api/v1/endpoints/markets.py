@@ -35,7 +35,7 @@ from app.data.markets import (
     fetch_any_market_news,
     fetch_market_status,
 )
-from app.db.screener import market_caps, shows_universe
+from app.db.screener import market_caps, visible_universe
 from app.db.session import get_sessionmaker
 from app.models.markets import (
     EconomyContext,
@@ -65,13 +65,15 @@ PART_NAMES: tuple[str, ...] = ("earnings reports", "IPOs", "market holidays", "m
 async def _major(
     events: list[EarningsEvent], min_market_cap: float, max_market_cap: float | None = None
 ) -> list[EarningsEvent]:
-    """The major companies' reports among ``events``, sized from the screened universe."""
+    """The major companies' reports among ``events``, sized from the user's own screened
+    universe, else the shared one when it may be shown."""
     try:
         async with get_sessionmaker()() as session:
+            universe = await visible_universe(session)
             caps = (
-                await market_caps(session, {event.symbol for event in events})
-                if await shows_universe(session)
-                else {}
+                {}
+                if universe is None
+                else await market_caps(session, {event.symbol for event in events}, universe)
             )
     except (SQLAlchemyError, OSError) as exc:
         logger.error("Could not read market caps for the earnings calendar: %s", exc)

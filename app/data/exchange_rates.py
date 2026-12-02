@@ -13,8 +13,7 @@ is quoted by the providers whose keys the request carries: Financial Modeling Pr
 the user's FMP key or the screener's own while it refreshes (see
 :mod:`app.core.credentials`), then Alpha Vantage on the user's key. FMP quotes some
 pairs only one way round (``USDTWD`` but not ``TWDUSD``), so the inverse pair is tried
-too. Like other market data, they come from
-yfinance only for a request allowed to use it.
+too.
 
 Every rate carries its source, which is named wherever the rate is shown. A provider's
 rate is reused for :data:`FRESH_SECONDS`, kept in process memory and, when ``REDIS_URL``
@@ -22,7 +21,6 @@ is set, in Redis, per provider, so rates FMP returned are only served to users w
 FMP themselves.
 """
 
-import asyncio
 import json
 import logging
 import math
@@ -34,7 +32,6 @@ from datetime import date
 from typing import Any
 
 import httpx2
-import yfinance as yf
 
 from app.core.cache import cache_get, cache_set
 from app.data.fetcher import (
@@ -71,7 +68,6 @@ PROVIDER_SOURCES: dict[Provider, str] = {
     "fmp": "Financial Modeling Prep's latest quote",
     "alpha_vantage": "Alpha Vantage's latest rate",
     "finnhub": "Finnhub's latest quote",
-    "yfinance": "yfinance's latest quote",
 }
 """How a provider's rate is credited where it is shown."""
 
@@ -367,18 +363,6 @@ async def _alpha_vantage_rate(base: str, quote: str, api_key: str) -> float:
     return rate
 
 
-def _yfinance_rate(base: str, quote: str) -> float:
-    """The latest ``quote`` per ``base`` rate from yfinance (blocking)."""
-    try:
-        price = yf.Ticker(f"{base}{quote}=X").fast_info.last_price
-    except Exception as exc:  # yfinance raises many unrelated exception types.
-        raise DataFetchError(f"The {base}/{quote} exchange rate could not be fetched: {exc}")
-    rate = _positive(price)
-    if rate is None:
-        raise SymbolNotFoundError(f"yfinance has no {base}/{quote} exchange rate.")
-    return rate
-
-
 async def fetch_exchange_rate(base: str, quote: str = "USD") -> float:
     """Units of ``quote`` currency per unit of ``base`` currency, e.g. USD per TWD; see
     :func:`fetch_sourced_exchange_rate`, which also says where the rate came from."""
@@ -438,11 +422,9 @@ async def fetch_sourced_exchange_rate(base: str, quote: str = "USD") -> Exchange
                 if provider == "fmp":
                     assert api_key is not None
                     rate = await _fmp_rate(base, quote, api_key)
-                elif provider == "alpha_vantage":
+                else:
                     assert api_key is not None
                     rate = await _alpha_vantage_rate(base, quote, api_key)
-                else:
-                    rate = await asyncio.to_thread(_yfinance_rate, base, quote)
                 await cache_set(key, repr(rate), FRESH_SECONDS)
             _memory[provider + scope, base, quote] = (time.monotonic(), rate)
             return ExchangeRate(rate=rate, source=source)

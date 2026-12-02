@@ -81,7 +81,7 @@ def test_health_returns_ok() -> None:
 
 def test_ticker_info_returns_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
     """The ticker route returns the fetcher's snapshot unchanged."""
-    snapshot = TickerInfo(symbol="AAPL", name="Apple Inc.", price=190.5, source="yfinance")
+    snapshot = TickerInfo(symbol="AAPL", name="Apple Inc.", price=190.5, source="fmp")
 
     async def fake_fetch(symbol: str) -> TickerInfo:
         assert symbol == "aapl"
@@ -258,7 +258,7 @@ def test_price_history_open_ended_periods_report_full(
 
 
 def test_price_history_rejects_unknown_period() -> None:
-    """Periods outside the yfinance vocabulary fail validation."""
+    """Periods the API does not know fail validation."""
     response = client.get("/api/v1/stocks/AAPL/history", params={"period": "7y"})
 
     assert response.status_code == 422
@@ -648,7 +648,7 @@ def _serve_analysis(
             raise garch
         return garch or _analysis_garch_fit()
 
-    async def fake_peers(session: object, symbol: str) -> PeerGroup | None:
+    async def fake_peers(session: object, symbol: str, universe: object) -> PeerGroup | None:
         if isinstance(peers, Exception):
             raise peers
         return peers
@@ -668,6 +668,11 @@ def _serve_analysis(
     monkeypatch.setattr(research, "fetch_company_news", fake_news)
     monkeypatch.setattr(research, "fetch_signals", fake_signals)
     monkeypatch.setattr(research, "fit_garch", fake_garch)
+
+    async def a_universe(session: object) -> object:
+        return object()  # Stands in for the user's own universe, which fake_peers reads.
+
+    monkeypatch.setattr(research, "visible_universe", a_universe)
     monkeypatch.setattr(research, "peer_group", fake_peers)
     monkeypatch.setattr(research, "write_analysis", fake_write)
     return calls
@@ -779,7 +784,7 @@ THESIS = InvestmentThesis(
 
 def test_analysis_returns_report_and_context(monkeypatch: pytest.MonkeyPatch) -> None:
     """The report is returned with the data it was written from."""
-    info = TickerInfo(symbol="AAPL", name="Apple Inc.", source="yfinance")
+    info = TickerInfo(symbol="AAPL", name="Apple Inc.", source="fmp")
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS)
 
     response = client.post("/api/v1/stocks/aapl/analysis", json={"kind": "thesis"})
@@ -800,7 +805,7 @@ def test_analysis_returns_report_and_context(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_analysis_defaults_without_body(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no body, a one-year thesis is written."""
-    info = TickerInfo(symbol="AAPL", source="yfinance")
+    info = TickerInfo(symbol="AAPL", source="fmp")
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS)
 
     response = client.post("/api/v1/stocks/AAPL/analysis")
@@ -847,7 +852,7 @@ def test_analysis_maps_short_history_to_422(monkeypatch: pytest.MonkeyPatch) -> 
     """Windows too short to summarize are 422s and never reach the model."""
     now = pd.Timestamp.now()
     frame = _daily_frame(now - pd.Timedelta(days=10), now)
-    calls = _serve_analysis(monkeypatch, TickerInfo(symbol="NEW", source="yfinance"), frame, THESIS)
+    calls = _serve_analysis(monkeypatch, TickerInfo(symbol="NEW", source="fmp"), frame, THESIS)
 
     response = client.post("/api/v1/stocks/NEW/analysis")
 
@@ -868,7 +873,7 @@ def test_analysis_maps_ai_errors(
     monkeypatch: pytest.MonkeyPatch, error: AnalysisError, status_code: int
 ) -> None:
     """AI failures map to status codes with their message leading the detail."""
-    info = TickerInfo(symbol="AAPL", source="yfinance")
+    info = TickerInfo(symbol="AAPL", source="fmp")
     _serve_analysis(monkeypatch, info, _recent_frame(), error)
 
     response = client.post("/api/v1/stocks/AAPL/analysis")
@@ -879,7 +884,7 @@ def test_analysis_maps_ai_errors(
 
 def test_analysis_rate_limit_sets_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
     """Rate limits are 503s that pass on the retry hint."""
-    info = TickerInfo(symbol="AAPL", source="yfinance")
+    info = TickerInfo(symbol="AAPL", source="fmp")
     _serve_analysis(monkeypatch, info, _recent_frame(), AIRateLimitError("slow down", 12))
 
     response = client.post("/api/v1/stocks/AAPL/analysis")
@@ -890,7 +895,7 @@ def test_analysis_rate_limit_sets_retry_after(monkeypatch: pytest.MonkeyPatch) -
 
 def test_analysis_passes_filings_to_the_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     """Filing text goes to the agent; the response lists the filings without their text."""
-    info = TickerInfo(symbol="AAPL", market_cap=4e12, source="yfinance")
+    info = TickerInfo(symbol="AAPL", market_cap=4e12, source="fmp")
     filing = _filing()
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS, [filing])
 
@@ -917,7 +922,7 @@ def test_analysis_passes_filings_to_the_agent(monkeypatch: pytest.MonkeyPatch) -
 
 def test_analysis_notes_truncated_and_unreadable_filings(monkeypatch: pytest.MonkeyPatch) -> None:
     """Cut sections are noted, and filings without sections are noted and dropped."""
-    info = TickerInfo(symbol="AAPL", source="yfinance")
+    info = TickerInfo(symbol="AAPL", source="fmp")
     filings = [_filing(truncated=True), _filing(form="10-Q", sections=False)]
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS, filings)
 
@@ -944,7 +949,7 @@ def test_analysis_without_filings_degrades_with_notice(
     monkeypatch: pytest.MonkeyPatch, error: Exception, notice: str
 ) -> None:
     """EDGAR failures never fail the request; the report is written from prices."""
-    info = TickerInfo(symbol="AAPL", source="yfinance")
+    info = TickerInfo(symbol="AAPL", source="fmp")
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS, error)
 
     response = client.post("/api/v1/stocks/AAPL/analysis")
@@ -958,7 +963,7 @@ def test_analysis_without_filings_degrades_with_notice(
 
 def test_analysis_can_skip_filings(monkeypatch: pytest.MonkeyPatch) -> None:
     """``include_filings: false`` never contacts EDGAR."""
-    info = TickerInfo(symbol="AAPL", market_cap=4e12, source="yfinance")
+    info = TickerInfo(symbol="AAPL", market_cap=4e12, source="fmp")
     calls = _serve_analysis(monkeypatch, info, _recent_frame(), THESIS, [_filing()])
     fetched: list[str] = []
 
@@ -1635,7 +1640,7 @@ def _serve_stream(
     """Fake the fetchers and make the streaming agent yield ``items``, then ``error``."""
     calls = _serve_analysis(
         monkeypatch,
-        TickerInfo(symbol="AAPL", source="yfinance"),
+        TickerInfo(symbol="AAPL", source="fmp"),
         _recent_frame(),
         THESIS,
     )
@@ -1835,9 +1840,7 @@ def _replay(monkeypatch: pytest.MonkeyPatch, events: list[dict[str, Any]]) -> li
         http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)),
     )
     monkeypatch.setattr(research, "anthropic_client", lambda api_key: anthropic_client)
-    _serve_analysis(
-        monkeypatch, TickerInfo(symbol="AAPL", source="yfinance"), _recent_frame(), THESIS
-    )
+    _serve_analysis(monkeypatch, TickerInfo(symbol="AAPL", source="fmp"), _recent_frame(), THESIS)
     return requests
 
 

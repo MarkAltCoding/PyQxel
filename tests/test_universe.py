@@ -1,11 +1,10 @@
-"""Tests for the screened universe's raw data: listings, share counts, prices, market caps."""
+"""Tests for the screened universe's raw data: listings, share counts, and FMP's prices,
+market caps, and profiles."""
 
 from collections.abc import Callable
 from datetime import date
-from typing import Any
 
 import httpx2
-import pandas as pd
 import pytest
 
 from app.data import universe
@@ -16,7 +15,6 @@ from app.data.universe import (
     download_prices,
     fetch_market_caps,
     fetch_profiles,
-    parse_nasdaq_profiles,
     fetch_share_counts,
     is_common_name,
     is_common_stock,
@@ -99,94 +97,6 @@ async def test_share_counts_prefer_cover_pages_and_newer_quarters() -> None:
 
     assert counts == {1: 110.0, 2: 50.0, 3: 70.0}
     assert len(requested) == 6  # Two concepts over three quarters, missing ones skipped.
-
-
-def _download_frame(symbols: list[str], days: int = 3) -> pd.DataFrame:
-    """A frame shaped like yfinance's multi-ticker download."""
-    index = pd.bdate_range("2026-01-05", periods=days)
-    columns = pd.MultiIndex.from_product([["Close", "Volume"], symbols])
-    frame = pd.DataFrame(1.0, index=index, columns=columns)
-    for symbol in symbols:
-        frame[("Close", symbol)] = [10.0, 11.0, 12.0][:days]
-        frame[("Volume", symbol)] = 1_000.0
-    return frame
-
-
-def test_batch_prices_split_the_download_by_symbol(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each symbol gets its closes and volumes; symbols without closes are dropped."""
-    raw = _download_frame(["AAA", "BBB"])
-    raw[("Close", "BBB")] = float("nan")
-    monkeypatch.setattr("app.data.universe.yf.download", lambda *args, **kwargs: raw)
-
-    prices = universe._batch_prices(["AAA", "BBB", "CCC"], date(2026, 1, 1))
-
-    assert list(prices) == ["AAA"]
-    assert prices["AAA"]["Close"].tolist() == [10.0, 11.0, 12.0]
-
-
-@pytest.mark.asyncio
-async def test_failing_batches_are_retried_then_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A batch that keeps failing is skipped without ending the download."""
-    monkeypatch.setattr(universe, "PRICE_BATCH_SIZE", 2)
-    attempts: list[list[str]] = []
-
-    def fake_batch(symbols: list[str], start: date) -> dict[str, pd.DataFrame]:
-        attempts.append(symbols)
-        if "BAD" in symbols:
-            raise ConnectionError("throttled")
-        return {symbol: pd.DataFrame({"Close": [1.0], "Volume": [1.0]}) for symbol in symbols}
-
-    async def no_sleep(delay: float) -> None:
-        return None
-
-    monkeypatch.setattr(universe, "_batch_prices", fake_batch)
-    monkeypatch.setattr("app.data.universe.asyncio.sleep", no_sleep)
-
-    prices = await download_prices(["AAA", "BAD", "CCC"], date(2026, 1, 1), None)
-
-    assert sorted(prices) == ["CCC"]
-    assert attempts.count(["AAA", "BAD"]) == universe.PRICE_RETRIES + 1
-
-
-@pytest.mark.asyncio
-async def test_market_caps_skip_missing_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Symbols without a positive, finite market cap are left out."""
-    values: dict[str, Any] = {"AAA": 5e9, "BBB": None, "CCC": float("nan")}
-    monkeypatch.setattr(
-        universe, "_market_cap", lambda symbol: values[symbol] if symbol == "AAA" else None
-    )
-
-    caps = await fetch_market_caps(["AAA", "BBB", "CCC"], None)
-
-    assert caps == {"AAA": 5e9}
-
-
-@pytest.mark.asyncio
-async def test_failed_market_cap_lookups_are_retried(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Throttled lookups are retried after a pause; symbols without a value are not."""
-    calls: list[str] = []
-    throttled = {"AAA"}
-
-    def fake_market_cap(symbol: str) -> float | None:
-        calls.append(symbol)
-        if symbol in throttled:
-            throttled.discard(symbol)
-            raise universe.LookupFailedError("Invalid Crumb")
-        return 5e9 if symbol != "NONE" else None
-
-    pauses: list[float] = []
-
-    async def record_sleep(delay: float) -> None:
-        pauses.append(delay)
-
-    monkeypatch.setattr(universe, "_market_cap", fake_market_cap)
-    monkeypatch.setattr("app.data.universe.asyncio.sleep", record_sleep)
-
-    caps = await fetch_market_caps(["AAA", "BBB", "NONE"], None)
-
-    assert caps == {"AAA": 5e9, "BBB": 5e9}
-    assert sorted(calls) == ["AAA", "AAA", "BBB", "NONE"]
-    assert pauses == [universe.MARKET_CAP_PAUSE_SECONDS]
 
 
 def test_company_screener_rows_use_edgar_share_class_tickers() -> None:
@@ -313,51 +223,6 @@ async def test_profiles_come_from_the_company_screener(pauses: list[float]) -> N
 
     assert exchanges == list(universe.SCREENER_EXCHANGES)
     assert profiles["AAPL"].sector == "Technology"
-
-
-def test_nasdaq_profiles_use_edgar_share_class_tickers() -> None:
-    """``BRK/B`` becomes BRK-B; blank market caps and sectors become null."""
-    payload = {
-        "data": {
-            "rows": [
-                {"symbol": "BRK/B", "marketCap": "1109002410633.00", "sector": "", "industry": ""},
-                {
-                    "symbol": "NVDA",
-                    "marketCap": "5,638,195,000,000",
-                    "sector": "Technology",
-                    "industry": "Semiconductors",
-                },
-                {"symbol": "BF/B", "marketCap": "", "sector": "Consumer Staples", "industry": ""},
-            ]
-        }
-    }
-
-    profiles = parse_nasdaq_profiles(payload)
-
-    assert profiles["BRK-B"] == universe.Profile("", 1109002410633.0, None, None)
-    assert profiles["NVDA"].market_cap == 5.638195e12
-    assert profiles["BF-B"] == universe.Profile("", None, "Consumer Staples", None)
-
-
-@pytest.mark.asyncio
-async def test_without_a_session_profiles_come_from_nasdaq(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without the screener's key, Nasdaq's feed is read, and its failure reported."""
-    answers = [
-        httpx2.Response(200, json={"data": {"rows": [{"symbol": "AAPL", "sector": "Tech"}]}}),
-        httpx2.Response(503),
-    ]
-    real_client = httpx2.AsyncClient
-
-    def fake_client(**options: object) -> httpx2.AsyncClient:
-        return real_client(transport=httpx2.MockTransport(lambda request: answers.pop(0)))
-
-    monkeypatch.setattr("app.data.universe.httpx2.AsyncClient", fake_client)
-
-    assert (await fetch_profiles(None))["AAPL"].sector == "Tech"
-    with pytest.raises(DataFetchError, match="Nasdaq"):
-        await fetch_profiles(None)
 
 
 @pytest.mark.asyncio

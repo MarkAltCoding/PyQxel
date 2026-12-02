@@ -38,8 +38,8 @@ ETF_FIELDS: frozenset[str] = frozenset(
 """The screening metrics that apply to an ETF: those of its price, not of a company."""
 
 MarketCapSource = Literal["provider", "sec_shares"]
-"""``provider`` when the market data provider, Financial Modeling Prep (or yfinance in
-development), reported the market cap, ``sec_shares`` when it was computed as the latest
+"""``provider`` when the market data provider, such as Financial Modeling Prep
+or Finnhub, reported the market cap, ``sec_shares`` when it was computed as the latest
 close times shares outstanding from SEC filings."""
 
 ScreenField = Literal[

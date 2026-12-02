@@ -35,11 +35,10 @@ REAL_CLIENT = httpx2.AsyncClient
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No cache, nothing remembered, and yfinance off."""
+    """No cache, and nothing remembered."""
     configure_cache(None)
     fetcher._recalled.clear()
     fetcher.clear_quote_cache()
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     yield
     use_provider_keys(ProviderKeys())
     fetcher._recalled.clear()
@@ -130,6 +129,36 @@ async def test_tiingo_intraday_bars_note_their_iex_volume(monkeypatch: pytest.Mo
     assert seen[0].url.params["resampleFreq"] == "5min"
     assert pd.DatetimeIndex(frame.index)[0].hour == 9, "stamped in New York time"
     assert "IEX" in frame.attrs[HISTORY_NOTICE]
+
+
+@pytest.mark.asyncio
+async def test_tiingo_hourly_bars_are_built_from_its_free_five_minute_bars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A free Tiingo plan gives 5-minute bars, so an hour's bar is made of twelve of them,
+    starting at the 9:30 open."""
+    use_provider_keys(ProviderKeys(tiingo=SecretStr(TIINGO_KEY)))
+    opening = pd.Timestamp("2026-10-30T13:30:00Z")
+    bars = [
+        {
+            "date": (opening + pd.Timedelta(minutes=5 * i)).isoformat(),
+            "open": 100 + i,
+            "high": 101 + i,
+            "low": 99 + i,
+            "close": 100.5 + i,
+            "volume": 10,
+        }
+        for i in range(18)  # 9:30 to 10:55.
+    ]
+    seen = _serve(monkeypatch, lambda request: httpx2.Response(200, json=bars))
+
+    frame = await fetch_price_history("AAPL", period="5d", interval="1h")
+
+    assert seen[0].url.params["resampleFreq"] == "5min"
+    starts = [(moment.hour, moment.minute) for moment in pd.DatetimeIndex(frame.index)]
+    assert starts == [(9, 30), (10, 30)]
+    first = frame.iloc[0]
+    assert (first["Open"], first["High"], first["Close"], first["Volume"]) == (100, 112, 111.5, 120)
 
 
 @pytest.mark.asyncio

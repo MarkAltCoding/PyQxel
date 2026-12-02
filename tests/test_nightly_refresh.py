@@ -40,7 +40,7 @@ from app.db import nightly as storage
 from app.db.screener import foreign_companies, replace_listings, save_companies
 from app.db.session import get_sessionmaker
 from app.db.tables import NightlyRefreshRecord, ScreenerFundamentalsRecord, UserScreenerRunRecord
-from app.db.users import User, create_api_key
+from app.db.users import User, create_api_key, update_own_restricted_sources
 from app.jobs import nightly as job
 from app.main import app
 from app.models.schedule import RefreshSchedule
@@ -291,7 +291,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
     keys they ran on."""
     seen: dict[str, list[str]] = {
         "finnhub_keys": [],
-        "yfinance": [],
+        "restricted": [],
         "histories": [],
         "quotes": [],
         "etf_metrics": [],
@@ -316,7 +316,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
     async def metrics(symbols: Iterable[str]) -> dict[str, ProviderScreenMetrics]:
         keys = current_provider_keys()
         seen["finnhub_keys"].append(keys.finnhub.get_secret_value() if keys.finnhub else "")
-        seen["yfinance"].append(str(keys.yfinance or keys.unlicensed))
+        seen["restricted"].append(str(keys.restricted_sources))
         caps = {"BIG": 5e9, "DUAL": 2e9, "MID": 1e9, "TINY": 1e6}
         return {symbol: _metrics(caps[symbol]) for symbol in symbols if symbol in caps}
 
@@ -412,8 +412,8 @@ def test_a_refresh_builds_the_users_own_universe_from_their_keys(
 
     assert asyncio.run(job.refresh_due_users()) == 1
 
-    # Only the user's own key, and nothing unlicensed.
-    assert fakes["finnhub_keys"] == [FINNHUB] and fakes["yfinance"] == ["False"]
+    # Only the user's own key, and no source not cleared for a paid product.
+    assert fakes["finnhub_keys"] == [FINNHUB] and fakes["restricted"] == ["False"]
     # Stocks below the market cap floor are not priced; the largest come first, and the
     # ETFs that could clear the dollar volume floor share the histories.
     assert fakes["etf_metrics"] == ["SPY", "THIN"]
@@ -551,14 +551,19 @@ def test_saving_the_same_keys_does_not_stop_a_refresh(
 def test_a_refresh_has_the_same_data_access_as_its_users_requests(
     user: User, fakes: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An account allowed unlicensed data on its own requests has it in its refresh too."""
+    """The admin's own use of sources not cleared for a paid product reaches their refresh."""
     monkeypatch.setattr(get_settings(), "admin_email", user.email)
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", True)
+
+    async def allow() -> None:
+        async with get_sessionmaker()() as session:
+            await update_own_restricted_sources(session, user.id, True)
+
+    asyncio.run(allow())
     _opt_in(user)
 
     asyncio.run(job.refresh_due_users())
 
-    assert fakes["yfinance"] == ["True"]
+    assert fakes["restricted"] == ["True"]
 
 
 @pytest.mark.usefixtures("encryption")
@@ -1170,7 +1175,7 @@ def test_each_price_history_key_fetches_up_to_its_own_limit(
     async def fake_history(symbol: str, period: str, interval: str) -> pd.DataFrame:
         keys = current_provider_keys()
         live = [name for name in ("tiingo", "fmp", "eodhd", "alpha_vantage") if getattr(keys, name)]
-        assert len(live) == 1 and not keys.yfinance, "one key at a time, with no fallback"
+        assert len(live) == 1, "one key at a time"
         asked.append((live[0], symbol))
         if live[0] == "eodhd" and symbol == "E":
             raise ProviderLimitError("EODHD's plan is used up for today.")
@@ -1178,7 +1183,7 @@ def test_each_price_history_key_fetches_up_to_its_own_limit(
 
     monkeypatch.setattr(screener_metrics, "fetch_price_history", fake_history)
     use_provider_keys(
-        ProviderKeys(tiingo=SecretStr("t"), eodhd=SecretStr("e"), fmp=SecretStr("f"), yfinance=True)
+        ProviderKeys(tiingo=SecretStr("t"), eodhd=SecretStr("e"), fmp=SecretStr("f"), admin=True)
     )
 
     found = asyncio.run(
@@ -1198,7 +1203,7 @@ def test_each_price_history_key_fetches_up_to_its_own_limit(
         ("eodhd", "E"),
     ]
     assert sorted(found) == ["A", "B", "C", "D"]
-    assert current_provider_keys().yfinance, "the user's keys are back afterwards"
+    assert current_provider_keys().admin, "the user's keys are back afterwards"
 
 
 @pytest.mark.usefixtures("encryption")

@@ -45,8 +45,7 @@ Answer = Callable[[dict[str, str]], object]
 
 @pytest.fixture(autouse=True)
 def alpha_vantage_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Act as a user with only an Alpha Vantage key, the yfinance fallback off."""
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
+    """Act as a user with only an Alpha Vantage key."""
     monkeypatch.setattr(fetcher, "ALPHA_VANTAGE_SPACING_SECONDS", 0.0)
     fetcher.clear_alpha_vantage_memory()
     exchange_rates.clear_memory()
@@ -325,27 +324,6 @@ async def test_a_free_key_gets_info_from_symbol_search_and_a_quote(
         "SYMBOL_SEARCH",
         "GLOBAL_QUOTE",
     ]
-
-
-async def test_with_yfinance_on_it_answers_instead_of_the_free_bars(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """yfinance has the full adjusted history, so it beats 100 unadjusted days."""
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: True)
-    requests = _serve(monkeypatch, lambda params: PREMIUM)
-    full = fetcher._alpha_vantage_frame(
-        {day: bar | {"5. adjusted close": bar["4. close"]} for day, bar in FREE_DAILY.items()},
-        "America/New_York",
-        True,
-    )
-    monkeypatch.setattr(fetcher, "_yfinance_history", lambda symbol, period, interval: full)
-
-    history = await fetcher.fetch_price_history("ACME", period="1y", interval="1d")
-
-    # The free bars are kept only as a fallback: yfinance's full history answers.
-    assert fetcher.HISTORY_NOTICE not in history.attrs
-    assert len(history) == len(full)
-    assert requests[0]["function"] == "TIME_SERIES_DAILY_ADJUSTED"
 
 
 async def test_alpha_vantage_answers_when_the_fmp_plan_does_not_cover_a_request(

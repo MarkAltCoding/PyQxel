@@ -56,7 +56,7 @@ THESIS = InvestmentThesis(
 def _context() -> AnalysisContext:
     """Build a minimal analysis context."""
     return AnalysisContext(
-        ticker=TickerInfo(symbol="AAPL", name="Apple Inc.", source="yfinance"),
+        ticker=TickerInfo(symbol="AAPL", name="Apple Inc.", source="fmp"),
         period="1y",
         prices=PriceSummary(
             start=datetime(2024, 1, 2),

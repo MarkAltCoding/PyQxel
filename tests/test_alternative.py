@@ -91,7 +91,6 @@ def _finnhub(
 @pytest.fixture(autouse=True)
 def finnhub_user(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Act as a user with a Finnhub key, and nothing kept."""
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     fetcher.clear_alpha_vantage_memory()
     finnhub.clear_signals_memory()
     use_provider_keys(ProviderKeys(finnhub=SecretStr(KEY)))

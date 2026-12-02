@@ -33,11 +33,6 @@ MAX_KEY_LENGTH: int = 512
 class ProviderKeys:
     """The provider keys a request carried; ``None`` for each one it did not.
 
-    ``yfinance`` is whether the request may fall back to yfinance, and ``unlicensed``
-    whether it may be shown data built from unlicensed sources, such as a screener refreshed
-    with yfinance: both only for an account allowed to see such data (see
-    :func:`app.api.auth.sees_unlicensed_data`).
-
     ``user_id`` names the account the request is for, so price history fetched on its keys
     can be kept for that account alone (see :mod:`app.db.price_store`); ``None`` outside
     a signed-in request. ``store_history`` is false for bulk work, such as the nightly
@@ -50,8 +45,6 @@ class ProviderKeys:
     finnhub: SecretStr | None = None
     tiingo: SecretStr | None = None
     eodhd: SecretStr | None = None
-    yfinance: bool = False
-    unlicensed: bool = False
     restricted_sources: bool = False
     """Whether the request may use data sources not cleared for a paid product even while
     the server does not: the admin's own, with their switch on."""
@@ -71,8 +64,6 @@ def _key(value: str | None) -> SecretStr | None:
 
 def provider_keys_from(
     headers: Mapping[str, str],
-    yfinance: bool = False,
-    unlicensed: bool = False,
     user_id: str | None = None,
     restricted_sources: bool = False,
     admin: bool = False,
@@ -88,8 +79,6 @@ def provider_keys_from(
         finnhub=found["finnhub"],
         tiingo=found["tiingo"],
         eodhd=found["eodhd"],
-        yfinance=yfinance,
-        unlicensed=unlicensed,
         user_id=user_id,
         restricted_sources=restricted_sources,
         admin=admin,

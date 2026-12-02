@@ -13,7 +13,9 @@ from app.data.index_members import IndexMembers
 from app.data.universe import Listing
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, use_provider_keys
+from app.db import nightly as nightly_storage
 from app.db import screener as screener_storage
+from app.db.users import User
 from app.db.screener import finish_run, replace_index_members, replace_universe, start_run
 from app.db.session import get_sessionmaker
 from app.db.tables import ScreenerStockRecord
@@ -55,7 +57,7 @@ def _store(stocks: list[ScreenedStock], error: str | None = None) -> None:
         async with get_sessionmaker()() as session:
             await replace_universe(session, stocks)
             run_id = await start_run(session)
-            await finish_run(session, run_id, error=error, stocks=len(stocks))
+            await finish_run(session, run_id, error=error, stocks=len(stocks), licensed=True)
 
     asyncio.run(run())
 
@@ -79,11 +81,11 @@ def test_screen_fields_are_stored_columns() -> None:
 
 
 def test_unbuilt_universe_is_unavailable() -> None:
-    """Before the first refresh the screener says how to build the universe."""
+    """Before any universe is built, the screener says it is not available yet."""
     response = client.post("/api/v1/screener", json={})
 
     assert response.status_code == 503
-    assert "python -m app.jobs.screener" in response.json()["detail"]
+    assert response.json()["detail"] == "The stock screener is not available yet."
 
 
 def test_default_screen_lists_the_largest_first() -> None:
@@ -309,7 +311,8 @@ def test_status_reports_the_universe_and_failures() -> None:
     assert status["last_error"] == "RuntimeError: SEC down"
 
 
-# A universe built from unlicensed data is shown only to the account allowed to see it.
+# A universe built from unlicensed data, as refreshes before December 2026 could be, is
+# shown to no one; a user's own universe serves their peers, search, and calendar.
 
 
 def _store_run(stocks: list[ScreenedStock], licensed: bool) -> None:
@@ -324,12 +327,25 @@ def _store_run(stocks: list[ScreenedStock], licensed: bool) -> None:
     asyncio.run(run())
 
 
-def test_an_unlicensed_universe_is_hidden_from_other_accounts(
-    monkeypatch: pytest.MonkeyPatch,
+def _store_own(user_id: str, stocks: list[ScreenedStock]) -> None:
+    """Store ``stocks`` as ``user_id``'s own universe, from a nightly refresh that succeeded."""
+
+    async def run() -> None:
+        async with get_sessionmaker()() as session:
+            await nightly_storage.replace_user_universe(session, user_id, stocks)
+            run_id = await nightly_storage.start_run(session, user_id)
+            await nightly_storage.finish_run(session, run_id, stocks=len(stocks), priced=0)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("admin", ["owner@example.com", "tester@example.com"])
+def test_an_unlicensed_universe_is_hidden_from_every_account(
+    monkeypatch: pytest.MonkeyPatch, admin: str
 ) -> None:
-    """Other accounts get no screen, an empty status, and search without sizes or sectors,
+    """No screen, an empty status, and search without sizes or sectors, for the admin too,
     and nothing names where the data came from."""
-    monkeypatch.setattr(get_settings(), "admin_email", "owner@example.com")
+    monkeypatch.setattr(get_settings(), "admin_email", admin)
     _store_run(STOCKS, licensed=False)
 
     screened = client.post("/api/v1/screener", json={})
@@ -339,18 +355,9 @@ def test_an_unlicensed_universe_is_hidden_from_other_accounts(
     assert screened.status_code == 503
     assert screened.json()["detail"] == "The stock screener is not available yet."
     assert status == {**status, "stocks": 0, "sectors": [], "refreshed_at": None}
-    assert found[0]["symbol"] == "BIG"
-    assert found[0]["market_cap"] is None and found[0]["sector"] is None
+    assert all(item["market_cap"] is None and item["sector"] is None for item in found)
     shown = (screened.text + str(status) + str(found)).lower()
     assert "yfinance" not in shown and "yahoo" not in shown and "nasdaq" not in shown
-
-
-def test_the_admin_sees_an_unlicensed_universe(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(get_settings(), "admin_email", "tester@example.com")
-    _store_run(STOCKS, licensed=False)
-
-    assert _symbols(_screen())[:2] == ["BIG", "CHEAP"]
-    assert client.get("/api/v1/search", params={"q": "BIG"}).json()["items"][0]["market_cap"]
 
 
 def test_a_licensed_universe_is_shown_to_every_account(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -361,17 +368,21 @@ def test_a_licensed_universe_is_shown_to_every_account(monkeypatch: pytest.Monke
     assert client.get("/api/v1/screener/status").json()["stocks"] == len(STOCKS)
 
 
-def test_reports_and_the_calendar_leave_out_an_unlicensed_universe(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Outside a request's handler too: peers for AI reports, sizes for the calendar."""
+def test_reports_search_and_the_calendar_use_the_users_own_universe(user: User) -> None:
+    """Outside a request's handler too: peers for AI reports and sizes for the calendar come
+    from the user's own universe when the shared one may not be shown."""
     _store_run(STOCKS, licensed=False)
-    use_provider_keys(ProviderKeys(unlicensed=False))
-    assert asyncio.run(research._peer_group("BIG")) is None
     event = EarningsEvent(symbol="BIG", date=date.today())
+    use_provider_keys(ProviderKeys(user_id=user.id))
+    assert asyncio.run(research._peer_group("BIG")) is None
     assert asyncio.run(markets._major([event], min_market_cap=1.0)) == []
 
-    use_provider_keys(ProviderKeys(unlicensed=True))
+    _store_own(user.id, STOCKS)
     assert asyncio.run(research._peer_group("BIG")) is not None
     assert [e.symbol for e in asyncio.run(markets._major([event], min_market_cap=1.0))] == ["BIG"]
+    found = client.get("/api/v1/search", params={"q": "BIG"}).json()["items"]
+    assert found[0]["symbol"] == "BIG" and found[0]["market_cap"] is not None
+
+    use_provider_keys(ProviderKeys(user_id="someone-else"))
+    assert asyncio.run(research._peer_group("BIG")) is None
     use_provider_keys(ProviderKeys())

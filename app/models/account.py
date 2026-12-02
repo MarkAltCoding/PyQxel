@@ -39,8 +39,7 @@ class AdminSettingsUpdate(BaseModel):
 
     yfinance_fallback: bool | None = Field(
         default=None,
-        description="Whether your own requests fall back to yfinance when no licensed "
-        "provider answers.",
+        description="No longer used: accepted from released apps and ignored.",
     )
     restricted_sources: bool | None = Field(
         default=None,
@@ -80,7 +79,7 @@ class Account(BaseModel):
     rate_limit_per_minute: int = Field(description="Requests allowed per minute, server-wide.")
     market_data_fallback: bool = Field(
         description="Whether your requests have a price source beyond the provider keys "
-        "they carry."
+        "they carry; always false, kept for released apps."
     )
     sec_filings: bool = Field(
         description="Whether the server reads financial statements and filings from SEC "
@@ -94,9 +93,9 @@ class Account(BaseModel):
     admin: SkipJsonSchema[dict[str, bool | list[str]] | None] = Field(
         default=None, exclude_if=lambda settings: settings is None
     )
-    """The admin's switches, ``yfinance_fallback``, ``own_restricted_sources`` and the
-    server-wide ``restricted_sources`` and ``style_factors``, the read-only
-    ``yfinance_fallback_from_server`` (``YFINANCE_FALLBACK``), and
+    """The admin's switches, ``own_restricted_sources`` and the server-wide
+    ``restricted_sources``, ``style_factors``, and ``article_pages``; ``yfinance_fallback``
+    and ``yfinance_fallback_from_server``, always false, kept for released apps; and
     ``restricted_source_uses``, what turning ``restricted_sources`` off stops. Sent to the
     admin alone, and left out of the API schema, so other accounts cannot tell there are
     admin settings. A plain dict, since FastAPI would list a model's schema even for a

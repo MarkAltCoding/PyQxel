@@ -5,7 +5,7 @@ import { coverage, DATA_FEATURES, type DataProvider } from './keyCoverage'
 const off = { configured: false, hint: null }
 const on = { configured: true, hint: '…abcd' }
 
-function account(keys: DataProvider[], fallback = false): Account {
+function account(keys: DataProvider[]): Account {
   return {
     id: '6f9619ff-8b86-d011-b42d-00c04fc964ff',
     email: 'me@example.com',
@@ -19,7 +19,7 @@ function account(keys: DataProvider[], fallback = false): Account {
     limits: { ai_requests_per_hour: null, ai_requests_per_day: null },
     usage: { last_hour: 0, last_day: 0 },
     rate_limit_per_minute: 120,
-    market_data_fallback: fallback,
+    market_data_fallback: false,
     sec_filings: true,
   } as Account
 }
@@ -59,8 +59,7 @@ describe('market data coverage', () => {
     expect(quotes.next).toBeNull()
   })
 
-  it('says when the server fills in what no key covers', () => {
-    expect(coverage(feature('intraday'), account([], true)).level).toBe('fallback')
+  it('says when no key covers a feature', () => {
     expect(coverage(feature('intraday'), account([])).level).toBe('none')
   })
 

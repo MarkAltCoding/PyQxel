@@ -59,7 +59,6 @@ class User:
     email: str
     created_at: datetime
     limits: AiLimits
-    yfinance_fallback: bool = False
     own_restricted_sources: bool = False
 
     @property
@@ -78,7 +77,6 @@ def _user(record: UserRecord) -> User:
             ai_requests_per_hour=record.ai_requests_per_hour,
             ai_requests_per_day=record.ai_requests_per_day,
         ),
-        yfinance_fallback=bool(record.yfinance_fallback),
         own_restricted_sources=bool(record.own_restricted_sources),
     )
 
@@ -363,15 +361,6 @@ async def update_limits(session: AsyncSession, user_id: str, limits: AiLimits) -
     assert record is not None
     record.ai_requests_per_hour = limits.ai_requests_per_hour
     record.ai_requests_per_day = limits.ai_requests_per_day
-    await session.commit()
-    return _user(record)
-
-
-async def update_yfinance_fallback(session: AsyncSession, user_id: str, enabled: bool) -> User:
-    """Turn the account's yfinance fallback on or off; it applies only to the admin."""
-    record = await session.get(UserRecord, user_id)
-    assert record is not None
-    record.yfinance_fallback = enabled
     await session.commit()
     return _user(record)
 

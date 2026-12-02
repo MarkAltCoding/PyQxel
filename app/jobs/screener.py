@@ -33,9 +33,8 @@ Then, when it has a market data source, it builds the shared universe:
 Every account sees the universe, so market data is fetched on the screener's own key,
 ``SCREENER_FMP_API_KEY``, which must be on an FMP plan licensed for showing its data to
 your users, never on an account's key. Without that key the shared universe is not built,
-unless ``YFINANCE_FALLBACK`` is on, when yfinance and Nasdaq's public screener feed stand in. Such
-a run is recorded as unlicensed, and its universe is shown only to an account allowed to
-see unlicensed data (see :func:`app.db.screener.shows_universe`).
+and each user's own nightly refresh (:mod:`app.jobs.nightly`) builds theirs on their own
+keys. Every run that builds one is recorded as licensed.
 
 A full run takes one FMP request per listed stock, about 20 minutes at 300 requests a
 minute (``SCREENER_FMP_REQUESTS_PER_MINUTE``), plus a 1.3 GB download on the days
@@ -151,7 +150,8 @@ class RefreshResult:
     fundamentals_refreshed: bool
     factor_data_end: date | None
     licensed: bool = False
-    """Whether licensed market data alone built it, so every account may see it."""
+    """Whether licensed market data built it, as every run that builds a universe is; false
+    when only the SEC first stage ran."""
 
 
 @dataclass(frozen=True)
@@ -185,7 +185,7 @@ async def _market_caps(
     candidates: list[Candidate],
     all_listings: list[Listing],
     profiles: dict[str, Profile],
-    market: FmpSession | None,
+    market: FmpSession,
     shares: dict[int, float],
 ) -> dict[str, tuple[float, MarketCapSource]]:
     """Market caps from FMP's company screener, then SEC shares, then the last refresh,
@@ -194,8 +194,7 @@ async def _market_caps(
     The company screener covers nearly every stock, including those with several share
     classes. For the rest, price times SEC shares is used when the company has one listed
     share class; then the share count implied by the stock's market cap in the previous
-    refresh; and last, profiles one stock at a time, most traded first so that yfinance,
-    which throttles long runs of lookups in development, reaches them.
+    refresh; and last, profiles one stock at a time, most traded first.
     """
 
     def last_close(candidate: Candidate) -> float:
@@ -405,31 +404,20 @@ async def refresh_universe(force_fundamentals: bool = False) -> RefreshResult:
 
 
 @asynccontextmanager
-async def _market_data() -> AsyncIterator[FmpSession | None]:
-    """The screener's FMP session, or ``None`` to use yfinance and Nasdaq's feed.
-
-    The screener's key also becomes the current provider key, so exchange rates are
-    fetched on it; without it, exchange rates come from yfinance too.
+async def _market_data() -> AsyncIterator[FmpSession]:
+    """The screener's FMP session. The screener's key also becomes the current provider
+    key, so exchange rates the public sources lack are fetched on it.
 
     Raises:
-        ProviderNotConfiguredError: If ``SCREENER_FMP_API_KEY`` is unset and
-            ``YFINANCE_FALLBACK`` is off.
+        ProviderNotConfiguredError: If ``SCREENER_FMP_API_KEY`` is unset.
     """
     settings = get_settings()
     key = settings.screener_fmp_api_key
     if key is None:
-        if not settings.yfinance_fallback:
-            raise ProviderNotConfiguredError(
-                "The screener needs SCREENER_FMP_API_KEY: a Financial Modeling Prep key on a "
-                "plan licensed for showing its data to your users."
-            )
-        logger.warning(
-            "SCREENER_FMP_API_KEY is unset, so unlicensed yfinance and Nasdaq data stand in; "
-            "the universe is recorded as unlicensed."
+        raise ProviderNotConfiguredError(
+            "The screener needs SCREENER_FMP_API_KEY: a Financial Modeling Prep key on a "
+            "plan licensed for showing its data to your users."
         )
-        use_provider_keys(ProviderKeys(yfinance=True, unlicensed=True))
-        yield None
-        return
     use_provider_keys(ProviderKeys(fmp=key))
     async with FmpSession(
         key.get_secret_value(), settings.screener_fmp_requests_per_minute
@@ -438,10 +426,8 @@ async def _market_data() -> AsyncIterator[FmpSession | None]:
 
 
 def market_source_available() -> bool:
-    """Whether the shared universe can be built: the screener's FMP key is set, or the
-    yfinance fallback stands in for it."""
-    settings = get_settings()
-    return settings.screener_fmp_api_key is not None or settings.yfinance_fallback
+    """Whether the shared universe can be built: the screener's FMP key is set."""
+    return get_settings().screener_fmp_api_key is not None
 
 
 async def _refresh(force_fundamentals: bool) -> RefreshResult:
@@ -451,7 +437,7 @@ async def _refresh(force_fundamentals: bool) -> RefreshResult:
     sec = await _sec_stage(force_fundamentals, today)
     if not market_source_available():
         logger.warning(
-            "SCREENER_FMP_API_KEY is unset and YFINANCE_FALLBACK is off, so only the SEC "
+            "SCREENER_FMP_API_KEY is unset, so only the SEC "
             "first stage ran; the shared universe was kept as it was."
         )
         return RefreshResult(
@@ -540,7 +526,7 @@ async def _refresh_companies(ciks: set[int]) -> None:
     logger.info("Read %d companies' SEC industry codes.", len(codes))
 
 
-async def _refresh_with(market: FmpSession | None, sec: SecStage, today: date) -> RefreshResult:
+async def _refresh_with(market: FmpSession, sec: SecStage, today: date) -> RefreshResult:
     """Build the shared universe from ``sec`` with its market data source open."""
     settings = get_settings()
     listings = sec.listings
@@ -613,7 +599,7 @@ async def _refresh_with(market: FmpSession | None, sec: SecStage, today: date) -
         prices_as_of=max(last_closes, default=None),
         fundamentals_refreshed=sec.fundamentals_refreshed,
         factor_data_end=None if factors is None else pd.Timestamp(factors.index[-1]).date(),
-        licensed=market is not None,
+        licensed=True,
     )
 
 

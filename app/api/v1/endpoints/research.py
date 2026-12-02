@@ -99,7 +99,7 @@ from app.data.sec_edgar import (
     fetch_latest_filings,
 )
 from app.db.analyses import get_analysis, list_analyses, save_analysis
-from app.db.screener import PeerGroup, peer_group, shows_universe
+from app.db.screener import PeerGroup, peer_group, visible_universe
 from app.db.session import get_session, get_sessionmaker
 from app.db.users import User, ai_usage
 from app.models.fundamentals import Financials, Fundamentals
@@ -246,12 +246,13 @@ def _garch_context(
 
 
 async def _peer_group(symbol: str) -> PeerGroup | None:
-    """``symbol`` and its peers from the screened universe; ``None`` when the universe may not
-    be shown to the current account."""
+    """``symbol`` and its peers from the user's own screened universe, else the shared one
+    when it may be shown; ``None`` when there is neither, or the stock is not in it."""
     async with get_sessionmaker()() as session:
-        if not await shows_universe(session):
+        universe = await visible_universe(session)
+        if universe is None:
             return None
-        return await peer_group(session, symbol)
+        return await peer_group(session, symbol, universe)
 
 
 def _peer_context(

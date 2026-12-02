@@ -74,13 +74,13 @@ def client() -> Iterator[TestClient]:
         yield test_client
 
 
-def test_yfinance_quote(client: TestClient) -> None:
-    """yfinance returns a priced snapshot for a large listing."""
+def test_a_large_listing_has_a_snapshot(client: TestClient) -> None:
+    """The keys in ``.env`` give a priced snapshot of a large listing."""
     response = client.get("/api/v1/stocks/AAPL")
 
     assert response.status_code == 200
     body = response.json()
-    assert body["source"] in {"yfinance", "fmp"}
+    assert body["source"] in {"fmp", "finnhub", "tiingo", "eodhd", "alpha_vantage"}
     assert body["price"] > 0
     assert body["name"]
 
@@ -90,7 +90,7 @@ def test_unknown_symbol_is_404(client: TestClient) -> None:
     assert client.get("/api/v1/stocks/ZZZZQQ").status_code == 404
 
 
-def test_yfinance_history(client: TestClient) -> None:
+def test_a_years_history(client: TestClient) -> None:
     """A year of daily bars comes back oldest first with full coverage."""
     response = client.get("/api/v1/stocks/SPY/history", params={"period": "1y"})
 
@@ -380,12 +380,18 @@ def test_claude_analysis_searches_the_web(client: TestClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_quote_from_yfinance() -> None:
-    """yfinance quotes a large cap with a price and a move since the previous close."""
+async def test_a_large_cap_is_quoted() -> None:
+    """The FMP key in ``.env`` quotes a large cap with a price and a move since the
+    previous close."""
+    key = get_settings().financial_data_api_key
+    if key is None:
+        pytest.skip("FINANCIAL_DATA_API_KEY is not set.")
     fetcher._quote_cache.clear()
+    use_provider_keys(ProviderKeys(fmp=key))
     quote = await fetcher.fetch_quote("AAPL")
+    use_provider_keys(ProviderKeys())
 
-    assert quote.source == "yfinance"
+    assert quote.source == "fmp"
     assert quote.price > 0
     assert quote.change_percent is not None and abs(quote.change_percent) < 0.5
 
@@ -430,7 +436,6 @@ async def test_alpha_vantage_serves_everything_on_its_own_key(
     """
     key = settings.alpha_vantage_api_key
     assert key is not None
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     use_provider_keys(ProviderKeys(alpha_vantage=key))
 
     info = await fetcher.fetch_ticker_info("IBM")
@@ -462,7 +467,6 @@ async def test_finnhub_free_plan_covers_everything_used(
     """
     key = settings.finnhub_api_key
     assert key is not None
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     use_provider_keys(ProviderKeys(finnhub=key))
 
     quote = await fetcher.fetch_quote("AAPL")
@@ -506,7 +510,6 @@ async def test_finnhub_free_plan_covers_market_and_alternative_data(
     """
     key = settings.finnhub_api_key
     assert key is not None
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     use_provider_keys(ProviderKeys(finnhub=key))
     today = date.today()
 

@@ -8,9 +8,8 @@ request, and fills in ticker info fields FMP leaves empty. Finnhub, on the user'
 serves quotes and company profiles, which its free plan covers for US listings at 60
 requests a minute: it is the first source for US quotes, since they are real time and
 FMP's free plan quotes only a sample of symbols, and it backs up and fills in profiles.
-It has no price history on its free plan. yfinance, which scrapes Yahoo, is used only
-when ``YFINANCE_FALLBACK`` is on, for development, or for the admin account when they
-turn it on for themselves, after the licensed providers. A user with no usable key gets
+It has no price history on its free plan. Tiingo and EODHD, on the user's own keys, serve
+price history, ETFs, funds, and listings abroad. A user with no usable key gets
 :class:`ProviderNotConfiguredError`, and a request their plan excludes,
 :class:`ProviderPlanError`.
 
@@ -44,7 +43,6 @@ from zoneinfo import ZoneInfo
 import httpx2
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.clock import market_today
@@ -158,7 +156,7 @@ RECALL_MEMORY_SIZE: int = 4096
 HISTORY_NOTICE: str = "notice"
 """Key in a history frame's ``attrs`` for a provider's note on what the bars lack."""
 
-Provider = Literal["tiingo", "fmp", "eodhd", "finnhub", "alpha_vantage", "yfinance"]
+Provider = Literal["tiingo", "fmp", "eodhd", "finnhub", "alpha_vantage"]
 
 DataKind = Literal["history", "intraday", "quote", "info", "fx"]
 """What is asked of the providers: daily (or longer) bars, intraday bars, a quote, a
@@ -186,8 +184,7 @@ PROVIDER_ORDER: dict[tuple[DataKind, SymbolKind], tuple[Provider, ...]] = {
 """The providers that can answer each kind of data for each kind of symbol, cheapest
 first, as ``docs/data-sources.md`` sets out: a provider whose free plan covers the request
 comes before one that needs a paid plan for it. Each is tried only with the user's own
-key, and one whose plan refuses passes the request on to the next. yfinance follows them
-all for a request allowed to use it."""
+key, and one whose plan refuses passes the request on to the next."""
 
 PROVIDER_NAMES: dict[str, str] = {
     "tiingo": "Tiingo",
@@ -195,7 +192,6 @@ PROVIDER_NAMES: dict[str, str] = {
     "eodhd": "EODHD",
     "finnhub": "Finnhub",
     "alpha_vantage": "Alpha Vantage",
-    "yfinance": "yfinance",
 }
 
 KIND_NAMES: dict[DataKind, str] = {
@@ -257,8 +253,7 @@ SUFFIX_TIMEZONES: dict[str, str] = {
     ".SR": "Asia/Riyadh",
 }
 """Exchange time zones by Yahoo-style symbol suffix; other symbols trade in New York.
-FMP dates its bars by exchange-local date, and they are stamped at midnight there, as
-yfinance stamps them."""
+FMP dates its bars by exchange-local date, and they are stamped at midnight there."""
 
 INTRADAY_INTERVALS: dict[str, tuple[str, str | None]] = {
     "1m": ("1min", None),
@@ -309,7 +304,7 @@ class SymbolNotFoundError(DataFetchError):
 
 
 class ProviderNotConfiguredError(DataFetchError):
-    """Raised when the user has no usable key for the data and the yfinance fallback is off."""
+    """Raised when the user has no usable key for the data."""
 
 
 class ProviderPlanError(DataFetchError):
@@ -409,19 +404,9 @@ def symbol_kind(symbol: str) -> SymbolKind:
     return "us"
 
 
-def yfinance_fallback_on() -> bool:
-    """Whether yfinance answers the current request: only when its user may see unlicensed
-    data and has it on (see :func:`app.api.auth.uses_yfinance`), or for a screener refresh
-    built for that user alone. Never from ``YFINANCE_FALLBACK`` by itself, so a request
-    that is not marked never gets yfinance data, cached or not."""
-    return current_provider_keys().yfinance
-
-
-def available_providers(
-    kind: DataKind = "history", symbol: str = ""
-) -> list[tuple[Provider, str | None]]:
+def available_providers(kind: DataKind = "history", symbol: str = "") -> list[tuple[Provider, str]]:
     """The providers to try for the current user, in order, with the key to use: those of
-    :data:`PROVIDER_ORDER` the user has a key for, then yfinance where it is allowed.
+    :data:`PROVIDER_ORDER` the user has a key for.
 
     Raises:
         ProviderNotConfiguredError: If the user has no key that can answer, naming the
@@ -430,13 +415,11 @@ def available_providers(
     keys = current_provider_keys()
     every = PROVIDER_ORDER.get((kind, symbol_kind(symbol)), PROVIDER_ORDER.get((kind, "us"), ()))
     order = tuple(provider for provider in every if provider_covers(provider, symbol))
-    providers: list[tuple[Provider, str | None]] = []
+    providers: list[tuple[Provider, str]] = []
     for provider in order:
         secret = getattr(keys, provider, None)
         if secret is not None:
             providers.append((provider, secret.get_secret_value()))
-    if yfinance_fallback_on():
-        providers.append(("yfinance", None))
     if not providers and any(
         getattr(keys, provider, None) is not None for provider in every if provider not in order
     ):
@@ -664,7 +647,7 @@ def key_scope(api_key: str | None) -> str:
     the key, so the key itself is never stored. A provider's data is licensed to the
     person whose key fetched it, so it is served again only to requests on the same key,
     in this process or, through Redis, another instance; public data needs no scope. Empty
-    without a key (yfinance, which answers the admin alone)."""
+    without a key."""
     return "" if api_key is None else f"@{_key_digest(api_key)}"
 
 
@@ -2022,25 +2005,6 @@ async def _fill_info(info: TickerInfo, client: httpx2.AsyncClient | None) -> Tic
     )
 
 
-def _yfinance_info(symbol: str) -> TickerInfo:
-    """Fetch ticker info from yfinance (blocking)."""
-    info: dict[str, Any] = yf.Ticker(symbol).info or {}
-    if not info or info.get("quoteType") in (None, "NONE"):
-        raise SymbolNotFoundError(f"yfinance has no quote for {symbol!r}.")
-    return TickerInfo(
-        symbol=symbol,
-        name=info.get("longName") or info.get("shortName"),
-        currency=info.get("currency"),
-        exchange=info.get("exchange"),
-        sector=info.get("sector"),
-        industry=info.get("industry"),
-        market_cap=info.get("marketCap"),
-        price=info.get("currentPrice") or info.get("regularMarketPrice"),
-        quote_type=info.get("quoteType"),
-        source="yfinance",
-    )
-
-
 async def _fmp_info(symbol: str, api_key: str, client: httpx2.AsyncClient | None) -> TickerInfo:
     """Fetch ticker info from the FMP company profile endpoint."""
     payload = await fmp_get("profile", {"symbol": symbol}, api_key, client)
@@ -2080,8 +2044,7 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
 
     Raises:
         ValueError: If ``symbol`` is empty.
-        ProviderNotConfiguredError: If the user has no market data key and the fallback
-            is off.
+        ProviderNotConfiguredError: If the user has no market data key.
         ProviderPlanError: If the user's FMP plan does not cover ``symbol``.
         SymbolNotFoundError: If the providers that answered have no data for ``symbol``.
         DataFetchError: If every provider fails.
@@ -2109,11 +2072,9 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
             elif provider == "tiingo":
                 assert api_key is not None
                 info = await _tiingo_info(symbol, api_key, client)
-            elif provider == "eodhd":
+            else:
                 assert api_key is not None
                 info = await _eodhd_info(symbol, api_key, client)
-            else:
-                info = await asyncio.to_thread(_yfinance_info, symbol)
             await cache_set(key, info.model_dump_json(), INFO_TTL_SECONDS)
             return info
 
@@ -2145,14 +2106,6 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
     return info
 
 
-def _yfinance_history(symbol: str, period: str, interval: str) -> pd.DataFrame:
-    """Fetch OHLCV history from yfinance (blocking)."""
-    frame: pd.DataFrame = yf.Ticker(symbol).history(
-        period=period, interval=interval, auto_adjust=True
-    )
-    return frame
-
-
 def exchange_timezone(symbol: str) -> str:
     """The time zone ``symbol`` trades in, judged by its Yahoo-style suffix."""
     for suffix, zone in SUFFIX_TIMEZONES.items():
@@ -2162,7 +2115,8 @@ def exchange_timezone(symbol: str) -> str:
 
 
 def _window_start(period: str, today: date) -> date:
-    """The first calendar date a yfinance-style ``period`` covers, with room for holidays."""
+    """The first calendar date a ``period`` (``1mo``, ``1y``, ``max``) covers, with room for
+    holidays."""
     offsets: dict[str, pd.DateOffset] = {
         "1d": pd.DateOffset(days=7),
         "5d": pd.DateOffset(days=14),
@@ -2195,9 +2149,10 @@ def _fmp_frame(rows: list[dict[str, Any]], fields: dict[str, str], zone: str) ->
     return pd.DataFrame(columns, index=index).sort_index()
 
 
-def _resample(frame: pd.DataFrame, frequency: str) -> pd.DataFrame:
-    """Combine bars into ``frequency`` bars, labeled by when each starts."""
-    combined = frame.resample(frequency, label="left", closed="left").agg(
+def _resample(frame: pd.DataFrame, frequency: str, offset: str | None = None) -> pd.DataFrame:
+    """Combine bars into ``frequency`` bars, labeled by when each starts; ``offset`` moves
+    the bars' boundaries from midnight (``30min`` starts hourly bars at the 9:30 open)."""
+    combined = frame.resample(frequency, label="left", closed="left", offset=offset).agg(
         {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
     )
     return combined.dropna(subset=["Close"])
@@ -2351,13 +2306,14 @@ TIINGO_INTRADAY: dict[str, tuple[str, str | None]] = {
     "1m": ("1min", None),
     "2m": ("1min", "2min"),
     "5m": ("5min", None),
-    "15m": ("15min", None),
-    "30m": ("30min", None),
-    "60m": ("1hour", None),
-    "1h": ("1hour", None),
-    "90m": ("30min", "90min"),
+    "15m": ("5min", "15min"),
+    "30m": ("5min", "30min"),
+    "60m": ("5min", "60min"),
+    "1h": ("5min", "60min"),
+    "90m": ("5min", "90min"),
 }
-"""Tiingo's IEX bar size for each intraday bar size, and the size to resample to, if any."""
+"""Tiingo's IEX bar size for each intraday bar size, and the size to resample to, if any.
+Its free plan gives 5-minute bars, so longer bars are built from them."""
 
 IEX_VOLUME_NOTICE: str = (
     "Intraday bars from Tiingo's IEX feed: prices follow the whole market, but volume counts "
@@ -2421,7 +2377,8 @@ async def _tiingo_history(
             rows if isinstance(rows, list) else [], fields | {"Volume": "volume"}, "date", zone
         )
         if resample_to is not None and not frame.empty:
-            frame = _resample(frame, resample_to)
+            # Bars start at the 9:30 open, as an hour's or 90 minutes' bars should.
+            frame = _resample(frame, resample_to, offset="30min")
         frame.attrs[HISTORY_NOTICE] = IEX_VOLUME_NOTICE
         return frame
     rows = await tiingo_get(
@@ -2908,7 +2865,7 @@ async def _fetch_stored_daily(
     start = _window_start(period, today)
     fetch_from = _store_start(period, today)
     providers = available_providers("history", symbol)
-    licensed = [p for p, _ in providers if p != "yfinance"]
+    licensed = [p for p, _ in providers]
     if len(_store_locks) > RECALL_MEMORY_SIZE:
         for entry in [e for e, held in _store_locks.items() if not held.locked()]:
             del _store_locks[entry]
@@ -2926,10 +2883,6 @@ async def _fetch_stored_daily(
             provider: Provider, api_key: str | None
         ) -> Callable[[], Awaitable[pd.DataFrame | None]]:
             async def run() -> pd.DataFrame | None:
-                if provider == "yfinance":
-                    raw = await asyncio.to_thread(_yfinance_history, symbol, period, "1d")
-                    return None if raw.empty else _clean_history(raw)
-                assert api_key is not None
                 read = _history_reader(provider)
                 kept = stored.get(provider)
                 if (
@@ -3021,7 +2974,82 @@ def _longest_stored(
     return max(covering, key=lambda history: history.last_day, default=None)
 
 
+INDEX_STAND_INS: dict[str, tuple[str, str]] = {
+    "^GSPC": ("SPY", "the S&P 500"),
+    "^SPX": ("SPY", "the S&P 500"),
+    "^NDX": ("QQQ", "the Nasdaq-100"),
+    "^IXIC": ("ONEQ", "the Nasdaq Composite"),
+    "^DJI": ("DIA", "the Dow Jones Industrial Average"),
+    "^RUT": ("IWM", "the Russell 2000"),
+    "^RUI": ("IWB", "the Russell 1000"),
+    "^RUA": ("IWV", "the Russell 3000"),
+    "^SP400": ("IJH", "the S&P MidCap 400"),
+    "^MID": ("IJH", "the S&P MidCap 400"),
+    "^SP600": ("IJR", "the S&P SmallCap 600"),
+    "^W5000": ("VTI", "the US total stock market"),
+}
+"""An ETF that tracks each index, and the index's name. Free plans give an index's levels
+for a year at most (EODHD's), but a tracking ETF's prices for decades (Tiingo's), so a
+longer daily history of an index is the ETF's: its returns follow the index's closely,
+less its small fee, though its price is a fraction of the index's level."""
+
+STAND_IN_MARGIN_DAYS: int = 14
+"""Days further back a stand-in's history must reach to replace an index's own."""
+
+
 async def fetch_price_history(
+    symbol: str,
+    period: str = "1y",
+    interval: str = "1d",
+) -> pd.DataFrame:
+    """Fetch split- and dividend-adjusted OHLCV history for ``symbol``.
+
+    For an index in :data:`INDEX_STAND_INS`, daily (or longer) bars come from the ETF
+    that tracks it when no key gives the index's own levels as far back, and
+    ``attrs[HISTORY_NOTICE]`` says so. See :func:`_fetch_price_history` for the rest.
+    """
+    symbol = _normalize_symbol(symbol)
+    stand_in = INDEX_STAND_INS.get(symbol)
+    if stand_in is None or interval in INTRADAY_INTERVALS:
+        return await _fetch_price_history(symbol, period, interval)
+    own: pd.DataFrame | None = None
+    error: DataFetchError | None = None
+    try:
+        own = await _fetch_price_history(symbol, period, interval)
+    except DataFetchError as exc:
+        error = exc
+    if own is not None and not own.empty and HISTORY_NOTICE not in own.attrs:
+        return own
+    etf, name = stand_in
+    try:
+        tracker = await _fetch_price_history(etf, period, interval)
+    except DataFetchError as exc:
+        logger.info("No stand-in history of %s from %s: %s", symbol, etf, exc)
+        tracker = None
+    if tracker is not None and not tracker.empty:
+        tracker_start = pd.Timestamp(pd.DatetimeIndex(tracker.index)[0]).date()
+        own_start = (
+            None
+            if own is None or own.empty
+            else pd.Timestamp(pd.DatetimeIndex(own.index)[0]).date()
+        )
+        if own_start is None or tracker_start < own_start - timedelta(days=STAND_IN_MARGIN_DAYS):
+            frame = tracker.copy()
+            frame.attrs = {
+                HISTORY_NOTICE: (
+                    f"No key of yours has {name}'s levels this far back, so these are the "
+                    f"prices of {etf}, an ETF that tracks it: its returns follow the index's "
+                    "closely, but its price is a fraction of the index's level."
+                )
+            }
+            return frame
+    if own is not None:
+        return own
+    assert error is not None
+    raise error
+
+
+async def _fetch_price_history(
     symbol: str,
     period: str = "1y",
     interval: str = "1d",
@@ -3076,21 +3104,18 @@ async def fetch_price_history(
                 except ValueError, KeyError, TypeError:
                     logger.warning("Ignoring unreadable cached history for %s.", symbol)
             try:
-                if provider == "yfinance":
-                    raw = await asyncio.to_thread(_yfinance_history, symbol, period, interval)
+                assert api_key is not None
+                if provider == "tiingo":
+                    read = _tiingo_history
+                elif provider == "fmp":
+                    read = _fmp_history
+                elif provider == "eodhd":
+                    read = _eodhd_history
+                elif provider == "alpha_vantage":
+                    read = _alpha_vantage_history
                 else:
-                    assert api_key is not None
-                    if provider == "tiingo":
-                        read = _tiingo_history
-                    elif provider == "fmp":
-                        read = _fmp_history
-                    elif provider == "eodhd":
-                        read = _eodhd_history
-                    elif provider == "alpha_vantage":
-                        read = _alpha_vantage_history
-                    else:
-                        read = _finnhub_history
-                    raw = await read(symbol, period, interval, api_key)
+                    read = _finnhub_history
+                raw = await read(symbol, period, interval, api_key)
             except DataFetchError:
                 raise
             except Exception as exc:
@@ -3165,21 +3190,6 @@ def _build_quote(
         as_of=datetime.now(timezone.utc),
         source=source,
         **fields,
-    )
-
-
-def _yfinance_quote(symbol: str) -> Quote:
-    """Fetch the latest quote from yfinance's lightweight ``fast_info`` (blocking)."""
-    info = yf.Ticker(symbol).fast_info
-    return _build_quote(
-        symbol,
-        price=_finite(info.last_price),
-        previous_close=_finite(info.previous_close),
-        source="yfinance",
-        day_high=_finite(info.day_high),
-        day_low=_finite(info.day_low),
-        volume=_finite(info.last_volume),
-        currency=info.currency,
     )
 
 
@@ -3326,19 +3336,9 @@ async def fetch_quote(symbol: str, client: httpx2.AsyncClient | None = None) -> 
             elif provider == "tiingo":
                 assert api_key is not None
                 quote = await _tiingo_quote(symbol, api_key, client)
-            elif provider == "eodhd":
+            else:
                 assert api_key is not None
                 quote = await _eodhd_quote(symbol, api_key, client)
-            else:
-                try:
-                    quote = await asyncio.to_thread(_yfinance_quote, symbol)
-                except SymbolNotFoundError:
-                    raise
-                except Exception as exc:
-                    # fast_info fails alike for unknown symbols and outages; the snapshot
-                    # tells them apart.
-                    await asyncio.to_thread(_yfinance_info, symbol)
-                    raise DataFetchError(f"yfinance quote failed: {exc}") from exc
             _quote_cache[(provider, symbol + key_scope(api_key))] = (time.monotonic(), quote)
             return quote
 

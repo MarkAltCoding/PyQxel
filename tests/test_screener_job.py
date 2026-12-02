@@ -87,8 +87,9 @@ class Fakes:
 
 @pytest.fixture
 def fakes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Fakes]:
-    """Replace every data source the job reads."""
+    """Replace every data source the job reads, with the screener's FMP key set."""
     recorded = Fakes()
+    monkeypatch.setattr(get_settings(), "screener_fmp_api_key", SecretStr("screener-key"))
 
     @asynccontextmanager
     async def fake_client() -> AsyncIterator[object]:
@@ -314,10 +315,9 @@ async def test_failed_lookups_reuse_the_last_share_count(
 async def test_without_a_licensed_key_only_the_sec_stage_runs(
     fakes: Fakes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without the screener's FMP key and the fallback, the SEC first stage still runs,
+    """Without the screener's FMP key, the SEC first stage still runs,
     storing listings and financials for users' own refreshes, and no shared universe is
     built or shown."""
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
     monkeypatch.setattr(get_settings(), "screener_fmp_api_key", None)
 
     result = await job.refresh_universe()
@@ -334,19 +334,8 @@ async def test_without_a_licensed_key_only_the_sec_stage_runs(
 
 
 @pytest.mark.asyncio
-async def test_a_refresh_is_recorded_as_licensed_only_on_the_screeners_key(
-    fakes: Fakes, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A refresh on yfinance and Nasdaq's feed is recorded as unlicensed, so its universe
-    is shown only to an account allowed to see such data; one on the screener's FMP key is
-    licensed, and shown to everyone."""
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", True)
-    monkeypatch.setattr(get_settings(), "screener_fmp_api_key", None)
-    await job.refresh_universe()
-    async with get_sessionmaker()() as session:
-        assert await universe_is_licensed(session) is False
-
-    monkeypatch.setattr(get_settings(), "screener_fmp_api_key", SecretStr("screener-key"))
+async def test_a_refresh_on_the_screeners_key_is_recorded_as_licensed(fakes: Fakes) -> None:
+    """A universe built on the screener's FMP key is licensed, and shown to everyone."""
     await job.refresh_universe()
     async with get_sessionmaker()() as session:
         assert await universe_is_licensed(session) is True
@@ -397,7 +386,6 @@ async def test_the_sec_stage_keeps_each_companys_industry_code(
 ) -> None:
     """Every listed company's SEC industry code is stored, for users' own screeners'
     sectors, and is not read again while it is fresh."""
-    monkeypatch.setattr(get_settings(), "yfinance_fallback", False)
     monkeypatch.setattr(get_settings(), "screener_fmp_api_key", None)
 
     await job.refresh_universe()

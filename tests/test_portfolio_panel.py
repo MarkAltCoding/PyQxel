@@ -24,7 +24,7 @@ symbol_list = TypeAdapter(SymbolList)
 def _bars(
     closes: list[float], start: str = "2026-01-05", tz: str = "America/New_York"
 ) -> pd.DataFrame:
-    """Business-day OHLCV bars at midnight exchange time, as yfinance returns them."""
+    """Business-day OHLCV bars at midnight exchange time, as providers' daily bars are."""
     index = pd.bdate_range(start, periods=len(closes)).tz_localize(tz)
     frame = pd.DataFrame(
         {column: closes for column in ["Open", "High", "Low", "Close"]}, index=index

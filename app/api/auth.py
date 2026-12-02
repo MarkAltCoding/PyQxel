@@ -104,8 +104,6 @@ async def authenticate(connection: HTTPConnection) -> User:
 
     keys = provider_keys_from(
         connection.headers,
-        yfinance=uses_yfinance(user),
-        unlicensed=sees_unlicensed_data(user),
         user_id=user.id,
         restricted_sources=uses_restricted_sources(user),
         admin=user.is_admin,
@@ -145,24 +143,10 @@ async def within_daily_limits(
     return (replace(keys, **cleared) if held else keys), held
 
 
-def sees_unlicensed_data(user: User) -> bool:
-    """Whether ``user`` may be shown data from unlicensed sources: the account
-    ``ADMIN_EMAIL`` names, or everyone on a development server, where it is unset."""
-    return user.is_admin or get_settings().admin_email is None
-
-
 def uses_restricted_sources(user: User) -> bool:
     """Whether ``user``'s own requests use data sources not cleared for a paid product even
     while the server does not: only the admin's, with their own switch on."""
     return user.is_admin and user.own_restricted_sources
-
-
-def uses_yfinance(user: User) -> bool:
-    """Whether ``user``'s requests fall back to yfinance: only where they may see unlicensed
-    data, and only when ``YFINANCE_FALLBACK`` or the admin's own switch turns it on."""
-    return sees_unlicensed_data(user) and (
-        get_settings().yfinance_fallback or (user.is_admin and user.yfinance_fallback)
-    )
 
 
 CurrentUser = Annotated[User, Depends(authenticate)]

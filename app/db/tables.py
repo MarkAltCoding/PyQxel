@@ -62,8 +62,8 @@ class UserRecord(Base):
     or an API key."""
     """Whether the admin's own requests use data sources not cleared for a paid product
     while the server does not; it applies only to the admin."""
-    """Whether the admin turned on the yfinance fallback for their own requests; ignored
-    for every other account."""
+    """Whether the admin had turned on the yfinance fallback for their own requests; no
+    longer read, since yfinance was removed, and kept so the column stays readable."""
 
 
 class ApiKeyRecord(Base):
@@ -526,8 +526,8 @@ class ScreenerRunRecord(Base):
     factor_data_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     licensed: Mapped[bool] = mapped_column(Boolean, server_default=false())
-    """Whether the refresh used licensed market data alone. One that used yfinance and
-    Nasdaq's feed is shown only to an account that may see unlicensed data."""
+    """Whether the refresh used licensed market data alone. Refreshes before December 2026
+    could use yfinance and Nasdaq's feed; a universe built that way is never shown."""
 
 
 class NightlyRefreshRecord(Base):

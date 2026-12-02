@@ -27,7 +27,7 @@ def _quote(symbol: str, price: float = 100.0) -> Quote:
         change=price - 99.0,
         change_percent=(price - 99.0) / 99.0,
         as_of=datetime(2026, 10, 1, 14, 30, tzinfo=timezone.utc),
-        source="yfinance",
+        source="fmp",
     )
 
 

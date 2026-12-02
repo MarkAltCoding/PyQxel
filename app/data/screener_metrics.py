@@ -8,8 +8,8 @@ volatility, drawdown, factor betas) need daily prices, fetched through
 cheapest first. Free plans allow only some stocks a night, so the largest are fetched
 first and the pass stops once the keys' limits are reached.
 
-Nothing here falls back to yfinance: what the user sees in their universe comes from
-their own licensed keys and the SEC's public data.
+What the user sees in their universe comes from their own licensed keys and the SEC's
+public data.
 """
 
 import asyncio
@@ -447,11 +447,10 @@ async def fetch_histories(
         for provider, limit in limits.items():
             if getattr(keys, provider, None) is None:
                 continue
-            # This key alone: no other key, and no fallback, answers in its turn.
+            # This key alone: no other key answers in its turn.
             use_provider_keys(
                 replace(
                     keys,
-                    yfinance=False,
                     tiingo=keys.tiingo if provider == "tiingo" else None,
                     fmp=keys.fmp if provider == "fmp" else None,
                     eodhd=keys.eodhd if provider == "eodhd" else None,

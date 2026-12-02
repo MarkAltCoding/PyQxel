@@ -2,12 +2,13 @@
 
 Which provider can supply each kind of market data PyQxel uses, on free and paid plans,
 and in what order to try them. It was written to replace yfinance and Nasdaq's public
-screener feed, which are unlicensed, with licensed sources.
+screener feed, which are unlicensed, with licensed sources; since December 2, 2026,
+PyQxel uses neither, for any account.
 
 Checked on **November 2, 2026**: every free plan was tested with a real free key, and
 paid plans were read from the providers' pricing pages where those could be read. ETFs,
 funds, and listings abroad were tested again on **November 5, 2026** (VOO, QQQM, SPY,
-SAP.DE, VOD.L, 7203.T, and ASML), with the yfinance fallback off; FMP could not be, since
+SAP.DE, VOD.L, 7203.T, and ASML), with no fallback; FMP could not be, since
 the free key had used its day's requests.
 Prices and coverage change, so recheck before relying on a figure, especially the ones
 marked _unverified_.
@@ -97,22 +98,26 @@ against 0.64 from Ken French's.
   Finnhub's free plan answers in one with no daily cap. Finnhub stays first.
 - **Prices, quotes, and market caps:** no public source publishes them.
 
-## What yfinance and Nasdaq supply today
+## What replaced yfinance and Nasdaq's feed
 
-| Kind of data | Where PyQxel uses it | Source today |
+Both were removed on December 2, 2026. Each kind of data they supplied now comes from:
+
+| Kind of data | Where PyQxel uses it | Source now |
 | --- | --- | --- |
-| Daily prices, US stocks | Charts, volatility, factors, backtests, portfolio models | yfinance when no key covers the symbol |
-| Daily prices, ETFs | Same | **Done:** Tiingo on the user's key (FMP's free plan refuses most ETFs) |
-| Daily prices, mutual and money-market funds | Portfolio (e.g. VFIAX, SPAXX) | **Done:** Tiingo on the user's key |
-| Daily index levels (e.g. ^GSPC) | Stock page, comparisons | yfinance |
-| Daily prices, international listings | Any non-US symbol | **Done where a free plan lists the exchange:** EODHD (a year), then Alpha Vantage (100 days); see [Listings abroad](#listings-abroad) |
-| Intraday bars (1–90 min) | Stock page chart, intraday backtests | yfinance |
-| Quotes | Holdings, stock page | Finnhub (free plan, US); yfinance otherwise |
-| Company info: name, sector, industry, market cap, type | Stock page, portfolio sectors, cash detection | FMP or Finnhub where covered; Tiingo's search says whether a listing is a stock, ETF, mutual fund, or money-market fund; yfinance otherwise |
-| Exchange rates | Converting foreign filers' financials to dollars | **Done:** the European Central Bank's reference rates since November 2, 2026; the user's own keys for currencies the ECB does not publish |
-| Screener: market caps, sectors, industries | The nightly screener refresh | Nasdaq's public feed for the shared universe. **Done for each user's own screener** since November 3, 2026: Finnhub on their own key for market caps, and sectors and industries from each company's SEC industry (SIC) code |
-| Screener: about 13 months of daily prices per stock | Momentum, volatility, drawdown, factor betas | yfinance for the shared universe. **Done for each user's own screener:** their own price-history key, for as many stocks as its plan allows a night |
+| Daily prices, US stocks, ETFs, and funds | Charts, volatility, factors, backtests, portfolio models | The user's keys (Tiingo free: 30+ years of any US symbol) |
+| Daily index levels (e.g. ^GSPC) | Stock page, comparisons | EODHD (free: a year); further back, the ETF that tracks the index (SPY, QQQ, DIA, IWM, and others) through Tiingo, with a notice saying so |
+| Daily prices, international listings | Any non-US symbol | EODHD (a year), then Alpha Vantage (100 days), on the exchanges they list; see [Listings abroad](#listings-abroad) |
+| Intraday bars | Stock page chart, intraday backtests | Tiingo's free 5-minute IEX bars, from which 15- to 90-minute bars are built (IEX volume only) |
+| Quotes | Holdings, stock page | Finnhub (free plan, US), then the other keys |
+| Company info: name, sector, industry, market cap, type | Stock page, portfolio sectors, cash detection | FMP, Finnhub, Tiingo, and EODHD; sectors from the SEC's industry codes |
+| Exchange rates | Converting foreign filers' financials to dollars | The ECB, then the Federal Reserve's H.10 (both keyless), then FMP and Alpha Vantage |
+| Screener: market caps, sectors, industries, and prices | The screen, AI reports' peers, search, and the earnings calendar's sizes | Each user's own nightly universe (Finnhub and their price keys, sectors from SEC industry codes). A shared universe is built only with a licensed FMP key (`SCREENER_FMP_API_KEY`); one built from yfinance and Nasdaq's feed before December 2026 was dropped |
 | Financial statements | Fundamentals, valuation, screener | SEC EDGAR (public; no change needed) |
+
+**What no free key replaces:** one- and two-minute bars, prices
+on exchanges no free plan lists (Tokyo, Hong Kong, India, Milan, Singapore), history
+abroad beyond a year, and sectors and market caps of listings abroad. The app names the
+key or plan that would give each, and a US listing that stands in where one exists.
 
 ## What each free plan covers (tested)
 
@@ -329,7 +334,7 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Daily, mutual and money-market funds | Tiingo (free) → EODHD (free 1 year, or Historian) → Alpha Vantage (free, 100 days) | **Covered by Tiingo** |
 | Daily, indices | EODHD (free 1 year, or Historian) → FMP (Starter or above) | **One year only.** For longer history, use an ETF that tracks the index (SPY for the S&P 500) through Tiingo |
 | Daily, international | EODHD (free 1 year, or Historian $19.99) → Alpha Vantage (free, 100 days unadjusted) → FMP Premium or Ultimate → Finnhub (paid), each only for the exchanges it lists | **One year, at 20 requests a day,** on EODHD's exchanges. Full history needs EODHD Historian. Tokyo, Hong Kong, India (NSE), Milan, and Singapore have no free source |
-| Intraday bars | Tiingo IEX (free) → EODHD Active trader ($29.99) → Alpha Vantage premium | **5-minute bars from Tiingo** (IEX's volume only). Other bar sizes and full volume need a paid key |
+| Intraday bars | Tiingo IEX (free) → EODHD Active trader ($29.99) → Alpha Vantage premium | **5-minute bars from Tiingo**, and 15- to 90-minute bars built from them (IEX's volume only). One- and two-minute bars and full volume need a paid key |
 | Quotes, US | Finnhub (free, real time) → Tiingo (free) → FMP (free sample) → EODHD (free, delayed) → Alpha Vantage (free, end of day) | **Covered** |
 | Quotes, international | EODHD (free, delayed; Historian for volume) → FMP (paid) → Alpha Vantage (free, on its exchanges) → Finnhub (paid) | 20 requests a day, then 25 |
 | Kind of listing: stock, ETF, mutual, or money-market fund | FMP profile flags (free sample) → Tiingo search (free, any US listing; reused for a week) → EODHD search (free) | **Covered** |
@@ -355,7 +360,7 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Index history beyond a year | EODHD Historian ($19.99). An index ETF on Tiingo is a free stand-in. |
 | International prices beyond a year or 100 days, and international company info | EODHD Historian ($19.99) for prices; EODHD Fundamentals ($59.99) for company info |
 | Any price in Tokyo, Hong Kong, India (NSE), Milan, Singapore, New Zealand, Istanbul, Tel Aviv, or Saudi Arabia | FMP Ultimate (about $139) or a Finnhub global plan; EODHD lists none of these exchanges on any plan. Free stand-in: the company's US listing, which Tiingo prices (Toyota's TM for 7203.T); PyQxel names it when it cannot price the listing abroad |
-| Intraday bars other than Tiingo's 5-minute IEX bars, and full-market intraday volume | EODHD Active trader ($29.99) |
+| Intraday bars shorter than five minutes, and full-market intraday volume | EODHD Active trader ($29.99) |
 | Daily prices for the whole screened universe | EODHD Historian ($19.99) |
 | Daily market caps for stocks outside the Dow 30 | Finnhub's free per-stock metrics give today's market cap; history needs a paid key |
 

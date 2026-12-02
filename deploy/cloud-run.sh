@@ -30,10 +30,6 @@
 #                             refresh is due; "" skips scheduling. The service checks and
 #                             starts the "$SERVICE-nightly" job only when one is. The job is
 #                             deployed only once the pyqxel-credentials-key secret exists
-#   YFINANCE_FALLBACK         true fills gaps in FMP's free plan with unlicensed yfinance
-#                             and Nasdaq data, for a deployment only you use; when unset,
-#                             the running service's value is kept (false when deploying
-#                             for the first time)
 #   ADMIN_EMAIL               the owner's account email; kept when unset
 #   GITHUB_CLIENT_ID          the GitHub OAuth app people sign in with, beside the
 #                             pyqxel-github-client-secret secret; kept when unset
@@ -61,7 +57,6 @@ SCREENER_SCHEDULE="${SCREENER_SCHEDULE-30 20 * * 1-5}"
 SCREENER_FMP_REQUESTS_PER_MINUTE="${SCREENER_FMP_REQUESTS_PER_MINUTE:-300}"
 NIGHTLY_SCHEDULE="${NIGHTLY_SCHEDULE-7 * * * *}"
 KEEP_WARM_SCHEDULE="${KEEP_WARM_SCHEDULE-*/10 * * * *}"
-YFINANCE_FALLBACK="${YFINANCE_FALLBACK:-}"
 GITHUB_CLIENT_ID="${GITHUB_CLIENT_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"
@@ -110,7 +105,7 @@ env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env
 print(next((e.get("value", "") for e in env if e["name"] == sys.argv[1]), ""))
 ' "$1" 2>/dev/null || true
 }
-for name in YFINANCE_FALLBACK GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
+for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
     if [[ -z "${!name}" ]]; then
         value="$(running_env "$name")"
         if [[ -n "$value" ]]; then
@@ -119,7 +114,6 @@ for name in YFINANCE_FALLBACK GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL EMAI
         fi
     fi
 done
-YFINANCE_FALLBACK="${YFINANCE_FALLBACK:-false}"
 
 step "Enabling APIs"
 gc services enable run.googleapis.com artifactregistry.googleapis.com \
@@ -165,9 +159,7 @@ if gc secrets describe "$SCREENER_SECRET" >/dev/null 2>&1; then
     screener_secrets+=("SCREENER_FMP_API_KEY=$SCREENER_SECRET:latest")
     job_secret_flags+=",${screener_secrets[0]}"
 else
-    if [[ "$YFINANCE_FALLBACK" != true ]]; then
-        echo "No $SCREENER_SECRET secret: the screener job runs only the SEC first stage, building no shared universe." >&2
-    fi
+    echo "No $SCREENER_SECRET secret: the screener job runs only the SEC first stage, building no shared universe." >&2
 fi
 
 nightly_secrets=()
@@ -251,7 +243,7 @@ curl -sf -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" \
     || echo "Could not set the ${PROJECT_ID}_cloudbuild bucket's cleanup rule; it is harmless to skip." >&2
 
 # "^|^" makes | the separator, since CORS_ORIGINS is a JSON list with commas.
-env_vars="^|^YFINANCE_FALLBACK=$YFINANCE_FALLBACK|DATABASE_PGBOUNCER=true|SEC_USER_AGENT=$SEC_USER_AGENT"
+env_vars="^|^DATABASE_PGBOUNCER=true|SEC_USER_AGENT=$SEC_USER_AGENT"
 if [[ -n "$CORS_ORIGINS" ]]; then
     env_vars+="|CORS_ORIGINS=$CORS_ORIGINS"
 fi

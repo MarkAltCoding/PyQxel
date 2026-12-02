@@ -10,10 +10,8 @@ screener's own key, since every account sees the universe it builds: market caps
 and industries from FMP's company screener, a few requests in all, and dividend-adjusted
 daily prices one stock at a time, paced to the plan's rate limit. Market caps the company
 screener lacks come from shares outstanding reported to the SEC, or from FMP company
-profiles. Without that key, with ``YFINANCE_FALLBACK`` on, the functions taking a session
-accept ``None`` and use unlicensed sources instead: yfinance, and Nasdaq's public screener
-feed for market caps, sectors and industries. That suits development and personal use, not
-a deployment others use.
+profiles. Without that key no shared universe is built; each user's own nightly refresh
+builds theirs on their own keys (:mod:`app.data.screener_metrics`).
 
 All of this is fetched by the refresh job, not while serving requests.
 """
@@ -24,7 +22,6 @@ import math
 import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from types import TracebackType
@@ -32,7 +29,6 @@ from typing import Any, Self, TypeVar
 
 import httpx2
 import pandas as pd
-import yfinance as yf
 
 from app.core.clock import market_today
 from app.core.text import tidy_name
@@ -51,9 +47,6 @@ SCREENER_EXCHANGES: tuple[str, ...] = ("NYSE", "NASDAQ", "AMEX")
 """Exchanges whose listings are read from FMP's company screener, one request each."""
 SCREENER_LIMIT: int = 10_000
 """Rows asked of the company screener per exchange, more than any exchange lists."""
-NASDAQ_SCREENER_URL: str = "https://api.nasdaq.com/api/screener/stocks"
-"""Nasdaq's public stock screener feed, unlicensed: every US-listed stock's market cap,
-sector, and industry in one response."""
 FRAMES_URL: str = "https://data.sec.gov/api/xbrl/frames/{taxonomy}/{concept}/shares/{period}.json"
 
 EXCHANGES: frozenset[str] = frozenset({"NYSE", "Nasdaq", "CBOE"})
@@ -71,21 +64,6 @@ NON_COMMON_NAME: re.Pattern[str] = re.compile(
 )
 """Words in a security's name that mark it as something other than common shares, such
 as Alphabet's convertible preferred depositary shares GOOGN, whose ticker looks common."""
-
-PRICE_BATCH_SIZE: int = 200
-"""Tickers per yfinance download (development only); larger batches are throttled more often."""
-
-PRICE_RETRIES: int = 2
-"""Retries of a failed batch before its tickers are skipped."""
-
-MARKET_CAP_WORKERS: int = 4
-"""Concurrent market cap lookups; Yahoo throttles more than a few at a time."""
-
-MARKET_CAP_ROUNDS: int = 3
-"""Passes over lookups that failed, as opposed to those that found no market cap."""
-
-MARKET_CAP_PAUSE_SECONDS: float = 60.0
-"""Wait before retrying failed lookups, long enough for Yahoo's throttling to lift."""
 
 FMP_TIMEOUT_SECONDS: float = 60.0
 FMP_CONCURRENCY: int = 8
@@ -181,23 +159,6 @@ def parse_profiles(rows: object) -> dict[str, Profile]:
         symbol = str(row["symbol"]).strip().upper().replace(".", "-").replace("/", "-")
         profiles[symbol] = Profile(
             name=_text(row.get("companyName")) or "",
-            market_cap=_number(row.get("marketCap")),
-            sector=_text(row.get("sector")),
-            industry=_text(row.get("industry")),
-        )
-    return profiles
-
-
-def parse_nasdaq_profiles(payload: dict[str, Any]) -> dict[str, Profile]:
-    """Read Nasdaq's screener rows, keyed by ticker as EDGAR writes it (``BRK/B`` is BRK-B)."""
-    rows: list[dict[str, Any]] = payload.get("data", {}).get("rows") or []
-    profiles: dict[str, Profile] = {}
-    for row in rows:
-        if not row.get("symbol"):
-            continue
-        symbol = str(row["symbol"]).strip().upper().replace("/", "-")
-        profiles[symbol] = Profile(
-            name=_text(row.get("name")) or "",
             market_cap=_number(row.get("marketCap")),
             sector=_text(row.get("sector")),
             industry=_text(row.get("industry")),
@@ -309,15 +270,12 @@ class FmpSession:
         raise DataFetchError(f"FMP {what} failed after {FMP_RETRIES + 1} attempts: {problem}.")
 
 
-async def fetch_profiles(session: FmpSession | None) -> dict[str, Profile]:
-    """Every US-listed stock's name, market cap, sector, and industry from FMP, or without
-    a session from Nasdaq's public feed.
+async def fetch_profiles(session: FmpSession) -> dict[str, Profile]:
+    """Every US-listed stock's name, market cap, sector, and industry from FMP.
 
     Raises:
         DataFetchError: If the screener cannot be read.
     """
-    if session is None:
-        return await _nasdaq_profiles()
     profiles: dict[str, Profile] = {}
     for exchange in SCREENER_EXCHANGES:
         rows = await session.get(
@@ -334,22 +292,6 @@ async def fetch_profiles(session: FmpSession | None) -> dict[str, Profile]:
         for symbol, profile in parse_profiles(rows).items():
             profiles.setdefault(symbol, profile)
     return profiles
-
-
-async def _nasdaq_profiles() -> dict[str, Profile]:
-    """:func:`fetch_profiles` from Nasdaq's public feed, in one request."""
-    try:
-        async with httpx2.AsyncClient(
-            headers={"User-Agent": "Mozilla/5.0 (PyQxel)", "Accept": "application/json"},
-            timeout=60.0,
-        ) as client:
-            response = await client.get(
-                NASDAQ_SCREENER_URL, params={"tableonly": "true", "download": "true"}
-            )
-            response.raise_for_status()
-            return parse_nasdaq_profiles(response.json())
-    except (httpx2.HTTPError, ValueError) as exc:
-        raise DataFetchError(f"Nasdaq's screener feed is unavailable: {exc}") from exc
 
 
 async def _each_symbol(
@@ -465,40 +407,13 @@ async def fetch_share_counts(
     return counts
 
 
-def _batch_prices(symbols: list[str], start: date) -> dict[str, pd.DataFrame]:
-    """Download adjusted closes and volumes for one batch of symbols (blocking)."""
-    raw = yf.download(
-        symbols,
-        start=start.isoformat(),
-        interval="1d",
-        auto_adjust=True,
-        group_by="column",
-        threads=True,
-        progress=False,
-        multi_level_index=True,
-    )
-    if raw is None or raw.empty:
-        return {}
-    frames: dict[str, pd.DataFrame] = {}
-    for symbol in symbols:
-        try:
-            frame = pd.DataFrame(
-                {"Close": raw["Close"][symbol], "Volume": raw["Volume"][symbol]}
-            ).dropna(subset=["Close"])
-        except KeyError:
-            continue
-        if not frame.empty:
-            frames[symbol] = frame
-    return frames
-
-
 async def download_prices(
-    symbols: Iterable[str], start: date, session: FmpSession | None
+    symbols: Iterable[str], start: date, session: FmpSession
 ) -> dict[str, pd.DataFrame]:
     """Download daily adjusted closes and volumes since ``start`` for every symbol.
 
-    From FMP one symbol at a time, or without a session from yfinance in batches.
-    Symbols whose requests keep failing are left out, so they do not end the refresh.
+    From FMP one symbol at a time. Symbols whose requests keep failing are left out, so
+    they do not end the refresh.
 
     Returns:
         A frame with ``Close`` and ``Volume`` columns per symbol that has data.
@@ -506,120 +421,29 @@ async def download_prices(
     Raises:
         ProviderNotConfiguredError: If FMP rejects the key.
     """
-    if session is not None:
-        window = {"from": start.isoformat()}
+    window = {"from": start.isoformat()}
 
-        async def fetch(symbol: str) -> pd.DataFrame | None:
-            rows = await session.get(
-                "historical-price-eod/dividend-adjusted", window | {"symbol": symbol}
-            )
-            return price_frame(rows)
+    async def fetch(symbol: str) -> pd.DataFrame | None:
+        rows = await session.get(
+            "historical-price-eod/dividend-adjusted", window | {"symbol": symbol}
+        )
+        return price_frame(rows)
 
-        return await _each_symbol(symbols, fetch, "prices")
-    return await _yfinance_prices(symbols, start)
+    return await _each_symbol(symbols, fetch, "prices")
 
 
-async def _yfinance_prices(symbols: Iterable[str], start: date) -> dict[str, pd.DataFrame]:
-    """:func:`download_prices` from yfinance, for development; failing batches are skipped."""
-    pending = list(symbols)
-    prices: dict[str, pd.DataFrame] = {}
-    for first in range(0, len(pending), PRICE_BATCH_SIZE):
-        batch = pending[first : first + PRICE_BATCH_SIZE]
-        for attempt in range(PRICE_RETRIES + 1):
-            try:
-                prices.update(await asyncio.to_thread(_batch_prices, batch, start))
-                break
-            except Exception as exc:  # yfinance raises many unrelated exception types.
-                if attempt == PRICE_RETRIES:
-                    logger.warning(
-                        "Skipping %d symbols after failed downloads: %s", len(batch), exc
-                    )
-                else:
-                    await asyncio.sleep(2.0 ** (attempt + 1))
-        logger.info("Downloaded prices for %d of %d symbols.", len(prices), first + len(batch))
-    return prices
-
-
-class LookupFailedError(RuntimeError):
-    """Raised when a market cap lookup fails, so that it can be retried."""
-
-
-def _market_cap(symbol: str) -> float | None:
-    """The market cap yfinance reports for ``symbol`` (blocking), or ``None`` if it has none.
-
-    Raises:
-        LookupFailedError: If the lookup failed, as it does while Yahoo throttles requests.
-    """
-    try:
-        value = yf.Ticker(symbol).fast_info["market_cap"]
-    except Exception as exc:  # yfinance raises many unrelated exception types.
-        raise LookupFailedError(str(exc)) from exc
-    if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        return None
-    return float(value)
-
-
-def _lookup(symbol: str) -> float | None | LookupFailedError:
-    """:func:`_market_cap`, returning its failure instead of raising it."""
-    try:
-        return _market_cap(symbol)
-    except LookupFailedError as exc:
-        return exc
-
-
-async def fetch_market_caps(symbols: Iterable[str], session: FmpSession | None) -> dict[str, float]:
-    """Market caps, counting every share class, from FMP company profiles.
-
-    Without a session they come from yfinance, a few at a time in the order given, so the
-    most important symbols should come first. Symbols whose lookups keep failing, or
-    without a market cap, are left out.
+async def fetch_market_caps(symbols: Iterable[str], session: FmpSession) -> dict[str, float]:
+    """Market caps, counting every share class, from FMP company profiles. Symbols whose
+    lookups keep failing, or without a market cap, are left out.
 
     Raises:
         ProviderNotConfiguredError: If FMP rejects the key.
     """
-    if session is not None:
 
-        async def fetch(symbol: str) -> float | None:
-            payload = await session.get("profile", {"symbol": symbol})
-            if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
-                return None
-            return _number(payload[0].get("marketCap"))
+    async def fetch(symbol: str) -> float | None:
+        payload = await session.get("profile", {"symbol": symbol})
+        if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
+            return None
+        return _number(payload[0].get("marketCap"))
 
-        return await _each_symbol(symbols, fetch, "market caps")
-    return await _yfinance_market_caps(symbols)
-
-
-async def _yfinance_market_caps(symbols: Iterable[str]) -> dict[str, float]:
-    """:func:`fetch_market_caps` from yfinance, for development.
-
-    Failed lookups are retried after a pause, since Yahoo throttles long runs of them.
-    """
-    pending = list(symbols)
-    caps: dict[str, float] = {}
-    for attempt in range(MARKET_CAP_ROUNDS):
-        if attempt:
-            logger.info(
-                "Retrying %d failed market cap lookups in %.0fs.",
-                len(pending),
-                MARKET_CAP_PAUSE_SECONDS,
-            )
-            await asyncio.sleep(MARKET_CAP_PAUSE_SECONDS)
-
-        def lookup(batch: list[str] = pending) -> list[float | None | LookupFailedError]:
-            with ThreadPoolExecutor(max_workers=MARKET_CAP_WORKERS) as executor:
-                return list(executor.map(_lookup, batch))
-
-        results = await asyncio.to_thread(lookup)
-        caps |= {
-            symbol: value for symbol, value in zip(pending, results) if isinstance(value, float)
-        }
-        pending = [
-            symbol
-            for symbol, value in zip(pending, results)
-            if isinstance(value, LookupFailedError)
-        ]
-        if not pending:
-            break
-    if pending:
-        logger.warning("Market cap lookups failed for %d symbols.", len(pending))
-    return caps
+    return await _each_symbol(symbols, fetch, "market caps")

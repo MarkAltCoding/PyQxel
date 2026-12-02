@@ -152,19 +152,10 @@ class Settings(BaseSettings):
         description="For development only: write sign-in emails to the server's log instead "
         "of sending them, with links to ``public_url`` or else http://localhost:5173.",
     )
-    yfinance_fallback: bool = Field(
-        default=False,
-        description="Use yfinance when no licensed provider answers, and yfinance and "
-        "Nasdaq's public feed for the screener refresh when SCREENER_FMP_API_KEY is unset. "
-        "These sources are unlicensed, so with ADMIN_EMAIL set they answer that account "
-        "alone, and a screener built from them is shown to it alone; without ADMIN_EMAIL, "
-        "for development, they answer everyone.",
-    )
     admin_email: str | None = Field(
         default=None,
-        description="Email of the account that sees admin settings, where it can turn the "
-        "yfinance fallback on for its own requests only. Accounts are matched by the "
-        "verified email they sign in with; no account is admin when unset.",
+        description="Email of the account that sees admin settings. Accounts are matched by "
+        "the verified email they sign in with; no account is admin when unset.",
     )
     sign_in_key_days: int = Field(
         default=30,
@@ -224,7 +215,7 @@ class Settings(BaseSettings):
         description="Financial Modeling Prep key the screener refresh uses for prices, "
         "market caps, sectors, and exchange rates. Every account sees the universe it builds, "
         "so it must be on a plan whose terms allow showing FMP data to your users, and cover "
-        "the company screener. Without it, the refresh runs only with YFINANCE_FALLBACK on.",
+        "the company screener. Without it, the refresh runs only its shared SEC stage.",
     )
     screener_fmp_requests_per_minute: int = Field(
         default=300,

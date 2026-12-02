@@ -33,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.routing import Match
 
 import stripe
-from app.api.auth import CurrentUser, authenticate, uses_restricted_sources, uses_yfinance
+from app.api.auth import CurrentUser, authenticate, uses_restricted_sources
 from app.billing import stripe_api
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, current_provider_keys
@@ -81,7 +81,6 @@ from app.db.users import (
     revoke_api_key,
     update_limits,
     update_own_restricted_sources,
-    update_yfinance_fallback,
 )
 from app.models.account import (
     Account,
@@ -143,7 +142,7 @@ async def _account(session: AsyncSession, user: User) -> Account:
         limits=user.limits,
         usage=await ai_usage(session, user.id),
         rate_limit_per_minute=get_settings().rate_limit_per_minute,
-        market_data_fallback=uses_yfinance(user),
+        market_data_fallback=False,
         sec_filings=bool(get_settings().sec_user_agent),
         style_factors=(
             uses_restricted_sources(user)
@@ -152,8 +151,9 @@ async def _account(session: AsyncSession, user: User) -> Account:
         ),
         admin=(
             {
-                "yfinance_fallback": user.yfinance_fallback,
-                "yfinance_fallback_from_server": get_settings().yfinance_fallback,
+                # Released apps' admin cards read these two; no source stands behind them.
+                "yfinance_fallback": False,
+                "yfinance_fallback_from_server": False,
                 "restricted_sources": await server_uses_restricted_sources(),
                 "own_restricted_sources": user.own_restricted_sources,
                 "style_factors": await server_offers_style_factors(),
@@ -530,17 +530,17 @@ def _as_if_missing(request: Request) -> HTTPException:
 
 
 async def store_admin_settings(request: Request, session: Session) -> Account:
-    """Turn the yfinance fallback for the admin's own requests on or off, with ``PUT``
-    (``yfinance_fallback``), which never reaches another account, and the whole server's
-    use of data sources not cleared for commercial use (``restricted_sources``), or the
-    admin's own use of them while the server does not (``own_restricted_sources``), and
+    """Turn on or off, with ``PUT``, the whole server's use of data sources not cleared for
+    commercial use (``restricted_sources``), or the admin's own use of them while the
+    server does not (``own_restricted_sources``), and
     whether the whole server offers the size, value, and momentum factors estimated from
     ETFs (``style_factors``), and whether the server reads publishers' news pages itself for
     every account (``article_pages``); an omitted field is left as it is.
 
     Only the account ``ADMIN_EMAIL`` names may. Everyone else, signed in or not, gets the
     answer a path that does not exist gets, and the route is left out of the API schema,
-    so no one can tell there are admin settings, or whose they are.
+    so no one can tell there are admin settings, or whose they are. ``yfinance_fallback``,
+    which released apps may still send, is accepted and ignored: yfinance is gone.
     """
     try:
         user = await authenticate(request)
@@ -553,8 +553,6 @@ async def store_admin_settings(request: Request, session: Session) -> Account:
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
     try:
-        if changes.yfinance_fallback is not None:
-            user = await update_yfinance_fallback(session, user.id, changes.yfinance_fallback)
         if changes.restricted_sources is not None:
             await set_setting(session, RESTRICTED_SOURCES, changes.restricted_sources)
         if changes.style_factors is not None:

@@ -46,7 +46,7 @@ def _closes(
 ) -> pd.Series:
     """Closes whose returns are RF + alpha + the model's factors times BETAS + noise.
 
-    Timestamps are midnight exchange time, as yfinance stamps daily bars.
+    Timestamps are midnight exchange time, as daily bars are stamped.
     """
     rng = np.random.default_rng(seed)
     names = MODEL_FACTORS[model]  # type: ignore[index]

@@ -103,9 +103,6 @@ const PROVIDERS: ProviderInfo[] = [
     signUp: 'https://site.financialmodelingprep.com/developer/docs',
     free: '250 requests a day; prices for a sample of large US stocks only.',
     without: (account) => {
-      if (account.market_data_fallback && otherPriceKeys(account, 'fmp').length === 0) {
-        return 'Price history comes from yfinance, which is unlicensed and can break without notice.'
-      }
       return has(account, 'finnhub')
         ? 'Sectors come from your other keys where they can: Finnhub gives industries and market caps, and Tiingo sectors for the Dow 30 only.'
         : 'No sector names or market caps for most stocks unless Finnhub or a paid key gives them.'
@@ -154,7 +151,7 @@ interface Feature {
 const hasPrices = (account: Account) =>
   (['tiingo', 'fmp', 'eodhd', 'alpha_vantage'] as const).some((provider) =>
     hasKey(account, provider),
-  ) || account.market_data_fallback
+  )
 
 const FEATURES: Feature[] = [
   {
@@ -403,11 +400,7 @@ function DataCoverage({ account }: { account: Account }) {
                   ))}
                 </ul>
               ) : (
-                <p className="muted">
-                  {level === 'fallback'
-                    ? 'None of your keys covers it; the server fills it in for your account.'
-                    : 'None of your keys covers it.'}
-                </p>
+                <p className="muted">None of your keys covers it.</p>
               )}
               {next && (
                 <p className="coverage-next">
@@ -670,7 +663,6 @@ function AdminSettingsForm({
     mutationFn: (changes: AdminSettingsUpdate) => updateAdminSettings(changes),
     onSuccess: onSaved,
   })
-  const forced = admin.yfinance_fallback_from_server
   return (
     <section id="admin" className="card stack" style={{ gap: 14 }}>
       <div>
@@ -679,25 +671,6 @@ function AdminSettingsForm({
           Only your account sees these.
         </p>
       </div>
-      <AdminSwitch
-        label="Fall back to yfinance for my own requests"
-        on={admin.yfinance_fallback || forced}
-        disabled={save.isPending || forced}
-        onChange={(on) => save.mutate({ yfinance_fallback: on })}
-      />
-      {forced && (
-        <Notice tone="warning">
-          YFINANCE_FALLBACK is on where the server is deployed, so yfinance is on for your requests
-          whatever this says. Deploy with YFINANCE_FALLBACK=false to control it here.
-        </Notice>
-      )}
-      <p className="disclaimer">
-        yfinance fills the gaps in free FMP and Alpha Vantage plans (full adjusted price history,
-        ETFs, indices, foreign listings, intraday bars, and exchange rates) with Yahoo data, which
-        is unlicensed and can break without notice, so it is for your personal use only. It never
-        reaches another account: their requests use their own keys alone, and a screener refreshed
-        with yfinance and Nasdaq data is shown to you alone.
-      </p>
       <AdminSwitch
         label="Use data sources not cleared for a paid product, for my own requests"
         on={admin.own_restricted_sources || admin.restricted_sources}

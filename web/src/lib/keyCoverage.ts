@@ -72,7 +72,7 @@ export const DATA_FEATURES: DataFeature[] = [
   },
   {
     id: 'history-index',
-    name: 'Index history, such as the S&P 500',
+    name: 'Index levels, such as the S&P 500 (longer histories use a tracking ETF, such as SPY)',
     steps: [
       {
         provider: 'eodhd',
@@ -235,8 +235,8 @@ export function hasKey(account: Account, provider: DataProvider): boolean {
 
 export interface Coverage {
   /** ``full`` when a key's free plan covers it, ``partial`` when keys cover part of it on
-   * free plans, ``none`` when no key does, and ``fallback`` when the server fills it in. */
-  level: 'full' | 'partial' | 'none' | 'fallback'
+   * free plans, and ``none`` when no key does. */
+  level: 'full' | 'partial' | 'none'
   /** The user's keys that answer, in the order they are tried. */
   from: Step[]
   /** The cheapest key the user has not added that would add something, if any. */
@@ -258,12 +258,6 @@ export function coverage(feature: DataFeature, account: Account): Coverage {
       missing[0] ??
       null)
   const covered = from.some((step) => step.free !== null)
-  const level = full
-    ? 'full'
-    : covered
-      ? 'partial'
-      : account.market_data_fallback
-        ? 'fallback'
-        : 'none'
+  const level = full ? 'full' : covered ? 'partial' : 'none'
   return { level, from, next }
 }

@@ -38,11 +38,10 @@ REAL_CLIENT = httpx2.AsyncClient
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No cache, nothing remembered, and yfinance off."""
+    """No cache, and nothing remembered."""
     configure_cache(None)
     fetcher.clear_alpha_vantage_memory()
     usage.clear_usage_memory()
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     yield
     use_provider_keys(ProviderKeys())
 

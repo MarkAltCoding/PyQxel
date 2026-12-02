@@ -37,7 +37,7 @@
             "$ref": "#/components/schemas/AiLimits"
           },
           "market_data_fallback": {
-            "description": "Whether your requests have a price source beyond the provider keys they carry.",
+            "description": "Whether your requests have a price source beyond the provider keys they carry; always false, kept for released apps.",
             "title": "Market Data Fallback",
             "type": "boolean"
           },
@@ -22396,7 +22396,7 @@
     },
     "/api/v1/search": {
       "get": {
-        "description": "Find US listings by symbol prefix or part of the company name.\n\nA listing whose ticker is exactly ``q`` comes first. Searches the screened universe of\nUS common stocks, which the screener refresh job builds, first. With a Finnhub key,\nFinnhub's search of US listings fills the rest of the ``limit``, or adds the exact\nticker when the universe lacks it, finding ETFs, ADRs, and stocks outside the universe\n(``source`` is ``finnhub``, with their ``kind`` and no market cap). The SEC's list of listed\ncompanies, which needs no key, fills any room left (``source`` ``sec``), so typing\nthe start of a ticker suggests it even when the universe is empty and there is no\nFinnhub key. Every listing works on the\n``/stocks/{symbol}`` routes whether it is found here or not.\n\nReturns 503 when the database is unavailable and Finnhub finds nothing.",
+        "description": "Find US listings by symbol prefix or part of the company name.\n\nA listing whose ticker is exactly ``q`` comes first. Searches the user's own screened\nuniverse, which their nightly refresh builds, else the shared one when it may be shown,\nfirst, with each match's sector and market cap. With a Finnhub key,\nFinnhub's search of US listings fills the rest of the ``limit``, or adds the exact\nticker when the universe lacks it, finding ETFs, ADRs, and stocks outside the universe\n(``source`` is ``finnhub``, with their ``kind`` and no market cap). The SEC's list of listed\ncompanies, which needs no key, fills any room left (``source`` ``sec``), so typing\nthe start of a ticker suggests it even when the universe is empty and there is no\nFinnhub key. Every listing works on the\n``/stocks/{symbol}`` routes whether it is found here or not.\n\nReturns 503 when the database is unavailable and Finnhub finds nothing.",
         "operationId": "search_api_v1_search_get",
         "parameters": [
           {

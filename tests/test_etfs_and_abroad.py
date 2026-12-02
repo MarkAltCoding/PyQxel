@@ -40,13 +40,12 @@ Handler = Callable[[httpx2.Request], httpx2.Response]
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """No cache, nothing remembered, and yfinance off."""
+    """No cache, and nothing remembered."""
     configure_cache(None)
     fetcher._recalled.clear()
     fetcher._tiingo_meta_memory.clear()
     fetcher._us_listing_memory.clear()
     fetcher.clear_quote_cache()
-    monkeypatch.setattr(fetcher, "yfinance_fallback_on", lambda: False)
     yield
     use_provider_keys(ProviderKeys())
     fetcher._recalled.clear()

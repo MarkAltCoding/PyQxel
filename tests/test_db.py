@@ -16,7 +16,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, inspect, select, text
+from sqlalchemy import Connection, func, inspect, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import session as db_session
@@ -29,7 +29,15 @@ from app.db.session import (
     get_sessionmaker,
     init_db,
 )
-from app.db.tables import ApiKeyRecord, BacktestRecord, Base, as_utc
+from app.db.screener import finish_run, replace_universe, start_run
+from app.db.tables import (
+    ApiKeyRecord,
+    BacktestRecord,
+    Base,
+    ScreenerRunRecord,
+    ScreenerStockRecord,
+    as_utc,
+)
 from app.models.backtest import (
     BacktestResponse,
     BuyAndHold,
@@ -303,3 +311,24 @@ async def test_sign_in_keys_get_an_expiry_when_migrated() -> None:
     expires_at = keys["active"].expires_at
     assert expires_at is not None
     assert timedelta(days=30) <= as_utc(expires_at) - now < timedelta(days=30, minutes=1)
+
+
+@pytest.mark.parametrize("licensed", [False, True])
+async def test_a_universe_built_on_yfinance_is_dropped_when_migrated(licensed: bool) -> None:
+    """Revision 0035 drops the shared universe's stocks when the refresh that built them
+    used yfinance and Nasdaq's feed, keeps a licensed one, and keeps every run either way."""
+    from tests.test_screener_api import STOCKS
+
+    async with get_engine().begin() as connection:
+        await connection.run_sync(lambda sync: command.downgrade(_alembic_config(sync), "0034"))
+    async with get_sessionmaker()() as session:
+        await replace_universe(session, STOCKS)
+        run_id = await start_run(session)
+        await finish_run(session, run_id, stocks=len(STOCKS), licensed=licensed)
+
+    assert await init_db() is True
+    async with get_sessionmaker()() as session:
+        stocks = await session.scalar(select(func.count()).select_from(ScreenerStockRecord))
+        runs = await session.scalar(select(func.count()).select_from(ScreenerRunRecord))
+    assert stocks == (len(STOCKS) if licensed else 0)
+    assert runs == 1

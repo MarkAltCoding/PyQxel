@@ -1,7 +1,7 @@
 """Shared pytest configuration.
 
-Tests marked ``live`` call real services (yfinance, Financial Modeling Prep, SEC
-EDGAR) and run only with ``--live``. Tests marked ``paid`` also make billed Anthropic
+Tests marked ``live`` call real services (Financial Modeling Prep, SEC EDGAR, and
+others) and run only with ``--live``. Tests marked ``paid`` also make billed Anthropic
 requests and run only with ``--paid``. Everything else is offline.
 
 Every test gets an empty in-memory results database and runs with the Redis cache
@@ -14,8 +14,7 @@ Every test is signed in as a test account (the ``user`` fixture) whose requests 
 the server's ``ANTHROPIC_API_KEY`` and ``FINANCIAL_DATA_API_KEY`` as provider keys, so
 live and paid tests use the owner's keys and offline tests a placeholder. Tests of
 authentication itself use the ``real_auth`` fixture to send real API keys, and provider
-keys in their headers, instead. The yfinance fallback is on, so
-live tests reach data the owner's FMP plan excludes.
+keys in their headers, instead.
 """
 
 import asyncio
@@ -28,9 +27,8 @@ from pydantic import SecretStr
 
 # Settings read the environment before .env, so these win over both.
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
-os.environ["YFINANCE_FALLBACK"] = "true"
 
-from app.api.auth import authenticate, sees_unlicensed_data, uses_yfinance  # noqa: E402
+from app.api.auth import authenticate  # noqa: E402
 from app.core.cache import configure_cache  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.credentials import ProviderKeys, use_provider_keys  # noqa: E402
@@ -271,14 +269,7 @@ def user(isolated_storage: None) -> Iterator[User]:
 
     async def signed_in() -> User:
         # Marked as production marks a request, from the settings at the time it is made.
-        use_provider_keys(
-            replace(
-                keys,
-                yfinance=uses_yfinance(account),
-                unlicensed=sees_unlicensed_data(account),
-                user_id=account.id,
-            )
-        )
+        use_provider_keys(replace(keys, user_id=account.id))
         return account
 
     app.dependency_overrides[authenticate] = signed_in

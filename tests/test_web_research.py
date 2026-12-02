@@ -252,7 +252,7 @@ def test_a_report_that_searches_the_web_is_written_from_its_findings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = _serve_analysis(
-        monkeypatch, TickerInfo(symbol="AAPL", source="yfinance"), _recent_frame(), THESIS
+        monkeypatch, TickerInfo(symbol="AAPL", source="fmp"), _recent_frame(), THESIS
     )
     tasks: list[str] = []
     _fake_web(monkeypatch, tasks)

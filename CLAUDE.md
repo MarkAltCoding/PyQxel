@@ -2,8 +2,8 @@
 
 A personal investment-research web app: a FastAPI backend (`app/`, Python 3.14) and a React + TypeScript frontend (`web/`, Vite) that FastAPI serves in
 production. Market data comes from Tiingo, FMP, EODHD, Finnhub, and Alpha Vantage on each
-user's own keys, cheapest first for each kind of data (`docs/data-sources.md`), with
-yfinance as a fallback. Claude writes stock reports, portfolio reviews, its own picks
+user's own keys, cheapest first for each kind of data (`docs/data-sources.md`), and from
+keyless public sources (SEC EDGAR, the Treasury, the Fed, the ECB). Claude writes stock reports, portfolio reviews, its own picks
 from the screener, and strategy code, and can search the web for the reports. Custom strategies run in the browser (Pyodide for Python, Clang compiled
 to WebAssembly for C++). Only their positions go to the server, which scores them.
 
@@ -64,7 +64,7 @@ people use the website and installed apps. Every change must keep it secure and 
   (`web/e2e/`) against the real API, which `scripts/e2e-server.sh` starts on a fresh
   SQLite database seeded by `scripts/e2e_seed.py`, with no provider keys; CI runs them too.
 - **Run locally:**
-  - API: `YFINANCE_FALLBACK=true venv/bin/uvicorn app.main:app --port 8000`
+  - API: `venv/bin/uvicorn app.main:app --port 8000`
   - Web: `cd web && npm run dev`, at `http://localhost:5173`. Vite listens on IPv6
     localhost only, so `127.0.0.1:5173` is refused.
   - A throwaway account: `venv/bin/python -m app.jobs.users create someone@example.invalid`
@@ -104,7 +104,7 @@ people use the website and installed apps. Every change must keep it secure and 
   in `app/db/migrations/versions/` (numbered `00NN_...`; use `batch_alter_table`, since
   tests run on SQLite).
 - **Deploy:** manual, from the local checkout:
-  `PROJECT_ID=<project> SEC_USER_AGENT="PyQxel <email>" YFINANCE_FALLBACK=true deploy/cloud-run.sh`
+  `PROJECT_ID=<project> SEC_USER_AGENT="PyQxel <email>" deploy/cloud-run.sh`
   (the real values are in the git-ignored `CLAUDE.local.md`). Migrations run when the
   new version starts. Back up Neon first when one drops data.
 
@@ -130,8 +130,10 @@ people use the website and installed apps. Every change must keep it secure and 
   in to that runs with no browser: the nightly refresh (market data keys only) and
   scheduled picks (the Anthropic key too). The browser sends them as `X-FMP-Key`,
   `X-Finnhub-Key`, `X-Alpha-Vantage-Key`, and `X-Anthropic-Key` on each request.
-- Everything must work on a free FMP plan, which prices only a sample of symbols, so
-  production runs with the yfinance fallback on.
+- Everything must work on free plans: a free FMP plan prices only a sample of symbols, so
+  every kind of data has a chain of keys and keyless sources. PyQxel uses no unlicensed
+  source (yfinance and Nasdaq's feed were removed in December 2026); a stored shared
+  universe is shown only when `screener_runs.licensed` says a licensed key built it.
 - Tests patch names in the module that uses them, e.g.
   `monkeypatch.setattr(portfolio, "fetch_close_panel", fake)` on
   `app.api.v1.endpoints.portfolio`, not in `app.data.panel`.
@@ -155,7 +157,7 @@ When generating code and scaffolding this codebase, strictly adhere to the follo
    - Keep AI logic (`app/ai/`), financial ingestion (`app/data/`), statistical modeling (`app/stats/`), and API endpoints (`app/api/`) completely decoupled.
 
 3. **Asynchronous Execution**:
-   - External market data calls (`yfinance`, FMP, SEC EDGAR) and Anthropic API requests must use async/await patterns (`httpx2`, `AsyncAnthropic`) to maintain responsiveness.
+   - External market data calls (FMP, Tiingo, Finnhub, SEC EDGAR) and Anthropic API requests must use async/await patterns (`httpx2`, `AsyncAnthropic`) to maintain responsiveness.
 
 4. **Error Handling & Resilience**:
    - Implement graceful fallback mechanisms for rate limits or network issues with financial APIs.

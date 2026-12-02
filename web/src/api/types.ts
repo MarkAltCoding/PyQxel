@@ -5,11 +5,6 @@ type Schemas = components['schemas']
 
 /** Only the admin's account is sent `admin`; it is left out of the API schema. */
 export interface AdminSettings {
-  /** The yfinance fallback for the admin's own requests. */
-  yfinance_fallback: boolean
-  /** YFINANCE_FALLBACK, set where the server is deployed; read-only here. It too reaches
-   * the admin's requests alone. */
-  yfinance_fallback_from_server: boolean
   /** Whether the whole server uses data sources whose terms do not clearly allow use in a
    * paid product. */
   restricted_sources: boolean
@@ -27,11 +22,7 @@ export interface AdminSettings {
 export type AdminSettingsUpdate = Partial<
   Pick<
     AdminSettings,
-    | 'yfinance_fallback'
-    | 'restricted_sources'
-    | 'own_restricted_sources'
-    | 'style_factors'
-    | 'article_pages'
+    'restricted_sources' | 'own_restricted_sources' | 'style_factors' | 'article_pages'
   >
 >
 export type Account = Schemas['Account'] & { admin?: AdminSettings }

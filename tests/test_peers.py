@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from app.db.screener import MIN_PEERS, PeerGroup, finish_run, peer_group, replace_universe
-from app.db.screener import start_run
+from app.db.screener import shared_universe, start_run
 from app.db.session import get_sessionmaker
 from app.models.screener import ScreenedStock
 from app.stats.peers import PEER_FIELDS, compare_to_peers, percentile_of
@@ -85,7 +85,9 @@ def _store(stocks: list[ScreenedStock]) -> None:
         async with get_sessionmaker()() as session:
             await replace_universe(session, stocks)
             run_id = await start_run(session)
-            await finish_run(session, run_id, stocks=len(stocks), prices_as_of=date(2026, 10, 21))
+            await finish_run(
+                session, run_id, stocks=len(stocks), prices_as_of=date(2026, 10, 21), licensed=True
+            )
 
     asyncio.run(run())
 
@@ -93,7 +95,7 @@ def _store(stocks: list[ScreenedStock]) -> None:
 def _peer_group(symbol: str) -> PeerGroup | None:
     async def run() -> PeerGroup | None:
         async with get_sessionmaker()() as session:
-            return await peer_group(session, symbol)
+            return await peer_group(session, symbol, await shared_universe(session))
 
     return asyncio.run(run())
 

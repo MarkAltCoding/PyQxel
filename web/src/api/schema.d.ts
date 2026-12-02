@@ -1765,8 +1765,9 @@ export interface paths {
      * Search stocks
      * @description Find US listings by symbol prefix or part of the company name.
      *
-     *     A listing whose ticker is exactly ``q`` comes first. Searches the screened universe of
-     *     US common stocks, which the screener refresh job builds, first. With a Finnhub key,
+     *     A listing whose ticker is exactly ``q`` comes first. Searches the user's own screened
+     *     universe, which their nightly refresh builds, else the shared one when it may be shown,
+     *     first, with each match's sector and market cap. With a Finnhub key,
      *     Finnhub's search of US listings fills the rest of the ``limit``, or adds the exact
      *     ticker when the universe lacks it, finding ETFs, ADRs, and stocks outside the universe
      *     (``source`` is ``finnhub``, with their ``kind`` and no market cap). The SEC's list of listed
@@ -2500,7 +2501,7 @@ export interface components {
       limits: components['schemas']['AiLimits']
       /**
        * Market Data Fallback
-       * @description Whether your requests have a price source beyond the provider keys they carry.
+       * @description Whether your requests have a price source beyond the provider keys they carry; always false, kept for released apps.
        */
       market_data_fallback: boolean
       /**

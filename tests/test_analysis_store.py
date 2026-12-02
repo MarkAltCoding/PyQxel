@@ -61,7 +61,7 @@ def _response(
             data_limitations=["Prices only."],
         ),
         context=AnalysisContext(
-            ticker=TickerInfo(symbol=symbol, source="yfinance"),
+            ticker=TickerInfo(symbol=symbol, source="fmp"),
             period="1y",
             prices=PriceSummary(
                 start=now - timedelta(days=365),

@@ -17,7 +17,6 @@ cp .env.example .env
 Settings in `.env` (all optional for a first run):
 
 * `SEC_USER_AGENT`: your name and email, which the [SEC asks](https://www.sec.gov/os/accessing-edgar-data) of automated clients; it turns on financial statements and filing text from EDGAR.
-* `YFINANCE_FALLBACK=true`: fills gaps in free data plans with yfinance during development. It is unlicensed, so leave it off where others use the server.
 * `CREDENTIALS_ENCRYPTION_KEY`: encrypts the keys of users who turn on the nightly refresh or scheduled picks (`python -m app.jobs.users generate-encryption-key`); without it, neither can be turned on.
 * `SCREENER_FMP_API_KEY`: a licensed FMP key for the shared screener every account sees.
 * `DATABASE_URL`: Postgres (`postgresql+asyncpg://localhost/pyqxel`); SQLite in `data_cache/` otherwise. Migrations run at startup.
@@ -28,7 +27,7 @@ Settings in `.env` (all optional for a first run):
 
 ```bash
 venv/bin/python -m app.jobs.users create you@example.com   # prints an API key to sign in with
-YFINANCE_FALLBACK=true venv/bin/uvicorn app.main:app --port 8000
+venv/bin/uvicorn app.main:app --port 8000
 cd web && npm ci && npm run dev                              # http://localhost:5173
 ```
 
