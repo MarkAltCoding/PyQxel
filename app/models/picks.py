@@ -769,6 +769,18 @@ class WaitPlan(BaseModel):
     full_calendar_days: int = Field(ge=0, description="Days the whole calendar would cover.")
     complete: bool = Field(description="Whether nothing would be left out for lack of time.")
     more: str | None = Field(default=None, description="What a longer wait would add.")
+    adds: bool = Field(
+        default=True,
+        description="Whether it can gather more than every shorter wait; a wait that cannot "
+        "is not offered.",
+    )
+    estimated_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        description="About how long gathering the data takes with this wait, from the requests "
+        "it needs, what the key has already sent this minute, and what is cached; null where "
+        "not worked out.",
+    )
 
 
 class WaitPlans(BaseModel):

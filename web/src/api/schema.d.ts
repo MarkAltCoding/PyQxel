@@ -1856,7 +1856,9 @@ export interface paths {
      *     The report is grounded in the ticker snapshot, return, volatility, and drawdown
      *     statistics computed from daily adjusted closes over ``period``, factor exposures, a
      *     GARCH(1,1) volatility forecast fit to five years of daily returns, the stock's
-     *     screening metrics ranked among its industry or sector peers, the company's financial
+     *     screening metrics ranked among its industry or sector peers, a table of a few named
+     *     competitors' figures (``context.peer_table``, as ``/{symbol}/peers`` gives it), the
+     *     company's financial
      *     statement figures and valuation multiples, the headlines and summaries of the last
      *     two weeks of news, analysts' ratings, earnings surprises, the next earnings date,
      *     insiders' trades and sentiment, key metrics and peers, lobbying, federal contracts,
@@ -1988,9 +1990,12 @@ export interface paths {
     /**
      * What each wait would gather for a stock report
      * @description For each wait on offer, what a stock report of ``symbol`` would be given: its news
-     *     (headlines and full articles), its analysts' ratings, earnings, and insiders, the
-     *     market's and deals' headlines and stories, and the calendar, and whether all of it
-     *     fits the time on the Finnhub key's plan. Nothing is fetched and no request is spent.
+     *     (headlines and full articles), its analysts' ratings, earnings, and insiders, its
+     *     peers' figures, the market's and deals' headlines and stories, and the calendar,
+     *     whether all of it fits the time on the Finnhub key's plan, whether it gathers more
+     *     than a shorter wait (``adds``), and about how long gathering takes
+     *     (``estimated_seconds``). The count allows for what is cached and what the key has
+     *     already sent this minute. Nothing is fetched and no request is spent.
      */
     get: operations['read_analysis_wait_plans_api_v1_stocks__symbol__analysis_wait_plans_get']
     put?: never
@@ -2273,6 +2278,35 @@ export interface paths {
      *     company, 503 when Finnhub rate limits your key, and 502 when Finnhub fails.
      */
     get: operations['get_news_api_v1_stocks__symbol__news_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/stocks/{symbol}/peers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * A stock beside its peers
+     * @description Return ``symbol`` beside a few of its competitors, with figures that compare them:
+     *     market cap, valuation multiples, growth, margins, return on equity, recent returns,
+     *     volatility, and beta.
+     *
+     *     Peers are the companies Finnhub and Financial Modeling Prep list as its peers (on your
+     *     own keys, ``X-Finnhub-Key`` and ``X-FMP-Key``), then the stocks of the same industry
+     *     nearest in market cap in your screener. Figures come from the screener where it holds a
+     *     company, which costs no request, else from Finnhub's key metrics, one request a peer,
+     *     reused for six hours. Whatever cannot be had is left out and ``notice`` says why, so
+     *     the route always answers 200.
+     */
+    get: operations['get_peers_api_v1_stocks__symbol__peers_get']
     put?: never
     post?: never
     delete?: never
@@ -2905,6 +2939,8 @@ export interface components {
        * @description Explains which part of the window has no data, if any.
        */
       notice?: string | null
+      /** @description The stock beside a few named competitors (those Finnhub and FMP list, and the screener's stocks of its industry nearest in size), with their valuation, growth, margins, returns, volatility, and beta; null for a fund. */
+      peer_table?: components['schemas']['PeerTable'] | null
       /** @description The stock's screening metrics ranked among its industry or sector in the screened universe; null when the stock is not in it. */
       peers?: components['schemas']['PeerComparison'] | null
       /**
@@ -7437,6 +7473,115 @@ export interface components {
       value: number | null
     }
     /**
+     * PeerRow
+     * @description One company's key figures, the stock's own or a peer's. Ratios are decimals and
+     *     market caps are in US dollars; any figure may be null when its source has none.
+     */
+    PeerRow: {
+      /**
+       * Beta
+       * @description Sensitivity to the market's moves.
+       */
+      beta?: number | null
+      /**
+       * Earnings Growth
+       * @description Last twelve months' net income (the screener) or earnings per share (Finnhub) over the year before, less one.
+       */
+      earnings_growth?: number | null
+      /** Ev To Ebitda */
+      ev_to_ebitda?: number | null
+      /** Gross Margin */
+      gross_margin?: number | null
+      /** Market Cap */
+      market_cap?: number | null
+      /** Name */
+      name?: string | null
+      /** Net Margin */
+      net_margin?: number | null
+      /** Operating Margin */
+      operating_margin?: number | null
+      /**
+       * Pe Ratio
+       * @description Price over the last year's earnings; null after a loss.
+       */
+      pe_ratio?: number | null
+      /** Price To Sales */
+      price_to_sales?: number | null
+      /**
+       * Reasons
+       * @description Why it is a peer; empty for the stock itself.
+       */
+      reasons?: ('industry' | 'finnhub' | 'fmp')[]
+      /**
+       * Return 1Y
+       * @description Price return over 52 weeks (Finnhub's).
+       */
+      return_1y?: number | null
+      /**
+       * Return 6M
+       * @description Price return over six months (the screener's).
+       */
+      return_6m?: number | null
+      /** Return On Equity */
+      return_on_equity?: number | null
+      /**
+       * Revenue Growth
+       * @description Last twelve months' revenue over the year before, less one.
+       */
+      revenue_growth?: number | null
+      /**
+       * Source
+       * @description Where the figures come from.
+       * @enum {string}
+       */
+      source: 'screener' | 'finnhub' | 'fmp' | 'none'
+      /**
+       * Subject
+       * @description Whether this is the stock itself.
+       * @default false
+       */
+      subject?: boolean
+      /** Symbol */
+      symbol: string
+      /**
+       * Volatility
+       * @description Annualized volatility of daily returns over a year.
+       */
+      volatility?: number | null
+    }
+    /**
+     * PeerTable
+     * @description A stock and a few of its competitors, with the figures that compare them.
+     *
+     *     Peers are those Finnhub and Financial Modeling Prep list, then the screener's stocks in
+     *     the same industry nearest in market cap. Figures come from the stored screener where it
+     *     has the company, which costs no request, else from Finnhub's key metrics.
+     */
+    PeerTable: {
+      /**
+       * Industry
+       * @description The stock's industry, if known.
+       */
+      industry?: string | null
+      /**
+       * Notice
+       * @description What is missing and why, in words; null when nothing is.
+       */
+      notice?: string | null
+      /**
+       * Rows
+       * @description The stock first, then its peers, largest first.
+       */
+      rows: components['schemas']['PeerRow'][]
+      /**
+       * Screener As Of
+       * @description Date of the closes the screener's figures use.
+       */
+      screener_as_of?: string | null
+      /** Symbol */
+      symbol: string
+    }
+    /**
      * Percentile
      * @description A value below which ``percentile`` percent of simulated outcomes fall.
      */
@@ -8548,6 +8693,7 @@ export interface components {
         | 'alternative'
         | 'market_news'
         | 'calendar'
+        | 'peers'
       /**
        * Period
        * @description For price history: the lookback window.
@@ -11655,6 +11801,12 @@ export interface components {
      */
     WaitPlan: {
       /**
+       * Adds
+       * @description Whether it can gather more than every shorter wait; a wait that cannot is not offered.
+       * @default true
+       */
+      adds?: boolean
+      /**
        * Articles
        * @description Company articles read in full, at most.
        */
@@ -11669,6 +11821,11 @@ export interface components {
        * @description Whether nothing would be left out for lack of time.
        */
       complete: boolean
+      /**
+       * Estimated Seconds
+       * @description About how long gathering the data takes with this wait, from the requests it needs, what the key has already sent this minute, and what is cached; null where not worked out.
+       */
+      estimated_seconds?: number | null
       /**
        * Full Calendar Days
        * @description Days the whole calendar would cover.
@@ -14724,6 +14881,38 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['NewsResponse']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_peers_api_v1_stocks__symbol__peers_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Ticker symbol, e.g. AAPL, BRK-B or ^GSPC. */
+        symbol: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PeerTable']
         }
       }
       /** @description Validation Error */

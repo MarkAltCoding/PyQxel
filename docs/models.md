@@ -20,6 +20,8 @@ Two weeks of a company's news from Finnhub (or Alpha Vantage's paid feed), with 
 
 From Finnhub: analysts' ratings by month, earnings surprises and the next report date, insiders' open-market trades and sentiment, key metrics and peers, and public records (federal lobbying, government contracts, patents, recent SEC filings). Revenue growth and price to free cash flow for banks come from the filings, since Finnhub's are wrong for them.
 
+Peers: the stock beside six competitors, those Finnhub and FMP list and the screener's stocks of the same industry nearest in market cap, with valuation, growth, margins, return on equity, recent returns, volatility, and beta. Figures come from the user's screener where it has a company, else from Finnhub's key metrics. Reports are given the same table.
+
 ### AI stock reports
 
 An investment thesis or a risk summary, written by Claude from all of the above, plus the market backdrop, the stock's screener figures and sector ranks, its sector's medians, its recent 8-Ks, the Risk Factors and MD&A sections of its latest 10-K and 10-Q, 60 headlines, and the 20 most important articles in full ([what Claude is given](#what-claude-is-given)). Reports stream as Claude writes, are stored, and are reused for a day unless asked anew.

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.ai import web
-from app.ai.agent import AIRefusalError, Written
+from app.ai.claude import AIRefusalError, Written
 from app.ai.picks import COLUMNS, candidates_table, picks_messages, picks_research_task
 from app.ai.portfolio import review_messages
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT

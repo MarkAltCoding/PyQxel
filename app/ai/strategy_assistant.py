@@ -8,10 +8,10 @@ code rather than an earlier version from the conversation.
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
-from app.ai.agent import Written, stream_structured, write_structured
+from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.prompts import ASSISTANT_SYSTEM_PROMPT
 from app.core.config import get_settings
-from app.models.assistant import AssistantReply, AssistantRequest, LastRun
+from app.models.strategy_assistant import AssistantReply, AssistantRequest, LastRun
 from app.models.research import AnalysisDelta, ModelFallback
 
 if TYPE_CHECKING:
@@ -71,7 +71,7 @@ async def write_assistant_reply(
 ) -> tuple[AssistantReply, str]:
     """Have Claude answer ``request``; return the reply and the model that wrote it.
 
-    Errors are as for :func:`app.ai.agent.write_analysis`.
+    Errors are as for :func:`app.ai.claude.write_structured`.
     """
     return await write_structured(
         ASSISTANT_SYSTEM_PROMPT,
@@ -86,7 +86,7 @@ async def write_assistant_reply(
 async def stream_assistant_reply(
     request: AssistantRequest, *, client: AsyncAnthropic
 ) -> AsyncIterator[AnalysisDelta | ModelFallback | Written[AssistantReply]]:
-    """Stream :func:`write_assistant_reply`, as :func:`app.ai.agent.stream_structured` does."""
+    """Stream :func:`write_assistant_reply`, as :func:`app.ai.claude.stream_structured` does."""
     async for item in stream_structured(
         ASSISTANT_SYSTEM_PROMPT,
         assistant_messages(request),

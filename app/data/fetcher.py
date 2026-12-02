@@ -796,6 +796,16 @@ _finnhub_patience: ContextVar[float | None] = ContextVar("finnhub_patience", def
 per-minute limit; ``None`` when it does not wait at all."""
 
 
+async def finnhub_sent_this_minute(api_key: str) -> int:
+    """The Finnhub requests already sent on ``api_key`` in the current minute, which the
+    next ones share the minute's limit with."""
+    minute, digest = int(time.time() // 60), _key_digest(api_key)
+    shared = await cache_get(f"finnhub:count:{digest}:{minute}")
+    if shared is not None and shared.isdigit():
+        return int(shared)
+    return _finnhub_counts.get((digest, minute), 0)
+
+
 @contextmanager
 def finnhub_patience(seconds: float) -> Iterator[None]:
     """Within the block, a Finnhub request beyond the key's minute waits for the next

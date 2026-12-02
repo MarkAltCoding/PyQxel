@@ -200,6 +200,18 @@ def no_fund_filings(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_fmp_peers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FMP lists no peers, so no test reaches FMP on the key the settings may hold; tests of
+    the peer table fake the list themselves."""
+    from app.data import peers as peers_data
+
+    async def none(path: str, params: dict[str, str], api_key: str, client: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr(peers_data, "fmp_get", none)
+
+
+@pytest.fixture(autouse=True)
 def no_sec_ticker_search(monkeypatch: pytest.MonkeyPatch) -> None:
     """Search finds nothing on the SEC's lists of company and fund tickers, so no test
     reaches sec.gov; tests of that search fake the lists themselves."""

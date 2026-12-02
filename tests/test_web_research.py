@@ -12,7 +12,8 @@ from anthropic import AsyncAnthropic
 from fastapi.testclient import TestClient
 
 from app.ai import web
-from app.ai.agent import AINotConfiguredError, AnalysisError, analysis_research_task
+from app.ai.claude import AINotConfiguredError, AnalysisError
+from app.ai.stock_report import analysis_research_task
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, SYSTEM_PROMPT
 from app.ai.web import (
     WEB_FAILED_NOTICE,
@@ -25,7 +26,7 @@ from app.main import app
 from app.models.research import AnalysisContext, AnalysisDelta, ModelFallback
 from app.models.stock import TickerInfo
 from app.models.web import WebFinding, WebResearch, WebSearchQuery, WebSource
-from tests.test_agent import FakeStream, FakeStreamClient, _event, _thinking_delta
+from tests.test_stock_report import FakeStream, FakeStreamClient, _event, _thinking_delta
 from tests.test_api import THESIS, _recent_frame, _serve_analysis, _serve_stream, _sse_events
 
 client = TestClient(app)
@@ -166,7 +167,7 @@ async def test_a_declined_search_is_an_error() -> None:
 
 
 def _context() -> AnalysisContext:
-    from tests.test_agent import _context as agent_context
+    from tests.test_stock_report import _context as agent_context
 
     return agent_context()
 
@@ -274,7 +275,7 @@ def test_a_report_that_searches_the_web_is_written_from_its_findings(
 
 
 def test_a_streamed_report_shows_each_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.ai.agent import WrittenReport
+    from app.ai.stock_report import WrittenReport
 
     items: list[AnalysisDelta | ModelFallback | WrittenReport] = [
         WrittenReport(report=THESIS, model="claude-opus-5-5")

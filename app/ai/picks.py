@@ -6,7 +6,7 @@ import io
 from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
-from app.ai.agent import Written, stream_structured, write_structured
+from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK
 from app.core.text import listed
 from app.models.picks import PickCandidate, PicksContext, PicksReport, ScreenerFacts
@@ -132,7 +132,7 @@ def picks_research_task(context: PicksContext) -> str:
 async def write_picks(context: PicksContext, *, client: AsyncAnthropic) -> tuple[PicksReport, str]:
     """Have Claude make its picks from ``context``; return them and the model that did.
 
-    Errors are as for :func:`app.ai.agent.write_analysis`.
+    Errors are as for :func:`app.ai.claude.write_structured`.
     """
     return await write_structured(
         PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, client=client
@@ -142,7 +142,7 @@ async def write_picks(context: PicksContext, *, client: AsyncAnthropic) -> tuple
 async def stream_picks(
     context: PicksContext, *, client: AsyncAnthropic
 ) -> AsyncIterator[AnalysisDelta | ModelFallback | Written[PicksReport]]:
-    """Stream :func:`write_picks`, as :func:`app.ai.agent.stream_structured` does."""
+    """Stream :func:`write_picks`, as :func:`app.ai.claude.stream_structured` does."""
     async for item in stream_structured(
         PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, client=client
     ):

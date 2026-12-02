@@ -17,7 +17,7 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
-from app.ai.agent import FALLBACK_BETA, AnalysisError, _translated_errors, anthropic_client
+from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors, anthropic_client
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
 
@@ -98,7 +98,7 @@ async def _read(client: AsyncAnthropic, urls: list[str], max_chars: int) -> dict
     }
     text = ""
     for _ in range(MAX_RESUMES + 1):
-        with _translated_errors():
+        with translated_errors():
             async with client.beta.messages.stream(
                 model=settings.article_model,
                 max_tokens=16000,

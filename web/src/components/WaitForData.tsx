@@ -1,5 +1,5 @@
 import type { WaitPlan, WaitPlans } from '../api/types'
-import { WAIT_CHOICES } from '../lib/waitForData'
+import { effectiveWait, offeredWaits, WAIT_CHOICES, waitEstimate } from '../lib/waitForData'
 import { InfoTip } from './InfoTip'
 
 /** How long to wait for data a provider's per-minute limit holds back, with what each
@@ -16,20 +16,28 @@ export function WaitForDataOption({
   /** What each wait would gather for this request, from the server. */
   plans?: WaitPlans
 }) {
+  // Only waits that can gather more are offered, each with how long it takes, where the
+  // server has worked that out; a longer wait chosen elsewhere shows as the longest useful.
+  const choices = offeredWaits(plans)
+  const shown = effectiveWait(seconds, plans)
+  const planFor = (wait: number) => plans?.choices?.find((plan) => plan.wait_seconds === wait)
   return (
     <span className="heading-with-info wait-for-data-option">
       <label className="field inline">
         <span>Wait for more data</span>
         <select
-          value={seconds}
+          value={shown}
           disabled={disabled}
           onChange={(event) => onChange(Number(event.target.value))}
         >
-          {WAIT_CHOICES.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
+          {choices.map((choice) => {
+            const estimate = waitEstimate(planFor(choice.value))
+            return (
+              <option key={choice.value} value={choice.value}>
+                {estimate ? `${choice.label} (${estimate})` : choice.label}
+              </option>
+            )
+          })}
         </select>
       </label>
       <InfoTip topic="waitForData">
@@ -72,16 +80,18 @@ function WaitPlanTable({ plans, chosen }: { plans: WaitPlans; chosen: number }) 
           : 'Without a Finnhub key, news comes from Alpha Vantage’s shared feed and waiting adds nothing. What is gathered:'}
       </p>
       <ul>
-        {plans.choices.map((plan) => (
-          <li key={plan.wait_seconds} className={plan.wait_seconds === chosen ? 'chosen' : ''}>
-            <strong>{label(plan.wait_seconds)}</strong>
-            {plan.complete ? ' (everything)' : ''}: {groupLine(plan)}. In all, up to {plan.articles}{' '}
-            full company articles and {plan.headlines} company headlines, plus{' '}
-            {plan.market_articles} market and deal stories in full and {plan.market_headlines}{' '}
-            market headlines; {plan.calendar_days} of {plan.full_calendar_days} days of earnings
-            calendar.
-          </li>
-        ))}
+        {plans.choices
+          .filter((plan) => plan.adds !== false)
+          .map((plan) => (
+            <li key={plan.wait_seconds} className={plan.wait_seconds === chosen ? 'chosen' : ''}>
+              <strong>{label(plan.wait_seconds)}</strong>
+              {plan.complete ? ' (everything)' : ''}: {groupLine(plan)}. In all, up to{' '}
+              {plan.articles} full company articles and {plan.headlines} company headlines, plus{' '}
+              {plan.market_articles} market and deal stories in full and {plan.market_headlines}{' '}
+              market headlines; {plan.calendar_days} of {plan.full_calendar_days} days of earnings
+              calendar.
+            </li>
+          ))}
       </ul>
     </div>
   )

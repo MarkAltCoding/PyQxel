@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
-from app.ai.agent import FALLBACK_BETA, AnalysisError, _translated_errors
+from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors
 from app.ai.prompts import WEB_RESEARCH_SYSTEM_PROMPT
 from app.core.config import get_settings
 from app.models.research import AnalysisDelta
@@ -101,7 +101,7 @@ async def stream_web_research(
     :class:`~app.models.web.WebResearch` it found.
 
     Raises:
-        AnalysisError: As :func:`app.ai.agent.write_analysis` does, when the request fails
+        AnalysisError: As :func:`app.ai.claude.write_structured` does, when the request fails
             or the model declines to search.
     """
     settings = get_settings()
@@ -115,7 +115,7 @@ async def stream_web_research(
     queries: list[str] = []
     searches = 0
     for _ in range(MAX_RESUMES + 1):
-        with _translated_errors():
+        with translated_errors():
             async with client.beta.messages.stream(
                 model=settings.anthropic_model,
                 max_tokens=RESEARCH_MAX_TOKENS,
@@ -169,7 +169,7 @@ async def web_research_or_none(
     for the Anthropic account. A rejected key or a rate limit is still raised, since the
     report would fail on it too.
     """
-    from app.ai.agent import AINotConfiguredError, AIRateLimitError
+    from app.ai.claude import AINotConfiguredError, AIRateLimitError
 
     try:
         async for item in stream_web_research(task, client=client):

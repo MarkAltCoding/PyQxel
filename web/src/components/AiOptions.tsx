@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { WaitPlans } from '../api/types'
-import { WAIT_CHOICES } from '../lib/waitForData'
+import { effectiveWait, WAIT_CHOICES } from '../lib/waitForData'
 import { AdditionalContextField } from './AdditionalContext'
 import { WaitForDataOption } from './WaitForData'
 import { WebSearchOption } from './WebSearch'
@@ -33,10 +33,12 @@ export function AiOptions({
   /** Choices of this report's own, shown beside the shared ones. */
   children?: ReactNode
 }) {
-  const waitLabel = WAIT_CHOICES.find((choice) => choice.value === wait)?.label
+  // The wait this request will use, which is shorter when a longer one would add nothing.
+  const used = effectiveWait(wait, plans)
+  const waitLabel = WAIT_CHOICES.find((choice) => choice.value === used)?.label
   const state = [
     webSearch ? 'Web search on' : 'Web search off',
-    wait === 0 ? 'No waiting for data' : `Waits ${waitLabel?.toLowerCase() ?? ''} for data`,
+    used === 0 ? 'No waiting for data' : `Waits ${waitLabel?.toLowerCase() ?? ''} for data`,
     context.trim()
       ? `${context.length.toLocaleString('en-US')} characters of context`
       : 'No added context',

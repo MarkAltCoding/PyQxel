@@ -1,4 +1,5 @@
-"""Tests for the Claude research agent. A fake client stands in for the Anthropic API."""
+"""Tests for stock reports and the shared Claude client. A fake client stands in for the
+Anthropic API."""
 
 from datetime import date, datetime
 from types import SimpleNamespace
@@ -10,18 +11,16 @@ import pytest
 from anthropic import AsyncAnthropic
 from pydantic import SecretStr
 
-from app.ai import agent
-from app.ai.agent import (
+from app.ai import claude
+from app.ai.claude import (
     FALLBACK_BETA,
     AINotConfiguredError,
     AIRateLimitError,
     AIRefusalError,
     AIUnavailableError,
     AnalysisError,
-    WrittenReport,
-    stream_analysis,
-    write_analysis,
 )
+from app.ai.stock_report import WrittenReport, stream_analysis, write_analysis
 from app.ai.prompts import TASKS
 from app.core.config import Settings, get_settings
 from app.models.research import (
@@ -270,10 +269,10 @@ async def test_filings_without_sections_are_left_out() -> None:
 async def test_client_bills_only_the_key_it_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
     """A client uses the requesting user's key, never the server's or the environment's."""
     settings = Settings(anthropic_api_key=SecretStr("sk-server"), anthropic_timeout_seconds=42.0)
-    monkeypatch.setattr(agent, "get_settings", lambda: settings)
+    monkeypatch.setattr(claude, "get_settings", lambda: settings)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-environment")
 
-    client = agent.anthropic_client(SecretStr("sk-user"))
+    client = claude.anthropic_client(SecretStr("sk-user"))
 
     assert client.api_key == "sk-user"
     assert client.timeout == 42.0
@@ -283,7 +282,7 @@ async def test_client_bills_only_the_key_it_is_given(monkeypatch: pytest.MonkeyP
 async def test_client_needs_a_key() -> None:
     """An empty key is refused instead of letting the SDK find credentials itself."""
     with pytest.raises(AINotConfiguredError):
-        agent.anthropic_client(SecretStr(""))
+        claude.anthropic_client(SecretStr(""))
 
 
 async def test_unparseable_retry_after_is_ignored() -> None:

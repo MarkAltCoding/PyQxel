@@ -51,6 +51,17 @@ const entries = {
     what: 'Some companies sell more than one kind of share, such as Alphabet’s GOOGL (votes) and GOOG (no vote). Both own the same company, so the screener lists them together and counts it once.',
     note: 'Their prices move almost together; the most traded class is usually the cheapest to buy and sell.',
   },
+  peerTable: {
+    title: 'Peers',
+    what: 'The stock beside a few competitors: those Finnhub and FMP list, and stocks in its industry of a similar size.',
+    note: 'Compare within an industry: a P/E or margin means more beside its rivals’ than on its own.',
+    more: 'Figures come from your screener where it has a company, else from Finnhub, so a few can differ slightly in method. A dash means no figure; a dash for P/E or EV/EBITDA usually means a loss.',
+  },
+  peerReasons: {
+    title: 'Why it is a peer',
+    what: 'Who names it: Finnhub or FMP list it as a competitor, or it is in the same industry and near in size in the screener.',
+    note: 'Named by more than one is a closer match.',
+  },
   notForFunds: {
     title: 'Does not apply to funds',
     what: 'A fund holds many companies rather than running a business, so one company’s figures (market cap, earnings, margins) have no value for it.',
@@ -1070,7 +1081,7 @@ const entries = {
   waitForData: {
     title: 'Wait for more data',
     what: 'How long you will wait for data a free key’s per-minute limit holds back, such as Finnhub’s 60 requests a minute on its free plan.',
-    good: 'On free keys, five minutes covers a review of about 40 holdings, or picks with news and ratings for their 60 likeliest stocks; 20–30 minutes adds every candidate.',
+    good: 'On free keys, a stock report fits in a minute; five minutes covers a review of about 40 holdings, or picks with news and ratings for their 60 likeliest stocks.',
     note: 'These waits are for free keys. A paid plan, mainly Finnhub’s (150 to 900 a minute), answers far faster, often with no wait.',
     more: 'Each stock’s news is one request; its ratings, earnings surprises, and insider trades three more; each week of the earnings calendar one. Waiting lets PyQxel ask a minute’s worth at a time. With No waiting, what does not fit in the first minute is left out, and the notes say how long it would have taken. The same choice goes into the prompt taken outside the app.',
   },

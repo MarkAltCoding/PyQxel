@@ -99,9 +99,10 @@ EstimateKind = Literal[
     "alternative",
     "market_news",
     "calendar",
+    "peers",
 ]
 """What a page asks the providers for: price history, quotes, company profiles, a fund's
-holdings and costs, or one of the Finnhub-backed sections."""
+holdings and costs, a stock's peer table, or one of the Finnhub-backed sections."""
 
 
 class PlannedFetch(BaseModel):

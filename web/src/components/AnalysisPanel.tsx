@@ -23,7 +23,7 @@ import { keepExport, keptExport } from '../lib/exportedPrompts'
 import { dateTime, percent, signedPercent, tone } from '../lib/format'
 import { useReportView } from '../lib/reportView'
 import { modelName } from '../lib/modelName'
-import { useWaitChoice } from '../lib/waitForData'
+import { effectiveWait, useWaitChoice } from '../lib/waitForData'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
 import type { OutsideEffort } from '../lib/outsideClaude'
@@ -97,6 +97,9 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
     queryFn: () => getAnalysisWaitPlans(symbol),
     staleTime: 60_000,
   })
+  // A longer wait than the report can use gathers nothing more, so the longest useful one
+  // is sent; the choice itself, shared with reviews and picks, is kept.
+  const reportWait = effectiveWait(wait, waitPlans.data)
   const latest = list.data?.items.find((item) => item.kind === kind)
   const stored = useQuery({
     queryKey: ['analysis', latest?.id],
@@ -119,7 +122,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
           period: '1y',
           include_filings: true,
           web_search: webSearch,
-          wait_seconds: wait,
+          wait_seconds: reportWait,
           extra_context: contextForRequest(extra),
           refresh,
         },
@@ -169,7 +172,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
       period: '1y',
       include_filings: true,
       web_search: webSearch,
-      wait_seconds: wait,
+      wait_seconds: reportWait,
       extra_context: contextForRequest(extra),
     }
     const exported = await exportAnalysisPrompt(symbol, request)
@@ -244,7 +247,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
             </span>
           </div>
           <WaitingNote
-            wait={wait}
+            wait={reportWait}
             quiet={
               !progress.thinking && progress.reportCharacters === 0 && !progress.searches.length
             }

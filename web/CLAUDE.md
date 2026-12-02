@@ -22,7 +22,7 @@ text; `e2e/accessibility.spec.ts` runs axe's WCAG AA checks on every page in bot
 
 | Page | Main pieces |
 | --- | --- |
-| `StockPage` | `PriceChart`, `FactorChart`, `VolatilityChart`, `FundCard` (an ETF or mutual fund's costs, holdings, asset mix, bond figures, and the figures weighted from its companies, in place of a company's; a mutual fund has no news or metrics cards), `MetricsCard`, `SignalsCard`, `NewsCard` (paged by `Pager`), `AlternativeCard`, `AnalysisPanel` (AI report) |
+| `StockPage` | `PriceChart`, `FactorChart`, `VolatilityChart`, `FundCard` (an ETF or mutual fund's costs, holdings, asset mix, bond figures, and the figures weighted from its companies, in place of a company's; a mutual fund has no news or metrics cards), `MetricsCard`, `SignalsCard`, `NewsCard` (paged by `Pager`), `PeersCard` (the stock beside a few competitors, `/peers`; cards on a phone), `AlternativeCard`, `AnalysisPanel` (AI report) |
 | `MarketsPage` | market news (paged), event calendar (`lib/calendar.ts`) |
 | `PortfolioPage` | `HoldingsTable` (5 portfolios, up to 40 holdings, a holding at 0 shares dropped on Save; sortable, two gain/loss windows and a 52-week range per holding from `lib/holdings.ts`, and an account total), late-listing cutoff, `SimulationCard` (`FanChart`), `CopulaCard` (`CopulaHeatmap`), `AccountSettingsFields` (account type and contribution room, with `ContributionLimitsNote`; `lib/accounts.ts`), `PortfolioReviewCard` (one portfolio, or 2 to 5 chosen together as one or each with its own plan, goals shared or per account, per-account cash; remembered as `pyqxel.reviewGroup`; every saved review in `SavedReviews`, a row opening it in place of the latest; "Let the review see my latest Claude's Picks", `include_picks`), and beneath it a link card (`link-card`) to Claude's Picks |
 | `ScreenerPage`, `RefreshSchedulePage` | Under `/screener`, joined by `ScreenerTabs`. `RefreshSchedulePage` (`/screener/refresh`) is the one home of `NightlyRefreshCard`; Settings links to it, and it links to Settings' `BillingCard`. |
@@ -39,7 +39,7 @@ without asking. Backtests that a plan cut short come back as 409 or `short_histo
 
 Each card has an id, so a link can end in `#id` (`lib/scrollToHash.ts` scrolls to it,
 even through signing in): Stock `price`, `factors`, `volatility`, `fund`, `news`, `signals`,
-`metrics`, `alternative-data`, `ai-report`; Claude's Picks `picks-form`, `picks`, `picks-performance`, `saved-picks`; Portfolio `holdings`, `late-listings`,
+`metrics`, `peers`, `alternative-data`, `ai-report`; Claude's Picks `picks-form`, `picks`, `picks-performance`, `saved-picks`; Portfolio `holdings`, `late-listings`,
 `simulation`, `comovement`, `ai-review`, `claudes-picks`; Markets `calendar`, `market-news`; Backtest
 `backtest-form` (or `ranking-form`), `strategy-code`, `result`, `performance`,
 `allocation`, `stocks`, `saved-backtests`; Screener `screen`, `matches`; Refresh Schedule `nightly-refresh`;
@@ -51,7 +51,7 @@ AI reports (`AnalysisPanel`, `PortfolioReviewCard`, `PicksPage`) share
 the model that wrote it, `lib/modelName.ts`), a verdict with meters, tabs, and a Visual / Full text switch
 remembered by `lib/reportView.ts`. Each offers `WebSearchOption` (remembered by
 `lib/webSearch.ts`) and `WaitForDataOption` (its "i" lists what each wait gathers, from the `/wait-plans` routes) (how long to wait for data a provider's per-minute
-limit holds back, sent as `wait_seconds`; `lib/waitForData.ts`, five minutes by default), asks the effort used outside the app in `ExternalClaude` (`askEffort`, `lib/outsideClaude.ts`), shows searches as they happen with `AiProgressDetail`, and lists what
+limit holds back, sent as `wait_seconds`; `lib/waitForData.ts`, five minutes by default; where a plan marks waits that add nothing, only the others are offered, each with its `estimated_seconds`, and `effectiveWait` sends the longest useful one), asks the effort used outside the app in `ExternalClaude` (`askEffort`, `lib/outsideClaude.ts`), shows searches as they happen with `AiProgressDetail`, and lists what
 the web search found, with sources, in `WebSources`.
 
 ## Custom strategies in the browser

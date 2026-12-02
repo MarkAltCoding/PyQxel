@@ -142,6 +142,7 @@ The cells below record what happened when each free key requested that kind of d
 | Exchange rates | Quote only | None | **Current rate**, plus 100 days of history | **Daily history, 5+ years** | Last 1 year |
 | Screener: bulk market caps or sectors | Refused | One call per stock (see below) | None | None | None |
 | Screener: per-stock metrics | None | **Yes: market cap, P/E, P/S, beta, 13/26/52-week returns, 3-month return volatility, average volume, 52-week high and low, margins, ROE**; for an ETF, the returns, volatility, beta, volume, and 52-week range | None | None | None |
+| A company's peers (competitors) | **Yes (`stock-peers`): names and market caps, for any US stock tested (KO, CRWD, outside its price sample), listings abroad mixed in (December 2, 2026)** | **Yes (`stock/peers`): same-industry US companies, by symbol** | No peers endpoint | No peers endpoint | No peers endpoint (fundamentals refused) |
 | News, company and market | Not tested | **Yes: two weeks of any US company's news, and the market's by category** | Premium only: `NEWS_SENTIMENT` answered "This is a premium endpoint" on a free key that served `GLOBAL_QUOTE` (November 20, 2026) | Not tested (an add-on) | Not tested |
 
 **Free-plan limits:**
@@ -344,6 +345,7 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Company info, US: name, sector, industry | FMP profile (free sample) → Finnhub profile (free: industry, any US stock) → Tiingo meta (free: the Dow 30's sectors) → EODHD Fundamentals ($59.99) | **Name and industry covered**; a sector name for most stocks needs FMP's sample or a paid key |
 | Market cap, US | Finnhub (free) → FMP (free sample) | **Covered** |
 | News, company and market | Finnhub (free; one request per company, cached ten minutes) → Alpha Vantage (paid; one market-wide feed of the latest 1,000 articles, kept fifteen minutes, serves every company and the market at once) | **Covered by Finnhub.** Alpha Vantage's feed reaches the most talked-about companies only; a free Alpha Vantage key has no news, is asked at most once a day to find out, and not at all once known to be free |
+| A stock's peers and their figures (the Stock page's peer table and stock reports) | Names: Finnhub `stock/peers` (free, fetched with the stock's key metrics) and FMP `stock-peers` (free, kept a day), then the screener's stocks of the same industry nearest in size. Figures: the user's own screener (no request) → Finnhub basic financials (free, one request a peer, at most six, kept six hours) | **Covered** with a Finnhub key; with FMP alone, peers' names and market caps |
 | Company info, international | FMP (paid) → EODHD (Fundamentals $59.99 for sector and market cap; free search for name, currency, and type) → Alpha Vantage (free search) → Finnhub (paid) | **Name, exchange, and currency covered**; sector and market cap need a paid key |
 | Exchange rates | ECB reference rates (public) → Federal Reserve H.10 rates (public) → FMP → Alpha Vantage | **Covered, with no key at all**, for every currency either publishes |
 | Risk-free rate (cash interest in backtests) | US Treasury daily bill rates (public, since 2002) → Ken French's one-month rate (before 2002) | **Covered, with no key** |
@@ -471,6 +473,24 @@ Each list of picks is made from data that is nearly all on hand already:
   both the market's news and each company's, a single request however many companies.
   Without either key the picks are still made, and the context's notice says what is
   missing.
+
+## What a stock report sends, and what waiting adds
+
+Measured on free keys on December 2, 2026 (KO and CRWD, each in a fresh process):
+
+| When | Finnhub | Others |
+| --- | --- | --- |
+| A report with nothing cached | 37: the stock's own 14 (profile, quote, news, ratings, earnings, insiders, metrics and peers, public records), its peers' key metrics (6), the market backdrop (7), and a quarter's earnings calendar (one a week) | Tiingo 2, FMP 2 (profile, peers), Alpha Vantage 2 |
+| The Stock page, before a report | 19, its peer table's six included | FMP 2 |
+| The report after it | 20: the backdrop and the calendar, kept six hours after | Tiingo 2 |
+
+So a report fits in one minute of a free plan's 55 (60, less room for clocks that differ),
+even with the Stock page in the same minute, and gathers its data in 2 to 7 seconds before
+the articles are read. Waiting helps only when the key's minute is already spent, as by
+Claude's Picks or another report. The wait plans (`/analysis/wait-plans`) count what a
+report would send now (none of the stock's own once the page has loaded them) beside what
+the key has sent this minute, and mark each wait that can add something (`adds`) with how
+long gathering takes (`estimated_seconds`); the app offers only those.
 
 ## Notes and gaps
 

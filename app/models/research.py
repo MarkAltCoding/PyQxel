@@ -17,6 +17,7 @@ from app.models.markets import MarketContext
 from app.models.metrics import CompanyMetrics
 from app.models.news import NewsContext
 from app.models.signals import SignalsContext
+from app.models.peers import PeerTable
 from app.models.screener import PeerComparison
 from app.models.news import NewsHeadline
 from app.models.security_facts import CandidateFiling, ScreenerFacts, SectorSnapshot
@@ -27,7 +28,7 @@ from app.models.web import WebResearch
 AnalysisKind = Literal["thesis", "risk"]
 """Report types: an investment thesis, or a risk summary."""
 
-ANALYSIS_CONTEXT_VERSION: int = 9
+ANALYSIS_CONTEXT_VERSION: int = 10
 """Version of the data an analysis is written from. Bump it when the context gains data
 that changes reports, so stored reports written without it are not reused. Version 2
 added factor exposures; version 3 added fundamentals and valuation; version 4 added
@@ -40,7 +41,8 @@ holidays, and market headlines; version 8 added a fund's holdings, costs, and th
 weighted from them; version 9 added what portfolio reviews and Claude's Picks are given
 of a security (its screener figures and sector ranks, its sector's medians, its keyless SEC
 filings with each 8-K's items, and the deal, currency, and crypto headlines), and the
-articles behind the news that matters most."""
+articles behind the news that matters most; version 10 added the peer table, a few named
+competitors with their figures."""
 
 MAX_EXTRA_CONTEXT: int = 60_000
 """Longest additional context accepted, about 15,000 tokens: room for a few articles, a
@@ -222,6 +224,12 @@ class AnalysisContext(BaseModel):
         default=None,
         description="The stock's screening metrics ranked among its industry or sector in the "
         "screened universe; null when the stock is not in it.",
+    )
+    peer_table: PeerTable | None = Field(
+        default=None,
+        description="The stock beside a few named competitors (those Finnhub and FMP list, "
+        "and the screener's stocks of its industry nearest in size), with their valuation, "
+        "growth, margins, returns, volatility, and beta; null for a fund.",
     )
     news: NewsContext | None = Field(
         default=None,

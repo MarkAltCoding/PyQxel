@@ -14,6 +14,7 @@ import { AnalysisPanel } from '../components/AnalysisPanel'
 import { FundCard } from '../components/FundCard'
 import { MetricsCard } from '../components/MetricsCard'
 import { NewsCard } from '../components/NewsCard'
+import { PeersCard } from '../components/PeersCard'
 import { SignalsCard } from '../components/SignalsCard'
 import { LoadGate } from '../components/LoadGate'
 import { ErrorNotice, Notice } from '../components/Notice'
@@ -75,7 +76,7 @@ export function StockPage() {
       page="stock"
       signature={symbol}
       title={symbol}
-      what={`${symbol}’s prices, profile, metrics, and news`}
+      what={`${symbol}’s prices, profile, metrics, peers, and news`}
       fetches={[
         { kind: 'info', symbols },
         // Asked only of a symbol known to be a fund.
@@ -86,6 +87,7 @@ export function StockPage() {
         { kind: 'signals', symbols },
         { kind: 'news', symbols },
         { kind: 'alternative', symbols },
+        { kind: 'peers', symbols },
       ]}
     >
       <StockDetails key={symbol} symbol={symbol} />
@@ -326,6 +328,9 @@ function StockDetails({ symbol }: { symbol: string }) {
       {kindKnown && fundType !== 'MUTUALFUND' && (
         <MetricsCard symbol={symbol} currency={currency} fund={isFund} />
       )}
+
+      {/* A fund holds companies rather than competing with them, so it has no peers. */}
+      {kindKnown && !isFund && <PeersCard symbol={symbol} />}
 
       {kindKnown && !isFund && <AlternativeCard symbol={symbol} />}
 

@@ -6,6 +6,7 @@
 // would have added.
 
 import { useState } from 'react'
+import type { WaitPlan, WaitPlans } from '../api/types'
 import { readStored, writeStored } from './storage'
 
 const KEY = 'pyqxel.waitForData'
@@ -39,4 +40,38 @@ export function useWaitChoice(): [number, (seconds: number) => void] {
       setSeconds(next)
     },
   ]
+}
+
+/** The waits worth offering for a request: every one when the server has not said, else
+ * only those that gather more than a shorter wait. */
+export function offeredWaits(plans?: WaitPlans): { value: number; label: string }[] {
+  if (!plans?.choices) return WAIT_CHOICES
+  // A plan that does not say counts as adding something.
+  const adds = new Set(
+    plans.choices.filter((plan) => plan.adds !== false).map((plan) => plan.wait_seconds),
+  )
+  const offered = WAIT_CHOICES.filter((choice) => adds.has(choice.value))
+  return offered.length ? offered : WAIT_CHOICES
+}
+
+/** The wait to use for `seconds` chosen elsewhere: itself when offered, else the longest
+ * offered wait under it (a longer one would gather nothing more), else the shortest. */
+export function effectiveWait(seconds: number, plans?: WaitPlans): number {
+  const offered = offeredWaits(plans).map((choice) => choice.value)
+  if (offered.includes(seconds)) return seconds
+  const under = offered.filter((value) => value <= seconds)
+  return under.length ? Math.max(...under) : Math.min(...offered)
+}
+
+/** "about 45 seconds" or "about 2 minutes". */
+export function aboutTime(seconds: number): string {
+  if (seconds < 90) return `about ${Math.max(5, Math.round(seconds / 5) * 5)} seconds`
+  return `about ${Math.round(seconds / 60)} minutes`
+}
+
+/** What a wait's choice says beside its name, when the server worked it out: how long the
+ * data takes, and whether anything is left out. */
+export function waitEstimate(plan: WaitPlan | undefined): string | null {
+  if (!plan || plan.estimated_seconds == null) return null
+  return `${aboutTime(plan.estimated_seconds)}, ${plan.complete ? 'all of it' : 'some left out'}`
 }

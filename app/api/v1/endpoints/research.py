@@ -16,7 +16,7 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Annotated, Any
 from uuid import UUID
 
@@ -28,14 +28,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_today
-from app.ai.agent import (
-    analysis_content,
-    analysis_research_task,
+from app.ai.claude import (
     anthropic_client,
     AINotConfiguredError,
     AIRateLimitError,
     AIRefusalError,
     AnalysisError,
+)
+from app.ai.stock_report import (
+    analysis_content,
+    analysis_research_task,
     WrittenReport,
     stream_analysis,
     write_analysis,
@@ -79,12 +81,16 @@ from app.api.v1.endpoints.markets import REPORT_CALENDAR_DAYS
 from app.data.alternative import fetch_alternative
 from app.data.markets import uncached_earnings_weeks
 from app.data.articles import with_article_texts
-from app.data.finnhub import fetch_company_metrics, fetch_signals
+from app.data.finnhub import fetch_company_metrics, fetch_signals, is_cached
+from app.data.peers import fetch_fmp_peers
 from app.data.fetcher import (
     finnhub_key,
     finnhub_patience,
     finnhub_requests_per_minute,
+    finnhub_sent_this_minute,
+    finnhub_symbol,
     DataFetchError,
+    FUND_TYPES,
     SourceTurnedOffError,
     ProviderNotConfiguredError,
     ProviderPlanError,
@@ -99,6 +105,7 @@ from app.data.sec_edgar import (
     FilingFetchError,
     fetch_latest_filings,
 )
+from app.api.v1.endpoints.peers import PEER_FINNHUB_REQUESTS, build_peer_table
 from app.db.analyses import get_analysis, list_analyses, save_analysis
 from app.db.screener import PeerGroup, peer_group, visible_universe
 from app.db.session import get_session, get_sessionmaker
@@ -106,6 +113,7 @@ from app.db.users import User, ai_usage
 from app.models.fundamentals import Financials, Fundamentals
 from app.models.alternative import AlternativeContext, AlternativeRecords
 from app.models.metrics import CompanyMetrics
+from app.models.peers import ListedPeer, PeerTable
 from app.models.news import CompanyNews, NewsContext
 from app.models.signals import MarketSignals, SignalsContext
 from app.models.external import AnalysisImport, AnalysisPromptExport
@@ -286,6 +294,28 @@ def _peer_context(
             metrics=compare_to_peers(result.stock, result.peers),
         ),
         None,
+    )
+
+
+async def _peer_table(
+    symbol: str,
+    group: PeerGroup | None | BaseException,
+    company: CompanyMetrics | BaseException,
+    fmp: list[ListedPeer] | BaseException,
+) -> PeerTable:
+    """The stock beside a few named competitors, from what the report has fetched: the
+    screener's peer group, Finnhub's metrics and peers, and FMP's peers. A list that could
+    not be fetched is left out (its failure is told by the other notices)."""
+    for result in (group, company, fmp):
+        if isinstance(result, BaseException) and not isinstance(
+            result, DataFetchError | SQLAlchemyError | OSError
+        ):
+            raise result
+    return await build_peer_table(
+        symbol.upper(),
+        group if isinstance(group, PeerGroup) else None,
+        company if isinstance(company, CompanyMetrics) else None,
+        fmp if isinstance(fmp, list) else None,
     )
 
 
@@ -580,7 +610,7 @@ async def gather_analysis_data(
         (
             (info_result, history_result, filings_result, factors_result, financials_result),
             (garch_result, peers_result, news_result, signals_result, metrics_result),
-            (alternative_result, market_result),
+            (alternative_result, market_result, fmp_peers_result),
         ) = await asyncio.gather(
             asyncio.gather(
                 fetch_ticker_info(symbol),
@@ -601,8 +631,17 @@ async def gather_analysis_data(
             asyncio.gather(
                 fetch_alternative(symbol, today),
                 _security_facts(symbol.upper(), screened),
+                fetch_fmp_peers(symbol),
                 return_exceptions=True,
             ),
+        )
+        # The peers' own figures come after, since they build on the lists fetched above;
+        # a fund has none, and a report that will fail spends nothing on them.
+        is_fund = isinstance(info_result, TickerInfo) and info_result.quote_type in FUND_TYPES
+        peer_table = (
+            None
+            if is_fund or isinstance(history_result, BaseException)
+            else await _peer_table(symbol, peers_result, metrics_result, fmp_peers_result)
         )
     if isinstance(history_result, DataFetchError):
         raise upstream_error(history_result) from history_result
@@ -704,6 +743,7 @@ async def gather_analysis_data(
         volatility_forecast=volatility_forecast,
         fund=fund,
         peers=peers,
+        peer_table=peer_table,
         news=news,
         signals=signals,
         metrics=metrics,
@@ -727,7 +767,40 @@ Prepared = Annotated[PreparedAnalysis, Depends(prepare_analysis)]
 STOCK_FINNHUB_REQUESTS: int = 14
 """Finnhub requests a stock report spends on the stock itself, before caches: its profile
 and quote, news, analysts' ratings, earnings surprises and calendar, insiders' trades and
-sentiment, metrics and peers, and lobbying, contracts, patents, and filings."""
+sentiment, metrics and peers, and lobbying, contracts, patents, and filings. The Stock
+page fetches the same, so after it has loaded they are mostly cached."""
+
+REPORT_GATHER_SECONDS: int = 20
+"""About how long a report's data takes to gather when nothing waits for Finnhub's next
+minute: every fetch runs at once (2 to 7 seconds, measured on free plans in December
+2026), then the articles behind the news are read, which takes longer."""
+
+WAIT_PATIENCE_SECONDS: int = 30
+"""Seconds a report waits for Finnhub beyond the wait chosen, as :func:`gather_analysis_data`
+gives :func:`~app.data.fetcher.finnhub_patience`."""
+
+
+def minutes_reached(wait: int) -> int:
+    """The later minutes of Finnhub's limit a report waiting ``wait`` seconds is sure to
+    reach, however far into the current minute it starts."""
+    return 0 if wait <= 0 else (wait + WAIT_PATIENCE_SECONDS) // 60
+
+
+async def report_finnhub_requests(symbol: str, today: date) -> int:
+    """About how many Finnhub requests a stock report of ``symbol`` would send now, given
+    what is cached: the stock's own and its peers' key metrics (none once the Stock page
+    has loaded them), the market backdrop, and the earnings calendar's uncached weeks.
+
+    Measured on a free plan in December 2026: 37 requests for a report with nothing
+    cached; after the Stock page (19 requests, peers included), 20 more, the backdrop and
+    a quarter's calendar, which is then kept six hours."""
+    from app.api.v1.endpoints.markets import backdrop_finnhub_requests  # It imports this.
+
+    weeks = await uncached_earnings_weeks(today, today + timedelta(days=REPORT_CALENDAR_DAYS - 1))
+    params = {"symbol": finnhub_symbol(symbol), "metric": "all"}
+    loaded = await is_cached("stock/metric", params)
+    own = 0 if loaded else STOCK_FINNHUB_REQUESTS + PEER_FINNHUB_REQUESTS
+    return own + backdrop_finnhub_requests(0) + weeks
 
 
 @router.get(
@@ -737,9 +810,12 @@ sentiment, metrics and peers, and lobbying, contracts, patents, and filings."""
 )
 async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
     """For each wait on offer, what a stock report of ``symbol`` would be given: its news
-    (headlines and full articles), its analysts' ratings, earnings, and insiders, the
-    market's and deals' headlines and stories, and the calendar, and whether all of it
-    fits the time on the Finnhub key's plan. Nothing is fetched and no request is spent."""
+    (headlines and full articles), its analysts' ratings, earnings, and insiders, its
+    peers' figures, the market's and deals' headlines and stories, and the calendar,
+    whether all of it fits the time on the Finnhub key's plan, whether it gathers more
+    than a shorter wait (``adds``), and about how long gathering takes
+    (``estimated_seconds``). The count allows for what is cached and what the key has
+    already sent this minute. Nothing is fetched and no request is spent."""
     from app.api.v1.endpoints.markets import (  # The picks routes import this module.
         DEAL_ARTICLES_READ,
         MARKET_ARTICLES_READ,
@@ -747,24 +823,28 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
         PICKS_DEAL_HEADLINES,
         PICKS_FOREX_HEADLINES,
         PICKS_HEADLINES,
-        backdrop_finnhub_requests,
     )
 
-    today = market_today()
     api_key = finnhub_key()
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
-    weeks = await uncached_earnings_weeks(today, today + timedelta(days=REPORT_CALENDAR_DAYS - 1))
-    needed = STOCK_FINNHUB_REQUESTS + backdrop_finnhub_requests(0) + weeks
-    minutes = 1 if per_minute is None else max(1, math.ceil(needed / per_minute))
+    needed = await report_finnhub_requests(symbol.upper(), market_today())
+    # Minutes after this one the requests spill into, at the plan's pace.
+    later = 0
+    if api_key is not None and per_minute is not None:
+        room = max(0, per_minute - await finnhub_sent_this_minute(api_key))
+        later = 0 if needed <= room else math.ceil((needed - room) / per_minute)
     choices = []
+    complete_before = False
     for wait in WAIT_CHOICES:
-        spans = 1 + wait // 60
-        fits = spans >= minutes
+        reached = min(minutes_reached(wait), later)
+        fits = reached >= later
+        # On average the next minute starts half a minute away.
+        waiting = 0 if reached == 0 else 30 + 60 * (reached - 1)
         articles = STOCK_ARTICLES_READ
         choices.append(
             WaitPlan(
                 wait_seconds=wait,
-                minutes=min(spans, minutes),
+                minutes=1 + reached,
                 groups=[
                     WaitGroupPlan(
                         name=symbol.upper(),
@@ -788,12 +868,15 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
                 more=(
                     None
                     if fits
-                    else f"It needs about {needed} Finnhub requests, {minutes} minutes of your "
-                    f"plan's {per_minute} a minute; with less waiting, the parts that do not fit "
-                    "(later weeks of the calendar first) are left out."
+                    else f"It needs about {needed} Finnhub requests, {1 + later} minutes of "
+                    f"your plan's {per_minute} a minute; with less waiting, the parts that do "
+                    "not fit (later weeks of the calendar and peers' figures first) are left out."
                 ),
+                adds=wait == 0 or not complete_before,
+                estimated_seconds=REPORT_GATHER_SECONDS + waiting,
             )
         )
+        complete_before = complete_before or fits
     return WaitPlans(per_minute=per_minute, choices=choices)
 
 
@@ -808,7 +891,9 @@ async def create_analysis(prepared: Prepared) -> AnalysisResponse:
     The report is grounded in the ticker snapshot, return, volatility, and drawdown
     statistics computed from daily adjusted closes over ``period``, factor exposures, a
     GARCH(1,1) volatility forecast fit to five years of daily returns, the stock's
-    screening metrics ranked among its industry or sector peers, the company's financial
+    screening metrics ranked among its industry or sector peers, a table of a few named
+    competitors' figures (``context.peer_table``, as ``/{symbol}/peers`` gives it), the
+    company's financial
     statement figures and valuation multiples, the headlines and summaries of the last
     two weeks of news, analysts' ratings, earnings surprises, the next earnings date,
     insiders' trades and sentiment, key metrics and peers, lobbying, federal contracts,

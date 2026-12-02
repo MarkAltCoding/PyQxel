@@ -864,6 +864,17 @@
             "description": "Explains which part of the window has no data, if any.",
             "title": "Notice"
           },
+          "peer_table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeerTable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stock beside a few named competitors (those Finnhub and FMP list, and the screener's stocks of its industry nearest in size), with their valuation, growth, margins, returns, volatility, and beta; null for a fund."
+          },
           "peers": {
             "anyOf": [
               {
@@ -9967,6 +9978,283 @@
         "title": "PeerMetric",
         "type": "object"
       },
+      "PeerRow": {
+        "description": "One company's key figures, the stock's own or a peer's. Ratios are decimals and\nmarket caps are in US dollars; any figure may be null when its source has none.",
+        "properties": {
+          "beta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sensitivity to the market's moves.",
+            "title": "Beta"
+          },
+          "earnings_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last twelve months' net income (the screener) or earnings per share (Finnhub) over the year before, less one.",
+            "title": "Earnings Growth"
+          },
+          "ev_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev To Ebitda"
+          },
+          "gross_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Margin"
+          },
+          "market_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Cap"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "net_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Margin"
+          },
+          "operating_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Margin"
+          },
+          "pe_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over the last year's earnings; null after a loss.",
+            "title": "Pe Ratio"
+          },
+          "price_to_sales": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price To Sales"
+          },
+          "reasons": {
+            "description": "Why it is a peer; empty for the stock itself.",
+            "items": {
+              "enum": [
+                "industry",
+                "finnhub",
+                "fmp"
+              ],
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "return_1y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price return over 52 weeks (Finnhub's).",
+            "title": "Return 1Y"
+          },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price return over six months (the screener's).",
+            "title": "Return 6M"
+          },
+          "return_on_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return On Equity"
+          },
+          "revenue_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last twelve months' revenue over the year before, less one.",
+            "title": "Revenue Growth"
+          },
+          "source": {
+            "description": "Where the figures come from.",
+            "enum": [
+              "screener",
+              "finnhub",
+              "fmp",
+              "none"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "subject": {
+            "default": false,
+            "description": "Whether this is the stock itself.",
+            "title": "Subject",
+            "type": "boolean"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annualized volatility of daily returns over a year.",
+            "title": "Volatility"
+          }
+        },
+        "required": [
+          "symbol",
+          "source"
+        ],
+        "title": "PeerRow",
+        "type": "object"
+      },
+      "PeerTable": {
+        "description": "A stock and a few of its competitors, with the figures that compare them.\n\nPeers are those Finnhub and Financial Modeling Prep list, then the screener's stocks in\nthe same industry nearest in market cap. Figures come from the stored screener where it\nhas the company, which costs no request, else from Finnhub's key metrics.",
+        "properties": {
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stock's industry, if known.",
+            "title": "Industry"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What is missing and why, in words; null when nothing is.",
+            "title": "Notice"
+          },
+          "rows": {
+            "description": "The stock first, then its peers, largest first.",
+            "items": {
+              "$ref": "#/components/schemas/PeerRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "screener_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date of the closes the screener's figures use.",
+            "title": "Screener As Of"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "rows"
+        ],
+        "title": "PeerTable",
+        "type": "object"
+      },
       "Percentile": {
         "description": "A value below which ``percentile`` percent of simulated outcomes fall.",
         "properties": {
@@ -12287,7 +12575,8 @@
               "signals",
               "alternative",
               "market_news",
-              "calendar"
+              "calendar",
+              "peers"
             ],
             "title": "Kind",
             "type": "string"
@@ -18581,6 +18870,12 @@
       "WaitPlan": {
         "description": "What one wait buys: how the time is split among the securities, by priority.",
         "properties": {
+          "adds": {
+            "default": true,
+            "description": "Whether it can gather more than every shorter wait; a wait that cannot is not offered.",
+            "title": "Adds",
+            "type": "boolean"
+          },
           "articles": {
             "description": "Company articles read in full, at most.",
             "minimum": 0.0,
@@ -18597,6 +18892,19 @@
             "description": "Whether nothing would be left out for lack of time.",
             "title": "Complete",
             "type": "boolean"
+          },
+          "estimated_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how long gathering the data takes with this wait, from the requests it needs, what the key has already sent this minute, and what is cached; null where not worked out.",
+            "title": "Estimated Seconds"
           },
           "full_calendar_days": {
             "description": "Days the whole calendar would cover.",
@@ -22624,7 +22932,7 @@
     },
     "/api/v1/stocks/{symbol}/analysis": {
       "post": {
-        "description": "Have Claude write an investment thesis or risk summary for ``symbol``.\n\nThe report is grounded in the ticker snapshot, return, volatility, and drawdown\nstatistics computed from daily adjusted closes over ``period``, factor exposures, a\nGARCH(1,1) volatility forecast fit to five years of daily returns, the stock's\nscreening metrics ranked among its industry or sector peers, the company's financial\nstatement figures and valuation multiples, the headlines and summaries of the last\ntwo weeks of news, analysts' ratings, earnings surprises, the next earnings date,\ninsiders' trades and sentiment, key metrics and peers, lobbying, federal contracts,\npatents, and recent SEC filings from Finnhub (with a Finnhub key stored), the market\nbackdrop of upcoming FOMC meetings (for every account) and, with a Finnhub key, major\nearnings reports, IPOs, holidays, and market headlines, and, unless\n``include_filings`` is false, the Risk Factors and MD&A sections of the latest 10-K\nand any later 10-Q from SEC EDGAR. With ``web_search``, Claude searches the web first,\nand every fact it brings back is in ``context.web_research`` with its sources; such a\nreport is always written anew. All of it is described in ``context``. When any of\nit cannot be fetched the report is written without it and ``context.notice`` says so.\n\nThe report is written with, and billed to, your own Anthropic key, sent in the\n``X-Anthropic-Key`` header, within the hourly and daily limits you set (``PUT\n/api/v1/me/limits``). Every report is stored under your account. Your report for the\nsame options, model, and effort within ``ANALYSIS_CACHE_TTL_SECONDS`` (24 hours by\ndefault) is returned again with ``cached`` set and no charge, unless ``refresh`` is\ntrue. Identical requests that arrive together are written once.\n\nReturns 403 without a valid Anthropic key, 404 for unknown symbols, 422 when the\nwindow has too few bars or the model declines, 429 beyond your AI limits, 502 when a\nprovider fails, and 503 when Anthropic rate limits your account.",
+        "description": "Have Claude write an investment thesis or risk summary for ``symbol``.\n\nThe report is grounded in the ticker snapshot, return, volatility, and drawdown\nstatistics computed from daily adjusted closes over ``period``, factor exposures, a\nGARCH(1,1) volatility forecast fit to five years of daily returns, the stock's\nscreening metrics ranked among its industry or sector peers, a table of a few named\ncompetitors' figures (``context.peer_table``, as ``/{symbol}/peers`` gives it), the\ncompany's financial\nstatement figures and valuation multiples, the headlines and summaries of the last\ntwo weeks of news, analysts' ratings, earnings surprises, the next earnings date,\ninsiders' trades and sentiment, key metrics and peers, lobbying, federal contracts,\npatents, and recent SEC filings from Finnhub (with a Finnhub key stored), the market\nbackdrop of upcoming FOMC meetings (for every account) and, with a Finnhub key, major\nearnings reports, IPOs, holidays, and market headlines, and, unless\n``include_filings`` is false, the Risk Factors and MD&A sections of the latest 10-K\nand any later 10-Q from SEC EDGAR. With ``web_search``, Claude searches the web first,\nand every fact it brings back is in ``context.web_research`` with its sources; such a\nreport is always written anew. All of it is described in ``context``. When any of\nit cannot be fetched the report is written without it and ``context.notice`` says so.\n\nThe report is written with, and billed to, your own Anthropic key, sent in the\n``X-Anthropic-Key`` header, within the hourly and daily limits you set (``PUT\n/api/v1/me/limits``). Every report is stored under your account. Your report for the\nsame options, model, and effort within ``ANALYSIS_CACHE_TTL_SECONDS`` (24 hours by\ndefault) is returned again with ``cached`` set and no charge, unless ``refresh`` is\ntrue. Identical requests that arrive together are written once.\n\nReturns 403 without a valid Anthropic key, 404 for unknown symbols, 422 when the\nwindow has too few bars or the model declines, 429 beyond your AI limits, 502 when a\nprovider fails, and 503 when Anthropic rate limits your account.",
         "operationId": "create_analysis_api_v1_stocks__symbol__analysis_post",
         "parameters": [
           {
@@ -22884,7 +23192,7 @@
     },
     "/api/v1/stocks/{symbol}/analysis/wait-plans": {
       "get": {
-        "description": "For each wait on offer, what a stock report of ``symbol`` would be given: its news\n(headlines and full articles), its analysts' ratings, earnings, and insiders, the\nmarket's and deals' headlines and stories, and the calendar, and whether all of it\nfits the time on the Finnhub key's plan. Nothing is fetched and no request is spent.",
+        "description": "For each wait on offer, what a stock report of ``symbol`` would be given: its news\n(headlines and full articles), its analysts' ratings, earnings, and insiders, its\npeers' figures, the market's and deals' headlines and stories, and the calendar,\nwhether all of it fits the time on the Finnhub key's plan, whether it gathers more\nthan a shorter wait (``adds``), and about how long gathering takes\n(``estimated_seconds``). The count allows for what is cached and what the key has\nalready sent this minute. Nothing is fetched and no request is spent.",
         "operationId": "read_analysis_wait_plans_api_v1_stocks__symbol__analysis_wait_plans_get",
         "parameters": [
           {
@@ -23425,6 +23733,52 @@
         "summary": "Recent company news",
         "tags": [
           "news"
+        ]
+      }
+    },
+    "/api/v1/stocks/{symbol}/peers": {
+      "get": {
+        "description": "Return ``symbol`` beside a few of its competitors, with figures that compare them:\nmarket cap, valuation multiples, growth, margins, return on equity, recent returns,\nvolatility, and beta.\n\nPeers are the companies Finnhub and Financial Modeling Prep list as its peers (on your\nown keys, ``X-Finnhub-Key`` and ``X-FMP-Key``), then the stocks of the same industry\nnearest in market cap in your screener. Figures come from the screener where it holds a\ncompany, which costs no request, else from Finnhub's key metrics, one request a peer,\nreused for six hours. Whatever cannot be had is left out and ``notice`` says why, so\nthe route always answers 200.",
+        "operationId": "get_peers_api_v1_stocks__symbol__peers_get",
+        "parameters": [
+          {
+            "description": "Ticker symbol, e.g. AAPL, BRK-B or ^GSPC.",
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "description": "Ticker symbol, e.g. AAPL, BRK-B or ^GSPC.",
+              "pattern": "^[A-Za-z0-9.\\-^=]{1,15}$",
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeerTable"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A stock beside its peers",
+        "tags": [
+          "peers"
         ]
       }
     },

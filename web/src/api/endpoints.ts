@@ -38,6 +38,7 @@ import type {
   BacktestRequest,
   BacktestResponse,
   CompanyMetrics,
+  PeerTable,
   CopulaFitResponse,
   CrossSectionalBacktestRequest,
   CrossSectionalBacktestResponse,
@@ -202,6 +203,8 @@ export const getMarketCalendar = (days: number, marketCap: number, below = false
 export const getMarketNews = (category: MarketNewsCategory) =>
   api<MarketNews>(`${V1}/markets/news`, { query: { category } })
 export const getMetrics = (symbol: string) => api<CompanyMetrics>(`${path(symbol)}/metrics`)
+
+export const getPeers = (symbol: string) => api<PeerTable>(`${path(symbol)}/peers`)
 export const getSignals = (symbol: string) => api<MarketSignals>(`${path(symbol)}/signals`)
 export const getNews = (symbol: string) =>
   api<NewsResponse>(`${path(symbol)}/news`, { query: { limit: 200 } })

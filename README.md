@@ -12,7 +12,7 @@ PyQxel runs in any browser, and as an app for [Mac](docs/install.md#mac-download
 
 ## What it does
 
-* **Stock pages**: prices, factor exposures, GARCH volatility, fundamentals and valuation from SEC filings, news, analysts' ratings, earnings, insiders' trades, and public records, with an AI investment thesis or risk report that reads the filings and the most important articles in full.
+* **Stock pages**: prices, factor exposures, GARCH volatility, fundamentals and valuation from SEC filings, news, analysts' ratings, earnings, insiders' trades, public records, and a table of its closest competitors, with an AI investment thesis or risk report that reads the filings and the most important articles in full.
 * **Portfolio**: up to five portfolios, Monte Carlo outcomes, how the holdings move together, and an AI review that writes the orders to rebalance, tailored to your risk tolerance, horizon, and accounts.
 * **Screener**: filter a universe of US stocks and ETFs, your own, refreshed nightly on your keys.
 * **Claude's Picks**: Claude picks from the screener for a holding period you choose, with the orders to place at a broker and a running record of how each list did.

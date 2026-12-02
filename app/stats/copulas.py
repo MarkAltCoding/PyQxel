@@ -15,7 +15,7 @@ distribution, so the copula is estimated without assuming any marginal distribut
 The two are compared by AIC, which charges the t copula one extra parameter.
 
 SciPy is imported in the functions that use it, keeping its several hundred modules off
-the app's cold start; see :mod:`app.ai.agent`.
+the app's cold start; see :mod:`app.ai.claude`.
 """
 
 import math

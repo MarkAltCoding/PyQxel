@@ -548,6 +548,26 @@ async def fetch_company_metrics(
     return CompanyMetrics(symbol=symbol, metrics=metrics, peers=names)
 
 
+async def fetch_key_metrics(symbol: str, client: httpx2.AsyncClient | None = None) -> KeyMetrics:
+    """``symbol``'s key metrics alone, one request: for a peer of the stock a report is
+    on. It shares :func:`fetch_company_metrics`' cache, so a stock already looked up costs
+    nothing.
+
+    Raises:
+        ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
+        SymbolNotFoundError: If Finnhub has no metrics for ``symbol``.
+        DataFetchError: If Finnhub fails or the plan does not cover the company.
+    """
+    symbol = symbol.strip().upper()
+    payload = await cached_get(
+        "stock/metric", {"symbol": finnhub_symbol(symbol), "metric": "all"}, client
+    )
+    metrics = _metrics(payload)
+    if not metrics.model_dump(exclude_none=True):
+        raise SymbolNotFoundError(f"Finnhub has no metrics for {symbol!r}.")
+    return metrics
+
+
 async def search_symbols(
     query: str, limit: int, client: httpx2.AsyncClient | None = None
 ) -> list[SearchMatch]:

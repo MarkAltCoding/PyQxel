@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.ai.agent import Report
+from app.ai.claude import Report
 
 if TYPE_CHECKING:
     from anthropic.types.beta import BetaMessageParam, BetaTextBlockParam

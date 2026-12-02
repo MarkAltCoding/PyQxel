@@ -28,7 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_day, market_today
-from app.ai.agent import AIRateLimitError, AnalysisError, Written, anthropic_client
+from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
     PASTED_MODEL,
     ExternalResponseError,

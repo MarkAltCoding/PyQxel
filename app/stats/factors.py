@@ -9,7 +9,7 @@ volatility clusters, so standard errors are Newey-West (heteroskedasticity- and
 autocorrelation-consistent) with the usual ``4 (n / 100) ^ (2 / 9)`` lag rule.
 
 statsmodels is imported at the fit rather than with this module, keeping its several
-hundred modules off the app's cold start; see :mod:`app.ai.agent`.
+hundred modules off the app's cold start; see :mod:`app.ai.claude`.
 """
 
 import math

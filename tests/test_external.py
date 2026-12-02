@@ -16,10 +16,10 @@ from app.ai.external import PASTED_MODEL, ExternalResponseError, parse_response,
 from app.ai.prompts import ASSISTANT_SYSTEM_PROMPT, SYSTEM_PROMPT
 from app.api.v1.endpoints import research
 from app.main import app
-from app.models.assistant import AssistantReply
+from app.models.strategy_assistant import AssistantReply
 from app.db.users import User
 from app.models.research import AnalysisRequest, Filing, FilingSection, InvestmentThesis
-from tests.test_agent import THESIS, _context
+from tests.test_stock_report import THESIS, _context
 from tests.test_portfolio_review import REVIEW, _save, market  # noqa: F401
 
 client = TestClient(app)

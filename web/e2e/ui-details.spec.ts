@@ -1,7 +1,7 @@
 // Small parts of the interface that are easy to break unnoticed: the wheel over a share
 // count, the holdings table keeping its height on the first edit, how a chosen option
 // stands out in the dark theme, and the "i" beside the Stock page's volatility model.
-import { apiKey, expect, signIn, test, type Page } from './fixtures'
+import { apiKey, expect, overflow, signIn, test, type Page } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
@@ -244,3 +244,80 @@ function contrast(first: string, second: string): number {
   const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a)
   return (light! + 0.05) / (dark! + 0.05)
 }
+
+test('the Stock page compares the stock with its peers, and fits a phone', async ({
+  page,
+}, info) => {
+  // The test server has no Finnhub or FMP key, so the peers are made up here.
+  const row = (symbol: string, extra: Record<string, unknown>) => ({
+    symbol,
+    name: `${symbol.toLowerCase()} Example Inc.`,
+    subject: false,
+    reasons: ['finnhub'],
+    source: 'finnhub',
+    market_cap: null,
+    pe_ratio: null,
+    price_to_sales: null,
+    ev_to_ebitda: null,
+    revenue_growth: null,
+    earnings_growth: null,
+    gross_margin: null,
+    operating_margin: null,
+    net_margin: null,
+    return_on_equity: null,
+    return_6m: null,
+    return_1y: null,
+    volatility: null,
+    beta: null,
+    ...extra,
+  })
+  await page.route('**/api/v1/stocks/ALFA/peers', (route) =>
+    route.fulfill({
+      json: {
+        symbol: 'ALFA',
+        industry: 'Semiconductors',
+        screener_as_of: '2026-11-10',
+        notice: null,
+        rows: [
+          row('ALFA', {
+            subject: true,
+            reasons: [],
+            source: 'screener',
+            market_cap: 1e12,
+            pe_ratio: 11,
+            operating_margin: 0.3,
+            volatility: 0.28,
+          }),
+          row('BRAVO', {
+            reasons: ['finnhub', 'fmp'],
+            market_cap: 5e11,
+            pe_ratio: 8,
+            operating_margin: 0.2,
+            return_1y: 0.12,
+            beta: 1.1,
+          }),
+          row('CHARL', {
+            reasons: ['industry'],
+            source: 'screener',
+            market_cap: 3e11,
+            pe_ratio: 40,
+            revenue_growth: 0.25,
+            volatility: 0.45,
+          }),
+        ],
+      },
+    }),
+  )
+  await page.goto('/stocks/ALFA')
+  const load = page.getByRole('button', { name: 'Load', exact: true })
+  const card = page.locator('#peers')
+  await expect(load.or(card)).toBeVisible({ timeout: 15_000 })
+  if (await load.isVisible()) await load.click()
+
+  await expect(card.getByRole('link', { name: 'BRAVO' })).toBeVisible()
+  await expect(card.getByText('Finnhub, FMP')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'About Peers' })).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: info.outputPath('peers.png') })
+  expect(await overflow(page)).toBeLessThanOrEqual(0)
+})

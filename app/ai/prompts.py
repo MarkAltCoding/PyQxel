@@ -145,6 +145,17 @@ refresh, dated by prices_as_of, so they can differ slightly from the snapshot's;
 prefer the snapshot for the stock's own figures and use peers for relative standing. \
 A small peer group or few peers_with_data makes a percentile coarse.
 
+The snapshot may also hold peer_table: the security (subject) beside a few named \
+competitors, each with reasons (finnhub or fmp when that provider lists it as a peer, \
+industry when it is in the same industry and near in size in the screener) and its \
+market cap in dollars, P/E, price to sales, EV/EBITDA, revenue and earnings growth, \
+margins, return on equity, recent return, volatility, and beta, as decimals. source \
+says where a row's figures come from: the screener's return_6m and volatility, or \
+Finnhub's return_1y; a row from fmp or none has a market cap at most. A null P/E or \
+EV/EBITDA is a loss, not a cheap price. Compare the security with the peers it most \
+resembles, by name, where it helps the reader judge its valuation, growth, \
+profitability, or risk; figures from different sources can differ slightly in method.
+
 The snapshot may also hold news: the headlines and publishers' summaries of articles \
 about the company from the last two weeks (start to end), newest first, from the news \
 service in provider. total_articles counts the window's articles about the company \

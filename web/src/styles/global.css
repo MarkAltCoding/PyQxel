@@ -1188,6 +1188,21 @@ table.data .muted {
   min-width: 0;
 }
 
+/* The peer table on a phone: the company across the top of its card. */
+.holdings-cards .peer-company {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+
+.peers-table .peer-subject td {
+  background: var(--surface-sunken);
+}
+
+/* On a phone the stock's own card is marked by its bold name, not shaded cell by cell. */
+.holdings-cards .peers-table .peer-subject td {
+  background: none;
+}
+
 .holdings-cards [data-label]::before {
   content: attr(data-label);
   display: block;

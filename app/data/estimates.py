@@ -184,6 +184,26 @@ async def _fund_cost(symbol: str) -> Counter[Provider]:
     return cost
 
 
+async def _peers_cost(symbol: str) -> Counter[Provider]:
+    """The requests a stock's peer table would send: FMP's list of its peers unless
+    cached, and Finnhub's key metrics of each peer, at most, as if the screener held none
+    of them (its metrics and Finnhub's list come with the stock's own key metrics)."""
+    from app.api.v1.endpoints.peers import PEER_FINNHUB_REQUESTS  # It imports the database.
+
+    cost: Counter[Provider] = Counter()
+    if fetcher.symbol_kind(symbol) != "us":
+        return cost
+    keys = current_provider_keys()
+    if keys.fmp is not None:
+        secret = keys.fmp.get_secret_value()
+        cached = await cache_get(f"fmp:stock-peers:{symbol}{fetcher.key_scope(secret)}")
+        if cached is None and not await paused("fmp", secret):
+            cost["fmp"] += 1
+    if keys.finnhub is not None and not await paused("finnhub", keys.finnhub.get_secret_value()):
+        cost["finnhub"] += PEER_FINNHUB_REQUESTS
+    return cost
+
+
 async def estimate(
     fetches: list[tuple[str, list[str], str, str]],
 ) -> tuple[Counter[Provider], dict[Provider, set[str]], int]:
@@ -227,8 +247,8 @@ async def estimate(
                 if found is not None:
                     requests[found[0]] += 1
                     symbols.setdefault(found[0], set()).add(symbol)
-            elif kind == "fund":
-                cost = await _fund_cost(symbol)
+            elif kind in ("fund", "peers"):
+                cost = await (_fund_cost if kind == "fund" else _peers_cost)(symbol)
                 requests.update(cost)
                 for provider in cost:
                     symbols.setdefault(provider, set()).add(symbol)

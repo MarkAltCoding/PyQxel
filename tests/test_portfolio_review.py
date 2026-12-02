@@ -14,7 +14,7 @@ import pytest
 from app.api.v1.endpoints.picks import HoldingFacts
 from fastapi.testclient import TestClient
 
-from app.ai.agent import AIRefusalError, Written
+from app.ai.claude import AIRefusalError, Written
 from app.api.v1.endpoints import portfolio
 from app.data.panel import ClosePanel
 from app.db.session import get_sessionmaker

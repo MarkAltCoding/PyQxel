@@ -7,13 +7,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from app.ai.agent import AIRateLimitError, Written
-from app.ai.assistant import assistant_messages
-from app.api.v1.endpoints import assistant
+from app.ai.claude import AIRateLimitError, Written
+from app.ai.strategy_assistant import assistant_messages
+from app.api.v1.endpoints import strategy_assistant
 from app.db.session import get_sessionmaker
 from app.db.users import User, ai_usage, create_api_key
 from app.main import app
-from app.models.assistant import AssistantReply, AssistantRequest, AssistantTurn, LastRun
+from app.models.strategy_assistant import AssistantReply, AssistantRequest, AssistantTurn, LastRun
 from app.models.research import AnalysisDelta
 from tests.test_api import _sse_events
 
@@ -81,7 +81,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[AssistantRequest]:
         questions.append(request)
         return REPLY, "claude-sonnet-5-5"
 
-    monkeypatch.setattr(assistant, "write_assistant_reply", write)
+    monkeypatch.setattr(strategy_assistant, "write_assistant_reply", write)
     return questions
 
 
@@ -147,7 +147,7 @@ def test_the_answer_streams_with_reasoning(monkeypatch: pytest.MonkeyPatch) -> N
         yield AnalysisDelta(channel="report", text='{"explanation"')
         yield Written(output=REPLY, model="claude-opus-5-5")
 
-    monkeypatch.setattr(assistant, "stream_assistant_reply", stream)
+    monkeypatch.setattr(strategy_assistant, "stream_assistant_reply", stream)
 
     response = client.post(
         "/api/v1/backtests/assistant/stream", json={"code": CODE, "message": "Fix it."}
@@ -169,7 +169,7 @@ def test_stream_errors_arrive_as_events(monkeypatch: pytest.MonkeyPatch) -> None
             yield item
         raise AIRateLimitError("slow down", 9)
 
-    monkeypatch.setattr(assistant, "stream_assistant_reply", stream)
+    monkeypatch.setattr(strategy_assistant, "stream_assistant_reply", stream)
 
     response = client.post(
         "/api/v1/backtests/assistant/stream", json={"code": CODE, "message": "Fix it."}

@@ -15,8 +15,12 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.ai.agent import AIRateLimitError, AnalysisError, Written, anthropic_client
-from app.ai.assistant import assistant_messages, stream_assistant_reply, write_assistant_reply
+from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
+from app.ai.strategy_assistant import (
+    assistant_messages,
+    stream_assistant_reply,
+    write_assistant_reply,
+)
 from app.core.config import get_settings
 from app.ai.external import (
     PASTED_MODEL,
@@ -29,7 +33,7 @@ from app.api.auth import CurrentUser
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.db.portfolio_analyses import record_assistant_request
 from app.db.session import get_sessionmaker
-from app.models.assistant import AssistantReply, AssistantRequest, AssistantResponse
+from app.models.strategy_assistant import AssistantReply, AssistantRequest, AssistantResponse
 from app.models.external import AssistantImport, PromptExport
 from app.models.research import AnalysisDelta, AnalysisStreamError
 

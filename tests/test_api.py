@@ -18,15 +18,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from app.ai import cache as analysis_cache
-from app.ai.agent import (
+from app.ai.claude import (
     FALLBACK_BETA,
     AINotConfiguredError,
     AIRateLimitError,
     AIRefusalError,
     AIUnavailableError,
     AnalysisError,
-    WrittenReport,
 )
+from app.ai.stock_report import WrittenReport
 from app.api.v1.endpoints import backtest, research, stocks
 from app.core.config import get_settings
 from app.data.fetcher import DataFetchError, ProviderNotConfiguredError, SymbolNotFoundError
@@ -2265,6 +2265,11 @@ def test_analysis_context_carries_peer_percentiles(monkeypatch: pytest.MonkeyPat
     }
     context, _, _ = calls[0]
     assert context.peers is not None and context.notice is None
+    # The same peer group names the stock's nearest-sized competitors in the peer table.
+    table = context.peer_table
+    assert table is not None and table.rows[0].symbol == "AAPL" and table.rows[0].subject
+    assert {row.symbol for row in table.rows[1:]} == {"P0", "P1", "P2", "P3", "P4", "P5"}
+    assert all(row.source == "screener" for row in table.rows)
 
 
 def test_analysis_context_carries_recent_news(monkeypatch: pytest.MonkeyPatch) -> None:
