@@ -70,7 +70,8 @@ describe('sign-in', () => {
 
     // The page's code loads first, then the visitor without a key is sent to sign in.
     await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
-    await userEvent.type(screen.getByLabelText('API key'), 'pq_good')
+    // The form renders a moment after the address changes, later on a slow machine.
+    await userEvent.type(await screen.findByLabelText('API key', {}, { timeout: 5000 }), 'pq_good')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with key' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/screener'))
@@ -87,7 +88,8 @@ describe('sign-in', () => {
 
     // The page's code loads first, then the visitor without a key is sent to sign in.
     await waitFor(() => expect(router.state.location.pathname).toBe('/signin'))
-    await userEvent.type(screen.getByLabelText('API key'), 'pq_good')
+    // The form renders a moment after the address changes, later on a slow machine.
+    await userEvent.type(await screen.findByLabelText('API key', {}, { timeout: 5000 }), 'pq_good')
     await userEvent.click(screen.getByRole('button', { name: 'Sign in with key' }))
 
     const { pathname, search, hash } = router.state.location
