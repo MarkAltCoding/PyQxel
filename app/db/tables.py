@@ -86,6 +86,10 @@ class ApiKeyRecord(Base):
     created for scripts, which signing out leaves alone."""
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     """When a key issued by signing in stops working; null for keys created for scripts."""
+    device: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    """The kind of device the sign-in came from, such as ``Safari on iPhone``, so the
+    account's owner can tell sign-ins apart; null when unknown, and for keys made before
+    it was recorded."""
 
 
 class IdentityRecord(Base):

@@ -175,6 +175,45 @@ test('Settings lists the signed-in devices, and revokes one', async ({ page, req
   expect(refused.status()).toBe(401)
 })
 
+test('each signed-in device is named by the kind of device it came from', async ({
+  page,
+}, info) => {
+  const key = (id: string, fields: Record<string, unknown>) => ({
+    id,
+    name: 'Google sign-in',
+    prefix: `pq_${id.slice(-4)}`,
+    created_at: '2026-11-20T15:00:00Z',
+    last_used_at: null,
+    revoked_at: null,
+    expires_at: '2026-12-20T15:00:00Z',
+    device: null,
+    ...fields,
+  })
+  await page.route('**/api/v1/me/api-keys', (route) =>
+    route.fulfill({
+      json: [
+        key('00000000-0000-4000-8000-00000000aa01', {
+          device: 'Safari on iPhone',
+          last_used_at: '2026-12-02T15:00:00Z',
+        }),
+        key('00000000-0000-4000-8000-00000000aa02', {
+          name: 'Google sign-in (app)',
+          device: 'PyQxel app on Mac',
+        }),
+        key('00000000-0000-4000-8000-00000000aa03', {}),
+      ],
+    }),
+  )
+  await page.goto('/settings#sign-ins')
+  const card = page.locator('#sign-ins')
+  await expect(card.getByText('Safari on iPhone')).toBeVisible()
+  await expect(card.getByText('PyQxel app on Mac')).toBeVisible()
+  await expect(card.getByText('Device not recorded')).toBeVisible()
+  await expect(card.getByText('Not yet').first()).toBeVisible()
+  await card.screenshot({ path: info.outputPath('sign-ins.png') })
+  expect(await overflow(page)).toBeLessThanOrEqual(0)
+})
+
 /** A volatility estimate for ALFA from `model`, with a short made-up history. */
 function estimate(model: 'garch' | 'ewma') {
   const start = Date.UTC(2026, 0, 2)

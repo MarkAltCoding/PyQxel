@@ -1375,10 +1375,10 @@ const entries = {
   },
   signIns: {
     title: 'Signed-in devices',
-    what: 'Each browser or app signed in to your account has its own key, listed here with when it was last used. Keys made for scripts are listed too.',
+    what: 'Each browser or app signed in to your account has its own key, named by its device (such as Safari on iPhone), with when it signed in and was last used. Script keys are listed too.',
     good: 'Only devices you use now.',
     bad: 'One you do not recognize, or a phone or computer you lost or sold: revoke it.',
-    note: 'A sign-in key expires 30 days after it was last used; revoking ends it at once.',
+    note: 'A sign-in key expires 30 days after it was last used; revoking ends it at once. Sign-ins from before PyQxel 0.2.0 show no device.',
   },
   requestsPerMinute: {
     title: 'Requests per minute',

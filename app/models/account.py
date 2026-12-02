@@ -126,6 +126,11 @@ class ApiKeyInfo(BaseModel):
         description="When the key stops working: set for keys issued by signing in, null "
         "for keys created for scripts.",
     )
+    device: str | None = Field(
+        default=None,
+        description="The kind of device the sign-in came from, such as 'Safari on iPhone' "
+        "or 'PyQxel app on Mac', from what the browser says of itself; null when unknown.",
+    )
 
 
 class NewApiKey(ApiKeyInfo):

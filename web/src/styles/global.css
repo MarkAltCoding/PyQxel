@@ -1375,7 +1375,18 @@ table.data .muted {
 }
 
 /* Signed-in devices: the key's first characters, and this device's badge beside its name. */
-.sign-ins .sign-in-key {
+.sign-ins .sign-in-detail {
+  color: var(--text-secondary);
+  font-size: 0.85em;
+  margin-top: 2px;
+}
+
+/* The device and its details wrap, so a phone keeps last use and the button in view. */
+table.data.sign-ins td:first-child {
+  white-space: normal;
+}
+
+.sign-in-key {
   font-family: var(--font-mono);
   font-size: 0.8rem;
 }
@@ -1384,10 +1395,19 @@ table.data .muted {
   margin-left: 8px;
 }
 
-/* A phone keeps the name, last use, and the button; the key's start and expiry go. */
+/* A phone keeps the device, last use, and the button; when it signed in moves under the
+   device, and the expiry goes. */
+.sign-ins .sign-in-narrow {
+  display: none;
+}
+
 @media (max-width: 760px) {
   .sign-ins .sign-in-wide {
     display: none;
+  }
+
+  .sign-ins .sign-in-narrow {
+    display: inline;
   }
 }
 

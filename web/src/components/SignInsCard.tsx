@@ -11,6 +11,13 @@ import { ErrorNotice } from './Notice'
 
 const KEYS_QUERY = ['api-keys'] as const
 
+/** What a row is called: the device it came from, a script key's own name, or that the
+ * device was not recorded (sign-ins made before PyQxel 0.2.0). */
+function deviceOf(key: ApiKeyInfo): string {
+  if (key.device) return key.device
+  return key.expires_at ? 'Device not recorded' : key.name
+}
+
 /**
  * Every device signed in to the account, and every key made for a script, with a way to
  * cut one off: a lost phone, a Mac the app was deleted from without signing out, or a
@@ -36,7 +43,8 @@ export function SignInsCard() {
           <InfoTip topic="signIns" />
         </div>
         <p className="subtitle">
-          Each browser and app signed in to your account. Revoke one you no longer use or have lost.
+          Each browser and app signed in to your account. Revoke one you do not recognize, no longer
+          use, or have lost; one never used is safe to revoke.
         </p>
       </div>
       {keys.error !== null && <ErrorNotice error={keys.error} />}
@@ -46,8 +54,8 @@ export function SignInsCard() {
           <table className="data sign-ins">
             <thead>
               <tr>
-                <th>Signed in with</th>
-                <th className="sign-in-wide">Key</th>
+                <th>Device</th>
+                <th className="sign-in-wide">Signed in</th>
                 <th>Last used</th>
                 <th className="sign-in-wide">Expires</th>
                 <th>
@@ -61,15 +69,27 @@ export function SignInsCard() {
                 return (
                   <tr key={key.id}>
                     <td>
-                      {key.name}
+                      <span className={key.device || !key.expires_at ? undefined : 'muted'}>
+                        {deviceOf(key)}
+                      </span>
                       {here && <span className="badge sign-in-here">This device</span>}
+                      <div className="sign-in-detail">
+                        {key.expires_at ? `${key.name} · ` : 'Script key · '}
+                        <span className="sign-in-key">{key.prefix}…</span>
+                        <span className="sign-in-narrow">
+                          {' '}
+                          · signed in {shortDate(key.created_at)}
+                        </span>
+                      </div>
                     </td>
-                    <td className="sign-in-key sign-in-wide">{key.prefix}…</td>
+                    <td className="sign-in-wide" title={dateTime(key.created_at)}>
+                      {shortDate(key.created_at)}
+                    </td>
                     <td title={key.last_used_at ? dateTime(key.last_used_at) : undefined}>
-                      {key.last_used_at ? shortDate(key.last_used_at) : 'Never'}
+                      {key.last_used_at ? shortDate(key.last_used_at) : 'Not yet'}
                     </td>
                     <td className="sign-in-wide">
-                      {key.expires_at ? shortDate(key.expires_at) : 'Never (a script key)'}
+                      {key.expires_at ? shortDate(key.expires_at) : 'Never'}
                     </td>
                     <td className="num">
                       {here ? (
@@ -80,7 +100,7 @@ export function SignInsCard() {
                         <button
                           type="button"
                           className="button small danger"
-                          aria-label={`Revoke ${key.name}, ${key.prefix}`}
+                          aria-label={`Revoke ${deviceOf(key)}, ${key.prefix}`}
                           disabled={revoke.isPending}
                           onClick={() => setAsking(key)}
                         >
@@ -105,7 +125,7 @@ export function SignInsCard() {
         >
           <p>
             <strong>
-              {asking.name} ({asking.prefix}…)
+              {deviceOf(asking)}, {asking.name} ({asking.prefix}…)
             </strong>{' '}
             stops working at once: that browser or app is signed out on its next request, and a
             script using it is refused. Signing in again there makes a new key.

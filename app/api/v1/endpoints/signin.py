@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import presented_key
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.config import get_settings
+from app.core.devices import device_label
 from app.core.identity import client_address
 from app.core.oauth import (
     OAuthError,
@@ -451,6 +452,7 @@ async def _finish(
             f"{oauth.label} sign-in",
             signed_in_with=provider,
             expires_after=timedelta(days=get_settings().sign_in_key_days),
+            device=_device(request),
         )
     except SQLAlchemyError as exc:
         await session.rollback()
@@ -490,6 +492,7 @@ async def collect_sign_in(
             f"{PROVIDER_LABELS.get(collected.provider, collected.provider)} sign-in (app)",
             signed_in_with=collected.provider,
             expires_after=timedelta(days=get_settings().sign_in_key_days),
+            device=_device(request),
         )
     except SQLAlchemyError as exc:
         await session.rollback()
@@ -551,3 +554,8 @@ async def sign_out(request: Request, session: Session) -> Response:
             await session.rollback()
             logger.error("Could not revoke a signed-in key: %s", exc)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _device(request: Request) -> str | None:
+    """The kind of device ``request`` came from, for the list of signed-in devices."""
+    return device_label(request.headers.get("user-agent"), request.headers.get("origin"))

@@ -3290,6 +3290,11 @@ export interface components {
        */
       created_at: string
       /**
+       * Device
+       * @description The kind of device the sign-in came from, such as 'Safari on iPhone' or 'PyQxel app on Mac', from what the browser says of itself; null when unknown.
+       */
+      device?: string | null
+      /**
        * Expires At
        * @description When the key stops working: set for keys issued by signing in, null for keys created for scripts.
        */
@@ -6921,6 +6926,11 @@ export interface components {
        * Format: date-time
        */
       created_at: string
+      /**
+       * Device
+       * @description The kind of device the sign-in came from, such as 'Safari on iPhone' or 'PyQxel app on Mac', from what the browser says of itself; null when unknown.
+       */
+      device?: string | null
       /**
        * Expires At
        * @description When the key stops working: set for keys issued by signing in, null for keys created for scripts.

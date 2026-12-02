@@ -758,6 +758,27 @@ def test_a_sign_in_key_in_use_is_renewed_for_a_full_term(
     assert asyncio.run(_email_for(old)) == "octo@example.com", "still working briefly"
 
 
+def test_a_sign_in_records_its_device_and_a_renewed_key_keeps_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Settings' signed-in devices are told apart by the kind of device each came from."""
+    _providers(monkeypatch)
+    client.headers["User-Agent"] = (
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
+        "(KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1"
+    )
+    old = _sign_in(client, "github")["key"]
+    asyncio.run(_age_keys(3))
+    new = _renew(client, old).json()["key"]
+
+    async def devices() -> dict[str, str | None]:
+        async with get_sessionmaker()() as session:
+            return {r.prefix: r.device for r in await session.scalars(select(ApiKeyRecord))}
+
+    found = asyncio.run(devices())
+    assert found[old[:10]] == found[new[:10]] == "Safari on iPhone"
+
+
 @pytest.mark.usefixtures("real_auth")
 def test_keys_for_scripts_and_dead_keys_are_never_renewed(client: TestClient, user: Any) -> None:
     async def script_key() -> str:

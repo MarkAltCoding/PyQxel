@@ -90,6 +90,7 @@ def _key_info(record: ApiKeyRecord) -> ApiKeyInfo:
         last_used_at=None if record.last_used_at is None else as_utc(record.last_used_at),
         revoked_at=None if record.revoked_at is None else as_utc(record.revoked_at),
         expires_at=None if record.expires_at is None else as_utc(record.expires_at),
+        device=record.device,
     )
 
 
@@ -133,13 +134,15 @@ async def create_api_key(
     name: str,
     signed_in_with: str | None = None,
     expires_after: timedelta | None = None,
+    device: str | None = None,
 ) -> NewApiKey:
     """Issue an API key for the account; the key is returned this once and stored hashed.
 
     ``signed_in_with`` names the provider of a sign-in the key is issued for, which marks
     it as one that signing out revokes; the account's earlier sign-in keys that have
     been revoked or have expired are deleted then, so signing in often does not pile
-    them up. ``expires_after`` limits how long the key works.
+    them up. ``expires_after`` limits how long the key works. ``device`` names the kind
+    of device the sign-in came from (:func:`app.core.devices.device_label`).
     """
     now = datetime.now(timezone.utc)
     if signed_in_with is not None:
@@ -160,6 +163,7 @@ async def create_api_key(
         created_at=now,
         signed_in_with=signed_in_with,
         expires_at=None if expires_after is None else now + expires_after,
+        device=None if device is None else device[:80],
     )
     session.add(record)
     await session.commit()
@@ -315,6 +319,8 @@ async def renew_signed_in_key(
         record.name,
         signed_in_with=record.signed_in_with,
         expires_after=lifetime,
+        # A renewed key is the same device's sign-in.
+        device=record.device,
     )
 
 

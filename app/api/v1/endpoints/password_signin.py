@@ -28,6 +28,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.devices import device_label
 from app.core.identity import client_address
 from app.core.email import Email, EmailError, EmailSender, email_sender, site_url
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, password_problem
@@ -347,6 +348,7 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
             "Email sign-in",
             signed_in_with=PASSWORD_SIGN_IN,
             expires_after=timedelta(days=get_settings().sign_in_key_days),
+            device=_device(request),
         )
     except SQLAlchemyError as exc:
         await session.rollback()
@@ -394,8 +396,14 @@ async def sign_in_with_password(
             "Email sign-in (app)" if body.app else "Email sign-in",
             signed_in_with=PASSWORD_SIGN_IN,
             expires_after=timedelta(days=get_settings().sign_in_key_days),
+            device=_device(request),
         )
     except SQLAlchemyError as exc:
         await session.rollback()
         raise _unavailable(exc) from exc
     return PasswordSignedIn(key=issued.key, email=user.email)
+
+
+def _device(request: Request) -> str | None:
+    """The kind of device ``request`` came from, for the list of signed-in devices."""
+    return device_label(request.headers.get("user-agent"), request.headers.get("origin"))
