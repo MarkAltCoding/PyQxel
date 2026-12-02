@@ -33,6 +33,12 @@ class NewsArticle(BaseModel):
         "about this company. Both weigh the topics it names, its publisher, and how recent "
         "it is; null where not scored.",
     )
+    about_company: bool | None = Field(
+        default=None,
+        description="For a company's news, whether the article is about the company rather "
+        "than only mentioning it (its headline names it, its summary is about it, or the "
+        "provider scores it relevant); null for market news and where not scored.",
+    )
     tickers: list[str] | None = Field(
         default=None,
         description="The tickers the provider tagged the article with, as PyQxel writes "

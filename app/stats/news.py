@@ -327,12 +327,16 @@ def company_headline_importance(
 def score_company_news(
     articles: list[NewsArticle], symbol: str, now: datetime, names: Sequence[str | None] = ()
 ) -> list[NewsArticle]:
-    """``articles`` with each one's :func:`company_headline_importance`, in the same order;
-    ``names`` are the company's names, as the SEC or a profile writes them."""
+    """``articles`` with each one's :func:`company_headline_importance`, and whether it is
+    about the company (:data:`ABOUT_COMPANY`), in the same order; ``names`` are the
+    company's names, as the SEC or a profile writes them."""
     company = company_names(symbol, *names)
     return [
         article.model_copy(
-            update={"importance": company_headline_importance(article, company, now)}
+            update={
+                "importance": company_headline_importance(article, company, now),
+                "about_company": company_focus(article, company) >= ABOUT_COMPANY,
+            }
         )
         for article in articles
     ]

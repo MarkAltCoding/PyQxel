@@ -6752,6 +6752,11 @@ export interface components {
      */
     NewsArticle: {
       /**
+       * About Company
+       * @description For a company's news, whether the article is about the company rather than only mentioning it (its headline names it, its summary is about it, or the provider scores it relevant); null for market news and where not scored.
+       */
+      about_company?: boolean | null
+      /**
        * Category
        * @description Finnhub's category, if any.
        */

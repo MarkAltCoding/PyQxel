@@ -583,6 +583,8 @@ def test_the_route_ranks_news_by_the_name_the_sec_lists(
     assert ranked[3]["importance"] > ranked[4]["importance"]
     hpe = next(a for a in body["articles"] if a["headline"].startswith("Hewlett"))
     assert hpe["tickers"] == ["HPE", "NVDA", "DELL", "SMCI"]
+    about = {a["headline"] for a in body["articles"] if a["about_company"]}
+    assert about == {a.headline for a in ABOUT_NVDA}
 
 
 def test_stock_reports_get_the_company_s_own_news_first() -> None:

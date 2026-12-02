@@ -8596,6 +8596,18 @@
       "NewsArticle": {
         "description": "One news article about a company.",
         "properties": {
+          "about_company": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a company's news, whether the article is about the company rather than only mentioning it (its headline names it, its summary is about it, or the provider scores it relevant); null for market news and where not scored.",
+            "title": "About Company"
+          },
           "category": {
             "anyOf": [
               {

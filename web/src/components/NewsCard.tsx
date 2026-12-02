@@ -38,7 +38,14 @@ export function NewsCard({ symbol }: { symbol: string }) {
   const noKey = news.error instanceof ApiError && news.error.status === 403
   const data = news.data
   const overview = data?.overview
-  const articles = sortNews(data?.articles ?? [], order)
+  // Newest lists only the articles about the company; Most important ranks those that only
+  // mention it last.
+  const all = data?.articles ?? []
+  const mentions = order === 'newest' ? all.filter((a) => a.about_company === false).length : 0
+  const articles = sortNews(
+    order === 'newest' ? all.filter((a) => a.about_company !== false) : all,
+    order,
+  )
   const pages = Math.max(1, Math.ceil(articles.length / pageSize))
   const current = Math.min(page, pages)
   const shown = articles.slice((current - 1) * pageSize, current * pageSize)
@@ -127,6 +134,13 @@ export function NewsCard({ symbol }: { symbol: string }) {
                   />
                   <InfoTip topic="companyNewsOrder" />
                 </span>
+                {mentions > 0 && (
+                  <p className="muted">
+                    {mentions === 1
+                      ? `1 article that only mentions ${symbol} is left out.`
+                      : `${mentions} articles that only mention ${symbol} are left out.`}
+                  </p>
+                )}
                 <ul className="news-list">
                   {shown.map((article) => (
                     <Article key={article.url} article={article} />

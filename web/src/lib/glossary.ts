@@ -1247,13 +1247,13 @@ const entries = {
     title: 'Most important market news',
     what: 'Puts first the headlines most likely to move the whole market, scored on topic, publisher, and age. Newest lists them by time.',
     formula:
-      'Score = (0.6 × topic + 0.4 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 24})\ntopic and publisher run from 0 to 1',
+      'Score = (0.6 × topic + 0.4 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 24})\ntopic: key words, plus 0.4 for each further outlet running the story (up to 3), ÷ 3, at most 1\nrepeats of a story score 0.6 × theirs; publisher: 1 for a major one, else 0.4',
     note: 'A rule of thumb that reads headlines for key words, so an important story with a plain headline can rank low.',
     more: 'The Fed, interest rates, inflation, jobs, and the economy count most, then big market moves, trade, and large company events. Major publishers such as Reuters, Bloomberg, and The Wall Street Journal count more. A story several outlets run counts more, and its repeats rank lower.',
   },
   companyNewsOrder: {
     title: 'Most important company news',
-    what: 'Puts first the articles about this company that look likeliest to matter for the stock. One mainly about another company always ranks below them. Newest lists them by time.',
+    what: 'Puts first the articles about this company that look likeliest to matter for the stock. One mainly about another company always ranks below them. Newest lists only this company’s articles, by time.',
     formula:
       'Score = 0.4 + 0.6 × base if focus ≥ 0.5, else 0.35 × base\nbase = (0.45 × focus + 0.35 × topic + 0.2 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 48})\nfocus: 0.7 if the headline names the company, up to 0.6 from the summary, up to 0.5 from the provider',
     note: 'A rule of thumb that reads headlines and summaries for names and key words, not a judgment of each story.',
