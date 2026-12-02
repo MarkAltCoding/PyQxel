@@ -33,7 +33,7 @@ from typing import Literal
 
 import pandas as pd
 
-from app.models.picks import Pick, PickOrder
+from app.models.picks import Pick, PickOrder, PickSell
 from app.stats.schedule import is_trading_day
 
 FAR_FROM_PRICE: float = 0.5
@@ -136,6 +136,33 @@ def settle_orders(
         )
         for pick in picks
     ]
+
+
+def settle_sell(
+    sell: PickSell, price: float | None, first_session: date, last_session: date
+) -> PickSell:
+    """A sell order made consistent and dated, as :func:`settle_order` does a buy: a limit
+    without a usable price becomes a market order, a market order lasts the day, and a
+    good-'til-canceled one is kept open no longer than its sessions or the period."""
+    limit = _sane(sell.limit_price, price)
+    kind = sell.order_type if limit is not None else "market"
+    good_for = None
+    if kind == "market" or sell.time_in_force == "day":
+        tif: Literal["day", "gtc"] = "day"
+        cancel_after = first_session
+    else:
+        tif = "gtc"
+        good_for = max(1, sell.good_for_days or 5)
+        cancel_after = min(sessions_after(first_session, good_for), last_session)
+    return sell.model_copy(
+        update={
+            "order_type": kind,
+            "limit_price": limit if kind == "limit" else None,
+            "time_in_force": tif,
+            "good_for_days": good_for,
+            "cancel_after": cancel_after,
+        }
+    )
 
 
 @dataclass(frozen=True)

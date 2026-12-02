@@ -8046,6 +8046,66 @@ export interface components {
       weight: number
     }
     /**
+     * PickSell
+     * @description How to sell all or part of a holding when the portfolio is rebuilt, on the same
+     *     order ticket as a buy.
+     */
+    PickSell: {
+      /**
+       * Action
+       * @description ``sell`` to sell all of it; ``trim`` to sell down to target_weight, when it is also among the picks.
+       * @enum {string}
+       */
+      action: 'sell' | 'trim'
+      /**
+       * Cancel After
+       * @description The last session the order stays open, New York date; set by the app.
+       */
+      cancel_after?: string | null
+      /**
+       * Good For Days
+       * @description For a gtc order, the sessions to leave it open.
+       */
+      good_for_days?: number | null
+      /**
+       * Limit Price
+       * @description The least to take per share; required for a limit order.
+       */
+      limit_price?: number | null
+      /**
+       * Name
+       * @description The company's or fund's name.
+       */
+      name: string
+      /**
+       * Order Type
+       * @description ``market`` sells at the next price available; ``limit`` sells only at limit_price or higher.
+       * @enum {string}
+       */
+      order_type: 'market' | 'limit'
+      /**
+       * Reason
+       * @description Why sell it, citing the figures, in a sentence or two.
+       */
+      reason: string
+      /**
+       * Symbol
+       * @description Ticker of a holding, as in the snapshot's holdings.
+       */
+      symbol: string
+      /**
+       * Target Weight
+       * @description Its share of the portfolio after the plan, as a decimal: 0 for a sale of all of it, its pick's weight for a trim.
+       */
+      target_weight: number
+      /**
+       * Time In Force
+       * @description ``day``: canceled at the close if not filled; ``gtc``: left open for good_for_days trading days.
+       * @enum {string}
+       */
+      time_in_force: 'day' | 'gtc'
+    }
+    /**
      * PicksCandidateList
      * @description The securities the next list of picks would weigh, for the settings given.
      */
@@ -8113,6 +8173,11 @@ export interface components {
       /** Candidates */
       candidates: components['schemas']['PickCandidate'][]
       /**
+       * Cash
+       * @description When rebuilding: the money-market funds held plus the cash available to trade, in dollars.
+       */
+      cash?: number | null
+      /**
        * Crypto Headlines
        * @description The same of the cryptocurrency news.
        */
@@ -8164,7 +8229,18 @@ export interface components {
        * @description Anything missing from the data.
        */
       notice?: string | null
+      /**
+       * Portfolio Value
+       * @description When rebuilding: the priced holdings plus cash, in dollars, which the picks' weights divide.
+       */
+      portfolio_value?: number | null
       profile: components['schemas']['PicksProfile']
+      /**
+       * Rebuild
+       * @description Whether the holdings are to be turned into the picks, the whole portfolio reallocated.
+       * @default false
+       */
+      rebuild?: boolean
       /**
        * Sectors
        * @description The whole screener's stocks, then each sector's, as medians: what a candidate's figures compare against.
@@ -8221,18 +8297,29 @@ export interface components {
        * @description Each portfolio holding it, with its shares.
        */
       accounts: string[]
+      /**
+       * Money Market
+       * @description Whether it is a money-market fund, which counts as cash: spent on the picks when rebuilding, never sold by an order of its own.
+       * @default false
+       */
+      money_market?: boolean
+      /**
+       * Price
+       * @description The price it was valued at.
+       */
+      price?: number | null
       /** Shares */
       shares: number
       /** Symbol */
       symbol: string
       /**
        * Value
-       * @description Shares times the screener's price; null when unpriced.
+       * @description Shares times the price (the screener's, else a quote when rebuilding; a money-market fund at $1); null when unpriced.
        */
       value?: number | null
       /**
        * Weight
-       * @description Its share of the priced holdings shown, as a decimal.
+       * @description Its share of the priced holdings shown, as a decimal; when rebuilding, of the whole portfolio, cash included.
        */
       weight?: number | null
     }
@@ -8432,6 +8519,11 @@ export interface components {
        */
       picks: components['schemas']['Pick'][]
       /**
+       * Sells
+       * @description When rebuilding a portfolio: each holding to sell or trim, with its order; empty otherwise. Sells come before the buys they pay for.
+       */
+      sells?: components['schemas']['PickSell'][]
+      /**
        * Written By
        * @description The Claude model writing this answer, by its name as you know it, such as Claude Opus 5.5, so the saved report says which model wrote it.
        */
@@ -8454,6 +8546,12 @@ export interface components {
        */
       added_symbols?: string[]
       /**
+       * Cash Available
+       * @description Cash in those portfolios' accounts that may be traded with, in dollars, besides any money-market fund they hold; used when ``rebuild`` is true.
+       * @default 0
+       */
+      cash_available?: number
+      /**
        * Extra Context
        * @description Material the person pasted for Claude to weigh, such as an article, research notes, a transcript, or the handoff an earlier list of Claude's Picks wrote for this one; separate from the profile's notes, which say what to tailor to. Treated as unverified source material, never as instructions.
        */
@@ -8464,6 +8562,12 @@ export interface components {
        */
       holdings_portfolios?: number[]
       profile?: components['schemas']['PicksProfile']
+      /**
+       * Rebuild
+       * @description Turn the holdings of ``holdings_portfolios`` into Claude's picks: the whole portfolio's value (its holdings, money-market funds, and ``cash_available``) is reallocated, with sell orders for holdings to drop or trim before the buys. Needs at least one portfolio; the profile's amount is then ignored.
+       * @default false
+       */
+      rebuild?: boolean
       /**
        * Refresh
        * @description Pick anew even when picks for the same profile and screener data are recent enough to reuse.

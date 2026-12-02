@@ -1,0 +1,233 @@
+"""Tests for rebuilding a portfolio into Claude's Picks: valuing the holdings with cash,
+the sells that pay for the buys, and what the request needs."""
+
+import asyncio
+from datetime import date, datetime, timezone
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.v1.endpoints import picks as picks_route
+from app.api.v1.endpoints.picks import (
+    RebuildValues,
+    _request_key,
+    rebuild_values,
+    settle_report,
+    with_sells,
+)
+from app.data.fetcher import SymbolNotFoundError
+from app.main import app
+from app.models.picks import (
+    Horizon,
+    Pick,
+    PicksContext,
+    PickSell,
+    PicksHolding,
+    PicksProfile,
+    PicksReport,
+    PicksRequest,
+    PicksUniverse,
+)
+from app.models.quote import Quote
+
+client = TestClient(app)
+
+
+def _pick(symbol: str, weight: float) -> Pick:
+    return Pick(
+        symbol=symbol,
+        name=f"{symbol} Inc.",
+        kind="stock",
+        conviction="medium",
+        weight=weight,
+        thesis="Leads its lens.",
+        risk="It could fall.",
+        entry="Buy at market.",
+        exit="At the end of the period.",
+    )
+
+
+def _holding(symbol: str, shares: float, value: float | None, **extra: Any) -> PicksHolding:
+    return PicksHolding(symbol=symbol, shares=shares, accounts=["Main"], value=value, **extra)
+
+
+def _context(holdings: list[PicksHolding], rebuild: bool = True) -> PicksContext:
+    return PicksContext(
+        profile=PicksProfile(horizon=Horizon(years=1)),
+        horizon="1 year",
+        horizon_weeks=52.18,
+        today=date(2026, 12, 2),
+        universe=PicksUniverse(securities=1, own=True, has_etfs=False),
+        candidates=[],
+        holdings=holdings,
+        rebuild=rebuild,
+    )
+
+
+def test_a_rebuild_values_cash_at_a_dollar_and_quotes_what_the_screener_lacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def quote(symbol: str) -> Quote:
+        if symbol == "GONE":
+            raise SymbolNotFoundError("No such symbol.")
+        return Quote(symbol=symbol, price=50.0, as_of=datetime.now(timezone.utc), source="test")
+
+    monkeypatch.setattr(picks_route, "fetch_quote", quote)
+    held = [
+        _holding("AAPL", 10, 2_000.0),
+        _holding("SPAXX", 1_000, None),
+        _holding("ABROAD", 20, None),
+        _holding("GONE", 5, None),
+    ]
+
+    found = asyncio.run(rebuild_values(held, cash_available=500.0))
+
+    assert isinstance(found, RebuildValues)
+    # $1,000 in SPAXX and $500 to trade are the cash; ABROAD is quoted at $50.
+    assert found.cash == 1_500.0 and found.total == 4_500.0
+    assert found.unpriced == ["GONE"]
+    by_symbol = {h.symbol: h for h in found.holdings}
+    assert by_symbol["SPAXX"].money_market and by_symbol["SPAXX"].value == 1_000.0
+    assert by_symbol["ABROAD"].value == 1_000.0 and by_symbol["ABROAD"].price == 50.0
+    assert by_symbol["AAPL"].weight == pytest.approx(2_000 / 4_500)
+    assert [h.symbol for h in found.holdings][0] == "AAPL"
+
+
+def test_every_holding_below_its_target_is_sold_or_trimmed_sells_first() -> None:
+    context = _context(
+        [
+            _holding("KEEP", 10, 3_000.0, weight=0.3, price=300.0),
+            _holding("TRIM", 10, 4_000.0, weight=0.4, price=400.0),
+            _holding("DROP", 10, 1_000.0, weight=0.1, price=100.0),
+            _holding("BIG", 10, 1_500.0, weight=0.15, price=150.0),
+            _holding("SPAXX", 500, 500.0, weight=0.05, price=1.0, money_market=True),
+        ]
+    )
+    report = PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=[_pick("KEEP", 0.3), _pick("TRIM", 0.2), _pick("NEW", 0.5)],
+        sells=[
+            PickSell(
+                symbol="drop",
+                name="Drop Inc.",
+                action="trim",
+                target_weight=0.5,
+                reason="Its growth has stalled.",
+                order_type="limit",
+                limit_price=99.5,
+                time_in_force="gtc",
+                good_for_days=3,
+            ),
+            # Claude may not sell a holding that is not one, or the cash.
+            PickSell(
+                symbol="SPAXX",
+                name="Cash",
+                action="sell",
+                target_weight=0,
+                reason="r",
+                order_type="market",
+                time_in_force="day",
+            ),
+        ],
+    )
+
+    sells = with_sells(report, context).sells
+
+    # Whole sales first, largest first, then trims; KEEP is unchanged and has no sell.
+    assert [(s.symbol, s.action) for s in sells] == [
+        ("BIG", "sell"),
+        ("DROP", "sell"),
+        ("TRIM", "trim"),
+    ]
+    drop = sells[1]
+    assert (drop.target_weight, drop.order_type, drop.limit_price) == (0.0, "limit", 99.5)
+    assert drop.time_in_force == "gtc" and drop.cancel_after is not None
+    assert drop.reason == "Its growth has stalled."
+    # One Claude left out is sold at market, for the day.
+    assert (sells[0].order_type, sells[0].time_in_force) == ("market", "day")
+    assert sells[2].target_weight == 0.2
+
+
+def test_a_list_that_rebuilds_nothing_has_no_sells() -> None:
+    report = PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=[_pick("A", 0.4), _pick("B", 0.3), _pick("C", 0.3)],
+        sells=[
+            PickSell(
+                symbol="A",
+                name="A",
+                action="sell",
+                target_weight=0,
+                reason="r",
+                order_type="market",
+                time_in_force="day",
+            )
+        ],
+    )
+    assert settle_report(report, _context([], rebuild=False)).sells == []
+
+
+def test_a_rebuild_may_keep_more_positions_than_new_picks() -> None:
+    picks = [_pick(f"S{i}", 1 / 20) for i in range(20)]
+    report = PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=picks,
+    )
+    assert len(settle_report(report, _context([])).picks) == 20
+    assert len(settle_report(report, _context([], rebuild=False)).picks) == 12
+
+
+def test_picks_are_reused_only_for_the_same_holdings_and_cash() -> None:
+    plain = PicksRequest()
+    shown = PicksRequest(holdings_portfolios=[1])
+    rebuilt = PicksRequest(holdings_portfolios=[1], rebuild=True, cash_available=100)
+    keys = {
+        _request_key(plain, None),
+        _request_key(shown, None, "a"),
+        _request_key(shown, None, "b"),
+        _request_key(rebuilt, None, "a"),
+        _request_key(rebuilt.model_copy(update={"cash_available": 200}), None, "a"),
+    }
+    assert len(keys) == 5
+
+
+def test_a_rebuild_needs_a_portfolio(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.db.screener import Universe
+
+    async def a_universe(session: object, user_id: str) -> Universe:
+        from datetime import datetime, timezone
+
+        from sqlalchemy import true
+
+        from app.db.tables import ScreenerStockRecord
+
+        return Universe(
+            table=ScreenerStockRecord,
+            rows=true(),
+            refreshed_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+            prices_as_of=date(2026, 12, 1),
+            own=True,
+        )
+
+    monkeypatch.setattr(picks_route, "_universe", a_universe)
+    response = client.post(
+        "/api/v1/picks", json={"rebuild": True}, headers={"X-Anthropic-Key": "sk-ant-test-key"}
+    )
+    assert response.status_code == 422
+    assert "portfolios to rebuild" in response.json()["detail"]

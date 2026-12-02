@@ -51,6 +51,9 @@ MAX_CANDIDATES: int = 640
 """Most candidates the screener offers Claude for one list of picks: room for every lens's
 leaders, so the lenses listed last (the ETFs') are never crowded out."""
 
+MAX_REBUILD_PICKS: int = 25
+"""Most positions a rebuilt portfolio may hold: holdings kept count, besides new picks."""
+
 MAX_ADDED_SYMBOLS: int = 25
 """Most tickers a person may add to the screener's candidates for one list of picks."""
 
@@ -182,6 +185,21 @@ class PicksRequest(BaseModel):
         default=False,
         description="Pick anew even when picks for the same profile and screener data are "
         "recent enough to reuse.",
+    )
+    rebuild: bool = Field(
+        default=False,
+        description="Turn the holdings of ``holdings_portfolios`` into Claude's picks: the "
+        "whole portfolio's value (its holdings, money-market funds, and ``cash_available``) "
+        "is reallocated, with sell orders for holdings to drop or trim before the buys. "
+        "Needs at least one portfolio; the profile's amount is then ignored.",
+    )
+    cash_available: float = Field(
+        default=0.0,
+        ge=0,
+        le=1e9,
+        allow_inf_nan=False,
+        description="Cash in those portfolios' accounts that may be traded with, in dollars, "
+        "besides any money-market fund they hold; used when ``rebuild`` is true.",
     )
 
     @field_validator("added_symbols", mode="before")
@@ -315,10 +333,20 @@ class PicksHolding(BaseModel):
     shares: float = Field(gt=0)
     accounts: list[str] = Field(description="Each portfolio holding it, with its shares.")
     value: float | None = Field(
-        default=None, description="Shares times the screener's price; null when unpriced."
+        default=None,
+        description="Shares times the price (the screener's, else a quote when rebuilding; "
+        "a money-market fund at $1); null when unpriced.",
     )
     weight: float | None = Field(
-        default=None, description="Its share of the priced holdings shown, as a decimal."
+        default=None,
+        description="Its share of the priced holdings shown, as a decimal; when rebuilding, "
+        "of the whole portfolio, cash included.",
+    )
+    price: float | None = Field(default=None, description="The price it was valued at.")
+    money_market: bool = Field(
+        default=False,
+        description="Whether it is a money-market fund, which counts as cash: spent on the "
+        "picks when rebuilding, never sold by an order of its own.",
     )
 
 
@@ -375,6 +403,21 @@ class PicksContext(BaseModel):
         default_factory=list,
         description="What the person already holds in the portfolios they chose to show, "
         "largest first; empty when they chose none.",
+    )
+    rebuild: bool = Field(
+        default=False,
+        description="Whether the holdings are to be turned into the picks, the whole "
+        "portfolio reallocated.",
+    )
+    cash: float | None = Field(
+        default=None,
+        description="When rebuilding: the money-market funds held plus the cash available "
+        "to trade, in dollars.",
+    )
+    portfolio_value: float | None = Field(
+        default=None,
+        description="When rebuilding: the priced holdings plus cash, in dollars, which the "
+        "picks' weights divide.",
     )
     holding_figures: list[ScreenerFacts] = Field(
         default_factory=list,
@@ -446,6 +489,43 @@ class PickOrder(BaseModel):
     )
 
 
+class PickSell(BaseModel):
+    """How to sell all or part of a holding when the portfolio is rebuilt, on the same
+    order ticket as a buy."""
+
+    symbol: str = Field(description="Ticker of a holding, as in the snapshot's holdings.")
+    name: str = Field(description="The company's or fund's name.")
+    action: Literal["sell", "trim"] = Field(
+        description="``sell`` to sell all of it; ``trim`` to sell down to target_weight, "
+        "when it is also among the picks."
+    )
+    target_weight: float = Field(
+        ge=0,
+        le=1,
+        description="Its share of the portfolio after the plan, as a decimal: 0 for a sale "
+        "of all of it, its pick's weight for a trim.",
+    )
+    reason: str = Field(description="Why sell it, citing the figures, in a sentence or two.")
+    order_type: Literal["market", "limit"] = Field(
+        description="``market`` sells at the next price available; ``limit`` sells only at "
+        "limit_price or higher."
+    )
+    limit_price: float | None = Field(
+        default=None, description="The least to take per share; required for a limit order."
+    )
+    time_in_force: Literal["day", "gtc"] = Field(
+        description="``day``: canceled at the close if not filled; ``gtc``: left open for "
+        "good_for_days trading days."
+    )
+    good_for_days: int | None = Field(
+        default=None, description="For a gtc order, the sessions to leave it open."
+    )
+    cancel_after: date | None = Field(
+        default=None,
+        description="The last session the order stays open, New York date; set by the app.",
+    )
+
+
 class Pick(BaseModel):
     """One security Claude would buy and hold for the period."""
 
@@ -495,6 +575,11 @@ class PicksReport(BaseModel):
         "tolerance, the assumptions made, and what the picks have in common."
     )
     picks: list[Pick] = Field(description="Five to ten picks, best first; weights sum to 1.")
+    sells: list[PickSell] = Field(
+        default_factory=list,
+        description="When rebuilding a portfolio: each holding to sell or trim, with its "
+        "order; empty otherwise. Sells come before the buys they pay for.",
+    )
     passed_over: list[str] = Field(
         description="Candidates a reader might have expected, each with why it was left out."
     )

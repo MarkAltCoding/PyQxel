@@ -11327,6 +11327,108 @@
         "title": "PickPerformance",
         "type": "object"
       },
+      "PickSell": {
+        "description": "How to sell all or part of a holding when the portfolio is rebuilt, on the same\norder ticket as a buy.",
+        "properties": {
+          "action": {
+            "description": "``sell`` to sell all of it; ``trim`` to sell down to target_weight, when it is also among the picks.",
+            "enum": [
+              "sell",
+              "trim"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cancel_after": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last session the order stays open, New York date; set by the app.",
+            "title": "Cancel After"
+          },
+          "good_for_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a gtc order, the sessions to leave it open.",
+            "title": "Good For Days"
+          },
+          "limit_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The least to take per share; required for a limit order.",
+            "title": "Limit Price"
+          },
+          "name": {
+            "description": "The company's or fund's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "order_type": {
+            "description": "``market`` sells at the next price available; ``limit`` sells only at limit_price or higher.",
+            "enum": [
+              "market",
+              "limit"
+            ],
+            "title": "Order Type",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why sell it, citing the figures, in a sentence or two.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "Ticker of a holding, as in the snapshot's holdings.",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "target_weight": {
+            "description": "Its share of the portfolio after the plan, as a decimal: 0 for a sale of all of it, its pick's weight for a trim.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Target Weight",
+            "type": "number"
+          },
+          "time_in_force": {
+            "description": "``day``: canceled at the close if not filled; ``gtc``: left open for good_for_days trading days.",
+            "enum": [
+              "day",
+              "gtc"
+            ],
+            "title": "Time In Force",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "action",
+          "target_weight",
+          "reason",
+          "order_type",
+          "time_in_force"
+        ],
+        "title": "PickSell",
+        "type": "object"
+      },
       "PicksCandidateList": {
         "description": "The securities the next list of picks would weigh, for the settings given.",
         "properties": {
@@ -11445,6 +11547,18 @@
             "title": "Candidates",
             "type": "array"
           },
+          "cash": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When rebuilding: the money-market funds held plus the cash available to trade, in dollars.",
+            "title": "Cash"
+          },
           "crypto_headlines": {
             "description": "The same of the cryptocurrency news.",
             "items": {
@@ -11545,8 +11659,26 @@
             "description": "Anything missing from the data.",
             "title": "Notice"
           },
+          "portfolio_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When rebuilding: the priced holdings plus cash, in dollars, which the picks' weights divide.",
+            "title": "Portfolio Value"
+          },
           "profile": {
             "$ref": "#/components/schemas/PicksProfile"
+          },
+          "rebuild": {
+            "default": false,
+            "description": "Whether the holdings are to be turned into the picks, the whole portfolio reallocated.",
+            "title": "Rebuild",
+            "type": "boolean"
           },
           "sectors": {
             "description": "The whole screener's stocks, then each sector's, as medians: what a candidate's figures compare against.",
@@ -11660,6 +11792,24 @@
             "title": "Accounts",
             "type": "array"
           },
+          "money_market": {
+            "default": false,
+            "description": "Whether it is a money-market fund, which counts as cash: spent on the picks when rebuilding, never sold by an order of its own.",
+            "title": "Money Market",
+            "type": "boolean"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The price it was valued at.",
+            "title": "Price"
+          },
           "shares": {
             "exclusiveMinimum": 0.0,
             "title": "Shares",
@@ -11678,7 +11828,7 @@
                 "type": "null"
               }
             ],
-            "description": "Shares times the screener's price; null when unpriced.",
+            "description": "Shares times the price (the screener's, else a quote when rebuilding; a money-market fund at $1); null when unpriced.",
             "title": "Value"
           },
           "weight": {
@@ -11690,7 +11840,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its share of the priced holdings shown, as a decimal.",
+            "description": "Its share of the priced holdings shown, as a decimal; when rebuilding, of the whole portfolio, cash included.",
             "title": "Weight"
           }
         },
@@ -12072,6 +12222,14 @@
             "title": "Picks",
             "type": "array"
           },
+          "sells": {
+            "description": "When rebuilding a portfolio: each holding to sell or trim, with its order; empty otherwise. Sells come before the buys they pay for.",
+            "items": {
+              "$ref": "#/components/schemas/PickSell"
+            },
+            "title": "Sells",
+            "type": "array"
+          },
           "written_by": {
             "anyOf": [
               {
@@ -12116,6 +12274,14 @@
             "title": "Added Symbols",
             "type": "array"
           },
+          "cash_available": {
+            "default": 0.0,
+            "description": "Cash in those portfolios' accounts that may be traded with, in dollars, besides any money-market fund they hold; used when ``rebuild`` is true.",
+            "maximum": 1000000000.0,
+            "minimum": 0.0,
+            "title": "Cash Available",
+            "type": "number"
+          },
           "extra_context": {
             "anyOf": [
               {
@@ -12140,6 +12306,12 @@
           },
           "profile": {
             "$ref": "#/components/schemas/PicksProfile"
+          },
+          "rebuild": {
+            "default": false,
+            "description": "Turn the holdings of ``holdings_portfolios`` into Claude's picks: the whole portfolio's value (its holdings, money-market funds, and ``cash_available``) is reallocated, with sell orders for holdings to drop or trim before the buys. Needs at least one portfolio; the profile's amount is then ignored.",
+            "title": "Rebuild",
+            "type": "boolean"
           },
           "refresh": {
             "default": false,
@@ -20998,6 +21170,7 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "cash_available": 0.0,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -21010,6 +21183,7 @@
                     "sell_at_end": true,
                     "weights": "ideal"
                   },
+                  "rebuild": false,
                   "refresh": false,
                   "wait_seconds": 0,
                   "web_search": false
@@ -21058,6 +21232,7 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "cash_available": 0.0,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -21070,6 +21245,7 @@
                     "sell_at_end": true,
                     "weights": "ideal"
                   },
+                  "rebuild": false,
                   "refresh": false,
                   "wait_seconds": 0,
                   "web_search": false
@@ -21247,6 +21423,7 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "cash_available": 0.0,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -21259,6 +21436,7 @@
                     "sell_at_end": true,
                     "weights": "ideal"
                   },
+                  "rebuild": false,
                   "refresh": false,
                   "wait_seconds": 0,
                   "web_search": false
@@ -21307,6 +21485,7 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "cash_available": 0.0,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -21319,6 +21498,7 @@
                     "sell_at_end": true,
                     "weights": "ideal"
                   },
+                  "rebuild": false,
                   "refresh": false,
                   "wait_seconds": 0,
                   "web_search": false
@@ -21382,6 +21562,7 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "cash_available": 0.0,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -21394,6 +21575,7 @@
                     "sell_at_end": true,
                     "weights": "ideal"
                   },
+                  "rebuild": false,
                   "refresh": false,
                   "wait_seconds": 0,
                   "web_search": false

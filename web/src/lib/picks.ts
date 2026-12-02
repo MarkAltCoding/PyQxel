@@ -37,7 +37,16 @@ export interface PicksForm {
   sellAtEnd: boolean
   /** Whether new picks will be made each period; asked only when not selling at the end. */
   recurring: boolean
+  /** Whether the portfolios in `holdings` are rebuilt into the picks, with sell orders. */
+  rebuild: boolean
+  /** Cash in those accounts to trade with, besides money-market funds, in dollars as typed. */
+  cash: string
+  /** Whether orders are shown in dollars, where the money is known, or percentages. */
+  units: PicksUnits
 }
+
+/** How the orders' sizes are shown. */
+export type PicksUnits = 'dollars' | 'percent'
 
 export const DEFAULT_PICKS_FORM: PicksForm = {
   years: '1',
@@ -54,6 +63,9 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   addedFirst: true,
   sellAtEnd: true,
   recurring: false,
+  rebuild: false,
+  cash: '',
+  units: 'dollars',
 }
 
 const KEY = 'pyqxel.picksProfile'
@@ -100,6 +112,9 @@ export function storedPicksForm(): PicksForm {
       addedFirst: kept.addedFirst !== false,
       sellAtEnd: kept.sellAtEnd !== false,
       recurring: kept.recurring === true,
+      rebuild: kept.rebuild === true,
+      cash: text(kept.cash, ''),
+      units: kept.units === 'percent' ? 'percent' : 'dollars',
     }
   } catch {
     return DEFAULT_PICKS_FORM

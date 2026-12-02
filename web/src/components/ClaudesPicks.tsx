@@ -61,12 +61,13 @@ import {
   type PicksKinds,
   type PicksRisk,
   type PicksSizing,
+  type PicksUnits,
   type PicksWeights,
 } from '../lib/picks'
 import { providerKeys } from '../lib/providerKeys'
 import { badgeTone } from '../lib/tones'
 import { picksAskedFor } from '../lib/askedFor'
-import { orderSteps } from '../lib/pickOrders'
+import { orderSteps, sellSteps } from '../lib/pickOrders'
 import { modelName } from '../lib/modelName'
 import { useWaitChoice } from '../lib/waitForData'
 import { useWebSearchChoice } from '../lib/webSearch'
@@ -77,6 +78,11 @@ const RISKS: { value: PicksRisk; label: string }[] = [
   { value: 'conservative', label: 'Conservative' },
   { value: 'moderate', label: 'Moderate' },
   { value: 'aggressive', label: 'Aggressive' },
+]
+
+const UNITS: { value: PicksUnits; label: string }[] = [
+  { value: 'dollars', label: 'Dollars' },
+  { value: 'percent', label: 'Percentages' },
 ]
 
 const SIZINGS: { value: PicksSizing; label: string }[] = [
@@ -154,11 +160,17 @@ export function ClaudesPicks() {
   const shown = opened !== null ? (earlier.data ?? null) : (latest.data ?? null)
 
   const problem = horizonProblem(form)
+  const shownHoldings = form.holdings.filter((n) => withHoldings.some((p) => p.portfolio === n))
+  // Rebuilding needs a portfolio to rebuild; the amount is then the portfolio's value.
+  const rebuilding = form.rebuild && shownHoldings.length > 0
+  const cash = Number(form.cash)
   const request = (refresh: boolean): PicksRequest => ({
     profile: profileOf(form),
     web_search: webSearch,
     wait_seconds: wait,
-    holdings_portfolios: form.holdings.filter((n) => withHoldings.some((p) => p.portfolio === n)),
+    holdings_portfolios: shownHoldings,
+    rebuild: rebuilding,
+    cash_available: rebuilding && Number.isFinite(cash) && cash > 0 ? cash : 0,
     added_symbols: form.added,
     added_first: form.addedFirst,
     extra_context: contextForRequest(extra),
@@ -171,6 +183,7 @@ export function ClaudesPicks() {
       'picks-wait-plans',
       planned.profile,
       planned.holdings_portfolios,
+      planned.rebuild,
       planned.added_symbols,
       planned.added_first,
     ],
@@ -346,19 +359,21 @@ export function ClaudesPicks() {
               onChange={(risk) => change({ risk })}
             />
           </div>
-          <div className="field">
-            <span className="heading-with-info">
-              Size the picks by
-              <InfoTip topic="picksSizing" />
-            </span>
-            <Segmented
-              label="Size the picks by"
-              value={form.sizing}
-              options={SIZINGS}
-              onChange={(sizing) => change({ sizing })}
-            />
-          </div>
-          {form.sizing === 'amount' && (
+          {!rebuilding && (
+            <div className="field">
+              <span className="heading-with-info">
+                Size the picks by
+                <InfoTip topic="picksSizing" />
+              </span>
+              <Segmented
+                label="Size the picks by"
+                value={form.sizing}
+                options={SIZINGS}
+                onChange={(sizing) => change({ sizing })}
+              />
+            </div>
+          )}
+          {!rebuilding && form.sizing === 'amount' && (
             <label className="field" style={{ width: 160 }}>
               <span>Amount to invest</span>
               <span className="money-input">
@@ -459,6 +474,43 @@ export function ClaudesPicks() {
               onChange={(next) => change({ holdings: next.map(Number) })}
             />
             <InfoTip topic="picksHoldings" />
+          </div>
+        )}
+        {shownHoldings.length > 0 && (
+          <div className="filter-row" style={{ alignItems: 'flex-end', marginTop: 8 }}>
+            <span className="heading-with-info">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={form.rebuild}
+                  disabled={writing}
+                  onChange={(event) => change({ rebuild: event.target.checked })}
+                />
+                Rebuild {shownHoldings.length === 1 ? 'this portfolio' : 'these portfolios'} into
+                the picks, with sell orders
+              </label>
+              <InfoTip topic="picksRebuild" />
+            </span>
+            {rebuilding && (
+              <label className="field" style={{ width: 170 }}>
+                <span className="heading-with-info">
+                  Cash to trade
+                  <InfoTip topic="picksCashToTrade" />
+                </span>
+                <span className="money-input">
+                  <span aria-hidden="true">$</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    aria-label="Cash to trade, besides money-market funds, in dollars"
+                    value={form.cash}
+                    disabled={writing}
+                    onChange={(event) => change({ cash: event.target.value })}
+                  />
+                </span>
+              </label>
+            )}
           </div>
         )}
         <PicksCandidates
@@ -572,6 +624,8 @@ export function ClaudesPicks() {
             response={shown}
             onDelete={shown.id ? remove : undefined}
             onUseHandoff={setExtra}
+            units={form.units}
+            onUnits={(units) => change({ units })}
           />
         ) : latest.isLoading || earlier.isLoading ? (
           <div className="empty">
@@ -647,9 +701,14 @@ function PickCard({
   amount,
   scale,
   holdingUntil,
+  units,
+  held,
 }: {
   pick: ClaudePick
   rank: number
+  units: PicksUnits
+  /** What is held of it now, in dollars, when the portfolio is rebuilt. */
+  held?: number
   /** When the holding period ends, which the last step names. */
   holdingUntil?: string | null
   /** The screener's figures for it when it was picked, when the screener held it. */
@@ -658,7 +717,7 @@ function PickCard({
   /** The largest weight among the picks, which fills the bar. */
   scale: number
 }) {
-  const steps = orderSteps(pick, amount, figures?.price, holdingUntil)
+  const steps = orderSteps(pick, amount, figures?.price, holdingUntil, { held, units })
   const known = FIGURES.filter(
     (figure) =>
       figures &&
@@ -694,7 +753,9 @@ function PickCard({
       <div className="pick-weight">
         <span className="heading-with-info">
           <strong>{percent(pick.weight, 0)}</strong>
-          {amount ? <span>· about {money(pick.weight * amount, 'USD', 0)}</span> : null}
+          {amount && units === 'dollars' ? (
+            <span>· about {money(pick.weight * amount, 'USD', 0)}</span>
+          ) : null}
           <InfoTip topic="pickWeight" />
         </span>
         <span
@@ -808,35 +869,100 @@ function PicksReportView({
   response,
   onDelete,
   onUseHandoff,
+  units,
+  onUnits,
 }: {
   response: PicksResponse
   onDelete?: (id: string) => void
   /** Puts the handoff into the additional context of the next picks. */
   onUseHandoff?: (text: string) => void
+  /** Whether orders are shown in dollars or percentages. */
+  units: PicksUnits
+  onUnits: (units: PicksUnits) => void
 }) {
   const { report, context } = response
   const figures = new Map((response.securities ?? []).map((stock) => [stock.symbol, stock]))
   const scale = Math.max(0.01, ...report.picks.map((pick) => pick.weight))
-  const amount = context.profile.amount
+  // A rebuilt portfolio is sized from its own value; new picks from the amount given.
+  const rebuilt = context.rebuild === true
+  const amount = rebuilt ? context.portfolio_value : context.profile.amount
+  const holdings = new Map((context.holdings ?? []).map((holding) => [holding.symbol, holding]))
+  const sells = report.sells ?? []
+  const shownUnits: PicksUnits = amount ? units : 'percent'
   const tabs: Tab[] = [
     {
       id: 'picks',
       label: 'Picks',
       count: report.picks.length,
       content: (
-        <ol className="pick-list">
-          {report.picks.map((pick, index) => (
-            <PickCard
-              key={pick.symbol}
-              pick={pick}
-              rank={index + 1}
-              figures={figures.get(pick.symbol)}
-              amount={amount}
-              scale={scale}
-              holdingUntil={context.holding_until}
-            />
-          ))}
-        </ol>
+        <div className="stack" style={{ gap: 14 }}>
+          {amount ? (
+            <div className="field">
+              <span className="heading-with-info">
+                Show orders in
+                <InfoTip topic="picksOrderUnits" />
+              </span>
+              <Segmented label="Show orders in" value={units} options={UNITS} onChange={onUnits} />
+            </div>
+          ) : null}
+          {rebuilt && (
+            <p className="disclaimer">
+              Rebuilds {money(context.portfolio_value ?? 0, 'USD', 0)}: your holdings and{' '}
+              {money(context.cash ?? 0, 'USD', 0)} of cash.
+            </p>
+          )}
+          {sells.length > 0 && (
+            <div className="pick-sells">
+              <h3 className="heading-with-info">
+                <span>Sell first</span>
+                <InfoTip topic="pickSells" />
+              </h3>
+              <ol className="pick-order-steps">
+                {sells.map((sell) => (
+                  <li key={sell.symbol}>
+                    <strong>
+                      {sell.action === 'sell' ? 'Sell' : 'Trim'} {sell.symbol}
+                    </strong>{' '}
+                    <span className="muted">{sell.reason}</span>
+                    <ul>
+                      {sellSteps(sell, holdings.get(sell.symbol), amount, shownUnits).map(
+                        (step) => (
+                          <li key={step}>{step}</li>
+                        ),
+                      )}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+              <p className="pick-order-note">
+                The sales pay for the buys below. Fidelity lets you buy with the proceeds at once,
+                but they settle the next business day: in a cash account, do not sell what they
+                bought before then.
+              </p>
+            </div>
+          )}
+          <ol className="pick-list">
+            {report.picks.map((pick, index) => (
+              <PickCard
+                key={pick.symbol}
+                pick={pick}
+                rank={index + 1}
+                figures={figures.get(pick.symbol)}
+                amount={amount}
+                scale={scale}
+                holdingUntil={context.holding_until}
+                units={shownUnits}
+                held={
+                  rebuilt
+                    ? holdings.get(pick.symbol)?.money_market
+                      ? 0
+                      : (holdings.get(pick.symbol)?.value ?? 0)
+                    : undefined
+                }
+              />
+            ))}
+          </ol>
+        </div>
       ),
     },
     ...(report.handoff

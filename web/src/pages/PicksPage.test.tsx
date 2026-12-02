@@ -191,6 +191,8 @@ describe('PicksPage', () => {
       holdings_portfolios: [],
       added_symbols: [],
       added_first: true,
+      rebuild: false,
+      cash_available: 0,
       extra_context: null,
       refresh: false,
     })

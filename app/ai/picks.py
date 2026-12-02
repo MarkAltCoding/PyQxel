@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
-from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK
+from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK
 from app.core.text import listed
 from app.models.picks import PickCandidate, PicksContext, PicksReport, ScreenerFacts
 from app.models.research import AnalysisDelta, ModelFallback
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from anthropic.types.beta import BetaMessageParam
 
 METRIC_COLUMNS: tuple[str, ...] = tuple(ScreenMetrics.model_fields)
+"""The screening metrics, in the order the candidates table lists them."""
 
 SIGNAL_COLUMNS: tuple[str, ...] = (
     "analyst_buy", "analyst_hold", "analyst_sell", "analyst_buy_change", "eps_surprise",
@@ -25,7 +26,6 @@ SIGNAL_COLUMNS: tuple[str, ...] = (
 )  # fmt: skip
 """Analysts' ratings, earnings surprises, and insiders' trading, from Finnhub, for the
 stocks whose signals were fetched; empty for the rest."""
-"""The screening metrics, in the order the candidates table lists them."""
 
 SECTOR_PERCENTILE_COLUMNS: tuple[str, ...] = tuple(
     field for field in PickCandidate.model_fields if field.endswith("_sector_pct")
@@ -77,8 +77,9 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     """The request: the task, the snapshot without its candidates, then the candidates as
     a table."""
     snapshot = context.model_dump_json(exclude={"candidates", "holding_figures"})
+    task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     content = (
-        f"{PICKS_TASK}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
+        f"{task}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
         f"<candidates>\n{candidates_table(context.candidates)}\n</candidates>"
     )
     if context.holding_figures:

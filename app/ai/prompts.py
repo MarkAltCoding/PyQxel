@@ -572,6 +572,23 @@ overlaps a holding or complements it, and pick something they already own only w
 adding to it is the best use of the money, saying so. Do not review the holdings \
 themselves; that is the portfolio review's work.
 
+When the snapshot's rebuild is true, the person wants their portfolio turned into your \
+picks: reallocate portfolio_value, the priced holdings plus cash (money-market funds, \
+marked money_market, and the cash available to trade). Each pick's weight is then its \
+share of portfolio_value after the plan, weights summing to 1, and the picks are the \
+whole portfolio: a holding to keep is one of the picks, at the weight it should have, \
+and any holding not among them is sold. Keep a holding only when it is among the best \
+uses of the money now; selling has costs (a taxable gain, a spread), so do not churn a \
+sound holding for a slightly better one, and say when a sale may realize a gain. For \
+every holding to sell outright or cut back, give a sell in sells: action sell (target \
+0) or trim (target its pick's weight), the reason, and the order, market for a heavily \
+traded security and limit (at or a little under the price, never above a day's move \
+over it) to avoid selling into a thin market; day, or gtc for a few sessions. Never \
+sell a money-market fund: it is the cash the buys spend. The app orders the steps with \
+the sells first, since their proceeds pay for the buys, and sizes every order in \
+dollars from the holdings' values. Up to 25 positions may be kept, holdings included. \
+When rebuild is false, leave sells empty.
+
 Fit the picks to the holding period, which changes what matters:
 - Weeks to about three months: what moves prices over such a stretch is momentum and \
 its recent direction (return_1m against return_6m and momentum_12_1), volatility, \
@@ -710,6 +727,12 @@ PICKS_TASK: str = (
     "Pick the best securities for this person to buy now and hold for the stated period, "
     "from the candidates below: say how you read the market for that period, how you chose, "
     "and for each pick why, how much, how to buy it, and when to sell."
+)
+
+REBUILD_TASK: str = (
+    "Rebuild this person's portfolio from its holdings into your picks for the stated "
+    "period: the picks, holdings kept among them, are the whole portfolio after the plan, "
+    "weighted as shares of portfolio_value; give a sell for every holding to sell or trim."
 )
 
 ASSISTANT_SYSTEM_PROMPT: str = """\

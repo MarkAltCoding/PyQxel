@@ -405,3 +405,75 @@ test('the Markets page explains the trading sessions beside its status', async (
   await expect(page.getByRole('tooltip')).toContainText('overnight 9 p.m.–4 a.m.')
   await expect(page.getByRole('tooltip')).toContainText('Fidelity has no overnight session yet')
 })
+
+test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'The picks are checked at desktop width.')
+  await signIn(page)
+  // The seeded picks, served as a rebuild of a $20,000 portfolio that sells DELTA.
+  await page.route('**/api/v1/picks/latest', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const total = 20_000
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        context: {
+          ...body.context,
+          rebuild: true,
+          cash: 1_000,
+          portfolio_value: total,
+          holdings: [
+            {
+              symbol: 'DELTA',
+              shares: 40,
+              accounts: ['Portfolio 1 (40)'],
+              value: 4_000,
+              weight: 0.2,
+              price: 100,
+              money_market: false,
+            },
+          ],
+        },
+        report: {
+          ...body.report,
+          sells: [
+            {
+              symbol: 'DELTA',
+              name: 'Delta Example Inc.',
+              action: 'sell',
+              target_weight: 0,
+              reason: 'Its energy exposure doubles the risk this profile allows.',
+              order_type: 'market',
+              limit_price: null,
+              time_in_force: 'day',
+              good_for_days: null,
+              cancel_after: '2026-12-03',
+            },
+          ],
+        },
+      },
+    })
+  })
+  await page.goto('/picks')
+
+  const picks = page.locator('#picks')
+  await expect(picks.getByRole('heading', { name: 'Sell first' })).toBeVisible()
+  await expect(picks.getByText(/Sell all 40 shares of DELTA \(about \$4,000\)/)).toBeVisible()
+  await expect(picks.getByText('Rebuilds $20,000: your holdings and $1,000 of cash.')).toBeVisible()
+  await picks.screenshot({ path: info.outputPath('rebuild-dollars.png') })
+  await picks.getByRole('button', { name: 'Percentages', exact: true }).click()
+  await expect(
+    picks.getByText('Sell all of your DELTA with a market order', { exact: false }),
+  ).toBeVisible()
+
+  // The form offers the rebuild once a portfolio's holdings are shown.
+  const form = page.locator('#picks-form')
+  await form.getByRole('button', { name: 'Portfolio 1' }).click()
+  await form.getByRole('checkbox', { name: /Rebuild this portfolio into the picks/ }).check()
+  await expect(
+    form.getByLabel('Cash to trade, besides money-market funds, in dollars'),
+  ).toBeVisible()
+  await expect(form.getByText('Size the picks by')).toBeHidden()
+  await form.screenshot({ path: info.outputPath('rebuild-form.png') })
+})

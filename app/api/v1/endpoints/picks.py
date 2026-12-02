@@ -15,7 +15,7 @@ import re
 from collections.abc import AsyncIterator, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import pandas as pd
 from uuid import UUID
@@ -61,8 +61,11 @@ from app.core.credentials import current_provider_keys
 from app.data.alternative import fetch_company_filings
 from app.data.articles import with_article_texts
 from app.core.text import listed
+from app.data.cash import MONEY_MARKET_PRICE, is_money_market
+from app.data.exchange_rates import dollars_per_unit
 from app.data.fetcher import (
     DataFetchError,
+    fetch_quote,
     finnhub_key,
     finnhub_patience,
     finnhub_requests_per_minute,
@@ -102,11 +105,13 @@ from app.models.picks import (
     BENCHMARK_NAMES,
     MAX_CANDIDATE_EVENTS,
     MAX_PICKS,
+    MAX_REBUILD_PICKS,
     MIN_PICKS,
     CandidateEvents,
     CandidateFiling,
     Pick,
     PickCandidate,
+    PickSell,
     PicksCandidateList,
     PicksCandidateRow,
     PicksContext,
@@ -131,7 +136,7 @@ from app.models.research import AnalysisDelta, AnalysisStreamError
 from app.models.screener import ScreenedStock
 from app.models.stock import SYMBOL_PATTERN
 from app.models.web import WebSearchQuery
-from app.stats.picks_orders import settle_orders
+from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.schedule import holding_window
 from app.stats.picks_performance import ends_on, history_period, start_day, track
 from app.stats.picks import (
@@ -884,6 +889,67 @@ async def _holdings(
     return held, figures
 
 
+@dataclass(frozen=True)
+class RebuildValues:
+    """The holdings of a portfolio to rebuild, each priced, and what they are worth."""
+
+    holdings: list[PicksHolding]
+    cash: float
+    total: float
+    unpriced: list[str]
+
+
+async def rebuild_values(held: list[PicksHolding], cash_available: float) -> RebuildValues:
+    """Value every holding for a rebuild: a money-market fund at $1 a share (it is cash),
+    the screener's price where it has one, else a quote on the user's keys, in dollars;
+    then each
+    holding's weight in the whole portfolio, cash included. A holding no key can price is
+    left out of the total and named."""
+
+    async def quote(symbol: str) -> float | None:
+        try:
+            found = await fetch_quote(symbol)
+        except DataFetchError as exc:
+            logger.info("No price for held %s: %s", symbol, exc)
+            return None
+        # A listing abroad is quoted in its own currency; the portfolio is in dollars.
+        rate = await dollars_per_unit(found.currency)
+        return found.price * rate if found.price and rate else None
+
+    missing = [h.symbol for h in held if h.value is None and not is_money_market(h.symbol)]
+    quoted = dict(zip(missing, await asyncio.gather(*(quote(s) for s in missing)), strict=True))
+    priced: list[PicksHolding] = []
+    for holding in held:
+        if is_money_market(holding.symbol):
+            price: float | None = MONEY_MARKET_PRICE
+        elif holding.value is not None:
+            price = holding.value / holding.shares
+        else:
+            price = quoted.get(holding.symbol)
+        priced.append(
+            holding.model_copy(
+                update={
+                    "price": price,
+                    "value": None if price is None else holding.shares * price,
+                    "money_market": is_money_market(holding.symbol),
+                }
+            )
+        )
+    cash = cash_available + sum(h.value or 0.0 for h in priced if h.money_market)
+    total = cash + sum(h.value or 0.0 for h in priced if not h.money_market)
+    weighted = sorted(
+        (
+            h.model_copy(
+                update={"weight": None if h.value is None or not total else h.value / total}
+            )
+            for h in priced
+        ),
+        key=lambda h: -(h.value or 0.0),
+    )
+    unpriced = [h.symbol for h in weighted if h.value is None]
+    return RebuildValues(holdings=weighted, cash=cash, total=total, unpriced=unpriced)
+
+
 async def gather_candidates(
     session: AsyncSession, universe: Universe, request: PicksRequest
 ) -> tuple[list[PickCandidate], list[str]]:
@@ -918,6 +984,11 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     if universe is None or universe.refreshed_at is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
     profile = request.profile
+    if request.rebuild and not request.holdings_portfolios:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Choose the portfolios to rebuild: their holdings are what the picks replace.",
+        )
     candidates, _ = await gather_candidates(session, universe, request)
     if not candidates:
         raise HTTPException(
@@ -933,6 +1004,15 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     held, held_figures = await _holdings(
         session, user_id, universe, request.holdings_portfolios, companies
     )
+    rebuilt: RebuildValues | None = None
+    if request.rebuild:
+        rebuilt = await rebuild_values(held, request.cash_available)
+        held = rebuilt.holdings
+        if rebuilt.total <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="The portfolios to rebuild have no value PyQxel can price, and no cash.",
+            )
     horizon_days = profile.horizon.total_weeks * 7
     window = holding_window(datetime.now(timezone.utc), round(horizon_days))
     wait = request.wait_seconds
@@ -970,11 +1050,20 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
             else None
         ),
         (
+            f"{listed(rebuilt.unpriced)} could not be priced, so the rebuild leaves "
+            f"{'it' if len(rebuilt.unpriced) == 1 else 'them'} as they are."
+            if rebuilt is not None and rebuilt.unpriced
+            else None
+        ),
+        (
             "The screener holds no ETFs, so the candidates are stocks alone."
             if etfs == 0 and "etf" in (profile.asset_types or ["etf"])
             else None
         ),
     ]
+    if request.rebuild:
+        # The portfolio's value is what a rebuild invests, not a separate amount.
+        profile = profile.model_copy(update={"amount": None})
     return PicksContext(
         profile=profile,
         horizon=profile.horizon.label,
@@ -997,26 +1086,44 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
         sectors=sector_snapshots(companies),
         candidate_events=events,
         holdings=held,
+        rebuild=request.rebuild,
+        cash=None if rebuilt is None else round(rebuilt.cash, 2),
+        portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
         holding_figures=held_figures,
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
     )
 
 
-def _request_key(request: PicksRequest, universe: Universe | None) -> str:
-    """Fingerprint what the picks were asked for and the screener data they would use, so
-    picks are reused only while both are unchanged."""
+def _request_key(request: PicksRequest, universe: Universe | None, holdings: str = "") -> str:
+    """Fingerprint what the picks were asked for, the screener data they would use, and
+    the holdings shown (``holdings``, from :func:`holdings_fingerprint`), so picks are
+    reused only while all are unchanged."""
     refreshed = "" if universe is None or universe.refreshed_at is None else universe.refreshed_at
     own = universe is not None and universe.own
     added = ",".join(sorted(request.added_symbols))
     order = "" if request.added_first else "|likeliest-first"
     if request.extra_context:
         order += "|context=" + hashlib.sha256(request.extra_context.encode()).hexdigest()
+    if request.holdings_portfolios:
+        order += f"|held={sorted(set(request.holdings_portfolios))}:{holdings}"
+    if request.rebuild:
+        order += f"|rebuild|cash={request.cash_available:.2f}"
     text = (
         f"{request.profile.model_dump_json()}|{request.web_search}|{refreshed}|{own}|{added}"
         f"{order}"
     )
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+async def holdings_fingerprint(session: AsyncSession, user_id: str, portfolios: list[int]) -> str:
+    """The shares held in ``portfolios``, as text: picks shown other holdings, or a
+    portfolio rebuilt after a trade, are made anew."""
+    held: list[str] = []
+    for number in sorted(set(portfolios)):
+        for holding in await get_holdings(session, user_id, number):
+            held.append(f"{number}:{holding.symbol}={holding.shares:g}")
+    return hashlib.sha256(",".join(held).encode()).hexdigest()[:16] if held else ""
 
 
 class TooFewPicksError(ValueError):
@@ -1046,7 +1153,7 @@ def clean_weights(weights: list[float]) -> list[float]:
     return [step / CLEAN_STEP for step in steps]
 
 
-def settle_picks(report: PicksReport, clean: bool = False) -> PicksReport:
+def settle_picks(report: PicksReport, clean: bool = False, most: int = MAX_PICKS) -> PicksReport:
     """Tidy the picks of an answer: tickers upper-cased, a repeated or malformed one
     dropped, at most :data:`~app.models.picks.MAX_PICKS` kept, and the weights scaled to
     sum to 1 (equal when none is given), as whole multiples of 5% when ``clean``.
@@ -1059,7 +1166,7 @@ def settle_picks(report: PicksReport, clean: bool = False) -> PicksReport:
         symbol = pick.symbol.strip().upper()
         if re.fullmatch(SYMBOL_PATTERN, symbol) and symbol not in picks:
             picks[symbol] = pick.model_copy(update={"symbol": symbol})
-        if len(picks) == MAX_PICKS:
+        if len(picks) == most:
             break
     if len(picks) < MIN_PICKS:
         raise TooFewPicksError(
@@ -1098,6 +1205,69 @@ def with_orders(report: PicksReport, context: PicksContext) -> PicksReport:
     return report.model_copy(update={"picks": picks, "handoff": handoff})
 
 
+SELL_TOLERANCE: float = 0.005
+"""Least change in a holding's weight, half a percent of the portfolio, worth an order."""
+
+
+def with_sells(report: PicksReport, context: PicksContext) -> PicksReport:
+    """``report`` with the sells a rebuild needs: every priced holding that is not a
+    money-market fund and whose target (its pick's weight, else 0) is below its weight
+    now is sold or trimmed, by Claude's order where it gave one for it, else at market;
+    whole sales come first, then trims, each largest first. A list that rebuilds nothing
+    has no sells."""
+    if not context.rebuild:
+        return report.model_copy(update={"sells": []})
+    held = {h.symbol: h for h in context.holdings if not h.money_market and h.value is not None}
+    targets = {pick.symbol: pick.weight for pick in report.picks}
+    given: dict[str, PickSell] = {}
+    for sell in report.sells:
+        symbol = sell.symbol.strip().upper()
+        if symbol in held and symbol not in given:
+            given[symbol] = sell.model_copy(update={"symbol": symbol})
+    begins = context.holding_from or holding_window(datetime.now(timezone.utc), 1)[0]
+    first = market_day(begins)
+    last = (
+        market_day(context.holding_until)
+        if context.holding_until is not None
+        else first + timedelta(weeks=context.horizon_weeks)
+    )
+    sells: list[PickSell] = []
+    for symbol, holding in held.items():
+        target = targets.get(symbol, 0.0)
+        if (holding.weight or 0.0) - target <= SELL_TOLERANCE:
+            continue
+        action: Literal["sell", "trim"] = "sell" if target <= 0 else "trim"
+        sell = given.get(symbol) or PickSell(
+            symbol=symbol,
+            name=symbol,
+            action=action,
+            target_weight=target,
+            reason=(
+                "Not among the picks, so it is sold to pay for them."
+                if action == "sell"
+                else "Trimmed to its weight among the picks."
+            ),
+            order_type="market",
+            time_in_force="day",
+        )
+        sell = sell.model_copy(update={"action": action, "target_weight": target})
+        sells.append(settle_sell(sell, holding.price, first, max(first, last)))
+    value = {symbol: holding.value or 0.0 for symbol, holding in held.items()}
+    sells.sort(key=lambda sell: (sell.action != "sell", -value[sell.symbol]))
+    return report.model_copy(update={"sells": sells})
+
+
+def settle_report(report: PicksReport, context: PicksContext) -> PicksReport:
+    """An answer's picks tidied, their orders settled, and a rebuild's sells added.
+
+    Raises:
+        TooFewPicksError: If the answer holds too few usable picks.
+    """
+    most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
+    clean = context.profile.weights == "clean"
+    return with_sells(with_orders(settle_picks(report, clean, most), context), context)
+
+
 @dataclass(frozen=True)
 class PreparedPicks:
     """What a list of picks needs before Claude is asked, or recent picks to reuse."""
@@ -1119,7 +1289,8 @@ async def prepare_picks(
     settings = get_settings()
     try:
         async with get_sessionmaker()() as session:
-            key = _request_key(request, await _universe(session, user.id))
+            held = await holdings_fingerprint(session, user.id, request.holdings_portfolios)
+            key = _request_key(request, await _universe(session, user.id), held)
             if not request.refresh and settings.analysis_cache_ttl_seconds > 0:
                 cached = await find_recent_picks(
                     session,
@@ -1196,9 +1367,7 @@ async def _finish(
         AnalysisError: If the answer holds too few usable picks.
     """
     try:
-        report = with_orders(
-            settle_picks(written.output, prepared.request.profile.weights == "clean"), context
-        )
+        report = settle_report(written.output, context)
     except TooFewPicksError as exc:
         raise AnalysisError(str(exc)) from exc
     settings = get_settings()
@@ -1551,20 +1720,15 @@ async def import_picks(
     the database is unavailable.
     """
     try:
-        report = with_orders(
-            settle_picks(
-                parse_response(body.response, PicksReport),
-                body.context.profile.weights == "clean",
-            ),
-            body.context,
-        )
+        report = settle_report(parse_response(body.response, PicksReport), body.context)
     except (ExternalResponseError, TooFewPicksError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
     response = await _response(user.id, body.context, report, pasted_model(report.written_by))
     try:
-        key = _request_key(body.request, await _universe(session, user.id))
+        held = await holdings_fingerprint(session, user.id, body.request.holdings_portfolios)
+        key = _request_key(body.request, await _universe(session, user.id), held)
         return await save_picks(
             session,
             user.id,

@@ -1033,6 +1033,27 @@ const entries = {
     note: 'Nothing extra is fetched. To have your holdings reviewed, use the portfolio review.',
     more: 'Claude sees each security, its shares in each account, its value and weight, and the screener’s figures. It adds to something you own only when that is the best use of the money. A holding the screener does not hold is listed without a value.',
   },
+  picksRebuild: {
+    title: 'Rebuild into the picks',
+    what: 'Turns the chosen portfolios into Claude’s picks: the whole value, holdings and cash, is reallocated, with orders to sell or trim what it would not keep.',
+    note: 'Selling can realize taxable gains; the picks say when a sale may.',
+    more: 'Holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
+  },
+  picksCashToTrade: {
+    title: 'Cash to trade',
+    what: 'Cash in these accounts not in a holding or a money-market fund, which the picks may spend.',
+    note: 'Money-market funds, such as SPAXX, count as cash on their own.',
+  },
+  pickSells: {
+    title: 'Sell first',
+    what: 'Holdings to sell or trim, with the order for each, before the buys they pay for.',
+    note: 'A trade’s proceeds settle the next business day.',
+    more: 'A sale is market or limit, for the day or good ’til canceled for a few sessions, as at Fidelity. In a cash account, buying with unsettled proceeds is allowed, but selling what they bought before they settle is a good-faith violation.',
+  },
+  picksOrderUnits: {
+    title: 'Dollars or percentages',
+    what: 'Shows each order in dollars and shares, from the amount or the portfolio’s value, or as a share of the money.',
+  },
   keyFeatures: {
     title: 'Where this key is used',
     what: 'Each part of PyQxel that can use this key, with a switch and a daily limit, so one part cannot use up what another needs.',

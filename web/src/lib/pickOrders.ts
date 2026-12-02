@@ -15,25 +15,35 @@
 // at market, or with a day limit at the same price, entered again each morning until the
 // order's last day, which is what a good-'til-canceled order would do.
 
-import type { ClaudePick } from '../api/types'
-import { money, shortDate } from './format'
+import type { ClaudePick, PickSell, PicksHolding } from '../api/types'
+import { money, percent, shortDate } from './format'
 
 type Order = NonNullable<ClaudePick['order']>
 
 /** The smallest fractional order Fidelity takes, in dollars. */
 const FIDELITY_MIN_FRACTION = 1
 
+/** Least change in a holding's weight worth an order, as the server settles a rebuild. */
+const REBUILD_TOLERANCE = 0.005
+
+/** How a pick is sized when the portfolio it goes into is rebuilt, and how to show it. */
+export interface OrderSizing {
+  /** What the person already holds of the pick, in dollars; 0 for a new one. Given only
+   * when the portfolio is rebuilt, so the buy is the difference from its target. */
+  held?: number
+  /** `percent` shows each order as a share of the money, even when dollars are known. */
+  units?: 'dollars' | 'percent'
+}
+
 /** How a pick's money splits into whole shares and a fraction, at the order's price or
  * the last price; `null` without an amount or a price, when it is sized in percentages. */
 function split(
-  pick: ClaudePick,
+  dollars: number | null,
   order: Order,
-  amount: number | null | undefined,
   price: number | null | undefined,
 ): { shares: number; per: number; fraction: number } | null {
   const per = order.limit_price ?? price
-  if (!amount || !per) return null
-  const dollars = pick.weight * amount
+  if (dollars === null || !per) return null
   const shares = Math.floor(dollars / per)
   const fraction = dollars - shares * per
   return { shares, per, fraction: fraction >= FIDELITY_MIN_FRACTION ? fraction : 0 }
@@ -49,16 +59,34 @@ export function orderSteps(
   amount: number | null | undefined,
   price: number | null | undefined,
   holdingUntil: string | null | undefined,
+  sizing: OrderSizing = {},
 ): string[] {
   const order = pick.order
   if (!order) return []
-  const sizes = split(pick, order, amount, price)
+  const rebuilding = sizing.held !== undefined
+  const held = sizing.held ?? 0
+  const inDollars = sizing.units !== 'percent' && Boolean(amount)
+  // What to buy: the pick's share of the money, less what is held of it when rebuilding.
+  const wanted = amount ? pick.weight * amount - held : null
+  const end = endStep(pick, holdingUntil)
+  if (rebuilding && amount && wanted !== null && wanted <= REBUILD_TOLERANCE * amount) {
+    return [
+      held > 0 && wanted < -REBUILD_TOLERANCE * amount
+        ? `Keep the rest of your ${pick.symbol} once the trim above is done: no buy order.`
+        : `Keep your ${pick.symbol} as it is: it is already at its weight, so no order.`,
+      ...(end ? [end] : []),
+    ]
+  }
+  const sizes = inDollars ? split(wanted, order, price) : null
   const until = order.cancel_after ? shortDate(order.cancel_after) : null
+  const share = rebuilding && amount && wanted !== null ? wanted / amount : pick.weight
   const what = sizes
     ? sizes.shares > 0
       ? `${plural(sizes.shares)} of ${pick.symbol} (about ${money(sizes.shares * sizes.per, 'USD', 0)})`
       : null
-    : `${Math.round(pick.weight * 100)}% of the money for the picks in ${pick.symbol}`
+    : rebuilding
+      ? `${percent(share, 1)} of the portfolio's value${held > 0 ? ' more' : ''} in ${pick.symbol}`
+      : `${Math.round(pick.weight * 100)}% of the money for the picks in ${pick.symbol}`
   const steps: string[] = []
   const lasts =
     order.time_in_force === 'day'
@@ -134,13 +162,62 @@ export function orderSteps(
     )
   }
 
+  if (end) steps.push(end)
+  return steps
+}
+
+function endStep(pick: ClaudePick, holdingUntil: string | null | undefined): string | null {
   if (holdingUntil && pick.sell_at_end === false)
+    return `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says, leaving its stop-loss and target in place, and cancel any buy order still open.`
+  if (holdingUntil)
+    return `At the end of the holding period, by the close on ${shortDate(holdingUntil)}, sell what is left and cancel any order still open.`
+  return null
+}
+
+/** Shares as Fidelity takes them in a sell order: whole, or to three decimals. */
+function shareCount(shares: number): string {
+  const whole = Math.abs(shares - Math.round(shares)) < 0.0005
+  return whole
+    ? plural(Math.round(shares))
+    : `${shares.toLocaleString('en-US', { maximumFractionDigits: 3 })} shares`
+}
+
+/** The steps to sell all or part of a holding when the portfolio is rebuilt, before any
+ * buy: how many shares, the order ticket, and how long it stays open. `total` is the
+ * portfolio's value the weights divide. */
+export function sellSteps(
+  sell: PickSell,
+  holding: PicksHolding | undefined,
+  total: number | null | undefined,
+  units: 'dollars' | 'percent' = 'dollars',
+): string[] {
+  const price = holding?.price
+  const all = sell.action === 'sell'
+  const until = sell.cancel_after ? shortDate(sell.cancel_after) : null
+  let what: string
+  if (units === 'dollars' && holding && price && total) {
+    const shares = all ? holding.shares : (holding.weight! - sell.target_weight) * (total / price)
+    const kept = Math.min(holding.shares, Math.max(0, shares))
+    what = `${all ? 'all ' : ''}${shareCount(kept)} of ${sell.symbol} (about ${money(kept * price, 'USD', 0)})`
+  } else if (all) {
+    what = `all of your ${sell.symbol}`
+  } else {
+    what = `${sell.symbol} down to ${percent(sell.target_weight, 1)} of the portfolio${
+      holding?.weight != null ? `, from ${percent(holding.weight, 1)}` : ''
+    }`
+  }
+  const lasts =
+    sell.time_in_force === 'day'
+      ? `Time in force: Day, so it cancels itself at the close${until ? ` on ${until}` : ''}.`
+      : `Time in force: Good 'til canceled (GTC). If it has not filled by the close${until ? ` on ${until}` : ''}, cancel it and sell at market.`
+  const steps = [
+    sell.order_type === 'limit' && sell.limit_price
+      ? `Sell ${what} with a limit order at ${money(sell.limit_price)}: it fills only at that price or higher. ${lasts}`
+      : `Sell ${what} with a market order, during regular hours (9:30 a.m. to 4 p.m. Eastern). Time in force: Day.`,
+  ]
+  if (holding && !Number.isInteger(holding.shares) && all)
     steps.push(
-      `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says, leaving its stop-loss and target in place, and cancel any buy order still open.`,
-    )
-  else if (holdingUntil)
-    steps.push(
-      `At the end of the holding period, by the close on ${shortDate(holdingUntil)}, sell what is left and cancel any order still open.`,
+      `Fidelity sells a fractional share with a market or day limit order, in the regular session only, so the fraction may need its own order.`,
     )
   return steps
 }
