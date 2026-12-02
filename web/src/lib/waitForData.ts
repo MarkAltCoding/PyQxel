@@ -75,3 +75,11 @@ export function waitEstimate(plan: WaitPlan | undefined): string | null {
   if (!plan || plan.estimated_seconds == null) return null
   return `${aboutTime(plan.estimated_seconds)}, ${plan.complete ? 'all of it' : 'some left out'}`
 }
+
+/** A wait's name in the list: how long gathering takes for this request and whether it
+ * gets everything, where the server worked that out, else the longest it may wait. */
+export function waitLabel(choice: { value: number; label: string }, plan?: WaitPlan): string {
+  if (!plan || plan.estimated_seconds == null) return choice.label
+  const time = aboutTime(plan.estimated_seconds)
+  return `${time.charAt(0).toUpperCase()}${time.slice(1)}, ${plan.complete ? 'everything' : 'some data left out'}`
+}

@@ -1,22 +1,26 @@
 """Schemas for Claude's review of the account's saved portfolio."""
 
 from datetime import datetime
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from app.models.accounts import AccountType, ContributionLimits
 
 from app.models.markets import MarketContext
 from app.models.news import NewsHeadline
+from app.models.nightly import CUSTOM_SYMBOL_PATTERN
 from app.models.picks import (
+    MAX_ADDED_SYMBOLS,
     MAX_CANDIDATE_EVENTS,
     CandidateEvents,
+    PickCandidate,
     PicksForReview,
     ScreenerFacts,
     SectorSnapshot,
 )
+from app.models.screener import AssetType
 from app.models.portfolio import MAX_PORTFOLIOS, MAX_SYMBOLS, PortfolioNumber, PortfolioPeriod
 from app.models.research import (
     EXTRA_CONTEXT_DESCRIPTION,
@@ -105,6 +109,56 @@ class AccountGoals(BaseModel):
     )
 
 
+CompanySize = Literal["mega", "large", "mid", "small"]
+"""A company's size by market value: mega ($200 billion or more), large ($10 billion to
+$200 billion), mid ($2 billion to $10 billion), or small (under $2 billion)."""
+
+MAX_REVIEW_CANDIDATES: int = 40
+"""Most screener candidates a review is given."""
+
+
+class ReviewCandidates(BaseModel):
+    """Securities from the screener a review may suggest buying, narrowed as the person
+    chooses: the screener's leaders on each measure, as Claude's Picks are given."""
+
+    asset_types: list[AssetType] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Offer only stocks, only ETFs, or either when empty.",
+    )
+    sectors: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Offer stocks of these sectors only, as the screener names them; empty "
+        "for every sector. ETFs have no sector and are kept.",
+    )
+    sizes: list[CompanySize] = Field(
+        default_factory=list,
+        description="Offer stocks of these sizes only; empty for every size. ETFs are kept.",
+    )
+    count: int = Field(
+        default=20,
+        ge=5,
+        le=MAX_REVIEW_CANDIDATES,
+        description="How many candidates to offer, the strongest first: those leading on "
+        "the most measures, then the largest.",
+    )
+    added_symbols: list[Annotated[str, StringConstraints(pattern=CUSTOM_SYMBOL_PATTERN)]] = Field(
+        default_factory=list,
+        max_length=MAX_ADDED_SYMBOLS,
+        description="Tickers to offer first, whatever the filters, when the screener holds "
+        "them.",
+    )
+
+    @field_validator("added_symbols", mode="before")
+    @classmethod
+    def _upper_symbols(cls, value: object) -> object:
+        if isinstance(value, list):
+            cleaned = [item.strip().upper() if isinstance(item, str) else item for item in value]
+            return list(dict.fromkeys(cleaned))
+        return value
+
+
 class PortfolioAnalysisRequest(BaseModel):
     """Options for a review of one of the saved portfolios, or of several at once."""
 
@@ -153,6 +207,12 @@ class PortfolioAnalysisRequest(BaseModel):
         default=True,
         description="Let the review see your latest stored Claude's Picks, with their "
         "figures, so it can weigh adding them; false to leave them out.",
+    )
+    candidates: ReviewCandidates | None = Field(
+        default=None,
+        description="Give the review securities from the screener to suggest buying, with "
+        "their figures and, as the wait allows, their news and signals, so it can propose "
+        "specific swaps and new positions; null for none.",
     )
     refresh: bool = Field(
         default=False,
@@ -379,6 +439,13 @@ class PortfolioContext(BaseModel):
         default=None,
         description="What a web search made for this review found, each fact with its "
         "sources; null when the web was not searched.",
+    )
+    screener_candidates: list[PickCandidate] = Field(
+        default_factory=list,
+        max_length=MAX_REVIEW_CANDIDATES + MAX_ADDED_SYMBOLS,
+        description="Securities from the screener the person asked the review to weigh "
+        "buying, none of them held, strongest first, sent to Claude as a table: the "
+        "measures each led on, its figures, sector ranks, next earnings date, and signals.",
     )
     holding_figures: list[ScreenerFacts] = Field(
         default_factory=list,

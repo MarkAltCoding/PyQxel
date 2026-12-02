@@ -71,6 +71,7 @@ from app.data.fetcher import (
     finnhub_key,
     finnhub_patience,
     finnhub_requests_per_minute,
+    finnhub_sent_this_minute,
 )
 from app.data.finnhub import fetch_earnings_surprises, fetch_insider_trades, fetch_recommendations
 from app.data.markets import uncached_earnings_weeks
@@ -228,6 +229,8 @@ class FetchPlan:
     """Minutes of Finnhub's limit the plan spans: one without waiting."""
     more: str | None
     """What waiting longer would add, for the context's notice; ``None`` when nothing."""
+    requests: int = 0
+    """Finnhub requests the plan sends."""
 
 
 PATIENCE_SLACK_SECONDS: float = 30.0
@@ -281,7 +284,7 @@ async def plan_requests(
     signals_wanted = max(news_wanted, signals_wanted or 0)
     api_key = finnhub_key()
     if api_key is None:
-        return FetchPlan(news_wanted, days, 0, 1, None)
+        return FetchPlan(news_wanted, days, 0, 1, None, 0)
     per_minute = finnhub_requests_per_minute(api_key)
     minutes = 1 + int(max(wait_seconds, 0) // 60)
     today = market_today()
@@ -332,7 +335,8 @@ async def plan_requests(
             f"waiting about {extra} {'minute' if extra == 1 else 'minutes'} more would "
             "add them all."
         )
-    return FetchPlan(news, calendar_days, signals, minutes, more)
+    spent = per_minute * minutes - NEWS_MARGIN - left
+    return FetchPlan(news, calendar_days, signals, minutes, more, spent)
 
 
 async def wait_plans(
@@ -350,12 +354,27 @@ async def wait_plans(
     total = min(sum(count for _, count in groups), MAX_CANDIDATE_EVENTS)
     api_key = finnhub_key()
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
+    room = (
+        0
+        if api_key is None or per_minute is None
+        else max(0, per_minute - await finnhub_sent_this_minute(api_key))
+    )
     choices: list[WaitPlan] = []
+    gathered: tuple[int, ...] | None = None
     for wait in WAIT_CHOICES:
         plan = await plan_requests(total, horizon_days, wait, signals_wanted)
         headlines = headlines_each(plan.news)
         budget = article_budget(wait)
         each = articles_each(plan.news, budget)
+        read = min(budget, each * plan.news)
+        # A wait is worth offering only if it gathers more than every shorter one.
+        amount = (plan.news, plan.signals, plan.calendar_days, read)
+        adds = gathered is None or any(a > b for a, b in zip(amount, gathered, strict=True))
+        gathered = (
+            amount
+            if gathered is None
+            else tuple(max(a, b) for a, b in zip(amount, gathered, strict=True))
+        )
         news_left, signals_left = plan.news, plan.signals
         planned: list[WaitGroupPlan] = []
         for name, count in groups:
@@ -389,9 +408,35 @@ async def wait_plans(
                 full_calendar_days=backdrop_days(horizon_days),
                 complete=plan.more is None,
                 more=plan.more,
+                adds=adds,
+                estimated_seconds=gather_seconds(plan.requests, room, per_minute, read),
             )
         )
     return WaitPlans(per_minute=per_minute, choices=choices)
+
+
+GATHER_SECONDS: int = 20
+"""Seconds a list of picks or a review takes to gather what needs no waiting: the stored
+screener and holdings, keyless SEC filings, and the requests the key's current minute
+allows, sent at once."""
+
+ARTICLE_SECONDS: int = 5
+"""About how long one article takes to read, through Anthropic's web fetch or directly;
+:data:`app.ai.articles.REQUESTS_AT_ONCE` are read at a time."""
+
+
+def gather_seconds(requests: int, room: int, per_minute: int | None, articles: int) -> int:
+    """About how long gathering takes: :data:`GATHER_SECONDS`, the minutes of Finnhub's
+    limit that ``requests`` spill into beyond the ``room`` left this minute (the next
+    starting half a minute away on average), and the articles read, a few at a time."""
+    from app.ai.articles import REQUESTS_AT_ONCE
+
+    waiting = 0
+    if per_minute and requests > room:
+        later = math.ceil((requests - room) / per_minute)
+        waiting = 30 + 60 * (later - 1)
+    reading = math.ceil(articles / REQUESTS_AT_ONCE) * ARTICLE_SECONDS
+    return GATHER_SECONDS + waiting + reading
 
 
 @router.post(
@@ -601,6 +646,65 @@ class HoldingFacts:
     events: list[CandidateEvents]
     backdrop: PicksBackdrop | None
     notices: list[str]
+    candidates: list[PickCandidate] = field(default_factory=list)
+    """The screener candidates asked for, with their next earnings dates, index
+    membership, and signals as far as the wait allowed."""
+
+
+SIZE_BOUNDS: dict[str, tuple[float, float]] = {
+    "mega": (200e9, math.inf),
+    "large": (10e9, 200e9),
+    "mid": (2e9, 10e9),
+    "small": (0.0, 2e9),
+}
+"""Each company size's market value, from (inclusive) and to (exclusive), in dollars."""
+
+
+async def screener_candidates(
+    session: AsyncSession,
+    user_id: str,
+    asset_types: Sequence[str],
+    sectors: Collection[str],
+    sizes: Collection[str],
+    count: int,
+    added: Sequence[str] = (),
+    exclude: Collection[str] = (),
+) -> list[PickCandidate]:
+    """Up to ``count`` securities for a review to weigh buying, none of ``exclude`` (the
+    holdings): the tickers ``added`` the screener holds first, then the screener's leaders
+    on each measure for ``asset_types``, as Claude's Picks gets them, narrowed to
+    ``sectors`` and ``sizes`` (stocks alone; ETFs have neither), strongest first, each with
+    where its figures fall in its sector. Empty without a screener. Costs no request."""
+    universe = await _universe(session, user_id)
+    if universe is None or universe.refreshed_at is None:
+        return []
+    leaders = await _leaders(session, universe, tuple(sorted(set(asset_types))))
+    found = await universe_stocks(session, universe, list(added))
+    chosen = [
+        PickCandidate(**screener_facts(found[symbol]).model_dump(), lenses=[])
+        for symbol in added
+        if symbol in found and symbol not in exclude
+    ]
+    taken = {candidate.symbol for candidate in chosen} | set(exclude)
+
+    def fits(candidate: PickCandidate) -> bool:
+        if candidate.asset_type == "etf":
+            return True
+        if sectors and candidate.sector not in sectors:
+            return False
+        if sizes:
+            cap = candidate.market_cap
+            return cap is not None and any(
+                SIZE_BOUNDS[size][0] <= cap < SIZE_BOUNDS[size][1] for size in sizes
+            )
+        return True
+
+    ranked = sorted(
+        (c for c in leaders if c.symbol not in taken and fits(c)),
+        key=lambda c: (-len(c.lenses), -(c.market_cap or 0.0)),
+    )
+    chosen += ranked[: max(0, count - len(chosen))]
+    return with_sector_percentiles(chosen, await universe_companies(session, universe))
 
 
 async def holding_facts(
@@ -611,6 +715,7 @@ async def holding_facts(
     horizon_days: float | None = None,
     wait_seconds: float = 0,
     also_news: Sequence[str] = (),
+    candidates: Sequence[PickCandidate] = (),
 ) -> HoldingFacts:
     """The screener's figures, sector ranks, next earnings dates, and index membership of
     ``symbols`` (most important first), the news and SEC filings of the first
@@ -619,8 +724,10 @@ async def holding_facts(
     request to Finnhub per company (cached) plus the shared calendars, and each holding's
     analysts' ratings, earnings surprises, and insiders' trades as far as
     :func:`plan_requests` allows within ``wait_seconds``; then the news and filings of
-    ``also_news`` (a review's latest picks), which get no figures here. A source that
-    cannot be read is left out with a notice."""
+    ``also_news`` (a review's latest picks), which get no figures here, and of the stocks
+    among ``candidates`` (screener candidates a review may suggest buying), which come back
+    with their listing facts and signals. A source that cannot be read is left out with a
+    notice."""
     universe = await _universe(session, user_id)
     figures: list[ScreenerFacts] = []
     sectors: list[SectorSnapshot] = []
@@ -640,7 +747,9 @@ async def holding_facts(
         sp500 = await _sp500(session, universe)
     shortlist = [
         PickCandidate(symbol=symbol, name=symbol, price=0.0, avg_dollar_volume=0.0, lenses=[])
-        for symbol in dict.fromkeys([*symbols, *also_news])
+        for symbol in dict.fromkeys(
+            [*symbols, *also_news, *(c.symbol for c in candidates if c.asset_type != "etf")]
+        )
         if symbol not in known_funds
     ]
     plan = await plan_requests(
@@ -653,8 +762,9 @@ async def holding_facts(
             _candidate_events(shortlist, ciks, wait_seconds),
             _signals([c.symbol for c in shortlist[: plan.signals]]),
         )
-    figures = with_listing_facts(figures, None if backdrop is None else backdrop.earnings, sp500)
-    figures = with_signal_facts(figures, signals)
+    earnings = None if backdrop is None else backdrop.earnings
+    figures = with_signal_facts(with_listing_facts(figures, earnings, sp500), signals)
+    offered = with_signal_facts(with_listing_facts(list(candidates), earnings, sp500), signals)
     notices = [
         notice
         for notice in (
@@ -676,7 +786,12 @@ async def holding_facts(
         if notice
     ]
     return HoldingFacts(
-        figures=figures, sectors=sectors, events=events, backdrop=backdrop, notices=notices
+        figures=figures,
+        sectors=sectors,
+        events=events,
+        backdrop=backdrop,
+        notices=notices,
+        candidates=offered,
     )
 
 

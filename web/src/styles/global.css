@@ -3282,6 +3282,10 @@ summary > .heading-with-info {
 }
 
 /* ── An AI report's options: one folded row that says what is chosen ── */
+.ai-wait {
+  margin-bottom: 8px;
+}
+
 .ai-options {
   border: 1px solid var(--border);
   border-radius: var(--radius-small);

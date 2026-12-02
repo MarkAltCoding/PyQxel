@@ -34,12 +34,16 @@ export function PicksCandidates({
   onChange,
   request,
   disabled = false,
+  showList = true,
 }: {
   added: string[]
   onChange: (next: string[]) => void
   /** The request the next picks would be made with. */
   request: () => PicksRequest
   disabled?: boolean
+  /** Whether to offer the list of every ticker the picks would weigh; a review narrows
+   * its own, so it shows only the tickers added. */
+  showList?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -118,66 +122,68 @@ export function PicksCandidates({
           )}
         </Notice>
       )}
-      <details
-        className="picks-candidates"
-        onToggle={(event) => setOpen((event.target as HTMLDetailsElement).open)}
-      >
-        <summary>
-          See every ticker Claude would weigh
-          {candidates.data ? ` (${candidates.data.candidates.length})` : ''}
-        </summary>
-        <div className="stack" style={{ gap: 8, marginTop: 8 }}>
-          <label className="field" style={{ maxWidth: 360 }}>
-            <span>Search the list</span>
-            <input
-              type="search"
-              placeholder="Ticker, name, or sector"
-              value={text}
-              onChange={(event) => {
-                setText(event.target.value)
-                setPage(1)
-              }}
-            />
-          </label>
-          {candidates.isLoading && <span className="muted">Loading the candidates…</span>}
-          {candidates.error !== null && <ErrorNotice error={candidates.error} />}
-          {candidates.data && rows.length === 0 && (
-            <span className="muted">
-              None match. Add it above to have Claude weigh it with the rest.
-            </span>
-          )}
-          {shown.length > 0 && (
-            <ul className="picks-candidate-list">
-              {shown.map((row) => (
-                <li key={row.symbol}>
-                  <Link to={`/stocks/${row.symbol}`} className="picks-candidate-symbol">
-                    {row.symbol}
-                  </Link>
-                  <span className="picks-candidate-name">{row.name}</span>
-                  <span className="muted picks-candidate-lenses">
-                    {row.added && <span className="badge">Added by you</span>}{' '}
-                    {row.lenses.length > 0 ? `Leads on ${listed(row.lenses)}` : ''}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {rows.length > 0 && (
-            <Pager
-              page={current}
-              pageSize={pageSize}
-              total={rows.length}
-              onPage={setPage}
-              onPageSize={(size) => {
-                setPageSize(size)
-                setPage(1)
-                writeStored(PAGE_SIZE_KEY, String(size))
-              }}
-              noun="tickers"
-            />
-          )}
-        </div>
-      </details>
+      {showList && (
+        <details
+          className="picks-candidates"
+          onToggle={(event) => setOpen((event.target as HTMLDetailsElement).open)}
+        >
+          <summary>
+            See every ticker Claude would weigh
+            {candidates.data ? ` (${candidates.data.candidates.length})` : ''}
+          </summary>
+          <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+            <label className="field" style={{ maxWidth: 360 }}>
+              <span>Search the list</span>
+              <input
+                type="search"
+                placeholder="Ticker, name, or sector"
+                value={text}
+                onChange={(event) => {
+                  setText(event.target.value)
+                  setPage(1)
+                }}
+              />
+            </label>
+            {candidates.isLoading && <span className="muted">Loading the candidates…</span>}
+            {candidates.error !== null && <ErrorNotice error={candidates.error} />}
+            {candidates.data && rows.length === 0 && (
+              <span className="muted">
+                None match. Add it above to have Claude weigh it with the rest.
+              </span>
+            )}
+            {shown.length > 0 && (
+              <ul className="picks-candidate-list">
+                {shown.map((row) => (
+                  <li key={row.symbol}>
+                    <Link to={`/stocks/${row.symbol}`} className="picks-candidate-symbol">
+                      {row.symbol}
+                    </Link>
+                    <span className="picks-candidate-name">{row.name}</span>
+                    <span className="muted picks-candidate-lenses">
+                      {row.added && <span className="badge">Added by you</span>}{' '}
+                      {row.lenses.length > 0 ? `Leads on ${listed(row.lenses)}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {rows.length > 0 && (
+              <Pager
+                page={current}
+                pageSize={pageSize}
+                total={rows.length}
+                onPage={setPage}
+                onPageSize={(size) => {
+                  setPageSize(size)
+                  setPage(1)
+                  writeStored(PAGE_SIZE_KEY, String(size))
+                }}
+                noun="tickers"
+              />
+            )}
+          </div>
+        </details>
+      )}
     </div>
   )
 }

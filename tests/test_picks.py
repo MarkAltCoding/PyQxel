@@ -1016,6 +1016,120 @@ def test_sales_are_taxed_where_any_taxable_account_holds_the_security() -> None:
     assert sales_taxed(["other"]) is None
 
 
+def test_a_review_is_offered_screener_candidates_narrowed_as_asked(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    """Reviews weigh the screener's leaders they do not hold, filtered by kind, sector, and
+    size, the tickers the person added first, with the facts the holdings get."""
+
+    async def shown(session: object) -> bool:
+        return True
+
+    monkeypatch.setattr(picks_route, "shows_universe", shown)
+
+    def chosen(**options: Any) -> list[str]:
+        async def run() -> list[str]:
+            async with get_sessionmaker()() as session:
+                found = await picks_route.screener_candidates(
+                    session,
+                    user.id,
+                    options.get("kinds", []),
+                    options.get("sectors", set()),
+                    options.get("sizes", set()),
+                    options.get("count", 20),
+                    options.get("added", []),
+                    options.get("exclude", set()),
+                )
+                return [c.symbol for c in found]
+
+        return asyncio.run(run())
+
+    every = chosen()
+    assert "BIG" in every and "MKT" in every and "THIN" not in every, "lenses' liquidity rules"
+    assert "BIG" not in chosen(exclude={"BIG"}), "a holding is never a candidate"
+    assert set(chosen(sectors={"Technology"})) <= {"BIG", "GROW", "MKT"}
+    assert chosen(kinds=["stock"], sizes={"large"}) == [], "every stock here is a mega cap"
+    assert chosen(kinds=["etf"]) == ["MKT"]
+    assert chosen(added=["STEADY"], count=5)[0] == "STEADY"
+    assert len(chosen(count=5)) == 5 or len(every) < 5
+
+    async def facts() -> picks_route.HoldingFacts:
+        async with get_sessionmaker()() as session:
+            offered = await picks_route.screener_candidates(
+                session, user.id, [], set(), set(), 5, [], {"BIG"}
+            )
+            return await picks_route.holding_facts(session, user.id, ["BIG"], candidates=offered)
+
+    gathered = asyncio.run(facts())
+    assert gathered.candidates and all(c.symbol != "BIG" for c in gathered.candidates)
+
+
+def test_a_review_shows_its_candidates_to_claude_as_a_table() -> None:
+    from app.ai.portfolio import review_messages
+    from app.models.picks import PickCandidate
+
+    context = PortfolioContext.model_validate(
+        {
+            "period": "1y",
+            "total_value": 100.0,
+            "sectors": {"Technology": 1.0},
+            "holdings": [{"symbol": "BIG", "shares": 1}],
+            "portfolio": {
+                "start": "2025-11-19T00:00:00Z",
+                "end": "2026-11-19T00:00:00Z",
+                "observations": 250,
+                "annualized_return": 0.1,
+                "volatility": 0.2,
+                "max_drawdown": -0.1,
+                "current_drawdown": 0.0,
+                "diversification_ratio": 1.0,
+                "effective_holdings": 1.0,
+                "largest_weight": 1.0,
+                "covered_weight": 1.0,
+            },
+            "screener_candidates": [
+                PickCandidate(
+                    symbol="CHEAP",
+                    name="Cheap",
+                    price=10.0,
+                    avg_dollar_volume=1e7,
+                    lenses=["value"],
+                ).model_dump()
+            ],
+        }
+    )
+
+    message = cast(str, review_messages(context)[0]["content"])
+
+    assert "<screener_candidates>" in message and "CHEAP" in message
+    assert '"screener_candidates"' not in message, "the table, not the JSON"
+    assert "screener_candidates" in PORTFOLIO_SYSTEM_PROMPT
+
+
+def test_only_waits_that_gather_more_are_offered_each_with_its_time(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(picks_route, "finnhub_key", lambda: "fh-test")
+    monkeypatch.setattr(picks_route, "finnhub_requests_per_minute", lambda key: 55)
+
+    async def nothing_sent(key: object) -> int:
+        return 0
+
+    monkeypatch.setattr(picks_route, "finnhub_sent_this_minute", nothing_sent)
+
+    async def plans() -> Any:
+        return await picks_route.wait_plans([("Your holdings", 8)], 365.0)
+
+    choices = asyncio.run(plans()).choices
+    offered = [c for c in choices if c.adds]
+    assert offered[0].wait_seconds == 0
+    assert len(offered) < len(choices), "eight holdings fit long before 30 minutes"
+    assert all(c.estimated_seconds is not None for c in choices)
+    times = [c.estimated_seconds or 0 for c in offered]
+    assert times == sorted(times), "a longer wait never takes less time"
+    assert times[-1] < 30 * 60
+
+
 def test_a_review_can_be_kept_from_the_latest_picks(
     screener: list[PicksContext], market: list[PortfolioContext]  # noqa: F811
 ) -> None:

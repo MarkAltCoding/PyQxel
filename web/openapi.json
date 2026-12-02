@@ -13097,6 +13097,17 @@
             "title": "Accounts",
             "type": "array"
           },
+          "candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewCandidates"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Give the review securities from the screener to suggest buying, with their figures and, as the wait allows, their news and signals, so it can propose specific swaps and new positions; null for none."
+          },
           "extra_context": {
             "anyOf": [
               {
@@ -13828,6 +13839,15 @@
           },
           "profile": {
             "$ref": "#/components/schemas/InvestorProfile"
+          },
+          "screener_candidates": {
+            "description": "Securities from the screener the person asked the review to weigh buying, none of them held, strongest first, sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.",
+            "items": {
+              "$ref": "#/components/schemas/PickCandidate"
+            },
+            "maxItems": 65,
+            "title": "Screener Candidates",
+            "type": "array"
           },
           "sector_medians": {
             "description": "The whole screener's stocks, then each of the holdings' sectors, as medians, to compare the holdings with.",
@@ -15491,6 +15511,68 @@
           "key"
         ],
         "title": "RenewedKey",
+        "type": "object"
+      },
+      "ReviewCandidates": {
+        "description": "Securities from the screener a review may suggest buying, narrowed as the person\nchooses: the screener's leaders on each measure, as Claude's Picks are given.",
+        "properties": {
+          "added_symbols": {
+            "description": "Tickers to offer first, whatever the filters, when the screener holds them.",
+            "items": {
+              "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+              "type": "string"
+            },
+            "maxItems": 25,
+            "title": "Added Symbols",
+            "type": "array"
+          },
+          "asset_types": {
+            "description": "Offer only stocks, only ETFs, or either when empty.",
+            "items": {
+              "enum": [
+                "stock",
+                "etf"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Asset Types",
+            "type": "array"
+          },
+          "count": {
+            "default": 20,
+            "description": "How many candidates to offer, the strongest first: those leading on the most measures, then the largest.",
+            "maximum": 40.0,
+            "minimum": 5.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "sectors": {
+            "description": "Offer stocks of these sectors only, as the screener names them; empty for every sector. ETFs have no sector and are kept.",
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Sectors",
+            "type": "array"
+          },
+          "sizes": {
+            "description": "Offer stocks of these sizes only; empty for every size. ETFs are kept.",
+            "items": {
+              "enum": [
+                "mega",
+                "large",
+                "mid",
+                "small"
+              ],
+              "type": "string"
+            },
+            "title": "Sizes",
+            "type": "array"
+          }
+        },
+        "title": "ReviewCandidates",
         "type": "object"
       },
       "ReviewedPick": {
@@ -22597,7 +22679,7 @@
     },
     "/api/v1/portfolio/analysis/wait-plans": {
       "post": {
-        "description": "For each wait on offer, how many of the reviewed holdings, then of your latest\nClaude's Picks not held (when the review may see them), would get their own news,\nfull articles, headlines, and analysts' ratings, earnings, and insiders, and how much\ncalendar. The holdings come first, the largest first. Nothing is fetched and no\nrequest is spent. Returns 503 when the database is unavailable.",
+        "description": "For each wait on offer, how many of the reviewed holdings, then of your latest\nClaude's Picks not held (when the review may see them), then of the screener\ncandidates asked for, would get their own news,\nfull articles, headlines, and analysts' ratings, earnings, and insiders, and how much\ncalendar. The holdings come first, the largest first. Nothing is fetched and no\nrequest is spent. Returns 503 when the database is unavailable.",
         "operationId": "read_review_wait_plans_api_v1_portfolio_analysis_wait_plans_post",
         "requestBody": {
           "content": {

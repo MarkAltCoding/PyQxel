@@ -62,6 +62,9 @@ export function reviewAskedFor(context: PortfolioContext): string[] {
         : 'fractional shares'
       : 'whole shares',
     context.web_research ? 'searched the web' : 'without a web search',
+    ...(context.screener_candidates?.length
+      ? [`weighed ${context.screener_candidates.length} screener candidates`]
+      : []),
     ...(profile.notes ? [`your notes: “${profile.notes}”`] : []),
     ...withContext(context.additional_context),
     ...accounts.map(

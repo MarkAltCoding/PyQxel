@@ -1,5 +1,5 @@
 import type { WaitPlan, WaitPlans } from '../api/types'
-import { effectiveWait, offeredWaits, WAIT_CHOICES, waitEstimate } from '../lib/waitForData'
+import { effectiveWait, offeredWaits, WAIT_CHOICES, waitLabel } from '../lib/waitForData'
 import { InfoTip } from './InfoTip'
 
 /** How long to wait for data a provider's per-minute limit holds back, with what each
@@ -24,20 +24,18 @@ export function WaitForDataOption({
   return (
     <span className="heading-with-info wait-for-data-option">
       <label className="field inline">
-        <span>Wait for more data</span>
+        <span>Time to gather data</span>
         <select
+          aria-label="Wait for more data"
           value={shown}
           disabled={disabled}
           onChange={(event) => onChange(Number(event.target.value))}
         >
-          {choices.map((choice) => {
-            const estimate = waitEstimate(planFor(choice.value))
-            return (
-              <option key={choice.value} value={choice.value}>
-                {estimate ? `${choice.label} (${estimate})` : choice.label}
-              </option>
-            )
-          })}
+          {choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {waitLabel(choice, planFor(choice.value))}
+            </option>
+          ))}
         </select>
       </label>
       <InfoTip topic="waitForData">

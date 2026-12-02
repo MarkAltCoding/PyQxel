@@ -140,6 +140,7 @@ describe('PortfolioReviewCard', () => {
         web_search: true,
         wait_seconds: 300,
         include_picks: true,
+        candidates: null,
         extra_context: null,
         refresh: true,
         profile: {

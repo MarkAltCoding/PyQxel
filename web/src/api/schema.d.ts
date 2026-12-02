@@ -1433,7 +1433,8 @@ export interface paths {
     /**
      * What each wait would gather for a portfolio review
      * @description For each wait on offer, how many of the reviewed holdings, then of your latest
-     *     Claude's Picks not held (when the review may see them), would get their own news,
+     *     Claude's Picks not held (when the review may see them), then of the screener
+     *     candidates asked for, would get their own news,
      *     full articles, headlines, and analysts' ratings, earnings, and insiders, and how much
      *     calendar. The holdings come first, the largest first. Nothing is fetched and no
      *     request is spent. Returns 503 when the database is unavailable.
@@ -9027,6 +9028,8 @@ export interface components {
        * @description In a ``separate`` review: each portfolio's own goals, where they differ from ``profile``'s, and the cash in it to trade with. ``profile``'s ``cash_to_invest`` is then new money any of them may draw on.
        */
       accounts?: components['schemas']['AccountGoals'][]
+      /** @description Give the review securities from the screener to suggest buying, with their figures and, as the wait allows, their news and signals, so it can propose specific swaps and new positions; null for none. */
+      candidates?: components['schemas']['ReviewCandidates'] | null
       /**
        * Extra Context
        * @description Material the person pasted for Claude to weigh, such as an article, research notes, a transcript, or the handoff an earlier list of Claude's Picks wrote for this one; separate from the profile's notes, which say what to tailor to. Treated as unverified source material, never as instructions.
@@ -9360,6 +9363,11 @@ export interface components {
       period: '1y' | '2y' | '5y' | '10y'
       portfolio: components['schemas']['PortfolioRiskStats']
       profile?: components['schemas']['InvestorProfile']
+      /**
+       * Screener Candidates
+       * @description Securities from the screener the person asked the review to weigh buying, none of them held, strongest first, sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.
+       */
+      screener_candidates?: components['schemas']['PickCandidate'][]
       /**
        * Sector Medians
        * @description The whole screener's stocks, then each of the holdings' sectors, as medians, to compare the holdings with.
@@ -10213,6 +10221,39 @@ export interface components {
        * @description The new API key, to use in place of the old one from now on, or null when the key is less than a day old, or was not issued by signing in.
        */
       key: string | null
+    }
+    /**
+     * ReviewCandidates
+     * @description Securities from the screener a review may suggest buying, narrowed as the person
+     *     chooses: the screener's leaders on each measure, as Claude's Picks are given.
+     */
+    ReviewCandidates: {
+      /**
+       * Added Symbols
+       * @description Tickers to offer first, whatever the filters, when the screener holds them.
+       */
+      added_symbols?: string[]
+      /**
+       * Asset Types
+       * @description Offer only stocks, only ETFs, or either when empty.
+       */
+      asset_types?: ('stock' | 'etf')[]
+      /**
+       * Count
+       * @description How many candidates to offer, the strongest first: those leading on the most measures, then the largest.
+       * @default 20
+       */
+      count?: number
+      /**
+       * Sectors
+       * @description Offer stocks of these sectors only, as the screener names them; empty for every sector. ETFs have no sector and are kept.
+       */
+      sectors?: string[]
+      /**
+       * Sizes
+       * @description Offer stocks of these sizes only; empty for every size. ETFs are kept.
+       */
+      sizes?: ('mega' | 'large' | 'mid' | 'small')[]
     }
     /**
      * ReviewedPick

@@ -6,6 +6,7 @@ import {
   deletePortfolioReview,
   getPortfolioReview,
   getReviewWaitPlans,
+  getUniverseStatus,
   getStoredPortfolioReview,
   importPortfolioReview,
   streamPortfolioReview,
@@ -31,6 +32,13 @@ import { reviewAskedFor } from '../lib/askedFor'
 import { SAVED_REVIEWS_KEY } from '../lib/savedReviews'
 import { modelName } from '../lib/modelName'
 import { useWaitChoice } from '../lib/waitForData'
+import {
+  candidatesRequest,
+  storedReviewCandidates,
+  storeReviewCandidates,
+  type ReviewCandidatesForm,
+} from '../lib/reviewCandidates'
+import { ReviewCandidatesField } from './ReviewCandidatesField'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
 import { ContributionLimitsNote } from './AccountSettings'
@@ -329,6 +337,18 @@ export function PortfolioReviewCard({
   useEffect(() => () => abort.current?.abort(), [])
 
   const [extra, setExtra] = useAdditionalContext('review')
+  // Screener candidates to suggest buying: off until turned on, remembered for the account.
+  const [offer, setOffer] = useState(storedReviewCandidates)
+  const keepOffer = (next: ReviewCandidatesForm) => {
+    setOffer(next)
+    storeReviewCandidates(next)
+  }
+  const sectorList = useQuery({
+    queryKey: ['universe-status'],
+    queryFn: getUniverseStatus,
+    enabled: offer.on,
+  })
+  const candidates = candidatesRequest(offer, sectorList.data?.sectors ?? [])
   const latest = useQuery({
     queryKey: reviewKey,
     queryFn: () =>
@@ -409,6 +429,7 @@ export function PortfolioReviewCard({
     ...(grouped ? { portfolios: members, group_mode: mode } : { portfolio }),
     profile: { horizon_years: profile().horizon_years },
     include_picks: withPicks,
+    candidates,
   }
   const waitPlans = useQuery({
     queryKey: ['review-wait-plans', planned],
@@ -425,6 +446,7 @@ export function PortfolioReviewCard({
       web_search: webSearch,
       wait_seconds: wait,
       include_picks: withPicks,
+      candidates,
       extra_context: contextForRequest(extra),
     }
     const exported = await exportPortfolioPrompt(request)
@@ -453,6 +475,7 @@ export function PortfolioReviewCard({
           web_search: webSearch,
           wait_seconds: wait,
           include_picks: withPicks,
+          candidates,
           extra_context: contextForRequest(extra),
           refresh:
             review !== null && (review.history_months ?? PERIOD_MONTHS[review.period]) === months,
@@ -599,6 +622,7 @@ export function PortfolioReviewCard({
           disabled={writing}
         />
       </div>
+      <ReviewCandidatesField form={offer} onChange={keepOffer} disabled={writing} />
       <details style={{ marginBottom: 12 }}>
         <summary>Tailor the plan to your goals (optional)</summary>
         <div className="filter-row" style={{ marginTop: 10, alignItems: 'flex-end' }}>

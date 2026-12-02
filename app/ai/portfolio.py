@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
-from app.ai.picks import FACT_COLUMNS, candidates_table
+from app.ai.picks import COLUMNS, FACT_COLUMNS, candidates_table
 from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT, PORTFOLIO_TASK
 from app.core.text import listed
 from app.models.portfolio_analysis import PortfolioContext, PortfolioReview
@@ -16,13 +16,16 @@ if TYPE_CHECKING:
 
 
 def review_messages(context: PortfolioContext) -> list[BetaMessageParam]:
-    """The request: the task, the snapshot without the holdings' screener figures, then
-    those figures as a table, as Claude's Picks give their candidates."""
-    snapshot = context.model_dump_json(exclude={"holding_figures"})
+    """The request: the task, the snapshot without the holdings' screener figures or the
+    screener candidates, then each as a table, as Claude's Picks give their candidates."""
+    snapshot = context.model_dump_json(exclude={"holding_figures", "screener_candidates"})
     content = f"{PORTFOLIO_TASK}\n\n<snapshot>\n{snapshot}\n</snapshot>"
     if context.holding_figures:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
+    if context.screener_candidates:
+        table = candidates_table(context.screener_candidates, COLUMNS)
+        content += f"\n\n<screener_candidates>\n{table}\n</screener_candidates>"
     return [{"role": "user", "content": content}]
 
 

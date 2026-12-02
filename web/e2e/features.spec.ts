@@ -243,34 +243,27 @@ test('one switch turns off the warnings before every page spends requests', asyn
   for (const box of await each.all()) await expect(box).toBeChecked()
 })
 
-test('Claude’s Picks offer how long to wait for more data, and remember it', async ({
+test('Claude’s Picks offer only the waits that gather more, each named by its time', async ({
   page,
 }, info) => {
-  // The choice follows the account, which the phone run shares: checked at desktop width.
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
   await signIn(page)
   await page.goto('/picks')
-  await openOptions(page)
+  // The wait is in view before the options are opened, each choice named by its time.
   const wait = page.getByRole('combobox', { name: 'Wait for more data' })
-  await expect(wait).toHaveValue('300')
+  await expect(wait).toBeVisible()
+  // The test server has no Finnhub key and few stocks: waiting gathers nothing more, so
+  // the one choice offered is not waiting, though five minutes is the stored choice.
+  await expect(wait.locator('option')).toHaveCount(1)
+  await expect(wait).toHaveValue('0')
+  await expect(wait.locator('option').first()).toHaveText(/^About \d+ (seconds|minutes), /)
   // The "i" says what each wait would gather, the likeliest picks first.
-  await page.getByRole('button', { name: 'About Wait for more data' }).click()
+  await page.getByRole('button', { name: 'About Time to gather data' }).click()
   const tip = page.getByRole('tooltip')
-  await expect(tip).toContainText('Up to 5 minutes')
+  await expect(tip).toContainText('No waiting')
   await expect(tip).toContainText('Likeliest picks: news for')
   await expect(tip).toContainText('full company articles')
   await page.keyboard.press('Escape')
-
-  await wait.selectOption({ label: 'No waiting' })
-  await page.reload()
-  await expect(page.locator('#picks-form .ai-options-state')).toContainText('No waiting for data')
-  await openOptions(page)
-  const after = page.getByRole('combobox', { name: 'Wait for more data' })
-  await expect(after).toHaveValue('0')
-
-  // Left as the other tests expect it: the choice follows the account.
-  await after.selectOption({ label: 'Up to 5 minutes' })
-  await expect(after).toHaveValue('300')
 })
 
 test('picks take added context, and can be kept past the period as a recurring plan', async ({
@@ -480,4 +473,37 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
   await untaxed.check()
   await expect(untaxed).toBeChecked()
   await form.screenshot({ path: info.outputPath('rebuild-form.png') })
+})
+
+test('a review can be offered screener candidates, narrowed, with the wait in view', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  await signIn(page)
+  await page.goto('/portfolio')
+  const review = page.locator('#ai-review')
+  // How long gathering takes is in view without opening the options.
+  await expect(review.getByRole('combobox', { name: 'Wait for more data' })).toBeVisible()
+
+  const offer = review.getByRole('checkbox', { name: 'Suggest buys from the screener' })
+  await offer.check()
+  await review
+    .getByRole('group', { name: 'Kinds of candidate' })
+    .getByRole('button', { name: 'Stocks', exact: true })
+    .click()
+  await review
+    .getByRole('group', { name: 'How many candidates' })
+    .getByRole('button', { name: '10', exact: true })
+    .click()
+  await expect(review.getByRole('group', { name: 'Company size' })).toBeVisible()
+  await expect(review.getByRole('group', { name: 'Sectors' })).toBeVisible()
+
+  // The wait's "i" now counts the candidates among what each wait gathers.
+  await review.getByRole('button', { name: 'About Time to gather data' }).click()
+  await expect(page.getByRole('tooltip')).toContainText('Screener candidates: news for')
+  await page.keyboard.press('Escape')
+  await review.screenshot({ path: info.outputPath('review-candidates.png') })
+
+  // Left off, as the other tests expect.
+  await offer.uncheck()
 })

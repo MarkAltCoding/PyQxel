@@ -41,7 +41,7 @@ from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
-from app.api.v1.endpoints.picks import holding_facts, wait_plans
+from app.api.v1.endpoints.picks import holding_facts, screener_candidates, wait_plans
 from app.stats.picks import taking_turns
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
@@ -119,7 +119,13 @@ from app.models.backtest import (
 )
 from app.models.external import PortfolioPromptExport, PortfolioReviewImport
 from app.models.factors import RISK_FREE
-from app.models.picks import PicksForReview, PicksResponse, ReviewedPick, WaitPlans
+from app.models.picks import (
+    PickCandidate,
+    PicksForReview,
+    PicksResponse,
+    ReviewedPick,
+    WaitPlans,
+)
 from app.models.accounts import (
     ACCOUNT_TYPE_NAMES,
     CAPPED_ACCOUNT_TYPES,
@@ -128,6 +134,7 @@ from app.models.accounts import (
     tax_treatment,
 )
 from app.models.portfolio_analysis import (
+    ReviewCandidates,
     AccountOrders,
     PortfolioReviewList,
     AccountPlan,
@@ -1445,12 +1452,17 @@ async def _portfolio_context(
 
 
 async def with_holding_facts(
-    session: AsyncSession, user_id: str, context: PortfolioContext, wait_seconds: float = 0
+    session: AsyncSession,
+    user_id: str,
+    context: PortfolioContext,
+    wait_seconds: float = 0,
+    candidates: ReviewCandidates | None = None,
 ) -> PortfolioContext:
     """``context`` with what Claude's Picks are given of each holding: the screener's
     figures and sector ranks, the next earnings date, news, SEC filings, and the market
-    backdrop (:func:`app.api.v1.endpoints.picks.holding_facts`). A database failure
-    leaves the context as it was."""
+    backdrop (:func:`app.api.v1.endpoints.picks.holding_facts`), and, when ``candidates``
+    are asked for, the screener's securities to weigh buying, with the same facts as the
+    wait allows after the holdings'. A database failure leaves the context as it was."""
     held = sorted(
         (holding for holding in context.holdings if not holding.cash),
         key=lambda holding: -(holding.weight or 0.0),
@@ -1470,6 +1482,7 @@ async def with_holding_facts(
     funds = {fund.symbol for fund in context.funds}
     horizon = context.profile.horizon_years
     try:
+        offered = await _offered(session, user_id, candidates, {h.symbol for h in held})
         facts = await holding_facts(
             session,
             user_id,
@@ -1478,6 +1491,7 @@ async def with_holding_facts(
             DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
             wait_seconds,
             picked_stocks(context.claude_picks, symbols),
+            offered,
         )
     except SQLAlchemyError as exc:
         logger.error("Could not read the holdings' screener figures: %s", exc)
@@ -1492,8 +1506,27 @@ async def with_holding_facts(
             "deal_headlines": [] if facts.backdrop is None else facts.backdrop.deals,
             "forex_headlines": [] if facts.backdrop is None else facts.backdrop.forex,
             "crypto_headlines": [] if facts.backdrop is None else facts.backdrop.crypto,
+            "screener_candidates": facts.candidates,
             "notice": notice,
         }
+    )
+
+
+async def _offered(
+    session: AsyncSession, user_id: str, candidates: ReviewCandidates | None, held: set[str]
+) -> list[PickCandidate]:
+    """The screener candidates a review was asked to weigh, none of them held."""
+    if candidates is None:
+        return []
+    return await screener_candidates(
+        session,
+        user_id,
+        candidates.asset_types,
+        set(candidates.sectors),
+        set(candidates.sizes),
+        candidates.count,
+        candidates.added_symbols,
+        held,
     )
 
 
@@ -1553,6 +1586,8 @@ def _review_key(
         if picks is None or not request.include_picks
         else f"|picks={picks.id or picks.generated_at.isoformat()}"
     )
+    if request.candidates is not None:
+        picked += "|candidates=" + request.candidates.model_dump_json()
     return holdings_key(
         covered.holdings, request.profile.model_dump_json() + months + split + web + picked
     )
@@ -1653,7 +1688,9 @@ async def prepare_portfolio_review(
     )
     try:
         async with get_sessionmaker()() as session:
-            context = await with_holding_facts(session, user.id, context, request.wait_seconds)
+            context = await with_holding_facts(
+                session, user.id, context, request.wait_seconds, request.candidates
+            )
     except SQLAlchemyError as exc:
         logger.error("Could not open the database for the holdings' figures: %s", exc)
     return PreparedReview(
@@ -2143,7 +2180,8 @@ async def read_review_wait_plans(
     request: Annotated[PortfolioAnalysisRequest, Body()] = PortfolioAnalysisRequest(),
 ) -> WaitPlans:
     """For each wait on offer, how many of the reviewed holdings, then of your latest
-    Claude's Picks not held (when the review may see them), would get their own news,
+    Claude's Picks not held (when the review may see them), then of the screener
+    candidates asked for, would get their own news,
     full articles, headlines, and analysts' ratings, earnings, and insiders, and how much
     calendar. The holdings come first, the largest first. Nothing is fetched and no
     request is spent. Returns 503 when the database is unavailable."""
@@ -2165,8 +2203,17 @@ async def read_review_wait_plans(
         and not (h.symbol in found and found[h.symbol].asset_type == "etf")
     ]
     picked = picked_stocks(picks if request.include_picks else None, held)
+    try:
+        offered = await _offered(session, user.id, request.candidates, set(held))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    stocks = [c.symbol for c in offered if c.asset_type != "etf" and c.symbol not in picked]
     horizon = request.profile.horizon_years
-    groups = [("Your holdings", len(held)), ("Claude's Picks not held", len(picked))]
+    groups = [
+        ("Your holdings", len(held)),
+        ("Claude's Picks not held", len(picked)),
+        ("Screener candidates", len(stocks)),
+    ]
     return await wait_plans(
         [(name, count) for name, count in groups if count],
         DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
@@ -2209,7 +2256,9 @@ async def export_portfolio_prompt(
             "additional_context": (request.extra_context or "").strip() or None,
         }
     )
-    context = await with_holding_facts(session, user.id, context, request.wait_seconds)
+    context = await with_holding_facts(
+        session, user.id, context, request.wait_seconds, request.candidates
+    )
     return PortfolioPromptExport(
         prompt=render_prompt(
             PORTFOLIO_SYSTEM_PROMPT,
