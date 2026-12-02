@@ -287,7 +287,10 @@ describe('PortfolioReviewCard', () => {
 
     expect(screen.queryByRole('group', { name: 'Risk tolerance' })).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('New cash to invest, in dollars'), '500')
-    await userEvent.type(screen.getByLabelText('Cash in Brokerage to trade, in dollars'), '250')
+    await userEvent.type(
+      screen.getByLabelText('Cash in Brokerage to invest, not in a holding or fund, in dollars'),
+      '250',
+    )
     await userEvent.click(
       within(screen.getByRole('group', { name: 'Risk tolerance for Roth IRA' })).getByRole(
         'button',

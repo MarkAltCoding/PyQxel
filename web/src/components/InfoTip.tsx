@@ -172,9 +172,21 @@ function TipContent({
       <strong className="info-tip-title">{entry.title}</strong>
       <p>{entry.what}</p>
       {entry.formula && <Formula text={entry.formula} />}
+      {entry.scale && (
+        <ul className="info-tip-scale">
+          {entry.scale.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ul>
+      )}
       {entry.good && (
         <p className="info-tip-range">
           <span className="info-tip-good">Good:</span> {entry.good}
+        </p>
+      )}
+      {entry.typical && (
+        <p className="info-tip-range">
+          <span className="info-tip-typical">Typical:</span> {entry.typical}
         </p>
       )}
       {entry.bad && (

@@ -194,6 +194,9 @@ describe('HoldingsTable', () => {
     renderTable(true)
     expect(await screen.findByRole('link', { name: 'AAPL' })).toBeInTheDocument()
     expect(screen.queryByText('+$400.00')).toBeNull()
-    expect(screen.queryByRole('rowheader', { name: /Account total/ })).toBeNull()
+    // The total row stays, so the table keeps its height, but shows no figures.
+    const total = screen.getByRole('rowheader', { name: /Account total/ }).closest('tr')!
+    expect(total).not.toHaveTextContent('$')
+    expect(total).not.toHaveTextContent('%')
   })
 })

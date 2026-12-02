@@ -819,9 +819,9 @@ function AccountFields({
         )}
       </legend>
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-        <div className="field" style={{ width: 200 }}>
+        <div className="field" style={{ width: 230 }}>
           <span className="heading-with-info">
-            Cash in the account to trade
+            Cash to invest, not in a holding or fund
             <InfoTip topic="accountCash" />
           </span>
           <span className="money-input">
@@ -830,7 +830,7 @@ function AccountFields({
               type="number"
               min={0}
               step="any"
-              aria-label={`Cash in ${name} to trade, in dollars`}
+              aria-label={`Cash in ${name} to invest, not in a holding or fund, in dollars`}
               value={draft.cash}
               onChange={(e) => onChange({ cash: e.target.value })}
             />

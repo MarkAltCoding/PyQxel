@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { INFO, type InfoKey } from '../lib/glossary'
@@ -79,12 +79,29 @@ describe('the glossary', () => {
       expect(entry.what.length, key).toBeLessThanOrEqual(200)
       expect((entry.good ?? '').length, key).toBeLessThanOrEqual(200)
       expect((entry.bad ?? '').length, key).toBeLessThanOrEqual(200)
+      expect((entry.typical ?? '').length, key).toBeLessThanOrEqual(160)
+      for (const step of entry.scale ?? []) expect(step.length, key).toBeLessThanOrEqual(80)
       expect((entry.note ?? '').length, key).toBeLessThanOrEqual(160)
     }
   })
 })
 
 describe('the explanation box', () => {
+  it('lists a scale end to end, and what is typical between good and worrying', async () => {
+    render(<InfoTip topic="kendallTau" />)
+    await userEvent.hover(screen.getByRole('button', { name: 'About Kendall’s tau' }))
+
+    const steps = [...box()!.querySelectorAll('.info-tip-scale li')].map((li) => li.textContent)
+    expect(steps[0]).toMatch(/^−1: perfect negative/)
+    expect(steps.at(-1)).toMatch(/^\+1: perfect positive/)
+    expect(box()).toHaveTextContent(/Good: .*diversifying/)
+
+    cleanup()
+    render(<InfoTip topic="sharpe" />)
+    await userEvent.hover(button())
+    expect(box()).toHaveTextContent(/Good: .*Typical: .*Watch for: /)
+  })
+
   it('sets a formula with its subscripts, and keeps the detail behind More', async () => {
     render(<InfoTip topic="sharpe" />)
     await userEvent.hover(button())

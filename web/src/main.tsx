@@ -5,10 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './App'
 import { AuthProvider } from './auth/AuthContext'
 import { loadSecureStorage } from './lib/secureStorage'
+import { keepWheelForScrolling } from './lib/numberWheel'
 import { applyTheme, storedTheme } from './lib/theme'
 import './styles/global.css'
 
 applyTheme(storedTheme())
+keepWheelForScrolling()
 
 const queryClient = new QueryClient({
   defaultOptions: {

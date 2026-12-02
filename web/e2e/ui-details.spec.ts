@@ -1,0 +1,223 @@
+// Small parts of the interface that are easy to break unnoticed: the wheel over a share
+// count, the holdings table keeping its height on the first edit, how a chosen option
+// stands out in the dark theme, and the "i" beside the Stock page's volatility model.
+import { expect, signIn, test, type Page } from './fixtures'
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page)
+})
+
+/** Opens the seeded portfolio, saying yes when the page asks before pricing it. */
+async function openSeededPortfolio(page: Page): Promise<void> {
+  await page.goto('/portfolio')
+  await page.getByRole('button', { name: 'Portfolio 1', exact: true }).click()
+  const load = page.getByRole('button', { name: 'Load', exact: true })
+  const alfa = page.getByLabel('Shares of ALFA')
+  await expect(load.or(alfa)).toBeVisible({ timeout: 15_000 })
+  if (await load.isVisible()) await load.click()
+  await expect(alfa).toHaveValue('3.5')
+}
+
+async function addHolding(page: Page, symbol: string): Promise<void> {
+  await page.getByRole('combobox', { name: 'Add a holding' }).fill(symbol)
+  await page
+    .getByRole('option', { name: new RegExp(symbol) })
+    .first()
+    .click()
+}
+
+const height = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => element.getBoundingClientRect().height)
+
+test('the wheel over a share count scrolls the page and leaves the count alone', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'A phone has no mouse wheel.')
+  await openSeededPortfolio(page)
+  const shares = page.getByLabel('Shares of ALFA')
+  await shares.click()
+  await shares.hover()
+  await page.mouse.wheel(0, -120)
+  await page.mouse.wheel(0, 120)
+  await expect(shares).toHaveValue('3.5')
+  await expect(shares).not.toBeFocused()
+
+  // The arrows and typing still set it, once the wheel has stopped over the field.
+  await page.mouse.move(0, 0)
+  await expect(shares).not.toBeFocused()
+  await shares.focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(shares).toHaveValue('4.5')
+  await shares.fill('3.5')
+})
+
+test('adding a holding grows the table by one row, the first time as later', async ({ page }) => {
+  await openSeededPortfolio(page)
+  const box = page.getByRole('combobox', { name: 'Add a holding' })
+  // Where the box sits within the holdings card, whatever the page's scroll.
+  const boxTop = () =>
+    box.evaluate(
+      (element) =>
+        element.getBoundingClientRect().top -
+        document.querySelector('#holdings')!.getBoundingClientRect().top,
+    )
+  const rowHeight = await height(page, '.holdings-table tbody tr')
+
+  for (const symbol of ['CHARL', 'DELTA']) {
+    const before = await height(page, '#holdings')
+    const top = await boxTop()
+    await addHolding(page, symbol)
+    await expect(page.getByLabel(`Shares of ${symbol}`)).toBeVisible()
+    // Only the new row is added; nothing above the search box disappears or shrinks, so
+    // the box moves down by exactly that row.
+    expect(Math.round((await boxTop()) - top)).toBe(Math.round(rowHeight))
+    // On a phone the hint beside the box wraps below it once there are unsaved edits.
+    const grew = (await height(page, '#holdings')) - before
+    expect(grew).toBeGreaterThanOrEqual(rowHeight - 1)
+  }
+  await page.getByRole('button', { name: 'Discard' }).click()
+})
+
+test('adding a ticker already held shows its row instead of adding it again', async ({ page }) => {
+  await openSeededPortfolio(page)
+  const rows = page.locator('.holdings-table tbody tr')
+  const count = await rows.count()
+  await addHolding(page, 'BRAVO')
+  await expect(rows).toHaveCount(count)
+  await expect(page.locator('tr.holding-highlight')).toHaveAttribute('data-symbol', 'BRAVO')
+  await expect(page.getByLabel('Shares of BRAVO')).toBeFocused()
+  await expect(page.locator('tr.holding-highlight')).toBeInViewport()
+  // Nothing was edited, so there is nothing to save.
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+})
+
+test.describe('in the dark theme', () => {
+  test.use({ colorScheme: 'dark' })
+
+  test('a chosen option stands out with AA contrast', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('pyqxel.theme', 'dark'))
+    await openSeededPortfolio(page)
+    const strip = page.getByRole('group', { name: 'Portfolio' })
+    const chosen = strip.locator('button[aria-pressed="true"]')
+    const other = strip.locator('button[aria-pressed="false"]').first()
+    const look = await chosen.evaluate(colors)
+    const plain = await other.evaluate(colors)
+    // Text on the chosen fill, and the fill against the strip it sits in.
+    expect(contrast(look.color, look.background)).toBeGreaterThanOrEqual(4.5)
+    expect(look.background).not.toBe(plain.background)
+    expect(contrast(look.ring, look.strip)).toBeGreaterThanOrEqual(3)
+  })
+})
+
+test('the Stock page explains EWMA when it stands in for GARCH, and GARCH when used', async ({
+  page,
+}) => {
+  // The test server has no market data, so the volatility answers are made up here: GARCH
+  // refused for too short a history, and EWMA's estimate.
+  let garch = false
+  await page.route('**/api/v1/stocks/ALFA/volatility?*', (route) => {
+    const model = new URL(route.request().url()).searchParams.get('model')
+    if (model === 'garch' && !garch) {
+      return route.fulfill({ status: 422, json: { detail: 'Too short a history for GARCH.' } })
+    }
+    return route.fulfill({ json: estimate(model === 'garch' ? 'garch' : 'ewma') })
+  })
+  await page.goto('/stocks/ALFA')
+  const load = page.getByRole('button', { name: 'Load', exact: true })
+  const card = page.locator('#volatility')
+  await expect(load.or(card)).toBeVisible({ timeout: 15_000 })
+  if (await load.isVisible()) await load.click()
+
+  const ewma = card.getByRole('button', { name: 'About EWMA volatility model' })
+  await expect(ewma).toBeVisible()
+  await ewma.hover()
+  await expect(page.getByRole('tooltip')).toContainText('too little history for GARCH')
+
+  garch = true
+  await page.reload()
+  if (await load.isVisible().catch(() => false)) await load.click()
+  const garchTip = card.getByRole('button', { name: 'About GARCH volatility model' })
+  await expect(garchTip).toBeVisible()
+  await garchTip.hover()
+  await expect(page.getByRole('tooltip')).toContainText('big moves tend to follow big moves')
+})
+
+test('outside Claude is easy to find, and says why to use it', async ({ page }) => {
+  await openSeededPortfolio(page)
+  const way = page.locator('#ai-review .external-claude summary')
+  await expect(way).toContainText('Use Claude outside the app, without API costs')
+  await expect(way).toContainText('no Anthropic key needed')
+})
+
+/** A volatility estimate for ALFA from `model`, with a short made-up history. */
+function estimate(model: 'garch' | 'ewma') {
+  const start = Date.UTC(2026, 0, 2)
+  const points = Array.from({ length: 60 }, (_, day) => ({
+    timestamp: new Date(start + day * 86_400_000).toISOString(),
+    volatility: 0.25 + 0.05 * Math.sin(day / 6),
+  }))
+  const forecast = Array.from({ length: 21 }, (_, step) => ({
+    step: step + 1,
+    volatility: model === 'garch' ? 0.27 - step * 0.001 : 0.27,
+  }))
+  const common = {
+    observations: 60,
+    current_volatility: 0.27,
+    realized_volatility: 0.25,
+    conditional_volatility: points,
+    forecast,
+    warnings: [],
+  }
+  const fit =
+    model === 'garch'
+      ? {
+          ...common,
+          model,
+          distribution: 'std',
+          parameters: [],
+          persistence: 0.95,
+          half_life: 13.5,
+          long_run_volatility: 0.24,
+          log_likelihood: 150,
+          aic: -4.9,
+          bic: -4.8,
+        }
+      : { ...common, model, decay: 0.94, half_life: 11.2 }
+  return {
+    symbol: 'ALFA',
+    period: '5y',
+    interval: '1d',
+    periods_per_year: 252,
+    fit,
+    coverage: 'full',
+    notice: null,
+  }
+}
+
+/** A chosen option's text, fill, and ring colors, and the strip's fill behind it. */
+function colors(element: Element) {
+  const style = getComputedStyle(element)
+  const ring = /rgba?\([^)]*\)/.exec(style.boxShadow)?.[0] ?? style.color
+  return {
+    color: style.color,
+    background: style.backgroundColor,
+    ring,
+    strip: getComputedStyle(element.parentElement!).backgroundColor,
+  }
+}
+
+/** WCAG's contrast ratio between two `rgb(…)` colors. */
+function contrast(first: string, second: string): number {
+  const luminance = (color: string) => {
+    const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map((part) => {
+      const channel = Number(part) / 255
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a)
+  return (light! + 0.05) / (dark! + 0.05)
+}

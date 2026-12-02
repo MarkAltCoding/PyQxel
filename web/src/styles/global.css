@@ -793,10 +793,13 @@ select:disabled {
   cursor: pointer;
 }
 
+/* The chosen option, in the accent's soft fill with its ink and a ring: the text clears
+   4.5:1 and the ring 3:1 against the strip in both themes (dark mode's raised surface
+   alone was too close to the strip to tell apart). */
 .segmented button[aria-pressed='true'] {
-  background: var(--surface-raised);
-  color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* ── Pages within a tab: a strip of links, the open one underlined in the accent ── */
@@ -1054,6 +1057,12 @@ table.data .muted {
   font-size: 0.8rem;
 }
 
+/* As tall as a figure's two lines (1.3 × 1em, then 1.3 × 0.8rem), the mark centered. */
+.gain-cell.gain-placeholder {
+  justify-content: center;
+  min-height: calc(1.3em + 1.3 * 0.8rem);
+}
+
 /* Cash in a plan: a word, not a ticker. */
 .cash-position {
   font-style: italic;
@@ -1067,6 +1076,31 @@ table.data .muted {
 
 .holdings-table .range-col {
   min-width: 190px;
+}
+
+/* A held ticker added again: its row lights up in the accent's soft fill, then fades. */
+.holdings-table tr.holding-highlight > td {
+  animation: holding-highlight 2.4s ease-out;
+}
+
+@keyframes holding-highlight {
+  0%,
+  60% {
+    background: var(--accent-soft);
+    box-shadow:
+      inset 0 1px 0 var(--accent),
+      inset 0 -1px 0 var(--accent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .holdings-table tr.holding-highlight > td {
+    animation: none;
+    background: var(--accent-soft);
+  }
 }
 
 .holdings-table .remove-holding {
@@ -2214,6 +2248,18 @@ li code {
   font-weight: 600;
 }
 
+.info-tip-typical {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* A measure's scale, end to end, one step a line. */
+.info-tip-scale {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 0.82rem;
+}
+
 .info-tip-note {
   color: var(--text-secondary);
 }
@@ -2465,13 +2511,33 @@ li code {
 
 .external-claude {
   margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
 }
 
+/* A clear way in, since the prompt saves an API key's cost: a title in the accent's ink
+   and one line on why, the whole row a target. */
 .external-claude summary {
   cursor: pointer;
+  display: list-item;
+}
+
+.external-claude-title {
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.external-claude-why {
+  display: block;
+  margin-top: 2px;
   color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.external-claude summary:hover .external-claude-title {
+  text-decoration: underline;
 }
 
 .prompt-preview {

@@ -252,9 +252,22 @@ function StockDetails({ symbol }: { symbol: string }) {
           info="volatilityChart"
           title="Volatility"
           subtitle={
-            volatility.data
-              ? `${volatility.data.estimate.fit.model === 'garch' ? 'GARCH(1,1)' : 'EWMA'} fitted on ${volatilityPeriod.toUpperCase()}, annualized, with a ${volatility.data.estimate.fit.forecast.length}-day forecast`
-              : 'Annualized conditional volatility'
+            volatility.data ? (
+              <>
+                <span className="heading-with-info">
+                  {volatility.data.estimate.fit.model === 'garch' ? 'GARCH(1,1)' : 'EWMA'}
+                  <InfoTip
+                    topic={
+                      volatility.data.estimate.fit.model === 'garch' ? 'garchModel' : 'ewmaModel'
+                    }
+                  />
+                </span>{' '}
+                fitted on {volatilityPeriod.toUpperCase()}, annualized, with a{' '}
+                {volatility.data.estimate.fit.forecast.length}-day forecast
+              </>
+            ) : (
+              'Annualized conditional volatility'
+            )
           }
           loading={volatility.isLoading}
           refreshing={volatility.isPlaceholderData}

@@ -157,6 +157,8 @@ export function PortfolioPage() {
   const loaded = holdings.isPlaceholderData ? undefined : holdings.data
   // Unsaved edits of each portfolio, kept while switching between them.
   const [drafts, setDrafts] = useState<Partial<Record<PortfolioNumber, Draft>>>({})
+  // A held ticker added again is shown rather than added twice.
+  const [highlight, setHighlight] = useState<{ symbol: string } | null>(null)
   const draft = drafts[selected]
   const dirty = draft !== undefined
   const summary = portfolios.data?.portfolios.find((p) => p.portfolio === portfolio)
@@ -251,11 +253,17 @@ export function PortfolioPage() {
                   aria-invalid={!name.trim()}
                   onChange={(event) => edit({ name: event.target.value })}
                 />
-                {dirty && (
-                  <button type="button" className="button ghost" onClick={discard}>
-                    Discard
-                  </button>
-                )}
+                {/* Kept in place while hidden, so it does not shift the row on the first edit. */}
+                <button
+                  type="button"
+                  className="button ghost"
+                  onClick={discard}
+                  disabled={!dirty}
+                  aria-hidden={!dirty || undefined}
+                  style={dirty ? undefined : { visibility: 'hidden' }}
+                >
+                  Discard
+                </button>
                 <button
                   type="button"
                   className="button primary"
@@ -278,6 +286,7 @@ export function PortfolioPage() {
                 edit({ rows: rows.map((r) => (r.symbol === symbol ? { ...r, shares } : r)) })
               }
               onRemove={(symbol) => edit({ rows: rows.filter((r) => r.symbol !== symbol) })}
+              highlight={highlight}
             />
             {rows.length === 0 && !holdings.isLoading && (
               <div className="empty">No holdings yet. Add your first one below.</div>
@@ -293,9 +302,11 @@ export function PortfolioPage() {
                       : 'Add a holding'
                   }
                   onSelect={(symbol) => {
-                    if (rows.length >= MAX_HOLDINGS || rows.some((row) => row.symbol === symbol)) {
+                    if (rows.some((row) => row.symbol === symbol)) {
+                      setHighlight({ symbol })
                       return
                     }
+                    if (rows.length >= MAX_HOLDINGS) return
                     edit({ rows: [...rows, { symbol, shares: '' }] })
                   }}
                 />
@@ -307,7 +318,9 @@ export function PortfolioPage() {
                   ` Saving removes ${listed(dropped.map((row) => row.symbol))}, set to 0 shares.`}
               </span>
             </div>
-            {loaded?.notice && !dirty && (
+            {/* Shown while editing too: it is about the saved holdings, and hiding it on the
+                first edit made the page jump. */}
+            {loaded?.notice && (
               <div style={{ marginTop: 12 }}>
                 <Notice tone="warning">{loaded.notice}</Notice>
               </div>

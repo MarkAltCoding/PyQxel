@@ -108,7 +108,13 @@ export function ExternalClaude({
 
   return (
     <details className="external-claude">
-      <summary>Use Claude outside the app, without API costs</summary>
+      <summary>
+        <span className="external-claude-title">Use Claude outside the app, without API costs</span>
+        <span className="external-claude-why">
+          Get the prompt for your own Claude plan: no Anthropic key needed, it saves money, and you
+          choose the model and effort.
+        </span>
+      </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
         <p className="disclaimer">
           Copy the exact prompt the app would send, with the same data, into a new chat on claude.ai

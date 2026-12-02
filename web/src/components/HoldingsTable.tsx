@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { getHoldingChanges, getHoldingRanges } from '../api/endpoints'
@@ -58,6 +58,9 @@ function gainOf(
 
 const MAX_SINCE_YEARS = 30
 
+/** How long a row found by adding its ticker again stays marked. */
+const HIGHLIGHT_MS = 2400
+
 /** A day as the date input takes it: 2025-03-04. */
 const isoDay = (day: Date) =>
   `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
@@ -74,6 +77,7 @@ export function HoldingsTable({
   dirty,
   onShares,
   onRemove,
+  highlight,
 }: {
   rows: HoldingRow[]
   /** The saved holdings, valued; rows not among them are new and unsaved. */
@@ -83,6 +87,9 @@ export function HoldingsTable({
   dirty: boolean
   onShares: (symbol: string, shares: string) => void
   onRemove: (symbol: string) => void
+  /** A row to bring into view and mark for a moment, as when a held ticker is added
+   * again; a new object each time, so the same symbol can be shown twice. */
+  highlight?: { symbol: string } | null
 }) {
   const [choices, setChoices] = useState<[GainChoice, GainChoice]>(() => [
     storedGainChoice(0),
@@ -152,6 +159,24 @@ export function HoldingsTable({
   }
   const sorted = sortHoldings(rows, sort, valueOf)
 
+  // A held ticker added again: its row is scrolled to the middle of the view, its share
+  // count focused (without a second scroll), and the row marked until the mark fades.
+  const body = useRef<HTMLTableSectionElement>(null)
+  const [marked, setMarked] = useState<string | null>(null)
+  useEffect(() => {
+    if (!highlight) return
+    const row = body.current?.querySelector<HTMLTableRowElement>(
+      `tr[data-symbol="${CSS.escape(highlight.symbol)}"]`,
+    )
+    if (!row) return
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+    row.querySelector('input')?.focus({ preventScroll: true })
+    setMarked(highlight.symbol)
+    const timer = window.setTimeout(() => setMarked(null), HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [highlight])
+
   const sortBy = (key: HoldingSortKey) => {
     const next = nextHoldingSort(sort, key)
     storeHoldingSort(next)
@@ -175,7 +200,9 @@ export function HoldingsTable({
     </th>
   )
 
-  const showTotal = !dirty && holdings.length > 0
+  // The total row stays while the portfolio is edited, blank until it is saved, so the
+  // table keeps its height on the first edit rather than jumping.
+  const showTotal = holdings.length > 0
   // On a phone each holding is a card (see "holdings-cards" in global.css), labeled field
   // by field, and the sort and windows the header row holds move into a bar above it.
   const phone = useMediaQuery(PHONE_QUERY)
@@ -270,12 +297,16 @@ export function HoldingsTable({
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {sorted.map((row) => {
             const known = valued.get(row.symbol)
             const holding = shown(row.symbol)
             return (
-              <tr key={row.symbol}>
+              <tr
+                key={row.symbol}
+                data-symbol={row.symbol}
+                className={marked === row.symbol ? 'holding-highlight' : undefined}
+              >
                 <td className="symbol-col">
                   <Link to={`/stocks/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link>
                 </td>
@@ -370,16 +401,20 @@ export function HoldingsTable({
                 </span>
               </th>
               <td className="num value-col" data-label="Value">
-                {money(totalValue)}
+                {dirty ? <span className="muted">—</span> : money(totalValue)}
               </td>
-              <td className="num weight-col">{totalValue ? percent(1, 0) : ''}</td>
+              <td className="num weight-col">{!dirty && totalValue ? percent(1, 0) : ''}</td>
               {([0, 1] as const).map((column) => (
                 <td key={column} className="num gain-col" data-label={gainLabel(column)}>
                   <GainCell
-                    gain={totalGain(
-                      holdings,
-                      holdings.map((h) => gains(column, h.symbol)),
-                    )}
+                    gain={
+                      dirty
+                        ? undefined
+                        : totalGain(
+                            holdings,
+                            holdings.map((h) => gains(column, h.symbol)),
+                          )
+                    }
                   />
                 </td>
               ))}
@@ -419,9 +454,15 @@ function signedMoney(value: number): string {
   return `${value > 0 ? '+' : '-'}${money(Math.abs(value))}`
 }
 
+/** A blank or loading gain, two lines tall like a figure, so a row keeps its height when
+ * its figures are blanked by an edit or still on their way. */
+function GainPlaceholder({ mark }: { mark: string }) {
+  return <span className="gain-cell gain-placeholder muted">{mark}</span>
+}
+
 function GainCell({ gain }: { gain: Gain }) {
-  if (gain === undefined) return <span className="muted">—</span>
-  if ('loading' in gain) return <span className="muted">…</span>
+  if (gain === undefined) return <GainPlaceholder mark="—" />
+  if ('loading' in gain) return <GainPlaceholder mark="…" />
   if ('unavailable' in gain) return <Unavailable topic={gain.unavailable} />
   const direction = tone(gain.dollars)
   return (

@@ -1,8 +1,8 @@
 // Plain-language explanations of every stat, model, and chart in the app, shown by the
 // "i" beside each (components/InfoTip). Every new stat, model, or chart gets an entry here.
 //
-// Keep each part short enough to read at a glance: `what` in one or two sentences, `good`
-// and `bad` in a line each, and anything longer in `more`, which the box shows only when
+// Keep each part short enough to read at a glance: `what` in one or two sentences, `good`,
+// `typical`, and `bad` in a line each, and anything longer in `more`, which the box shows only when
 // asked. A stat with a formula gives it in `formula`.
 //
 // Ranges are rules of thumb for a typical US stock or a long-only portfolio; they vary by
@@ -18,8 +18,13 @@ export interface Info {
    * superscript; a new line starts a second line, such as what the symbols stand for.
    */
   formula?: string
+  /** A scale from one end to the other, one short line per step, for a measure with a
+   * fixed range such as a correlation. */
+  scale?: string[]
   /** What a reassuring value looks like, where there is one. */
   good?: string
+  /** What most cases look like, between good and worrying, where finance has a norm. */
+  typical?: string
   /** What a worrying value looks like, where there is one. */
   bad?: string
   /** A short caveat or context, always shown. */
@@ -63,6 +68,7 @@ const entries = {
     what: 'The share of your money the fund keeps each year to run itself, taken out of its returns.',
     formula: 'Yearly cost = amount invested × expense ratio\n$10,000 × 0.03% = $3 a year',
     good: 'Below 0.20% for an index fund; broad market funds charge as little as 0.03%.',
+    typical: 'About 0.05–0.20% for index funds; 0.5–1% for actively managed ones.',
     bad: 'Above about 0.75%: over decades, a 1% fee can take a fifth of your final balance.',
   },
   fundDividendYield: {
@@ -109,6 +115,7 @@ const entries = {
     what: 'What the fund pays for each dollar of its companies’ yearly profit.',
     formula: 'P/E = 1 ÷ Σ (w_i ÷ P/E_i)\na weighted harmonic mean, so one huge P/E cannot swamp it',
     good: 'Below about 20: cheaper than the US market’s recent average.',
+    typical: 'About 18–25, near the S&P 500’s level in recent years.',
     bad: 'Above about 30: priced for strong growth, leaving less room for disappointment.',
   },
   fundPriceSales: {
@@ -151,6 +158,7 @@ const entries = {
     title: 'Average maturity',
     what: 'How many years until the fund’s bonds are repaid, by weight in the fund.',
     good: 'Below about 3 years: prices barely move when interest rates change.',
+    typical: 'About 6–9 years for a broad US bond index.',
     bad: 'Above about 10 years: a bigger price fall when rates rise.',
     note: 'Mortgage bonds are usually repaid years before their final date, so the fund is less rate-sensitive than this suggests.',
   },
@@ -187,7 +195,9 @@ const entries = {
     title: 'Annualized return',
     what: 'The total return as a steady yearly rate (compound annual growth), so different windows compare.',
     formula: 'CAGR = (1 + total return)^{252 ÷ n} − 1\nn = trading days; a year has about 252',
-    good: 'About 7–10% a year or more, in line with stocks’ long-run average.',
+    good: 'Above the benchmark’s over the same years.',
+    typical: 'About 7–10% a year, stocks’ long-run average.',
+    bad: 'Below what cash or bonds paid over the same years.',
     note: 'Not shown under a year: annualizing a few months exaggerates it.',
   },
   week52Range: {
@@ -239,13 +249,14 @@ const entries = {
     title: 'Volatility',
     what: 'How much the price swings: the yearly standard deviation of daily returns. About two years in three, the return lands within one volatility of its average.',
     formula: 'σ = √252 × stdev(r_t)\nr_t = daily returns; 252 trading days a year',
-    good: 'Under about 20% a year is calm for one stock; a broad index runs 15–20%.',
+    good: 'Under about 20% a year: calm for one stock.',
+    typical: 'About 25–35% for one stock; 15–20% for a broad index.',
     bad: 'Above about 40%: large swings both ways are common.',
   },
   volatilityNow: {
     title: 'Volatility now',
-    what: 'Today’s expected volatility from the GARCH model, which weighs recent swings more than old ones.',
-    formula: 'σ_{now} = √252 × σ_t\nσ_t = the GARCH model’s latest daily volatility',
+    what: 'Today’s expected volatility from the model (GARCH, or EWMA on a short history), which weighs recent swings more than old ones.',
+    formula: 'σ_{now} = √252 × σ_t\nσ_t = the model’s latest daily volatility',
     good: 'Below its long-run level: a calm spell.',
     bad: 'Well above its long-run level: a turbulent spell.',
   },
@@ -254,13 +265,20 @@ const entries = {
     what: 'A model of how volatility changes: big moves tend to follow big moves, then calm returns toward a long-run level.',
     formula:
       'σ_t^2 = ω + α ε_{t−1}^2 + β σ_{t−1}^2\nε = yesterday’s surprise; α + β = how long shocks last',
-    note: 'It forecasts how big the swings may be, not their direction. Fit to five years of daily returns.',
+    note: 'It forecasts how big the swings may be, not their direction. It needs about two years of daily prices; with less, EWMA is used.',
+  },
+  ewmaModel: {
+    title: 'EWMA volatility model',
+    what: 'A simpler model used when there is too little history for GARCH: recent days count most, each older day a little less.',
+    formula:
+      'σ_t^2 = λ σ_{t−1}^2 + (1 − λ) r_{t−1}^2\nλ = 0.94 for daily prices; a day’s weight halves in about 11 days',
+    note: 'Nothing is fitted, so a month of prices is enough. It has no long-run level, so its forecast stays flat at today’s volatility.',
   },
   garchForecast: {
     title: 'Volatility forecast',
-    what: 'The GARCH model’s expected volatility over the coming trading days.',
+    what: 'The model’s expected volatility over the coming trading days.',
     formula: 'σ_{h days} = √(252 × average of the forecast daily variances)',
-    note: 'Forecasts drift toward the long-run level; the further ahead, the closer.',
+    note: 'GARCH’s forecasts drift toward the long-run level; EWMA’s stay at today’s.',
   },
   realizedVolatility: {
     title: 'Realized volatility',
@@ -278,8 +296,9 @@ const entries = {
     title: 'Max drawdown',
     what: 'The largest fall from a peak to a later low: the worst loss for someone who bought at the top.',
     formula: 'Drawdown_t = V_t ÷ peak V up to t − 1\nMax drawdown = the lowest drawdown',
-    good: 'Smaller (closer to 0%) than the benchmark’s.',
-    bad: 'Beyond about −30% is severe; −50% needs +100% just to break even.',
+    good: 'Shallower than about −20%, and than the benchmark’s.',
+    typical: 'About −30% to −50% for one stock over a decade; the S&P 500 fell 34% in 2020.',
+    bad: 'Beyond about −50%: it then needs +100% just to break even.',
   },
   drawdownTrough: {
     title: 'Drawdown trough',
@@ -295,13 +314,15 @@ const entries = {
     what: 'How much the stock tends to move with the market: 1 moves in step, 1.5 moves 50% more, 0.5 half as much.',
     formula: 'β = cov(r_{stock}, r_{market}) ÷ var(r_{market})',
     good: 'Below 1 for a steadier, more defensive holding.',
+    typical: 'About 0.8–1.2 for most large companies.',
     bad: 'Well above 1: larger losses when the market falls (and larger gains when it rises).',
   },
   sharpe: {
     title: 'Sharpe ratio',
     what: 'Return earned per unit of risk taken.',
     formula: 'Sharpe = mean(r − r_f) ÷ stdev(r) × √252\nr = daily return; r_f = the T-bill rate',
-    good: 'Above 1 is good, above 2 excellent. Stocks have averaged about 0.4–0.6.',
+    good: 'Above 1 is good, above 2 excellent.',
+    typical: 'About 0.4–0.6, the US stock market’s long-run level.',
     bad: 'Below 0: it earned less than cash.',
   },
   sortino: {
@@ -310,6 +331,7 @@ const entries = {
     formula:
       'Sortino = mean(r − r_f) ÷ DD × √252\nDD = √mean(min(r − r_f, 0)^2), the downside deviation',
     good: 'Above 1 is good, above 2 excellent.',
+    typical: 'About 0.6–0.9, the US stock market’s long-run level.',
     bad: 'Below 0: it earned less than cash.',
   },
   annualizedVolatility: {
@@ -317,6 +339,8 @@ const entries = {
     what: 'How much returns swung, as a yearly standard deviation.',
     formula: 'σ = √252 × stdev(r_t)',
     good: 'Lower than the benchmark’s for a similar return.',
+    typical: 'About 15–20% for a broad stock index.',
+    bad: 'Well above the benchmark’s without a higher return.',
   },
 
   // ── Factor models ──
@@ -331,6 +355,7 @@ const entries = {
     what: 'How strongly the stock moves with the market, from the factor regression. 1 means in step.',
     formula: 'β_{mkt} in r − r_f = α + β_{mkt}·(r_m − r_f) + … + ε',
     good: 'Around 1 or below for a steadier holding.',
+    typical: 'About 0.8–1.2 for most large companies.',
     bad: 'Above about 1.5: it tends to amplify market falls.',
   },
   sizeBeta: {
@@ -369,6 +394,7 @@ const entries = {
     what: 'The yearly return the factors do not explain: skill or luck beyond market exposures.',
     formula: 'α_{yearly} = 252 × α_{daily}\nα_{daily} = the factor regression’s intercept',
     good: 'Positive, with t above about 2: unlikely to be pure luck.',
+    typical: 'Near zero: most stocks and funds earn about what their exposures predict.',
     bad: 'Negative: it lagged what its exposures alone would have earned.',
     note: 'Alpha is a noisy record of the past and rarely persists.',
   },
@@ -382,6 +408,7 @@ const entries = {
     title: 'Factor R²',
     what: 'The share of the stock’s return swings explained by the market, size, value, and momentum factors.',
     formula: 'R^2 = 1 − var(ε) ÷ var(r)',
+    typical: 'About 20–50% for one stock; above 90% for a broad index fund.',
     note: 'Low values mean company news dominates, which diversifies better in a portfolio.',
   },
   systematicRisk: {
@@ -413,7 +440,8 @@ const entries = {
     title: 'P/E ratio',
     what: 'What investors pay for each dollar of yearly profit.',
     formula: 'P/E = price ÷ earnings per share (last 12 months)',
-    good: 'Below its industry’s usual level can mean cheap. The S&P 500 has averaged about 15–20.',
+    good: 'Below about 15, or below its industry’s usual level.',
+    typical: 'About 15–25 for the S&P 500 in recent decades.',
     bad: 'Above about 40 prices in a lot of growth. Negative means a loss.',
     note: 'Compare within an industry: fast growers normally trade higher.',
   },
@@ -421,6 +449,9 @@ const entries = {
     title: 'Forward P/E',
     what: 'Price over analysts’ estimate of next year’s earnings.',
     formula: 'Forward P/E = price ÷ estimated EPS (next 12 months)',
+    good: 'Below about 15.',
+    typical: 'About 15–22 for the S&P 500.',
+    bad: 'Above about 30: priced for strong growth.',
     note: 'Below the trailing P/E means earnings are expected to grow. Estimates can be wrong.',
   },
   peg: {
@@ -428,6 +459,7 @@ const entries = {
     what: 'The P/E adjusted for growth, to judge whether a high P/E is earned.',
     formula: 'PEG = P/E ÷ yearly EPS growth (in %)',
     good: 'Around 1 or below.',
+    typical: 'About 1–2 for large companies.',
     bad: 'Well above 2: the price outruns the growth.',
   },
   priceSales: {
@@ -435,6 +467,7 @@ const entries = {
     what: 'What investors pay for each dollar of yearly revenue; useful before a company has profits.',
     formula: 'P/S = market cap ÷ revenue (last 12 months)',
     good: 'Below about 2 is modest for most industries.',
+    typical: 'About 1–3 for most industries; software often 5–10.',
     bad: 'Above about 10 needs very high growth or margins.',
   },
   priceBook: {
@@ -442,6 +475,8 @@ const entries = {
     what: 'Market value over the accounting value of what the company owns, minus what it owes.',
     formula: 'P/B = market cap ÷ (assets − liabilities)',
     good: 'Near or below 1 can mean cheap, especially for banks and insurers.',
+    typical: 'About 1–4 for most companies.',
+    bad: 'Above about 5 for a bank or insurer, whose assets are mostly money.',
     note: 'Less telling for software and brands, whose main assets are not on the balance sheet.',
   },
   evEbitda: {
@@ -450,13 +485,15 @@ const entries = {
     formula:
       'EV / EBITDA = enterprise value ÷ earnings before interest, taxes, depreciation, and amortization',
     good: 'Below about 10 is often reasonable.',
+    typical: 'About 10–15 for the S&P 500.',
     bad: 'Above about 20 is expensive unless growth is high.',
   },
   priceFcf: {
     title: 'Price / free cash flow',
     what: 'What investors pay for each dollar of cash the business has left after running and investing in itself.',
     formula: 'P/FCF = market cap ÷ (operating cash flow − capital spending)',
-    good: 'Below about 20.',
+    good: 'Below about 15.',
+    typical: 'About 15–25.',
     bad: 'Very high or negative: little cash reaches shareholders.',
   },
   fcfYield: {
@@ -464,6 +501,7 @@ const entries = {
     what: 'The cash the business generates as a return on its price; the inverse of P/FCF.',
     formula: 'FCF yield = free cash flow ÷ market cap',
     good: 'Above about 5%.',
+    typical: 'About 3–4%, near the S&P 500’s.',
     bad: 'Negative: the company is burning cash.',
   },
 
@@ -473,6 +511,7 @@ const entries = {
     what: 'The share of revenue left after the direct cost of the product or service.',
     formula: 'Gross margin = (revenue − cost of goods sold) ÷ revenue',
     good: 'Above about 40%; software often exceeds 70%.',
+    typical: 'About 30–50% across the market.',
     bad: 'Below about 20%, as in retail and commodities: little room for error.',
   },
   operatingMargin: {
@@ -480,13 +519,15 @@ const entries = {
     what: 'The share of revenue left after all operating costs, before interest and taxes.',
     formula: 'Operating margin = operating income ÷ revenue',
     good: 'Above about 15%.',
-    bad: 'Negative: the core business loses money.',
+    typical: 'About 10–15% for the S&P 500.',
+    bad: 'Below about 5%, or negative: the core business barely pays or loses money.',
   },
   netMargin: {
     title: 'Net margin',
     what: 'The share of revenue that ends up as profit after every cost, interest, and tax.',
     formula: 'Net margin = net income ÷ revenue',
     good: 'Above about 10%.',
+    typical: 'About 8–12% for the S&P 500.',
     bad: 'Negative: the company made a loss.',
   },
   roe: {
@@ -494,6 +535,7 @@ const entries = {
     what: 'How well the company turns shareholders’ money into profit.',
     formula: 'ROE = net income ÷ shareholders’ equity',
     good: 'Above about 15%.',
+    typical: 'About 10–15%.',
     bad: 'Below about 5%, or propped up by heavy debt (check debt / equity).',
   },
   roa: {
@@ -501,12 +543,15 @@ const entries = {
     what: 'Profit as a share of everything the company owns.',
     formula: 'ROA = net income ÷ total assets',
     good: 'Above about 5%.',
+    typical: 'About 2–5%; banks about 1%.',
+    bad: 'Below about 1%, outside banks.',
   },
   revenueGrowth: {
     title: 'Revenue growth',
     what: 'How much sales grew over the last twelve months against the twelve before.',
     formula: 'Growth = revenue_{last 12 months} ÷ revenue_{12 months before} − 1',
     good: 'Above about 10% a year is strong.',
+    typical: 'About 4–7% a year for the S&P 500.',
     bad: 'Negative: sales are shrinking.',
   },
   revenueGrowth5y: {
@@ -514,18 +559,24 @@ const entries = {
     what: 'Average yearly sales growth over five years, which smooths out one-off years.',
     formula: 'Growth = (revenue_{now} ÷ revenue_{5 years ago})^{1/5} − 1',
     good: 'Above about 10% a year.',
+    typical: 'About 4–7% a year for the S&P 500.',
+    bad: 'Below inflation, about 2–3% a year.',
   },
   epsGrowth: {
     title: 'EPS growth',
     what: 'How much earnings per share grew over the last twelve months.',
     formula: 'Growth = EPS_{last 12 months} ÷ EPS_{12 months before} − 1',
-    good: 'Steady, positive growth.',
+    good: 'Steady, above about 10% a year.',
+    typical: 'About 6–8% a year over the long run.',
     bad: 'Negative or erratic. One-off gains or charges can distort it.',
   },
   earningsGrowth: {
     title: 'Earnings growth',
     what: 'How much profit grew over the last twelve months against the twelve before.',
     formula: 'Growth = net income_{last 12 months} ÷ net income_{12 months before} − 1',
+    good: 'Above about 10% a year.',
+    typical: 'About 6–8% a year over the long run.',
+    bad: 'Negative: profit is shrinking.',
     note: 'One-off gains or charges can distort it; check several years.',
   },
 
@@ -534,7 +585,8 @@ const entries = {
     title: 'Dividend yield',
     what: 'A year’s dividends as a share of the price.',
     formula: 'Yield = dividends per share (12 months) ÷ price',
-    good: 'About 2–5% is typical for dividend payers.',
+    good: 'About 2–5%, from a company that can afford it.',
+    typical: 'About 1.3–2% for the S&P 500.',
     bad: 'Above about 8%: the market may expect a cut.',
   },
   dividendTtm: {
@@ -547,6 +599,7 @@ const entries = {
     what: 'The share of profit paid out as dividends.',
     formula: 'Payout = dividends ÷ net income',
     good: 'Below about 60%: room to keep paying in a bad year.',
+    typical: 'About 30–50%; utilities and real estate trusts pay more.',
     bad: 'Above 100%: paying out more than it earns, which cannot last.',
   },
   dividendGrowth5y: {
@@ -554,12 +607,15 @@ const entries = {
     what: 'Average yearly dividend growth over five years.',
     formula: 'Growth = (dividend_{now} ÷ dividend_{5 years ago})^{1/5} − 1',
     good: 'Steady growth above inflation.',
+    typical: 'About 5–7% a year for the S&P 500.',
+    bad: 'Cut, or flat for years.',
   },
   debtEquity: {
     title: 'Debt / equity',
     what: 'How much the company relies on borrowing.',
     formula: 'D/E = total debt ÷ shareholders’ equity',
-    good: 'Below about 1.',
+    good: 'Below about 0.5.',
+    typical: 'About 0.5–1.5.',
     bad: 'Above about 2 adds risk if business slows or rates rise. Banks and utilities normally run higher.',
   },
   currentRatio: {
@@ -567,6 +623,7 @@ const entries = {
     what: 'Whether the company can pay the bills due within a year.',
     formula: 'Current ratio = current assets ÷ current liabilities',
     good: 'Between about 1.5 and 3.',
+    typical: 'About 1–1.5.',
     bad: 'Below 1: it may struggle to pay near-term bills.',
   },
   quickRatio: {
@@ -574,13 +631,15 @@ const entries = {
     what: 'Like the current ratio, but leaves out inventory, which can be slow to sell.',
     formula: 'Quick ratio = (current assets − inventory) ÷ current liabilities',
     good: 'Above about 1.',
+    typical: 'About 0.7–1.2; retailers lower.',
     bad: 'Well below 1: it needs to sell inventory to pay its bills.',
   },
   interestCoverage: {
     title: 'Interest coverage',
     what: 'How many times over the company’s profit covers the interest it owes.',
     formula: 'Coverage = operating income ÷ interest expense',
-    good: 'Above about 5.',
+    good: 'Above about 10.',
+    typical: 'About 4–10.',
     bad: 'Below about 2: interest eats much of the profit.',
   },
 
@@ -601,6 +660,7 @@ const entries = {
     what: 'How far the latest earnings per share came in above or below analysts’ average estimate.',
     formula: 'Surprise = (actual EPS − estimated EPS) ÷ |estimated EPS|',
     good: 'Positive: a beat.',
+    typical: 'A small beat: about three in four S&P 500 companies beat each quarter.',
     bad: 'Negative: a miss, which often weighs on the price.',
   },
   insiders: {
@@ -754,6 +814,7 @@ const entries = {
     title: 'Weight',
     what: 'The holding’s share of the portfolio’s value at the latest prices.',
     formula: 'w_i = value_i ÷ Σ values',
+    good: 'Under about 10% each.',
     bad: 'One holding above about 20–25% concentrates a lot of risk in one company.',
   },
   holdingGainLoss: {
@@ -858,12 +919,15 @@ const entries = {
     title: 'Chance of a loss',
     what: 'The share of simulated paths that end below the starting value.',
     formula: 'P(loss) = paths with V_T < V_0 ÷ all paths',
-    good: 'Lower is safer. Over a month, 30–45% is normal for stocks.',
+    good: 'Lower than typical for the same return.',
+    typical: 'Over a month, 30–45% for a stock portfolio.',
+    bad: 'Near 50% or more: as likely to lose as gain.',
   },
   valueAtRisk: {
     title: 'Value at Risk (95%)',
     what: 'A loss exceeded in only 5% of simulated paths: in 19 cases out of 20, the loss is smaller.',
     formula: 'VaR_{95} = −(5th percentile of R)',
+    typical: 'Over a month, about 7–10% of value for a diversified stock portfolio.',
     bad: 'A larger figure means more money at risk in a bad (but not the worst) case.',
   },
   expectedShortfall: {
@@ -885,10 +949,17 @@ const entries = {
   },
   kendallTau: {
     title: 'Kendall’s tau',
-    what: 'How consistently two holdings move the same way, from −1 (always opposite) through 0 (unrelated) to +1 (always together).',
+    what: 'How consistently two holdings move the same way.',
     formula: 'τ = (concordant pairs − discordant pairs) ÷ all pairs of days',
-    good: 'Low or negative between holdings: they diversify each other.',
-    bad: 'Above about 0.5: the two largely move as one.',
+    scale: [
+      '−1: perfect negative, always opposite',
+      '−1 to −0.3: moderate to strong negative',
+      'About 0: independent',
+      '0.3 to 1: moderate to strong positive; most stock pairs are 0.2–0.5',
+      '+1: perfect positive, always together',
+    ],
+    good: 'Near 0 or negative: they offset each other, the point of diversifying.',
+    bad: 'Above about 0.5: the two largely move as one, so holding both adds little.',
   },
   ownKendallTau: {
     title: 'Kendall’s tau over the pair’s own history',
@@ -998,9 +1069,9 @@ const entries = {
   },
   waitForData: {
     title: 'Wait for more data',
-    what: 'How long you will wait for data a provider’s per-minute limit holds back, such as Finnhub’s 60 requests a minute on its free plan.',
-    good: 'Five minutes covers a review of about 40 holdings, or picks with news and ratings for their 60 likeliest stocks. For picks, 20–30 minutes adds ratings and insiders for every candidate.',
-    note: 'It waits only when it must; with a paid plan or recent data, the report comes as fast as ever.',
+    what: 'How long you will wait for data a free key’s per-minute limit holds back, such as Finnhub’s 60 requests a minute on its free plan.',
+    good: 'On free keys, five minutes covers a review of about 40 holdings, or picks with news and ratings for their 60 likeliest stocks; 20–30 minutes adds every candidate.',
+    note: 'These waits are for free keys. A paid plan, mainly Finnhub’s (150 to 900 a minute), answers far faster, often with no wait.',
     more: 'Each stock’s news is one request; its ratings, earnings surprises, and insider trades three more; each week of the earnings calendar one. Waiting lets PyQxel ask a minute’s worth at a time. With No waiting, what does not fit in the first minute is left out, and the notes say how long it would have taken. The same choice goes into the prompt taken outside the app.',
   },
   accountType: {
@@ -1021,8 +1092,8 @@ const entries = {
     good: 'Each with its own plan costs one review, not one per account.',
   },
   accountCash: {
-    title: 'Cash in the account to trade',
-    what: 'Cash already in this account, not counting a money-market fund, that its plan may spend.',
+    title: 'Cash to invest, not in a holding or fund',
+    what: 'Cash already in this account that is not entered as a holding or held in a money-market fund, which its plan may spend.',
     note: 'New cash to invest is separate: entered once and divided among the accounts.',
   },
   accountGoals: {
@@ -1203,6 +1274,7 @@ const entries = {
     what: 'How far the price sits below its highest close in the window. Zero means it is at a high.',
     formula: 'Drawdown = P_{now} ÷ highest P − 1',
     good: 'Within about −10% of the high.',
+    typical: '−10% to −20%: an ordinary pullback.',
     bad: 'Below about −30%: still deep in a fall.',
   },
   diversificationRatio: {
@@ -1217,6 +1289,7 @@ const entries = {
     what: 'How many equal-sized holdings would be as concentrated as this portfolio.',
     formula: 'N_{eff} = 1 ÷ Σ_i w_i^2\n10 holdings with one at 80% ≈ 1.5',
     good: '10 or more for a stock portfolio.',
+    typical: 'About 5–10 for a hand-picked portfolio.',
     bad: 'Under about 5: a few positions drive most of the result.',
   },
   riskLevel: {

@@ -133,7 +133,9 @@ test('a portfolio is set as a Roth IRA, and several are reviewed each with its o
   await review.getByRole('button', { name: 'Each with its own plan', exact: true }).click()
   await review.getByRole('button', { name: 'Goals for each account', exact: true }).click()
   await review.getByText('Tailor the plan to your goals (optional)').click()
-  await expect(review.getByLabel('Cash in Portfolio 1 to trade, in dollars')).toBeVisible()
+  await expect(
+    review.getByLabel('Cash in Portfolio 1 to invest, not in a holding or fund, in dollars'),
+  ).toBeVisible()
   await expect(review.getByLabel('Horizon for Portfolio 4')).toBeVisible()
   await expect(review.getByText(/\$100 room left/)).toBeVisible()
   await expect(review.getByLabel('New cash to invest, in dollars')).toHaveCount(1)
