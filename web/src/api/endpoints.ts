@@ -2,6 +2,7 @@
 import { api, ApiError, send } from './client'
 import type {
   Account,
+  ApiKeyInfo,
   PicksScheduleSettings,
   PicksScheduleStatus,
   PortfolioReviewList,
@@ -122,6 +123,9 @@ export const updateLimits = (body: AiLimits) =>
 export const updateAdminSettings = (body: AdminSettingsUpdate) =>
   api<Account>(`${V1}/me/admin`, { method: 'PUT', body })
 export const deleteAccount = () => api<void>(`${V1}/me`, { method: 'DELETE' })
+export const getApiKeys = () => api<ApiKeyInfo[]>(`${V1}/me/api-keys`)
+export const revokeApiKey = (id: string) =>
+  api<void>(`${V1}/me/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getBilling = () => api<BillingStatus>(`${V1}/me/billing`)
 
 export const buyCredit = (amountCents: number) =>

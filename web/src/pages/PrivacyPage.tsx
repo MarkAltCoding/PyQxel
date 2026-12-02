@@ -104,8 +104,8 @@ export function PrivacyPage() {
             ~/Library/Application Support/com.markaltcoding.pyqxel (inside
             ~/Library/Containers/com.markaltcoding.pyqxel for the Mac App Store version), so delete
             that folder too if you already have. The app’s sign-in key expires 30 days after the app
-            was last used; signing out revokes it at once, and deleting your account revokes every
-            key.
+            was last used, and you can revoke it sooner under Signed-In Devices in Settings, from
+            any device.
           </p>
           <p>
             The nightly screener refresh, which is off unless you turn it on in Settings, builds

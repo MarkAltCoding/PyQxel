@@ -7,7 +7,7 @@
 * **Your work and your data are yours**: backtests, reports, reviews, and picks are seen only by the account that made them. Data fetched on your keys is cached under a hash of the key that fetched it, so it is never served to anyone else's; only public data (SEC filings, Treasury and Federal Reserve figures) and the shared screener, licensed for everyone, are shared.
 * **Limits**: you can cap your own AI requests an hour and a day in Settings; every account may make 120 requests a minute (`RATE_LIMIT_PER_MINUTE`).
 * **Deleting an account** removes everything it holds, in Settings or with `DELETE /api/v1/me`.
-* **Security**: pages run only the app's own scripts and talk only to its server. The apps keep keys in the iPhone's Keychain or a private file on the Mac, not web storage; the threat model is at the top of `web/src/lib/secureStorage.ts`. Deleting the iPhone app removes them; on a Mac, the file stays in `~/Library/Application Support/com.markaltcoding.pyqxel` until the person signs out or deletes that folder.
+* **Security**: pages run only the app's own scripts and talk only to its server. The apps keep keys in the iPhone's Keychain or a private file on the Mac, not web storage; the threat model is at the top of `web/src/lib/secureStorage.ts`. Deleting the iPhone app removes them; on a Mac, the file stays in `~/Library/Application Support/com.markaltcoding.pyqxel` until the person signs out or deletes that folder. Settings' Signed-In Devices lists every working sign-in and script key and revokes any of them.
 
 ## Paying for the nightly refresh
 

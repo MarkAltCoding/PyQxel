@@ -1310,6 +1310,13 @@ const entries = {
     title: 'AI requests in the last day',
     what: 'New AI requests in the last 24 hours, counted toward your daily limit.',
   },
+  signIns: {
+    title: 'Signed-in devices',
+    what: 'Each browser or app signed in to your account has its own key, listed here with when it was last used. Keys made for scripts are listed too.',
+    good: 'Only devices you use now.',
+    bad: 'One you do not recognize, or a phone or computer you lost or sold: revoke it.',
+    note: 'A sign-in key expires 30 days after it was last used; revoking ends it at once.',
+  },
   requestsPerMinute: {
     title: 'Requests per minute',
     what: 'How many requests your account may make to PyQxel each minute, which keeps the server responsive for everyone.',

@@ -1359,6 +1359,23 @@ table.data .muted {
   font-size: 0.78rem;
 }
 
+/* Signed-in devices: the key's first characters, and this device's badge beside its name. */
+.sign-ins .sign-in-key {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+.sign-ins .sign-in-here {
+  margin-left: 8px;
+}
+
+/* A phone keeps the name, last use, and the button; the key's start and expiry go. */
+@media (max-width: 760px) {
+  .sign-ins .sign-in-wide {
+    display: none;
+  }
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

@@ -26,6 +26,7 @@ export type AdminSettingsUpdate = Partial<
   >
 >
 export type Account = Schemas['Account'] & { admin?: AdminSettings }
+export type ApiKeyInfo = Schemas['ApiKeyInfo']
 export type NightlyRefreshSettings = Schemas['NightlyRefreshSettings']
 export type BillingStatus = Schemas['BillingStatus']
 export type BillingEntry = Schemas['BillingEntry']

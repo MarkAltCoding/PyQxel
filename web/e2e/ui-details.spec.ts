@@ -1,7 +1,7 @@
 // Small parts of the interface that are easy to break unnoticed: the wheel over a share
 // count, the holdings table keeping its height on the first edit, how a chosen option
 // stands out in the dark theme, and the "i" beside the Stock page's volatility model.
-import { expect, signIn, test, type Page } from './fixtures'
+import { apiKey, expect, signIn, test, type Page } from './fixtures'
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
@@ -150,6 +150,29 @@ test('outside Claude is easy to find, and says why to use it', async ({ page }) 
   const way = page.locator('#ai-review .external-claude summary')
   await expect(way).toContainText('Use Claude outside the app, without API costs')
   await expect(way).toContainText('no Anthropic key needed')
+})
+
+test('Settings lists the signed-in devices, and revokes one', async ({ page, request }, info) => {
+  // A key for a script, named for this run, to revoke from the page.
+  const name = `Lost laptop ${info.project.name}`
+  const made = await request.post('/api/v1/me/api-keys', {
+    headers: { Authorization: `Bearer ${apiKey()}` },
+    data: { name },
+  })
+  expect(made.ok()).toBe(true)
+  const { key } = (await made.json()) as { key: string }
+
+  await page.goto('/settings#sign-ins')
+  const card = page.locator('#sign-ins')
+  await expect(card.getByText('This device')).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await card.getByRole('button', { name: new RegExp(`Revoke ${name}`) }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click()
+  await expect(card.getByText(name)).toHaveCount(0)
+
+  // The revoked key is refused from now on.
+  const refused = await request.get('/api/v1/me', { headers: { Authorization: `Bearer ${key}` } })
+  expect(refused.status()).toBe(401)
 })
 
 /** A volatility estimate for ALFA from `model`, with a short made-up history. */
