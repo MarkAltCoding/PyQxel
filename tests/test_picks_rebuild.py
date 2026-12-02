@@ -203,8 +203,9 @@ def test_picks_are_reused_only_for_the_same_holdings_and_cash() -> None:
         _request_key(shown, None, "b"),
         _request_key(rebuilt, None, "a"),
         _request_key(rebuilt.model_copy(update={"cash_available": 200}), None, "a"),
+        _request_key(rebuilt.model_copy(update={"untaxed_account": True}), None, "a"),
     }
-    assert len(keys) == 5
+    assert len(keys) == 6
 
 
 def test_a_rebuild_needs_a_portfolio(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -11756,6 +11756,12 @@
           "universe": {
             "$ref": "#/components/schemas/PicksUniverse"
           },
+          "untaxed_account": {
+            "default": false,
+            "description": "Whether the person said the picks are bought in an account where selling at a gain owes no tax.",
+            "title": "Untaxed Account",
+            "type": "boolean"
+          },
           "web_research": {
             "anyOf": [
               {
@@ -11869,6 +11875,18 @@
             ],
             "description": "The price it was valued at.",
             "title": "Price"
+          },
+          "sales_taxed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when the account type was never said.",
+            "title": "Sales Taxed"
           },
           "shares": {
             "exclusiveMinimum": 0.0,
@@ -12377,6 +12395,12 @@
             "default": false,
             "description": "Pick anew even when picks for the same profile and screener data are recent enough to reuse.",
             "title": "Refresh",
+            "type": "boolean"
+          },
+          "untaxed_account": {
+            "default": false,
+            "description": "The picks are bought in an account where selling at a gain owes no tax (a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts as such an account, whatever its account type says.",
+            "title": "Untaxed Account",
             "type": "boolean"
           },
           "wait_seconds": {
@@ -21329,6 +21353,7 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "untaxed_account": false,
                   "wait_seconds": 0,
                   "web_search": false
                 }
@@ -21391,6 +21416,7 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "untaxed_account": false,
                   "wait_seconds": 0,
                   "web_search": false
                 }
@@ -21582,6 +21608,7 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "untaxed_account": false,
                   "wait_seconds": 0,
                   "web_search": false
                 }
@@ -21644,6 +21671,7 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "untaxed_account": false,
                   "wait_seconds": 0,
                   "web_search": false
                 }
@@ -21721,6 +21749,7 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "untaxed_account": false,
                   "wait_seconds": 0,
                   "web_search": false
                 }

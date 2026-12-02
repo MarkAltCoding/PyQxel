@@ -475,5 +475,9 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
     form.getByLabel('Cash to trade, besides money-market funds, in dollars'),
   ).toBeVisible()
   await expect(form.getByText('Size the picks by')).toBeHidden()
+  // An account whose sales are not taxed can be named, so taxes never hold a switch back.
+  const untaxed = form.getByRole('checkbox', { name: /account whose sales aren’t taxed/ })
+  await untaxed.check()
+  await expect(untaxed).toBeChecked()
   await form.screenshot({ path: info.outputPath('rebuild-form.png') })
 })

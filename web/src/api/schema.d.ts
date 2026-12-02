@@ -8277,6 +8277,12 @@ export interface components {
        */
       today: string
       universe: components['schemas']['PicksUniverse']
+      /**
+       * Untaxed Account
+       * @description Whether the person said the picks are bought in an account where selling at a gain owes no tax.
+       * @default false
+       */
+      untaxed_account?: boolean
       /** @description What a web search made for these picks found, each fact with its sources; null when the web was not searched. */
       web_research?: components['schemas']['WebResearch'] | null
     }
@@ -8333,6 +8339,11 @@ export interface components {
        * @description The price it was valued at.
        */
       price?: number | null
+      /**
+       * Sales Taxed
+       * @description Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when the account type was never said.
+       */
+      sales_taxed?: boolean | null
       /** Shares */
       shares: number
       /** Symbol */
@@ -8599,6 +8610,12 @@ export interface components {
        * @default false
        */
       refresh?: boolean
+      /**
+       * Untaxed Account
+       * @description The picks are bought in an account where selling at a gain owes no tax (a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts as such an account, whatever its account type says.
+       * @default false
+       */
+      untaxed_account?: boolean
       /**
        * Wait Seconds
        * @description How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.

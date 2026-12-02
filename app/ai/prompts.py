@@ -578,8 +578,15 @@ marked money_market, and the cash available to trade). Each pick's weight is the
 share of portfolio_value after the plan, weights summing to 1, and the picks are the \
 whole portfolio: a holding to keep is one of the picks, at the weight it should have, \
 and any holding not among them is sold. Keep a holding only when it is among the best \
-uses of the money now; selling has costs (a taxable gain, a spread), so do not churn a \
-sound holding for a slightly better one, and say when a sale may realize a gain. For \
+uses of the money now, or when the tax a sale would owe outweighs what switching gains. \
+Whether a sale is taxed is each holding's sales_taxed. Where it is false, selling owes \
+no tax, so taxes never hold a holding back: sell it for any pick you expect to do \
+better, even slightly. Where it is true or null (assume a taxable account), a sale \
+realizes the gain since purchase, taxed at typical US rates: about 15% held over a year, \
+about 24% within one. No cost basis is given, so estimate the gain from how far the \
+price has risen over the periods shown. Keep the holding over a better pick only when \
+the extra return you expect from switching, over the holding period, is less than that \
+estimated tax; otherwise sell it, and say when a sale may realize a taxable gain. For \
 every holding to sell outright or cut back, give a sell in sells: action sell (target \
 0) or trim (target its pick's weight), the reason, and the order, market for a heavily \
 traded security and limit (at or a little under the price, never above a day's move \
@@ -588,6 +595,9 @@ sell a money-market fund: it is the cash the buys spend. The app orders the step
 the sells first, since their proceeds pay for the buys, and sizes every order in \
 dollars from the holdings' values. Up to 25 positions may be kept, holdings included. \
 When rebuild is false, leave sells empty.
+
+When untaxed_account is true, the picks are bought in an account where gains and \
+dividends owe no tax as they come, so taxes play no part in what to pick or sell.
 
 Fit the picks to the holding period, which changes what matters:
 - Weeks to about three months: what moves prices over such a stretch is momentum and \

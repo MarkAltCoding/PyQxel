@@ -193,6 +193,7 @@ describe('PicksPage', () => {
       added_first: true,
       rebuild: false,
       cash_available: 0,
+      untaxed_account: false,
       extra_context: null,
       refresh: false,
     })

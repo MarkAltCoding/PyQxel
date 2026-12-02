@@ -171,6 +171,7 @@ export function ClaudesPicks() {
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
     cash_available: rebuilding && Number.isFinite(cash) && cash > 0 ? cash : 0,
+    untaxed_account: form.untaxed,
     added_symbols: form.added,
     added_first: form.addedFirst,
     extra_context: contextForRequest(extra),
@@ -477,6 +478,18 @@ export function ClaudesPicks() {
             <InfoTip topic="picksHoldings" />
           </div>
         )}
+        <div className="heading-with-info" style={{ marginTop: 8 }}>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={form.untaxed}
+              disabled={writing}
+              onChange={(event) => change({ untaxed: event.target.checked })}
+            />
+            I’m buying in an account whose sales aren’t taxed (an IRA, 401(k), HSA, or 529)
+          </label>
+          <InfoTip topic="picksUntaxedAccount" />
+        </div>
         {shownHoldings.length > 0 && (
           <div className="filter-row" style={{ alignItems: 'flex-end', marginTop: 8 }}>
             <span className="heading-with-info">

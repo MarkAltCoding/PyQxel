@@ -1036,8 +1036,14 @@ const entries = {
   picksRebuild: {
     title: 'Rebuild into the picks',
     what: 'Turns the chosen portfolios into Claude’s picks: the whole value, holdings and cash, is reallocated, with orders to sell or trim what it would not keep.',
-    note: 'Selling can realize taxable gains; the picks say when a sale may.',
+    note: 'Where sales are taxed, a holding is kept over a better pick only if the tax would outweigh the gain. Elsewhere, Claude always switches.',
     more: 'Holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
+  },
+  picksUntaxedAccount: {
+    title: 'Account whose sales aren’t taxed',
+    what: 'Tells Claude that selling at a gain owes no tax here, so it switches a holding for any better pick instead of keeping it to avoid tax.',
+    note: 'Roth accounts, HSAs, and 529s never tax growth. Traditional IRAs and 401(k)s tax withdrawals, but not trades inside them.',
+    more: 'Checked, every portfolio shown to Claude counts as such an account. Unchecked, each portfolio’s account type, set on the Portfolio page, decides; a portfolio without one is treated as taxable.',
   },
   picksCashToTrade: {
     title: 'Cash to trade',

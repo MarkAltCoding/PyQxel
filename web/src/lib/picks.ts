@@ -41,6 +41,8 @@ export interface PicksForm {
   rebuild: boolean
   /** Cash in those accounts to trade with, besides money-market funds, in dollars as typed. */
   cash: string
+  /** Whether the picks are bought in an account whose sales owe no tax, such as a Roth IRA. */
+  untaxed: boolean
   /** Whether orders are shown in dollars, where the money is known, or percentages. */
   units: PicksUnits
 }
@@ -65,6 +67,7 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   recurring: false,
   rebuild: false,
   cash: '',
+  untaxed: false,
   units: 'dollars',
 }
 
@@ -114,6 +117,7 @@ export function storedPicksForm(): PicksForm {
       recurring: kept.recurring === true,
       rebuild: kept.rebuild === true,
       cash: text(kept.cash, ''),
+      untaxed: kept.untaxed === true,
       units: kept.units === 'percent' ? 'percent' : 'dollars',
     }
   } catch {

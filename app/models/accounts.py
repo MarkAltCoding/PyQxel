@@ -61,6 +61,21 @@ TAX_DEFERRED: frozenset[str] = frozenset(
 )  # fmt: skip
 """Accounts whose growth is taxed only when withdrawn, as ordinary income."""
 
+UNTAXED_SALES: frozenset[str] = TAX_FREE_GROWTH | TAX_DEFERRED
+"""Accounts where selling a holding at a gain owes no tax: the tax-free and the tax-deferred
+ones alike, so switching one holding for a better one there costs nothing in tax."""
+
+
+def sales_taxed(account_types: list[str | None]) -> bool | None:
+    """Whether selling a holding kept in accounts of ``account_types`` may owe tax on the
+    gain: ``True`` when any is a taxable account, ``False`` when every one is an account
+    where sales are not taxed, and ``None`` when that is not known."""
+    if "taxable" in account_types:
+        return True
+    if account_types and all(kind in UNTAXED_SALES for kind in account_types):
+        return False
+    return None
+
 
 def tax_treatment(account_type: str | None) -> str | None:
     """How the account's gains are taxed, in a few words; ``None`` when unknown."""

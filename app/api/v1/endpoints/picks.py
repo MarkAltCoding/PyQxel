@@ -86,7 +86,7 @@ from app.db.picks import (
     list_picks,
     save_picks,
 )
-from app.db.holdings import get_holdings, get_portfolio_name
+from app.db.holdings import account_settings, get_holdings, get_portfolio_name
 from app.db.screener import (
     index_classes,
     Universe,
@@ -101,6 +101,7 @@ from app.db.screener import (
 )
 from app.db.session import get_session, get_sessionmaker
 from app.models.external import PicksImport, PicksPromptExport
+from app.models.accounts import sales_taxed
 from app.models.alternative import SecFiling
 from app.models.news import CompanyNews
 from app.models.picks import (
@@ -852,18 +853,25 @@ async def _holdings(
     universe: Universe,
     portfolios: list[int],
     companies: list[ScreenedStock],
+    untaxed_account: bool = False,
 ) -> tuple[list[PicksHolding], list[ScreenerFacts]]:
     """What the person holds in ``portfolios``, combined, largest first, priced and
-    described from the screener alone, so showing them costs no request."""
+    described from the screener alone, so showing them costs no request. Each says
+    whether selling it may be taxed, from its portfolios' account types, or not at all
+    when ``untaxed_account``."""
     if not portfolios:
         return [], []
+    types = await account_settings(session, user_id)
     shares: dict[str, float] = {}
     accounts: dict[str, list[str]] = {}
+    kinds: dict[str, list[str | None]] = {}
     for number in sorted(set(portfolios)):
         name = await get_portfolio_name(session, user_id, number)
+        kind = types[number].account_type if number in types else None
         for holding in await get_holdings(session, user_id, number):
             shares[holding.symbol] = shares.get(holding.symbol, 0.0) + holding.shares
             accounts.setdefault(holding.symbol, []).append(f"{name} ({holding.shares:g})")
+            kinds.setdefault(holding.symbol, []).append(kind)
     if not shares:
         return [], []
     found = await universe_stocks(session, universe, list(shares))
@@ -881,6 +889,7 @@ async def _holdings(
                 accounts=accounts[symbol],
                 value=values.get(symbol),
                 weight=None if symbol not in values or not total else values[symbol] / total,
+                sales_taxed=False if untaxed_account else sales_taxed(kinds[symbol]),
             )
             for symbol, count in shares.items()
         ),
@@ -1039,7 +1048,7 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     sp500 = await _sp500(session, universe)
     ciks = {stock.symbol: stock.cik for stock in companies}
     held, held_figures = await _holdings(
-        session, user_id, universe, request.holdings_portfolios, companies
+        session, user_id, universe, request.holdings_portfolios, companies, request.untaxed_account
     )
     rebuilt: RebuildValues | None = None
     if request.rebuild:
@@ -1126,6 +1135,7 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
         rebuild=request.rebuild,
         cash=None if rebuilt is None else round(rebuilt.cash, 2),
         portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
+        untaxed_account=request.untaxed_account,
         holding_figures=held_figures,
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
@@ -1146,6 +1156,8 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
         order += f"|held={sorted(set(request.holdings_portfolios))}:{holdings}"
     if request.rebuild:
         order += f"|rebuild|cash={request.cash_available:.2f}"
+    if request.untaxed_account:
+        order += "|untaxed"
     text = (
         f"{request.profile.model_dump_json()}|{request.web_search}|{refreshed}|{own}|{added}"
         f"{order}"
@@ -1154,10 +1166,14 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
 
 
 async def holdings_fingerprint(session: AsyncSession, user_id: str, portfolios: list[int]) -> str:
-    """The shares held in ``portfolios``, as text: picks shown other holdings, or a
-    portfolio rebuilt after a trade, are made anew."""
+    """The shares held in ``portfolios`` and each one's account type, as text: picks shown
+    other holdings, a portfolio rebuilt after a trade, or one whose account type changed
+    (which decides whether its sales are taxed) are made anew."""
     held: list[str] = []
+    types = await account_settings(session, user_id) if portfolios else {}
     for number in sorted(set(portfolios)):
+        if number in types and types[number].account_type is not None:
+            held.append(f"{number}:type={types[number].account_type}")
         for holding in await get_holdings(session, user_id, number):
             held.append(f"{number}:{holding.symbol}={holding.shares:g}")
     return hashlib.sha256(",".join(held).encode()).hexdigest()[:16] if held else ""

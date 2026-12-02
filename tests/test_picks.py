@@ -967,6 +967,55 @@ def test_picks_can_be_shown_the_holdings_with_what_the_screener_knows(
     assert screener[-1].holdings == [], "none unless asked"
 
 
+def test_each_holding_says_whether_selling_it_may_be_taxed(
+    screener: list[PicksContext],
+    market: list[PortfolioContext],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Claude weighs the tax on a sale only where one may be owed: the portfolio's account
+    type decides, unless the person says the picks are bought in an untaxed account."""
+    from tests import test_portfolio_review as review_tests
+
+    monkeypatch.setitem(review_tests.PRICES, "BIG", 50.0)
+    monkeypatch.setitem(review_tests.SECTORS, "BIG", "Technology")
+    _save({"BIG": 10})
+
+    def taxed() -> bool | None:
+        return screener[-1].holdings[0].sales_taxed
+
+    def untaxed() -> bool:
+        return screener[-1].untaxed_account
+
+    client.post(PICKS, json={"holdings_portfolios": [1]})
+    assert taxed() is None, "no account type said"
+    assert not untaxed()
+
+    client.put(
+        "/api/v1/portfolio/account", params={"portfolio": 1}, json={"account_type": "taxable"}
+    )
+    client.post(PICKS, json={"holdings_portfolios": [1]})
+    assert taxed() is True, "a new account type makes new picks"
+
+    client.post(PICKS, json={"holdings_portfolios": [1], "untaxed_account": True})
+    assert taxed() is False, "the checkbox overrides the type"
+    assert untaxed()
+
+    client.put(
+        "/api/v1/portfolio/account", params={"portfolio": 1}, json={"account_type": "roth_ira"}
+    )
+    client.post(PICKS, json={"holdings_portfolios": [1]})
+    assert taxed() is False
+
+
+def test_sales_are_taxed_where_any_taxable_account_holds_the_security() -> None:
+    from app.models.accounts import sales_taxed
+
+    assert sales_taxed(["roth_ira", "taxable"]) is True
+    assert sales_taxed(["traditional_401k", "hsa", "529"]) is False
+    assert sales_taxed(["roth_ira", None]) is None
+    assert sales_taxed(["other"]) is None
+
+
 def test_a_review_can_be_kept_from_the_latest_picks(
     screener: list[PicksContext], market: list[PortfolioContext]  # noqa: F811
 ) -> None:

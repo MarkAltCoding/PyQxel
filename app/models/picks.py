@@ -201,6 +201,13 @@ class PicksRequest(BaseModel):
         description="Cash in those portfolios' accounts that may be traded with, in dollars, "
         "besides any money-market fund they hold; used when ``rebuild`` is true.",
     )
+    untaxed_account: bool = Field(
+        default=False,
+        description="The picks are bought in an account where selling at a gain owes no tax "
+        "(a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back "
+        "a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts "
+        "as such an account, whatever its account type says.",
+    )
 
     @field_validator("added_symbols", mode="before")
     @classmethod
@@ -348,6 +355,13 @@ class PicksHolding(BaseModel):
         description="Whether it is a money-market fund, which counts as cash: spent on the "
         "picks when rebuilding, never sold by an order of its own.",
     )
+    sales_taxed: bool | None = Field(
+        default=None,
+        description="Whether selling it may owe tax on a gain: true when a taxable account "
+        "holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), "
+        "an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when "
+        "the account type was never said.",
+    )
 
 
 class PicksContext(BaseModel):
@@ -418,6 +432,11 @@ class PicksContext(BaseModel):
         default=None,
         description="When rebuilding: the priced holdings plus cash, in dollars, which the "
         "picks' weights divide.",
+    )
+    untaxed_account: bool = Field(
+        default=False,
+        description="Whether the person said the picks are bought in an account where "
+        "selling at a gain owes no tax.",
     )
     holding_figures: list[ScreenerFacts] = Field(
         default_factory=list,
