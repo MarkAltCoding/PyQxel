@@ -3,6 +3,7 @@ import { RequireKey } from './components/RequireKey'
 import { Layout } from './components/Layout'
 import { MovedTo } from './components/MovedTo'
 import { PublicLayout } from './components/PublicLayout'
+import { RouteError } from './components/RouteError'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PrivacyPage } from './pages/PrivacyPage'
@@ -21,6 +22,8 @@ export const routes = [
   {
     // Every page sits under it, so a sign-in link that opens the app reaches it anywhere.
     element: <NativeSignInLinks />,
+    // A page that fails, or whose code cannot load, says so instead of going blank.
+    errorElement: <RouteError />,
     children: [
       { path: '/signin', element: <SignInPage /> },
       // Where an emailed link leads, before there is a key.

@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError, buildUrl, configureClient } from './client'
+import {
+  api,
+  ApiError,
+  buildUrl,
+  CAPTIVE_MESSAGE,
+  configureClient,
+  NetworkError,
+  OFFLINE_MESSAGE,
+} from './client'
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -59,5 +67,43 @@ describe('api client', () => {
 
   it('leaves out empty query parameters', () => {
     expect(buildUrl('/a', { q: 'msft', sector: '', limit: 8, x: null })).toBe('/a?q=msft&limit=8')
+  })
+
+  it('says the connection dropped when the request never reached PyQxel', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+
+    await expect(api('/api/v1/screener')).rejects.toEqual(new NetworkError(OFFLINE_MESSAGE))
+  })
+
+  it('lets a canceled request stay canceled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new DOMException('Aborted', 'AbortError'))
+
+    await expect(api('/api/v1/screener', { signal: controller.signal })).rejects.toHaveProperty(
+      'name',
+      'AbortError',
+    )
+  })
+
+  it('names a Wi-Fi sign-in page that answers in PyQxel’s place', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<html>Hotel Wi-Fi</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    )
+
+    await expect(api('/api/v1/screener')).rejects.toEqual(new NetworkError(CAPTIVE_MESSAGE))
+  })
+
+  it('says the server is not answering when an error page stands in front of it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('<html>502</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
+    )
+
+    const failure = await api('/api/v1/screener').catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(ApiError)
+    expect((failure as ApiError).message).toMatch(/not answering right now \(error 502\)/)
   })
 })

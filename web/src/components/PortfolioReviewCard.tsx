@@ -791,6 +791,14 @@ export function PortfolioReviewCard({
         <div className="empty">
           <div className="spinner" style={{ margin: '0 auto' }} />
         </div>
+      ) : opened !== null && earlier.error !== null ? (
+        // Deleted elsewhere, as in another tab, since the list was shown.
+        <div className="filter-row" style={{ alignItems: 'center' }}>
+          <ErrorNotice error={earlier.error} />
+          <button type="button" className="button" onClick={() => setOpened(null)}>
+            Show the latest
+          </button>
+        </div>
       ) : (
         <div className="empty">
           {!hasHoldings

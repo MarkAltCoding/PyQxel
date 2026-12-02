@@ -30,6 +30,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_day, market_today
+from app.ai.cache import request_slot
 from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
     PASTED_MODEL,
@@ -1489,6 +1490,27 @@ async def prepare_picks(
 Prepared = Annotated[PreparedPicks, Depends(prepare_picks)]
 
 
+async def _recent_picks(prepared: PreparedPicks) -> PicksResponse | None:
+    """Picks just stored for the same request, as by one that held the slot before, or
+    ``None``; a database failure counts as none."""
+    settings = get_settings()
+    if prepared.request.refresh or settings.analysis_cache_ttl_seconds <= 0:
+        return None
+    try:
+        async with get_sessionmaker()() as session:
+            found = await find_recent_picks(
+                session,
+                prepared.user_id,
+                prepared.key,
+                settings.anthropic_model,
+                settings.anthropic_effort,
+                datetime.now(timezone.utc) - timedelta(seconds=settings.analysis_cache_ttl_seconds),
+            )
+    except SQLAlchemyError:
+        return None
+    return None if found is None else found.model_copy(update={"cached": True})
+
+
 async def _response(
     user_id: str, context: PicksContext, report: PicksReport, model: str
 ) -> PicksResponse:
@@ -1574,18 +1596,22 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
     """
     if prepared.cached is not None:
         return prepared.cached
-    assert prepared.api_key is not None and prepared.context is not None
-    context = prepared.context
-    try:
-        async with anthropic_client(prepared.api_key) as client:
-            if prepared.request.web_search:
-                context = await add_web_research(
-                    context, picks_research_task(context), client=client
-                )
-            report, model = await write_picks(context, client=client)
-        return await _finish(prepared, context, Written(output=report, model=model))
-    except AnalysisError as exc:
-        raise ai_error(exc) from exc
+    async with request_slot(("picks", prepared.user_id, prepared.key)):
+        again = await _recent_picks(prepared)
+        if again is not None:
+            return again
+        assert prepared.api_key is not None and prepared.context is not None
+        context = prepared.context
+        try:
+            async with anthropic_client(prepared.api_key) as client:
+                if prepared.request.web_search:
+                    context = await add_web_research(
+                        context, picks_research_task(context), client=client
+                    )
+                report, model = await write_picks(context, client=client)
+            return await _finish(prepared, context, Written(output=report, model=model))
+        except AnalysisError as exc:
+            raise ai_error(exc) from exc
 
 
 @router.post(
@@ -1607,39 +1633,45 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
         yield ServerSentEvent(event="context", data=prepared.cached.context)
         yield ServerSentEvent(event="result", data=prepared.cached)
         return
-    assert prepared.api_key is not None and prepared.context is not None
-    context = prepared.context
-    yield ServerSentEvent(event="context", data=context)
-    try:
-        async with anthropic_client(prepared.api_key) as client:
-            if prepared.request.web_search:
-                async for found in with_web_research(
-                    context, picks_research_task(context), client=client
-                ):
-                    if isinstance(found, AnalysisDelta):
-                        yield ServerSentEvent(event=found.channel, data=found)
-                    elif isinstance(found, WebSearchQuery):
-                        yield ServerSentEvent(event="search", data=found)
+    async with request_slot(("picks", prepared.user_id, prepared.key)):
+        again = await _recent_picks(prepared)
+        if again is not None:
+            yield ServerSentEvent(event="context", data=again.context)
+            yield ServerSentEvent(event="result", data=again)
+            return
+        assert prepared.api_key is not None and prepared.context is not None
+        context = prepared.context
+        yield ServerSentEvent(event="context", data=context)
+        try:
+            async with anthropic_client(prepared.api_key) as client:
+                if prepared.request.web_search:
+                    async for found in with_web_research(
+                        context, picks_research_task(context), client=client
+                    ):
+                        if isinstance(found, AnalysisDelta):
+                            yield ServerSentEvent(event=found.channel, data=found)
+                        elif isinstance(found, WebSearchQuery):
+                            yield ServerSentEvent(event="search", data=found)
+                        else:
+                            context = found
+                async for item in stream_picks(context, client=client):
+                    if isinstance(item, Written):
+                        response = await _finish(prepared, context, item)
+                        yield ServerSentEvent(event="result", data=response)
+                    elif isinstance(item, AnalysisDelta):
+                        yield ServerSentEvent(event=item.channel, data=item)
                     else:
-                        context = found
-            async for item in stream_picks(context, client=client):
-                if isinstance(item, Written):
-                    response = await _finish(prepared, context, item)
-                    yield ServerSentEvent(event="result", data=response)
-                elif isinstance(item, AnalysisDelta):
-                    yield ServerSentEvent(event=item.channel, data=item)
-                else:
-                    yield ServerSentEvent(event="fallback", data=item)
-    except AnalysisError as exc:
-        error = ai_error(exc)
-        yield ServerSentEvent(
-            event="error",
-            data=AnalysisStreamError(
-                status=error.status_code,
-                detail=str(error.detail),
-                retry_after=exc.retry_after if isinstance(exc, AIRateLimitError) else None,
-            ),
-        )
+                        yield ServerSentEvent(event="fallback", data=item)
+        except AnalysisError as exc:
+            error = ai_error(exc)
+            yield ServerSentEvent(
+                event="error",
+                data=AnalysisStreamError(
+                    status=error.status_code,
+                    detail=str(error.detail),
+                    retry_after=exc.retry_after if isinstance(exc, AIRateLimitError) else None,
+                ),
+            )
 
 
 @router.post(

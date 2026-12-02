@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ApiError } from '../api/client'
+import { ApiError, NetworkError } from '../api/client'
 
 export function Notice({ children, tone }: { children: ReactNode; tone?: 'error' | 'warning' }) {
   const icon = tone === 'error' ? '!' : tone === 'warning' ? '!' : 'i'
@@ -16,6 +16,7 @@ export function Notice({ children, tone }: { children: ReactNode; tone?: 'error'
 
 /** Explains a failed request, with the fix when there is one. */
 export function ErrorNotice({ error }: { error: unknown }) {
+  if (error instanceof NetworkError) return <Notice tone="error">{error.message}</Notice>
   if (!(error instanceof ApiError)) {
     const message = error instanceof Error ? error.message : String(error)
     return <Notice tone="error">Could not reach PyQxel: {message}</Notice>

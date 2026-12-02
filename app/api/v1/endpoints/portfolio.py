@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.text import listed
 from app.core.clock import market_today
+from app.ai.cache import request_slot
 from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
     PASTED_MODEL,
@@ -1701,6 +1702,29 @@ async def prepare_portfolio_review(
 PreparedPortfolioReview = Annotated[PreparedReview, Depends(prepare_portfolio_review)]
 
 
+async def _recent_review(prepared: PreparedReview) -> PortfolioAnalysisResponse | None:
+    """A review just stored for the same request, as by one that held the slot before, or
+    ``None``; a database failure counts as none."""
+    settings = get_settings()
+    if prepared.request.refresh or settings.analysis_cache_ttl_seconds <= 0:
+        return None
+    try:
+        async with get_sessionmaker()() as session:
+            found = await find_recent_portfolio_analysis(
+                session,
+                prepared.user_id,
+                prepared.request.window,
+                prepared.key,
+                settings.anthropic_model,
+                settings.anthropic_effort,
+                datetime.now(timezone.utc) - timedelta(seconds=settings.analysis_cache_ttl_seconds),
+                _stored_portfolio(prepared.request),
+            )
+    except SQLAlchemyError:
+        return None
+    return None if found is None else found.model_copy(update={"cached": True})
+
+
 @dataclass(frozen=True)
 class Holdings:
     """What one plan's orders start from: the whole review's holdings, or one account's."""
@@ -2037,20 +2061,24 @@ async def create_portfolio_review(prepared: PreparedPortfolioReview) -> Portfoli
     """
     if prepared.cached is not None:
         return prepared.cached
-    assert prepared.api_key is not None and prepared.context is not None
-    context = prepared.context
-    try:
-        async with anthropic_client(prepared.api_key) as client:
-            if prepared.request.web_search:
-                context = await add_web_research(
-                    context, review_research_task(context), client=client
-                )
-            report, model = await write_portfolio_review(context, client=client)
-    except AnalysisError as exc:
-        raise ai_error(exc) from exc
-    report = settle_review(context, report)
-    plan, orders = await _plan(context, report), await _account_orders(context, report)
-    return await _remember(prepared, prepared.response(context, report, model, plan, orders))
+    async with request_slot(("review", prepared.user_id, prepared.key)):
+        again = await _recent_review(prepared)
+        if again is not None:
+            return again
+        assert prepared.api_key is not None and prepared.context is not None
+        context = prepared.context
+        try:
+            async with anthropic_client(prepared.api_key) as client:
+                if prepared.request.web_search:
+                    context = await add_web_research(
+                        context, review_research_task(context), client=client
+                    )
+                report, model = await write_portfolio_review(context, client=client)
+        except AnalysisError as exc:
+            raise ai_error(exc) from exc
+        report = settle_review(context, report)
+        plan, orders = await _plan(context, report), await _account_orders(context, report)
+        return await _remember(prepared, prepared.response(context, report, model, plan, orders))
 
 
 @router.post(
@@ -2074,44 +2102,50 @@ async def stream_portfolio_review_events(
         yield ServerSentEvent(event="context", data=prepared.cached.context)
         yield ServerSentEvent(event="result", data=prepared.cached)
         return
-    assert prepared.api_key is not None and prepared.context is not None
-    context = prepared.context
-    yield ServerSentEvent(event="context", data=context)
-    try:
-        async with anthropic_client(prepared.api_key) as client:
-            if prepared.request.web_search:
-                async for found in with_web_research(
-                    context, review_research_task(context), client=client
-                ):
-                    if isinstance(found, AnalysisDelta):
-                        yield ServerSentEvent(event=found.channel, data=found)
-                    elif isinstance(found, WebSearchQuery):
-                        yield ServerSentEvent(event="search", data=found)
+    async with request_slot(("review", prepared.user_id, prepared.key)):
+        again = await _recent_review(prepared)
+        if again is not None:
+            yield ServerSentEvent(event="context", data=again.context)
+            yield ServerSentEvent(event="result", data=again)
+            return
+        assert prepared.api_key is not None and prepared.context is not None
+        context = prepared.context
+        yield ServerSentEvent(event="context", data=context)
+        try:
+            async with anthropic_client(prepared.api_key) as client:
+                if prepared.request.web_search:
+                    async for found in with_web_research(
+                        context, review_research_task(context), client=client
+                    ):
+                        if isinstance(found, AnalysisDelta):
+                            yield ServerSentEvent(event=found.channel, data=found)
+                        elif isinstance(found, WebSearchQuery):
+                            yield ServerSentEvent(event="search", data=found)
+                        else:
+                            context = found
+                async for item in stream_portfolio_review(context, client=client):
+                    if isinstance(item, Written):
+                        report = settle_review(context, item.output)
+                        plan = await _plan(context, report)
+                        orders = await _account_orders(context, report)
+                        response = await _remember(
+                            prepared, prepared.response(context, report, item.model, plan, orders)
+                        )
+                        yield ServerSentEvent(event="result", data=response)
+                    elif isinstance(item, AnalysisDelta):
+                        yield ServerSentEvent(event=item.channel, data=item)
                     else:
-                        context = found
-            async for item in stream_portfolio_review(context, client=client):
-                if isinstance(item, Written):
-                    report = settle_review(context, item.output)
-                    plan = await _plan(context, report)
-                    orders = await _account_orders(context, report)
-                    response = await _remember(
-                        prepared, prepared.response(context, report, item.model, plan, orders)
-                    )
-                    yield ServerSentEvent(event="result", data=response)
-                elif isinstance(item, AnalysisDelta):
-                    yield ServerSentEvent(event=item.channel, data=item)
-                else:
-                    yield ServerSentEvent(event="fallback", data=item)
-    except AnalysisError as exc:
-        error = ai_error(exc)
-        yield ServerSentEvent(
-            event="error",
-            data=AnalysisStreamError(
-                status=error.status_code,
-                detail=str(error.detail),
-                retry_after=exc.retry_after if isinstance(exc, AIRateLimitError) else None,
-            ),
-        )
+                        yield ServerSentEvent(event="fallback", data=item)
+        except AnalysisError as exc:
+            error = ai_error(exc)
+            yield ServerSentEvent(
+                event="error",
+                data=AnalysisStreamError(
+                    status=error.status_code,
+                    detail=str(error.detail),
+                    retry_after=exc.retry_after if isinstance(exc, AIRateLimitError) else None,
+                ),
+            )
 
 
 @router.get(

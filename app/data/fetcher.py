@@ -271,6 +271,10 @@ LONG_INTERVALS: dict[str, str] = {"5d": "5D", "1wk": "W-MON", "1mo": "MS", "3mo"
 """Bar sizes longer than a day, built from daily bars with these pandas frequencies."""
 
 _quote_cache: dict[tuple[Provider, str], tuple[float, "Quote"]] = {}
+"""(provider, symbol and key scope) -> (time fetched, quote), kept :data:`QUOTE_TTL_SECONDS`."""
+QUOTE_CACHE_SIZE: int = 5000
+"""Most quotes kept: beyond it, those past their time are dropped, then the oldest, so a
+long-running server's memory does not grow with every symbol and key it has quoted."""
 _alpha_vantage_memory: "OrderedDict[str, tuple[float, str]]" = OrderedDict()
 """Cache key -> (time fetched, JSON answer)."""
 _alpha_vantage_premium: dict[tuple[str, str], float] = {}
@@ -3349,7 +3353,12 @@ async def fetch_quote(symbol: str, client: httpx2.AsyncClient | None = None) -> 
             else:
                 assert api_key is not None
                 quote = await _eodhd_quote(symbol, api_key, client)
-            _quote_cache[(provider, symbol + key_scope(api_key))] = (time.monotonic(), quote)
+            entry = (provider, symbol + key_scope(api_key))
+            # Removed first, so the order kept is the order fetched.
+            _quote_cache.pop(entry, None)
+            _quote_cache[entry] = (time.monotonic(), quote)
+            if len(_quote_cache) > QUOTE_CACHE_SIZE:
+                _prune_quotes()
             return quote
 
         return run
@@ -3357,6 +3366,16 @@ async def fetch_quote(symbol: str, client: httpx2.AsyncClient | None = None) -> 
     return await first_success(
         symbol, "a quote", [(p, attempt(p, k)) for p, k in available_providers("quote", symbol)]
     )
+
+
+def _prune_quotes() -> None:
+    """Drop the quotes past their time, then the oldest, down to :data:`QUOTE_CACHE_SIZE`."""
+    now = time.monotonic()
+    for key in [k for k, (when, _) in _quote_cache.items() if now - when >= QUOTE_TTL_SECONDS]:
+        del _quote_cache[key]
+    # The order kept is the order fetched (a refetched quote is removed and stored anew).
+    while len(_quote_cache) > QUOTE_CACHE_SIZE:
+        del _quote_cache[next(iter(_quote_cache))]
 
 
 def clear_quote_cache() -> None:

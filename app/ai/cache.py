@@ -120,7 +120,16 @@ async def analysis_slot(user_id: str, symbol: str, request: AnalysisRequest) -> 
     Callers should look for a cached report again once inside, since the writer they
     waited for has usually just stored one.
     """
-    key = _slot_key(user_id, symbol, request)
+    async with request_slot(_slot_key(user_id, symbol, request)):
+        yield
+
+
+@asynccontextmanager
+async def request_slot(key: tuple[object, ...]) -> AsyncIterator[None]:
+    """Hold the right to answer the AI request ``key`` names, waiting for any request
+    before with the same key: the same list of picks or review sent twice, from a second
+    tab or again after a dropped connection, is written once, and the second takes the
+    stored result. Callers look for it again once inside."""
     lock, users = _slots.get(key, (asyncio.Lock(), 0))
     _slots[key] = (lock, users + 1)
     try:

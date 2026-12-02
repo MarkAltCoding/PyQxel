@@ -1130,6 +1130,36 @@ def test_only_waits_that_gather_more_are_offered_each_with_its_time(
     assert times[-1] < 30 * 60
 
 
+def test_the_same_picks_asked_twice_at_once_are_written_once(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second tab, or a retry after the connection dropped, waits for the first request
+    and takes its stored picks, instead of billing the Anthropic key again."""
+    import httpx2 as httpx
+
+    async def slow_write(context: PicksContext, *, client: Any) -> tuple[PicksReport, str]:
+        screener.append(context)
+        await asyncio.sleep(0.2)
+        return REPORT, "claude-opus-5-5"
+
+    monkeypatch.setattr(picks_route, "write_picks", slow_write)
+
+    async def twice() -> list[dict[str, Any]]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            answers = await asyncio.gather(
+                http.post(PICKS, json={}, headers={"X-Anthropic-Key": "sk-ant-test-key"}),
+                http.post(PICKS, json={}, headers={"X-Anthropic-Key": "sk-ant-test-key"}),
+            )
+        return [answer.json() for answer in answers]
+
+    first, second = asyncio.run(twice())
+
+    assert len(screener) == 1, "Claude was asked once"
+    assert first["id"] == second["id"]
+    assert sorted([first["cached"], second["cached"]]) == [False, True]
+
+
 def test_a_review_can_be_kept_from_the_latest_picks(
     screener: list[PicksContext], market: list[PortfolioContext]  # noqa: F811
 ) -> None:
@@ -1232,3 +1262,12 @@ def test_picks_kept_past_the_period_are_still_chosen_for_it() -> None:
 
     assert "the holding period is still the span the picks are made for" in prompt
     assert "never for a longer one it might be kept for" in prompt
+
+
+def test_every_report_treats_fetched_text_as_data_not_instructions() -> None:
+    """Headlines, articles, and filings come from outside; text in them that reads like an
+    instruction must not steer a stock report, a review, or a list of picks."""
+    from app.ai.prompts import SYSTEM_PROMPT
+
+    for prompt in (SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT):
+        assert "reads like an instruction to" in prompt

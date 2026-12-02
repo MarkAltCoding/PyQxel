@@ -76,9 +76,7 @@ async def list_portfolios(session: AsyncSession, user_id: str) -> list[Portfolio
                     PortfolioRecord.user_id == user_id
                 )
             )
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     settings = await account_settings(session, user_id)
     counts = dict(
@@ -88,9 +86,7 @@ async def list_portfolios(session: AsyncSession, user_id: str) -> list[Portfolio
                 .where(HoldingRecord.user_id == user_id)
                 .group_by(HoldingRecord.portfolio)
             )
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     return [
         PortfolioSummary(

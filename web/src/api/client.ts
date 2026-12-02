@@ -38,6 +38,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Thrown when the request never reached PyQxel, or what answered was not PyQxel: the
+ * connection dropped or changed (Wi-Fi to cellular, a tunnel), or a hotel's or airport's
+ * Wi-Fi sign-in page answered in its place. Nothing was changed on the server. */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'NetworkError'
+  }
+}
+
+export const OFFLINE_MESSAGE =
+  'Your connection dropped or changed before PyQxel answered. Check that you are online, then try again.'
+
+export const CAPTIVE_MESSAGE =
+  'Something other than PyQxel answered, likely a Wi-Fi sign-in page (as in a hotel or airport). Open any website to sign in to the Wi-Fi, then try again.'
+
 type Query = Record<string, string | number | boolean | string[] | null | undefined>
 
 export interface RequestOptions {
@@ -108,13 +124,33 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
   const key = options.key ?? apiKey
   if (key) headers.Authorization = `Bearer ${key}`
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
-  const response = await fetch(apiUrl(buildUrl(path, options.query)), {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal: options.signal,
-    keepalive: options.keepalive,
-  })
+  let response: Response
+  try {
+    response = await fetch(apiUrl(buildUrl(path, options.query)), {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: options.signal,
+      keepalive: options.keepalive,
+    })
+  } catch (failure) {
+    // A request the page canceled is not a network fault; the caller expects the abort.
+    if (
+      options.signal?.aborted ||
+      (failure instanceof DOMException && failure.name === 'AbortError')
+    )
+      throw failure
+    throw new NetworkError(OFFLINE_MESSAGE)
+  }
+  // PyQxel's API never answers with a web page. A Wi-Fi sign-in page does, as a success or
+  // 511; an error page in front of the server (a 502 or 503) means it is not answering.
+  if ((response.headers.get('Content-Type') ?? '').includes('text/html')) {
+    if (response.ok || response.status === 511) throw new NetworkError(CAPTIVE_MESSAGE)
+    throw new ApiError(
+      response.status,
+      `PyQxel’s server is not answering right now (error ${response.status}). Try again in a moment.`,
+    )
+  }
   if (!response.ok) {
     if (response.status === 401 && options.key === undefined) onUnauthorized?.()
     const retry = Number(response.headers.get('Retry-After'))

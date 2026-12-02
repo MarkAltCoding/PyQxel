@@ -68,7 +68,7 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
   `ai/prompts.py`. Each
   streams over SSE (`fastapi.sse.EventSourceResponse`) with `thinking`/`report`/`result`/`error` events,
   uses the user's `X-Anthropic-Key`, counts against AI limits (`research.check_ai_limits`)
-  and is cached for `ANALYSIS_CACHE_TTL_SECONDS`. `ai/external.py` builds the same
+  and is cached for `ANALYSIS_CACHE_TTL_SECONDS`; the same request sent again while the first is still being written waits for it and takes its result (`ai/cache.py: analysis_slot`, `request_slot`). `ai/external.py` builds the same
   prompt for pasting into claude.ai, and parses the answer brought back. Documents Claude
   reads are Markdown (`data/markdown.py: html_to_markdown`): SEC filing sections, and the
   articles behind the news that matters most (`data/articles.py: with_article_texts`),
