@@ -19,6 +19,7 @@ import type {
   PasswordSignedIn,
   PasswordSignInInfo,
   AutoTopUp,
+  RefundRequestSent,
   BillingStatus,
   CheckoutLink,
   NightlyRefreshSettings,
@@ -142,6 +143,9 @@ export const setAutoTopUp = (enabled: boolean, belowCents: number, amountCents: 
   })
 
 export const forgetCard = () => api<void>(`${V1}/me/billing/card`, { method: 'DELETE' })
+
+export const requestRefund = () =>
+  api<RefundRequestSent>(`${V1}/me/billing/refund-request`, { method: 'POST' })
 
 export const openBillingPortal = () =>
   api<CheckoutLink>(`${V1}/me/billing/portal`, { method: 'POST' })

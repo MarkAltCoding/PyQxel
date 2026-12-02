@@ -375,8 +375,12 @@ test('billing offers automatic top-ups on a saved card, not a subscription', asy
           error: null,
         },
         subscriptions_offered: false,
+        refund_requests: true,
       },
     }),
+  )
+  await page.route('**/api/v1/me/billing/refund-request', (route) =>
+    route.fulfill({ json: { credit_usd: 1.5 } }),
   )
   await signIn(page)
   await page.goto('/settings#billing')
@@ -387,5 +391,11 @@ test('billing offers automatic top-ups on a saved card, not a subscription', asy
   await expect(billing.getByRole('button', { name: /subscribe/i })).toHaveCount(0)
   // A saved card needs no second checkbox to save it.
   await expect(billing.getByRole('checkbox', { name: /top up automatically/i })).toHaveCount(0)
+
+  // A refund is asked for with two clicks and nothing typed; no address is shown.
+  await billing.getByRole('button', { name: 'Request a refund of my unused credit' }).click()
+  await billing.getByRole('button', { name: 'Send the request' }).click()
+  await expect(billing.getByText(/Your request to refund \$1\.50 was sent/)).toBeVisible()
+  await expect(billing.getByText(/@/)).toHaveCount(0)
   await billing.screenshot({ path: info.outputPath('billing.png') })
 })

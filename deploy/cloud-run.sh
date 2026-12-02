@@ -31,6 +31,8 @@
 #                             starts the "$SERVICE-nightly" job only when one is. The job is
 #                             deployed only once the pyqxel-credentials-key secret exists
 #   ADMIN_EMAIL               the owner's account email; kept when unset
+#   REFUND_REQUEST_EMAIL      where Settings' refund requests are emailed; PyQxel's
+#                             support inbox when unset; kept when unset
 #   GITHUB_CLIENT_ID          the GitHub OAuth app people sign in with, beside the
 #                             pyqxel-github-client-secret secret; kept when unset
 #   GOOGLE_CLIENT_ID          the Google OAuth client people sign in with, beside the
@@ -60,6 +62,7 @@ KEEP_WARM_SCHEDULE="${KEEP_WARM_SCHEDULE-*/10 * * * *}"
 GITHUB_CLIENT_ID="${GITHUB_CLIENT_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"
+REFUND_REQUEST_EMAIL="${REFUND_REQUEST_EMAIL:-}"
 EMAIL_FROM="${EMAIL_FROM:-}"
 SMTP_HOST="${SMTP_HOST:-}"
 SMTP_USERNAME="${SMTP_USERNAME:-}"
@@ -105,7 +108,7 @@ env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env
 print(next((e.get("value", "") for e in env if e["name"] == sys.argv[1]), ""))
 ' "$1" 2>/dev/null || true
 }
-for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
+for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
     if [[ -z "${!name}" ]]; then
         value="$(running_env "$name")"
         if [[ -n "$value" ]]; then
@@ -247,7 +250,7 @@ env_vars="^|^DATABASE_PGBOUNCER=true|SEC_USER_AGENT=$SEC_USER_AGENT"
 if [[ -n "$CORS_ORIGINS" ]]; then
     env_vars+="|CORS_ORIGINS=$CORS_ORIGINS"
 fi
-for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
+for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME; do
     if [[ -n "${!name}" ]]; then env_vars+="|$name=${!name}"; fi
 done
 # The service starts the nightly job when a refresh is due, on Cloud Scheduler's hourly

@@ -1495,6 +1495,11 @@ const entries = {
     note: 'Cancel any time on Stripe’s billing page; it ends at the period’s end.',
     more: 'Stripe charges nothing under 50 cents; a smaller bill joins the next. If a payment fails, Stripe retries and your refresh pauses until paid. Where PyQxel collects sales tax or VAT, it is added, with 0.5% more in fees.',
   },
+  billingRefund: {
+    title: 'Refund',
+    what: 'Asks for your unused credit back, refunded to the card that paid, within a few days.',
+    note: 'Stripe keeps its fee on every payment, so the fee is not refunded. Refreshes already run are not refunded.',
+  },
   billingHistory: {
     title: 'History',
     what: 'Your latest payments and charges: credit added, each refresh’s cost, extra Stripe fees, and any refund or dispute.',

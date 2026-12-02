@@ -157,6 +157,12 @@ class Settings(BaseSettings):
         description="Email of the account that sees admin settings. Accounts are matched by "
         "the verified email they sign in with; no account is admin when unset.",
     )
+    refund_request_email: str | None = Field(
+        default="pyqxel.app@gmail.com",
+        description="Where Settings' refund requests are emailed: PyQxel's support inbox, "
+        "the address the policy pages give. Without it, or a way to send email, the button "
+        "is not offered.",
+    )
     sign_in_key_days: int = Field(
         default=30,
         ge=1,

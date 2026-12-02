@@ -1122,3 +1122,65 @@ def test_a_credit_refund_returns_the_credit_not_stripes_fee_and_takes_it_once(
     after = _run(_account(user.id))
     assert after is not None and after.credit_micros == account.credit_micros
     assert _run(refund(apply=True)) == [], "nothing left to refund"
+
+
+# --- Asking for a refund from Settings --------------------------------------------------
+
+
+class FakeSender:
+    """Records the emails the server sends."""
+
+    def __init__(self) -> None:
+        self.sent: list[Any] = []
+
+    async def send(self, email: Any) -> None:
+        self.sent.append(email)
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_refund_request_emails_the_support_inbox_with_nothing_typed(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = FakeSender()
+    monkeypatch.setattr(billing_route, "email_sender", lambda settings: sender)
+    monkeypatch.setattr(get_settings(), "refund_request_email", "owner@example.invalid")
+    from app.core import rate_limit
+
+    rate_limit._local.clear()
+    rate_limit._ends.clear()
+
+    # Nothing to refund yet.
+    assert client.post("/api/v1/me/billing/refund-request").status_code == 409
+    _make_account(user, credit=4_500_000)
+    assert client.get("/api/v1/me/billing").json()["refund_requests"] is True
+
+    answer = client.post("/api/v1/me/billing/refund-request")
+
+    assert answer.status_code == 200 and answer.json() == {"credit_usd": 4.5}
+    assert "owner@example.invalid" not in answer.text
+    [email] = sender.sent
+    assert email.to == "owner@example.invalid"
+    assert user.email in email.subject and "$4.50" in email.text
+    assert "app.jobs.billing refund" in email.text and "--yes" in email.text
+    # Once a day, so the owner's inbox is not flooded.
+    assert client.post("/api/v1/me/billing/refund-request").status_code == 429
+    assert len(sender.sent) == 1
+
+
+@pytest.mark.usefixtures("billed")
+def test_refund_requests_are_not_offered_without_an_inbox(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(billing_route, "email_sender", lambda settings: FakeSender())
+    monkeypatch.setattr(get_settings(), "refund_request_email", None)
+    _make_account(user, credit=MICROS)
+
+    assert client.get("/api/v1/me/billing").json()["refund_requests"] is False
+    assert client.post("/api/v1/me/billing/refund-request").status_code == 404
+
+
+def test_a_refund_requests_command_is_safe_to_paste() -> None:
+    """An address may hold characters a shell runs; the emailed command quotes it."""
+    email = billing_route._refund_email("o@example.invalid", "a$(rm -rf ~)@x.io", "u1", 1.0)
+    assert "refund 'a$(rm -rf ~)@x.io'" in email.text
+    assert "\n" not in billing_route._refund_email("o@x.io", "a@b.c\nBcc: x@y.z", "u", 1).subject

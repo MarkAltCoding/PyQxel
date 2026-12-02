@@ -159,6 +159,11 @@ class BillingStatus(BaseModel):
         description="Automatic top-ups: credit bought on a saved card when it runs low. "
         "Null on a server that does not bill.",
     )
+    refund_requests: bool = Field(
+        default=False,
+        description="Whether a refund of the unused credit can be asked for from Settings "
+        "(``POST /me/billing/refund-request``), which emails the server's owner.",
+    )
     subscriptions_offered: bool = Field(
         default=False,
         description="Whether a new usage subscription may be started. False: automatic "
@@ -209,6 +214,12 @@ class SubscriptionRequest(BaseModel):
     """A usage subscription to start."""
 
     interval: BillingInterval = Field(description="How often Stripe bills the usage.")
+
+
+class RefundRequestSent(BaseModel):
+    """A refund request that reached the server's owner."""
+
+    credit_usd: float = Field(description="The credit left that was asked for, in dollars.")
 
 
 class CheckoutLink(BaseModel):

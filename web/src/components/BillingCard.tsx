@@ -7,6 +7,7 @@ import {
   forgetCard,
   getBilling,
   openBillingPortal,
+  requestRefund,
   setAutoTopUp,
 } from '../api/endpoints'
 import type { BillingEntry, BillingStatus } from '../api/types'
@@ -173,6 +174,9 @@ export function BillingCard() {
         </>
       )}
 
+      {data.refund_requests && !data.exempt && data.credit_usd >= 0.01 && (
+        <RefundRequest credit={data.credit_usd} />
+      )}
       <History entries={data.entries} />
     </section>
   )
@@ -431,6 +435,51 @@ function AutoTopUpChoice({ status }: { status: BillingStatus }) {
       {change.error && <ErrorNotice error={change.error} />}
       {forget.error && <ErrorNotice error={forget.error} />}
       {portal.error && <ErrorNotice error={portal.error} />}
+    </div>
+  )
+}
+
+/** Asks PyQxel's owner, by an email the server sends, to refund the unused credit. Nothing
+ * is typed, and where the email goes is never shown. */
+function RefundRequest({ credit }: { credit: number }) {
+  const [asking, setAsking] = useState(false)
+  const send = useMutation({ mutationFn: requestRefund })
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="heading-with-info">
+        <h3>Refund</h3>
+        <InfoTip topic="billingRefund" />
+      </div>
+      {send.isSuccess ? (
+        <Notice>
+          Your request to refund {smallMoney(send.data.credit_usd)} was sent. It is refunded to the
+          card that paid within a few days, and automatic top-ups turn off then.
+        </Notice>
+      ) : asking ? (
+        <div className="filter-row" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <span>
+            Ask for your {smallMoney(credit)} of unused credit back? Stripe’s fee is not refunded.
+          </span>
+          <button
+            type="button"
+            className="button primary"
+            onClick={() => send.mutate()}
+            disabled={send.isPending}
+          >
+            {send.isPending ? 'Sending…' : 'Send the request'}
+          </button>
+          <button type="button" className="button ghost" onClick={() => setAsking(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div>
+          <button type="button" className="button ghost" onClick={() => setAsking(true)}>
+            Request a refund of my unused credit
+          </button>
+        </div>
+      )}
+      {send.error && <ErrorNotice error={send.error} />}
     </div>
   )
 }

@@ -2766,6 +2766,12 @@
             "title": "Next Refresh Usd",
             "type": "number"
           },
+          "refund_requests": {
+            "default": false,
+            "description": "Whether a refund of the unused credit can be asked for from Settings (``POST /me/billing/refund-request``), which emails the server's owner.",
+            "title": "Refund Requests",
+            "type": "boolean"
+          },
           "scheduled_picks_usd": {
             "description": "The most one run of scheduled picks is expected to cost the job, before what Anthropic charges the Anthropic key for Claude's work.",
             "title": "Scheduled Picks Usd",
@@ -15491,6 +15497,21 @@
         "title": "RefreshSchedule",
         "type": "object"
       },
+      "RefundRequestSent": {
+        "description": "A refund request that reached the server's owner.",
+        "properties": {
+          "credit_usd": {
+            "description": "The credit left that was asked for, in dollars.",
+            "title": "Credit Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "credit_usd"
+        ],
+        "title": "RefundRequestSent",
+        "type": "object"
+      },
       "RenewedKey": {
         "description": "A sign-in key renewed for another full term, or none when it is not due.",
         "properties": {
@@ -21018,6 +21039,28 @@
           }
         },
         "summary": "Manage your billing",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/me/billing/refund-request": {
+      "post": {
+        "description": "Ask PyQxel's support inbox to refund your unused credit to the card that paid for it, by\nan email the server sends; nothing is typed. The refund is the credit left and any tax\non it; Stripe keeps its fee on every payment. Once a day.\n\nReturns 404 when this server does not bill or takes no refund requests, 409 when you\nhave no credit to refund, 429 when you asked already today, 502 when the email could\nnot be sent, and 503 when the database is unavailable.",
+        "operationId": "request_refund_api_v1_me_billing_refund_request_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundRequestSent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ask for a refund of your credit",
         "tags": [
           "billing"
         ]

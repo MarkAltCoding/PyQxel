@@ -729,6 +729,32 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/billing/refund-request': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask for a refund of your credit
+     * @description Ask PyQxel's support inbox to refund your unused credit to the card that paid for it, by
+     *     an email the server sends; nothing is typed. The refund is the credit left and any tax
+     *     on it; Stripe keeps its fee on every payment. Once a day.
+     *
+     *     Returns 404 when this server does not bill or takes no refund requests, 409 when you
+     *     have no credit to refund, 429 when you asked already today, 502 when the email could
+     *     not be sent, and 503 when the database is unavailable.
+     */
+    post: operations['request_refund_api_v1_me_billing_refund_request_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/billing/subscription': {
     parameters: {
       query?: never
@@ -3948,6 +3974,12 @@ export interface components {
        * @description What the next refresh is expected to cost: the most any of the last five cost, or half an hour of the job before one has run.
        */
       next_refresh_usd: number
+      /**
+       * Refund Requests
+       * @description Whether a refund of the unused credit can be asked for from Settings (``POST /me/billing/refund-request``), which emails the server's owner.
+       * @default false
+       */
+      refund_requests?: boolean
       /**
        * Scheduled Picks Usd
        * @description The most one run of scheduled picks is expected to cost the job, before what Anthropic charges the Anthropic key for Claude's work.
@@ -10212,6 +10244,17 @@ export interface components {
       weekday?: number
     }
     /**
+     * RefundRequestSent
+     * @description A refund request that reached the server's owner.
+     */
+    RefundRequestSent: {
+      /**
+       * Credit Usd
+       * @description The credit left that was asked for, in dollars.
+       */
+      credit_usd: number
+    }
+    /**
      * RenewedKey
      * @description A sign-in key renewed for another full term, or none when it is not due.
      */
@@ -13238,6 +13281,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  request_refund_api_v1_me_billing_refund_request_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RefundRequestSent']
         }
       }
     }
