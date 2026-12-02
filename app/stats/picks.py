@@ -36,7 +36,12 @@ from app.models.screener import (
     ScreenRequest,
     ScreenSort,
 )
-from app.stats.news import company_headline_importance, company_names
+from app.stats.news import (
+    ABOUT_COMPANY,
+    company_focus,
+    company_headline_importance,
+    company_names,
+)
 from app.stats.peers import percentile_of
 
 MIN_MARKET_CAP: float = 300_000_000.0
@@ -468,8 +473,13 @@ def candidate_events(
     means the source could not be read. ``name`` is the company's, which tells articles
     about it from those that only mention it."""
     headlines: list[NewsHeadline] = []
+    company = company_names(symbol, name)
+    own = (
+        None
+        if articles is None
+        else sum(company_focus(a, company) >= ABOUT_COMPANY for a in articles)
+    )
     if articles:
-        company = company_names(symbol, name)
         scored = sorted(
             articles,
             key=lambda article: company_headline_importance(article, company, now),
@@ -493,7 +503,7 @@ def candidate_events(
     ][:FILINGS_PER_CANDIDATE]
     return CandidateEvents(
         symbol=symbol,
-        news_articles=None if articles is None else len(articles),
+        news_articles=own,
         headlines=headlines,
         filings=kept,
     )

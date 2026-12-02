@@ -120,8 +120,8 @@ class CandidateEvents(BaseModel):
     symbol: str
     news_articles: int | None = Field(
         default=None,
-        description="Articles about it in the last 14 days; null when its news could not be "
-        "fetched.",
+        description="Articles about it in the last 14 days, not counting those that only "
+        "mention it; null when its news could not be fetched.",
     )
     headlines: list[NewsHeadline] = Field(
         default_factory=list,

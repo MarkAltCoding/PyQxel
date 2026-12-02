@@ -667,3 +667,16 @@ def test_finnhub_tags_are_kept() -> None:
 
     assert article.tickers == ["NVDA", "DELL", "BRK-B"]
     assert untagged.tickers is None
+
+
+def test_counts_say_when_they_begin_after_the_window_starts() -> None:
+    """When the provider sent only its newest articles, the overview says when its counts
+    begin, averages over those days, and Claude is told."""
+    news = _news([1, 2, 24 * 3]).model_copy(update={"counted_from": NOW - timedelta(hours=72)})
+
+    overview = summarize_news(news, NOW)
+    context = news_context(news, NOW)
+
+    assert overview.counted_from == NOW - timedelta(hours=72)
+    assert overview.daily_average == pytest.approx(3 / 4)
+    assert context.counted_from == overview.counted_from and context.provider == "finnhub"

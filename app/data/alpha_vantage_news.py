@@ -242,6 +242,8 @@ def company_news_from_feed(feed: list[FeedArticle], symbol: str, now: datetime) 
         for item in feed
         if item.tickers.get(symbol, 0.0) >= MIN_RELEVANCE and item.article.published_at >= window
     ]
+    # The feed holds the market's latest articles, which may reach back only a day or two.
+    oldest = min((item.article.published_at for item in feed), default=None)
     return CompanyNews(
         symbol=symbol,
         start=start,
@@ -249,4 +251,5 @@ def company_news_from_feed(feed: list[FeedArticle], symbol: str, now: datetime) 
         articles=articles,
         fetched_at=now,
         provider="alpha_vantage",
+        counted_from=oldest if oldest is not None and oldest > window else None,
     )

@@ -72,6 +72,13 @@ class CompanyNews(BaseModel):
         "Vantage's market-wide feed (a paid plan), which covers the companies the latest "
         "thousand articles mention.",
     )
+    counted_from: datetime | None = Field(
+        default=None,
+        description="When the counts begin, if later than the window's start: the provider "
+        "sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest "
+        "1,000 across the market), so earlier days are not counted; null when the whole "
+        "window is.",
+    )
 
 
 class NewsDay(BaseModel):
@@ -101,6 +108,13 @@ class NewsOverview(BaseModel):
     latest_at: datetime | None = Field(default=None, description="The newest article's time.")
     sources: list[NewsSource] = Field(description="Publishers with most articles, most first.")
     daily: list[NewsDay] = Field(description="Every day of the window, oldest first.")
+    counted_from: datetime | None = Field(
+        default=None,
+        description="When the counts begin, if later than the window's start: the provider "
+        "sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest "
+        "1,000 across the market), so earlier days are not counted; null when the whole "
+        "window is.",
+    )
 
 
 class NewsResponse(BaseModel):
@@ -163,6 +177,16 @@ class NewsContext(BaseModel):
     end: date
     total_articles: int = Field(ge=0, description="Articles in the window, given or not.")
     last_week_articles: int = Field(ge=0)
+    counted_from: datetime | None = Field(
+        default=None,
+        description="When the counts begin, if later than the window's start: the provider "
+        "sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest "
+        "1,000 across the market), so earlier days are not counted; null when the whole "
+        "window is.",
+    )
+    provider: NewsProvider = Field(
+        default="finnhub", description="Where the articles came from: Finnhub or Alpha Vantage."
+    )
     articles: list[NewsHeadline] = Field(
         description="The newest articles, newest first; empty when Finnhub has none."
     )

@@ -281,6 +281,9 @@ async def fetch_company_news(symbol: str, client: httpx2.AsyncClient | None = No
             articles=parse_articles(payload, window_start),
             fetched_at=now,
         )
+        if len(news.articles) >= MAX_ARTICLES:
+            # Only the newest were kept, so the counts reach back only to the oldest of them.
+            news.counted_from = news.articles[-1].published_at
     except NewsNotConfiguredError, NewsPlanError:
         stand_in = await _from_alpha_vantage(symbol)
         if stand_in is not None:

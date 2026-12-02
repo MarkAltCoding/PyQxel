@@ -2713,7 +2713,7 @@
                 "type": "null"
               }
             ],
-            "description": "Articles about it in the last 14 days; null when its news could not be fetched.",
+            "description": "Articles about it in the last 14 days, not counting those that only mention it; null when its news could not be fetched.",
             "title": "News Articles"
           },
           "symbol": {
@@ -8715,6 +8715,19 @@
             "title": "Articles",
             "type": "array"
           },
+          "counted_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.",
+            "title": "Counted From"
+          },
           "end": {
             "format": "date",
             "title": "End",
@@ -8724,6 +8737,16 @@
             "minimum": 0.0,
             "title": "Last Week Articles",
             "type": "integer"
+          },
+          "provider": {
+            "default": "finnhub",
+            "description": "Where the articles came from: Finnhub or Alpha Vantage.",
+            "enum": [
+              "finnhub",
+              "alpha_vantage"
+            ],
+            "title": "Provider",
+            "type": "string"
           },
           "start": {
             "format": "date",
@@ -8829,6 +8852,19 @@
               }
             ],
             "description": "The day with most articles; null without any."
+          },
+          "counted_from": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.",
+            "title": "Counted From"
           },
           "daily": {
             "description": "Every day of the window, oldest first.",

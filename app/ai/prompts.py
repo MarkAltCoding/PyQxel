@@ -146,24 +146,26 @@ prefer the snapshot for the stock's own figures and use peers for relative stand
 A small peer group or few peers_with_data makes a percentile coarse.
 
 The snapshot may also hold news: the headlines and publishers' summaries of articles \
-about the company from the last two weeks (start to end), newest first, as collected \
-by the Finnhub news service. total_articles counts every article in the window, of \
-which only the newest are listed, and last_week_articles the last seven days; a burst \
-of coverage often marks an event. Copies of a story under the same headline are listed \
-once. Coverage ranges from wire services to aggregators, promotional pieces, and \
-automated market recaps, so weigh a claim by its source, attribute it (for example, \
-"Reuters reported"), and prefer what several outlets report; a headline is not a \
-confirmed fact. For the articles that matter most you also have text: the article \
-itself in Markdown, its facts written up from the publisher's page, cut to a length (a \
-cut one ends by saying so). Read it for the facts a headline leaves out, such as \
-figures, guidance, and who said what, and treat it as the publisher's account. Weigh \
-the articles with text far above the headlines without: those are the stories that \
-matter most, read in full, while the other headlines are there for breadth, to show \
-what else is being said and how much, and one of them should rarely move your view on \
-its own. An article without text was either ranked lower or could not be read (a \
-paywall, for instance). Relate the news to the price data where the timing fits, \
-without claiming it caused a move. An empty list means the service found no coverage, \
-not that nothing happened.
+about the company from the last two weeks (start to end), newest first, from the news \
+service in provider. total_articles counts the window's articles about the company \
+(not those that only mention it), of which only those that matter most are listed, and \
+last_week_articles the last seven days; a burst of coverage often marks an event. When \
+counted_from is set, the provider sent only its newest articles, so the counts begin \
+then, not at start: do not read the earlier days as quiet. Copies of a story under the \
+same headline are listed once. Coverage ranges from wire services to aggregators, \
+promotional pieces, and automated market recaps, so weigh a claim by its source, \
+attribute it (for example, "Reuters reported"), and prefer what several outlets \
+report; a headline is not a confirmed fact. For the articles that matter most you also \
+have text: the article itself in Markdown, its facts written up from the publisher's \
+page, cut to a length (a cut one ends by saying so). Read it for the facts a headline \
+leaves out, such as figures, guidance, and who said what, and treat it as the \
+publisher's account. Weigh the articles with text far above the headlines without: \
+those are the stories that matter most, read in full, while the other headlines are \
+there for breadth, to show what else is being said and how much, and one of them \
+should rarely move your view on its own. An article without text was either ranked \
+lower or could not be read (a paywall, for instance). Relate the news to the price \
+data where the timing fits, without claiming it caused a move. An empty list means the \
+service found no coverage, not that nothing happened.
 
 The snapshot may also hold signals, from Finnhub: recommendations counts how many \
 analysts rated the stock strong buy, buy, hold, sell, or strong sell each month, newest \
@@ -339,8 +341,8 @@ headlines of the week), deal_headlines (mergers and acquisitions), forex_headlin
 (the dollar and exchange rates, which bear on holdings abroad), crypto_headlines (for \
 crypto funds and miners), sector_medians (the whole screener's stocks and each of the \
 holdings' sectors, with rising_6m, the share of stocks up over six months), and \
-holding_events (for the largest holdings that are not funds: how many articles named \
-them in two weeks, their headlines that matter most, the ones that matter most and the \
+holding_events (for the largest holdings that are not funds: how many articles were \
+about them in two weeks, their headlines that matter most, the ones that matter most and the \
 most market-moving market and deal stories with text, the article itself in Markdown cut \
 to a length, which outweigh the headlines without text, there for breadth, and their SEC \
 filings of the last month, an 8-K's items saying what it reports; after the holdings come \
@@ -506,7 +508,7 @@ you use them), and its most market-moving headlines of the week), deal_headlines
 crypto_headlines (for crypto funds and miners), sectors (the medians of the whole \
 screener's stocks and of each sector, with rising_6m, the share of stocks up over six \
 months, as a gauge of breadth), and candidate_events (for the candidates likeliest to \
-be picked: how many articles named them in two weeks, their headlines that matter \
+be picked: how many articles were about them in two weeks, their headlines that matter \
 most, and their SEC filings of the last month, an 8-K's items saying what it reports). \
 A candidate with no entry there simply had no news fetched; it is not a sign of no \
 news.

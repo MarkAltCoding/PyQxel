@@ -31,6 +31,9 @@ def summarize_news(news: CompanyNews, now: datetime) -> NewsOverview:
     """Count ``news``'s articles by day and by publisher, and over the last day and week."""
     by_day = Counter(market_day(article.published_at) for article in news.articles)
     days = (news.end - news.start).days + 1
+    counted = days
+    if news.counted_from is not None:
+        counted = max((news.end - market_day(news.counted_from)).days + 1, 1)
     daily = [
         NewsDay(day=day, articles=by_day[day])
         for day in (news.start + timedelta(days=offset) for offset in range(days))
@@ -46,7 +49,7 @@ def summarize_news(news: CompanyNews, now: datetime) -> NewsOverview:
         last_week_articles=sum(
             now - article.published_at <= timedelta(days=7) for article in news.articles
         ),
-        daily_average=len(news.articles) / days,
+        daily_average=len(news.articles) / min(counted, days),
         busiest_day=busiest if busiest is not None and busiest.articles > 0 else None,
         latest_at=news.articles[0].published_at if news.articles else None,
         sources=[
@@ -54,6 +57,7 @@ def summarize_news(news: CompanyNews, now: datetime) -> NewsOverview:
             for source, count in sources.most_common(TOP_SOURCES)
         ],
         daily=daily,
+        counted_from=news.counted_from,
     )
 
 
@@ -82,6 +86,8 @@ def news_context(news: CompanyNews, now: datetime, names: Sequence[str | None] =
         end=news.end,
         total_articles=overview.total_articles,
         last_week_articles=overview.last_week_articles,
+        counted_from=overview.counted_from,
+        provider=news.provider,
         articles=[
             NewsHeadline(
                 published_at=article.published_at,

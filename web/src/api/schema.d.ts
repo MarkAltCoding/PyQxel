@@ -3857,7 +3857,7 @@ export interface components {
       headlines?: components['schemas']['NewsHeadline'][]
       /**
        * News Articles
-       * @description Articles about it in the last 14 days; null when its news could not be fetched.
+       * @description Articles about it in the last 14 days, not counting those that only mention it; null when its news could not be fetched.
        */
       news_articles?: number | null
       /** Symbol */
@@ -6809,12 +6809,24 @@ export interface components {
        */
       articles: components['schemas']['NewsHeadline'][]
       /**
+       * Counted From
+       * @description When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.
+       */
+      counted_from?: string | null
+      /**
        * End
        * Format: date
        */
       end: string
       /** Last Week Articles */
       last_week_articles: number
+      /**
+       * Provider
+       * @description Where the articles came from: Finnhub or Alpha Vantage.
+       * @default finnhub
+       * @enum {string}
+       */
+      provider?: 'finnhub' | 'alpha_vantage'
       /**
        * Start
        * Format: date
@@ -6869,6 +6881,11 @@ export interface components {
     NewsOverview: {
       /** @description The day with most articles; null without any. */
       busiest_day?: components['schemas']['NewsDay'] | null
+      /**
+       * Counted From
+       * @description When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.
+       */
+      counted_from?: string | null
       /**
        * Daily
        * @description Every day of the window, oldest first.

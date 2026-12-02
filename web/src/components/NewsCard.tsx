@@ -85,6 +85,13 @@ export function NewsCard({ symbol }: { symbol: string }) {
         overview && (
           <div className="stack" style={{ gap: 14, marginTop: overview.total_articles ? 14 : 0 }}>
             {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+            {overview.counted_from && (
+              <p className="muted">
+                Counts begin {dateTime(overview.counted_from)}:{' '}
+                {data.provider === 'alpha_vantage' ? 'Alpha Vantage' : 'Finnhub'} sent only its
+                newest articles, so earlier days are not counted.
+              </p>
+            )}
             {overview.total_articles > 0 && (
               <>
                 <div className="stats">
