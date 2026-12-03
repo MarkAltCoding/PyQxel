@@ -148,6 +148,13 @@ export function NewsCard({ symbol }: { symbol: string }) {
                       : `${mentions} articles that only mention ${symbol} are left out.`}
                   </p>
                 )}
+                <p className="muted heading-with-info">
+                  <span>
+                    Articles are marked as good or bad news for the company where their words say
+                    so.
+                  </span>
+                  <InfoTip topic="newsSentiment" />
+                </p>
                 <ul className="news-list">
                   {shown.map((article) => (
                     <Article key={article.url} article={article} />
@@ -182,6 +189,10 @@ function Article({ article }: { article: NewsArticle }) {
         {article.headline}
       </a>
       <div className="news-meta">
+        {article.sentiment_label === 'positive' && <span className="badge good">Good news</span>}
+        {article.sentiment_label === 'negative' && (
+          <span className="badge critical">Bad news</span>
+        )}{' '}
         {article.source} ·{' '}
         <time dateTime={article.published_at} title={dateTime(article.published_at)}>
           {timeAgo(article.published_at)}

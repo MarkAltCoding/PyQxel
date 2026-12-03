@@ -19,6 +19,12 @@ from app.models.news import (
 )
 from app.stats.evidence import NewsFocus, focus_topic_score
 from app.stats.markets import MAJOR_PUBLISHERS
+from app.stats.sentiment import (
+    article_label,
+    article_sentiment,
+    balance_sentiment,
+    sentiment_label,
+)
 
 TOP_SOURCES: int = 8
 """Publishers listed in an overview."""
@@ -85,7 +91,10 @@ def news_context(
     ranked = sorted(
         enumerate(news.articles),
         key=lambda item: (-company_headline_importance(item[1], company, now, focus), item[0]),
-    )[:CONTEXT_ARTICLES]
+    )
+    # The most important good and bad stories are kept even when they rank lower.
+    kept = balance_sentiment([article_label(a) for _, a in ranked], CONTEXT_ARTICLES)
+    ranked = [ranked[position] for position in kept]
     order = {index: rank for rank, (index, _) in enumerate(ranked)}
     chosen = [(order[index], article) for index, article in sorted(ranked)]
     return NewsContext(
@@ -101,6 +110,7 @@ def news_context(
                 source=article.source,
                 headline=article.headline,
                 summary=_shorten(article.summary),
+                sentiment=article_label(article),
             ).linked(article.url, rank)
             for rank, article in chosen
         ],
@@ -363,6 +373,8 @@ def score_company_news(
             update={
                 "importance": company_headline_importance(article, company, now),
                 "about_company": company_focus(article, company) >= ABOUT_COMPANY,
+                "sentiment": (score := article_sentiment(article)),
+                "sentiment_label": sentiment_label(score),
             }
         )
         for article in articles

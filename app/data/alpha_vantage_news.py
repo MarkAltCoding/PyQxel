@@ -16,7 +16,7 @@ on the free plan (:func:`app.data.fetcher.alpha_vantage_free_history`) is not as
 import logging
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -78,6 +78,8 @@ class FeedArticle:
     tickers: dict[str, float]
     """Each ticker it mentions, as PyQxel writes it (BRK-B), with its relevance."""
     topics: frozenset[str]
+    sentiments: dict[str, float] = field(default_factory=dict)
+    """Each ticker's sentiment score in the article, from -1 (bearish) to 1 (bullish)."""
 
 
 def _refused_key(api_key: str) -> str:
@@ -153,12 +155,16 @@ def parse_feed(payload: dict[str, Any]) -> list[FeedArticle]:
         if len(summary) > SUMMARY_MAX_CHARS:
             summary = summary[:SUMMARY_MAX_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
         tickers: dict[str, float] = {}
+        sentiments: dict[str, float] = {}
         for mention in row.get("ticker_sentiment") or []:
             if not isinstance(mention, dict) or not isinstance(mention.get("ticker"), str):
                 continue
             relevance = _number(mention.get("relevance_score"))
             if relevance is not None:
                 tickers[_ticker(mention["ticker"])] = relevance
+            score = _number(mention.get("ticker_sentiment_score"))
+            if score is not None:
+                sentiments[_ticker(mention["ticker"])] = min(max(score, -1.0), 1.0)
         topics = frozenset(
             topic["topic"]
             for topic in row.get("topics") or []
@@ -174,6 +180,7 @@ def parse_feed(payload: dict[str, Any]) -> list[FeedArticle]:
             ),
             tickers=tickers,
             topics=topics,
+            sentiments=sentiments,
         )
         key = _headline_key(headline)
         kept = earliest.get(key)
@@ -237,6 +244,7 @@ def company_news_from_feed(feed: list[FeedArticle], symbol: str, now: datetime) 
             update={
                 "tickers": [ticker for ticker in item.tickers if ":" not in ticker],
                 "relevance": min(max(item.tickers[symbol], 0.0), 1.0),
+                "sentiment": item.sentiments.get(symbol),
             }
         )
         for item in feed

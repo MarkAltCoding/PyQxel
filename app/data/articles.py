@@ -33,6 +33,7 @@ from bs4 import BeautifulSoup
 
 from app.data.markdown import html_to_markdown
 from app.models.news import NewsHeadline
+from app.stats.sentiment import balance_sentiment
 
 logger = logging.getLogger(__name__)
 
@@ -261,15 +262,44 @@ async def with_article_texts(
     """``groups`` of headlines (one company's, or the market's), with the text of the
     ``each`` articles that matter most in every group, as far as ``total`` articles in all
     allows, filled in where their pages could be read. Every group's first article is
-    read before any group's second."""
-    chosen: list[str] = []
-    for rank in range(each):
-        for group in groups:
-            for headline in group:
-                if headline.rank == rank and headline.link:
-                    chosen.append(headline.link)
+    read before any group's second.
+
+    A company's articles are balanced by sentiment: when none of those to be read is bad
+    news (or good) and one is among its headlines, the least important makes way for the
+    most important such one, and a company with both is read twice even when ``each`` is
+    one (:func:`app.stats.sentiment.balance_sentiment`), beyond ``total`` if need be."""
+    picks: list[list[str]] = []
+    both: list[bool] = []
+    for group in groups:
+        ranked = sorted(
+            (h for h in group if h.rank is not None and h.link), key=lambda h: h.rank or 0
+        )
+        labels = [h.sentiment for h in ranked]
+        positions = balance_sentiment(labels, each)
+        picks.append([ranked[position].link or "" for position in positions])
+        both.append("positive" in labels and "negative" in labels)
+    # Each group's first, as far as ``total`` allows, then the second of each such company
+    # with good and bad news (which the two hold) are always read; the rest take turns
+    # as far as ``total`` allows.
+    first = [links[0] for links in picks if links]
     if total is not None:
-        chosen = chosen[:total]
+        first = first[:total]
+    read_first = set(first)
+    second = [
+        links[1]
+        for links, mixed in zip(picks, both)
+        if mixed and len(links) > 1 and links[0] in read_first
+    ]
+    rest: list[str] = []
+    for round_ in range(1, max((len(links) for links in picks), default=0)):
+        rest.extend(
+            links[round_]
+            for links, mixed in zip(picks, both)
+            if round_ < len(links) and not (mixed and round_ == 1)
+        )
+    chosen = first + second + rest
+    if total is not None:
+        chosen = chosen[: max(total, len(first) + len(second))]
     texts = await read_articles(chosen, max_chars)
     if not texts:
         return groups

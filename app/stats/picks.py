@@ -44,6 +44,7 @@ from app.stats.news import (
     company_names,
 )
 from app.stats.peers import percentile_of
+from app.stats.sentiment import article_label, balance_sentiment
 
 MIN_MARKET_CAP: float = 300_000_000.0
 """Smallest company offered as a candidate: below it, figures are noisy and trading thin."""
@@ -483,17 +484,22 @@ def candidate_events(
         else sum(company_focus(a, company) >= ABOUT_COMPANY for a in articles)
     )
     if articles:
-        scored = sorted(
+        ranked = sorted(
             articles,
             key=lambda article: company_headline_importance(article, company, now, focus),
             reverse=True,
-        )[:headlines_kept]
+        )
+        # The most important good and bad stories are kept even when they rank lower.
+        labels = [article_label(article) for article in ranked]
+        positions = balance_sentiment(labels, headlines_kept)
+        scored = [ranked[position] for position in positions]
         headlines = [
             NewsHeadline(
                 published_at=article.published_at,
                 source=article.source,
                 headline=article.headline,
                 summary=_cut(article.summary),
+                sentiment=article_label(article),
             ).linked(article.url, rank)
             for rank, article in sorted(
                 enumerate(scored), key=lambda item: item[1].published_at, reverse=True

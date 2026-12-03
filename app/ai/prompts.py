@@ -175,7 +175,11 @@ publisher's account. Weigh the articles with text far above the headlines withou
 those are the stories that matter most, read in full, while the other headlines are \
 there for breadth, to show what else is being said and how much, and one of them \
 should rarely move your view on its own. An article without text was either ranked \
-lower or could not be read (a paywall, for instance). Relate the news to the price \
+lower or could not be read (a paywall, for instance). Each article's sentiment says \
+whether it reads as good, bad, or neutral news for the company (the provider's score, or \
+a rough reading of the headline's words): the most important good and bad stories are \
+always among those given and read, so weigh both sides rather than the tone of the \
+majority. Relate the news to the price \
 data where the timing fits, without claiming it caused a move. An empty list means the \
 service found no coverage, not that nothing happened.
 
@@ -375,8 +379,9 @@ holding_events (for the largest holdings that are not funds: how many articles w
 about them in the window news_focus gives, their headlines that matter most, the ones \
 that matter most and the most market-moving market and deal stories with text, the \
 article itself in Markdown cut to a length, which outweigh the headlines without text, \
-there for breadth, and their recent SEC filings, an 8-K's items saying what it reports; \
-after the holdings come \
+there for breadth, each with its sentiment (good, bad, or neutral news for the \
+company, a rough reading; the most important of each side is always read), and their \
+recent SEC filings, an 8-K's items saying what it reports; after the holdings come \
 any of your latest Claude's Picks not held, which the review weighs adding). After the \
 snapshot comes holding_figures, a table of comma-separated values under a header row, \
 one line per holding the screener holds: exchange, sector, industry, market_cap_rank (the top 500 \
@@ -761,9 +766,12 @@ matter most \
 for each candidate, and the most market-moving market and deal stories, come with text: \
 the article itself in Markdown, cut to a length; use it for the details behind a \
 headline, and weigh them far above the headlines without text, which give breadth: what \
-else is being said, and how much. Compare a candidate with its \
-sector, not only with the whole table, through the *_sector_pct columns and the sector \
-medians.
+else is being said, and how much. Each headline's sentiment says whether it reads as \
+good, bad, or neutral news for the company (the provider's score, or a rough reading of \
+its words); a candidate's most important good and bad stories are always among those \
+given and read, so weigh the case against a pick as well as the case for it. Compare \
+a candidate with its sector, not only with the whole table, through the \
+*_sector_pct columns and the sector medians.
 
 Ground every figure in the table and the snapshot. You may use general knowledge of \
 companies, sectors, and funds, labeled as such. Beyond the headlines, filings, and \

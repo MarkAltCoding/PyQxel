@@ -7,6 +7,9 @@ from typing import Literal, Self
 from pydantic import BaseModel, Field, PrivateAttr
 
 NewsProvider = Literal["finnhub", "alpha_vantage"]
+
+Sentiment = Literal["positive", "negative", "neutral"]
+"""Whether an article reads as good, bad, or neither for the company."""
 """The providers news can come from: Finnhub first, then Alpha Vantage's paid feed."""
 
 
@@ -51,6 +54,19 @@ class NewsArticle(BaseModel):
         description="The provider's own score of how much a company's article is about "
         "the company, from 0 to 1 (Alpha Vantage's relevance score); null when it sends "
         "none.",
+    )
+    sentiment: float | None = Field(
+        default=None,
+        ge=-1,
+        le=1,
+        description="How good the news reads for the company, from -1 (bad) to 1 (good): "
+        "Alpha Vantage's sentiment score toward the company where its feed sends one, "
+        "otherwise a reading of the headline's and summary's words; null where not scored.",
+    )
+    sentiment_label: Sentiment | None = Field(
+        default=None,
+        description="positive from 0.15 up, negative from -0.15 down, otherwise neutral; "
+        "null where not scored.",
     )
 
 
@@ -142,6 +158,12 @@ class NewsHeadline(BaseModel):
     source: str
     headline: str
     summary: str | None = None
+    sentiment: Sentiment | None = Field(
+        default=None,
+        description="Whether the article reads as good (positive), bad (negative), or "
+        "neither (neutral) for the company: the provider's score where sent, otherwise a "
+        "reading of the headline's words, so a rough guide.",
+    )
     text: str | None = Field(
         default=None,
         description="The article itself, in Markdown, cut to a length, for the articles "
