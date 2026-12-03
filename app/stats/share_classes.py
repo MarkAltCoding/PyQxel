@@ -23,8 +23,9 @@ def _volume(stock: ScreenedStock) -> float:
 def main_classes(stocks: Iterable[ScreenedStock], kept: Collection[str] = ()) -> dict[str, str]:
     """For each stock of a company with several classes among ``stocks``, the class that
     stands for the company: one in ``kept`` (held or added by hand) when there is one, the
-    most traded of them, else the most traded of all; ties go to the first by symbol. A
-    company with one class is left out."""
+    most traded of them, else the most traded of all; ties go to the first by symbol.
+    Every class in ``kept`` stands for itself, so holding one class and adding another
+    keeps both. A company with one class is left out."""
     by_company: dict[int, list[ScreenedStock]] = {}
     for stock in stocks:
         if stock.cik is not None and stock.asset_type == "stock":
@@ -36,7 +37,7 @@ def main_classes(stocks: Iterable[ScreenedStock], kept: Collection[str] = ()) ->
         pool = [stock for stock in classes if stock.symbol in kept] or classes
         main = min(pool, key=lambda stock: (-_volume(stock), stock.symbol)).symbol
         for stock in classes:
-            chosen[stock.symbol] = main
+            chosen[stock.symbol] = stock.symbol if stock.symbol in kept else main
     return chosen
 
 

@@ -28,6 +28,9 @@ def test_the_most_traded_class_stands_for_the_company() -> None:
     assert chosen == {"GOOGL": "GOOGL", "GOOG": "GOOGL", "BRK-A": "BRK-B", "BRK-B": "BRK-B"}
     # A class held, or added by hand, stays as it is.
     assert main_classes([GOOGL, GOOG], kept={"GOOG"})["GOOGL"] == "GOOG"
+    # Holding one class and adding the other keeps both.
+    both = main_classes([GOOGL, GOOG], kept={"GOOG", "GOOGL"})
+    assert both == {"GOOGL": "GOOGL", "GOOG": "GOOG"}
     assert other_classes([GOOGL, GOOG])["GOOG"] == ["GOOGL"]
     assert main_class_first(["GOOG", "GOOGL"], {"GOOG": 6e9, "GOOGL": 8e9}) == ["GOOGL", "GOOG"]
 
