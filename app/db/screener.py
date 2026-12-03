@@ -578,6 +578,13 @@ async def universe_companies(session: AsyncSession, universe: Universe) -> list[
     return [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
 
 
+async def universe_securities(session: AsyncSession, universe: Universe) -> list[ScreenedStock]:
+    """Every security ``universe`` holds, stocks and ETFs: what a first pass over the whole
+    screener reads."""
+    records = await session.scalars(select(universe.table).where(universe.rows))
+    return [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
+
+
 async def universe_counts(session: AsyncSession, universe: Universe) -> tuple[int, int]:
     """How many securities ``universe`` holds, and how many of them are ETFs."""
     table = universe.table

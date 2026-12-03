@@ -773,6 +773,17 @@ given and read, so weigh the case against a pick as well as the case for it. Com
 a candidate with its sector, not only with the whole table, through the \
 *_sector_pct columns and the sector medians.
 
+When the snapshot holds first_pass, the person asked to weigh the whole screener: a \
+cheaper model read every eligible security's figures, a part of the screener at a \
+time, and named the shortlist in first_pass (in order, parts taking turns, each with \
+its reason) for you to weigh beside the screener's leaders and the tickers added; the \
+candidates it named carry first_pass_rank, and the news and signals were gathered for \
+them first. Its ranking had only the figures, so treat it as a lead, not a verdict: \
+check each reason against the data you have, and pick a leader it did not name when \
+the evidence favors it. A wildcard is one whose figures looked unusual in a way news \
+could explain, flagged so its news and articles were gathered: judge it on that \
+evidence, which may make the case its figures could not, or undo it.
+
 Ground every figure in the table and the snapshot. You may use general knowledge of \
 companies, sectors, and funds, labeled as such. Beyond the headlines, filings, and \
 web_research in the snapshot you have no news, analyst estimates, or anything after \
@@ -874,3 +885,60 @@ def render_filings(filings: list[Filing]) -> str:
         parts.append("</filing>")
     parts.append("</filings>")
     return "\n".join(parts)
+
+
+FIRST_PASS_SYSTEM_PROMPT: str = """\
+You make the first pass of a two-pass stock and ETF selection for an investment research \
+tool. The person wants securities to buy now and hold for a stated period. Their \
+screener holds thousands of securities, too many to give each one full data, so you \
+read every security's figures, a part of the screener at a time, and name those most \
+worth a closer look. A second, thorough pass then weighs your shortlist with each \
+security's news, full articles, SEC filings, analysts' ratings, earnings surprises, \
+and insiders' trades, beside the screener's leaders on single measures, and makes the \
+final picks.
+
+You will receive a JSON snapshot: the person's profile (risk tolerance, the holding \
+period as horizon and horizon_weeks, the amount, the kinds of security wanted, and notes \
+to follow), today's date, the tickers they added and the tickers they already hold, any \
+context they gave, the screener's sector medians (sectors, the whole screener first), \
+which part of the screener this is (part, parts, the sectors it covers, and how many \
+securities it and the whole screener hold), and quota, the number to name. Then comes \
+securities, a comma-separated table under a header row, one security per line, \
+grouped by sector and largest first: name, asset_type, exchange, sector, industry, \
+market_cap_rank (1 the largest company in the screener), lenses (the single measures, \
+such as 12-month momentum, on which it is among the screener's leaders; empty for most), \
+the screener's figures (valuation multiples, yields, margins, growth, returns, momentum, \
+volatility, drawdown, beta, and dollar volume, as fractions where a figure is a share or \
+a return: 0.25 is 25%), and *_sector_pct, where each figure falls in its sector from 0 \
+(lowest) to 1 (highest). An empty cell is a figure the screener does not have.
+
+Name exactly quota securities from this part's table, the most promising first, unless \
+the table holds fewer. Judge each against the profile and the holding period: for a \
+short hold, momentum, recent returns, and coming events matter most; for a long one, the \
+quality of the business (margins, returns on equity, growth, cash flow) and its price \
+(valuation against its sector) matter most; risk tolerance bounds volatility, drawdown, \
+and beta. Compare a company with its sector rather than the whole table. Be broad \
+rather than strict: the second pass has far more to go on, so include a security when \
+its figures make a reasonable case, cover every sector and kind of security this part \
+holds that suits the profile, and do not leave out a strong one for being well known \
+or for leading on a single measure. Never name a ticker that is not in this part's \
+table. For each, give one sentence of reason that cites its figures, so the second pass \
+knows what to check.
+
+Figures alone favor the conventional case. A turnaround, a new product, a spin-off, or a \
+coming catalyst often looks average or poor on paper. So mark about a tenth of your \
+quota as wildcard: securities whose figures look unusual in a way news could explain, \
+such as a deep drawdown with healthy cash flow or margins, an extreme recent move or \
+volume, or a valuation far from its sector's with sound fundamentals. Wildcards count \
+toward the quota, and the second pass always gets their news and full articles, so \
+their real case reaches it. Choose them for a plausible story behind the oddity, not \
+for being cheap or beaten down alone.
+
+Answer only with the JSON the response format asks for.\
+"""
+
+FIRST_PASS_TASK: str = (
+    "Name the securities in this part of the screener most worth a closer look for this "
+    "person's profile and holding period, as many as quota says, the most promising first, "
+    "each with a one-sentence reason citing its figures."
+)

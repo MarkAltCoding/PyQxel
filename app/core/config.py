@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     )
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    first_pass_model: str = Field(
+        default="claude-sonnet-5-5",
+        description="The model of the first pass over the whole screener for Claude's "
+        "Picks: a cheaper one, since it reads thousands of securities' figures.",
+    )
+    first_pass_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     assistant_model: str = Field(
         default="claude-sonnet-5-5",
         description="The model the Backtest page's coding assistant runs on: writing and "

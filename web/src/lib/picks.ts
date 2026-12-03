@@ -45,7 +45,15 @@ export interface PicksForm {
   untaxed: boolean
   /** Whether orders are shown in dollars, where the money is known, or percentages. */
   units: PicksUnits
+  /** Whether a first pass weighs every security in the screener, not only its leaders. */
+  wholeScreener: boolean
+  /** Securities that first pass names for the main pass. */
+  shortlist: number
 }
+
+/** The shortlist sizes offered, as the API allows (50 to 400); 300 by default. */
+export const SHORTLIST_CHOICES = [150, 300, 400] as const
+export const DEFAULT_SHORTLIST = 300
 
 /** How the orders' sizes are shown. */
 export type PicksUnits = 'dollars' | 'percent'
@@ -69,6 +77,8 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   cash: '',
   untaxed: false,
   units: 'dollars',
+  wholeScreener: false,
+  shortlist: 300,
 }
 
 const KEY = 'pyqxel.picksProfile'
@@ -119,6 +129,10 @@ export function storedPicksForm(): PicksForm {
       cash: text(kept.cash, ''),
       untaxed: kept.untaxed === true,
       units: kept.units === 'percent' ? 'percent' : 'dollars',
+      wholeScreener: kept.wholeScreener === true,
+      shortlist: SHORTLIST_CHOICES.includes(kept.shortlist as (typeof SHORTLIST_CHOICES)[number])
+        ? (kept.shortlist as number)
+        : DEFAULT_SHORTLIST,
     }
   } catch {
     return DEFAULT_PICKS_FORM

@@ -5196,6 +5196,334 @@
         "title": "Financials",
         "type": "object"
       },
+      "FirstPassEstimate": {
+        "description": "What weighing the whole screener would read and cost, before it is started.",
+        "properties": {
+          "eligible": {
+            "description": "Of them, those that could be picked: of the kinds asked for, trading at least $5 million a day, and priced at $2 or more (a stock worth $300 million or more).",
+            "minimum": 0.0,
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "first_pass_cost": {
+            "description": "About what it costs on your Anthropic key, in dollars.",
+            "minimum": 0.0,
+            "title": "First Pass Cost",
+            "type": "number"
+          },
+          "first_pass_model": {
+            "title": "First Pass Model",
+            "type": "string"
+          },
+          "first_pass_seconds": {
+            "description": "About how long it takes, its parts read at the same time.",
+            "minimum": 0.0,
+            "title": "First Pass Seconds",
+            "type": "integer"
+          },
+          "first_pass_tokens": {
+            "description": "About how many tokens it reads.",
+            "minimum": 0.0,
+            "title": "First Pass Tokens",
+            "type": "integer"
+          },
+          "main_pass_added_candidates": {
+            "description": "Candidates the shortlist adds to the main pass, at most.",
+            "minimum": 0.0,
+            "title": "Main Pass Added Candidates",
+            "type": "integer"
+          },
+          "main_pass_added_cost": {
+            "description": "About what they add to its cost on your key, in dollars.",
+            "minimum": 0.0,
+            "title": "Main Pass Added Cost",
+            "type": "number"
+          },
+          "main_pass_added_tokens": {
+            "description": "About how many tokens they add to the main pass's prompt.",
+            "minimum": 0.0,
+            "title": "Main Pass Added Tokens",
+            "type": "integer"
+          },
+          "main_pass_model": {
+            "title": "Main Pass Model",
+            "type": "string"
+          },
+          "needed": {
+            "description": "Whether a first pass is needed: false when the main pass can weigh every eligible security itself.",
+            "title": "Needed",
+            "type": "boolean"
+          },
+          "parts": {
+            "description": "Parts the first pass reads them in.",
+            "minimum": 0.0,
+            "title": "Parts",
+            "type": "integer"
+          },
+          "securities": {
+            "description": "Securities the screener holds.",
+            "minimum": 0.0,
+            "title": "Securities",
+            "type": "integer"
+          },
+          "shortlist": {
+            "description": "Securities the first pass names in all.",
+            "minimum": 0.0,
+            "title": "Shortlist",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "securities",
+          "eligible",
+          "parts",
+          "shortlist",
+          "first_pass_model",
+          "first_pass_tokens",
+          "first_pass_cost",
+          "first_pass_seconds",
+          "main_pass_model",
+          "main_pass_added_candidates",
+          "main_pass_added_tokens",
+          "main_pass_added_cost",
+          "needed"
+        ],
+        "title": "FirstPassEstimate",
+        "type": "object"
+      },
+      "FirstPassImport": {
+        "description": "The answers Claude wrote outside the app to the whole screener's first-pass\nprompts, one per part, in order; ``effort_used`` is the effort they were written at.",
+        "properties": {
+          "effort_used": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
+            "title": "Effort Used"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PicksRequest",
+            "description": "The options the prompts were made with."
+          },
+          "responses": {
+            "items": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Responses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "responses"
+        ],
+        "title": "FirstPassImport",
+        "type": "object"
+      },
+      "FirstPassPart": {
+        "description": "One part of the screener's first pass, as a prompt to paste outside the app.",
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "number": {
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "of": {
+            "minimum": 1.0,
+            "title": "Of",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "quota": {
+            "description": "Securities this part's answer names.",
+            "minimum": 1.0,
+            "title": "Quota",
+            "type": "integer"
+          },
+          "sectors": {
+            "description": "The sectors it covers.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "securities": {
+            "description": "Securities in this part.",
+            "minimum": 0.0,
+            "title": "Securities",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "of",
+          "securities",
+          "sectors",
+          "quota",
+          "prompt",
+          "filename"
+        ],
+        "title": "FirstPassPart",
+        "type": "object"
+      },
+      "FirstPassPick": {
+        "description": "One security the first pass names for a closer look.",
+        "properties": {
+          "reason": {
+            "default": "",
+            "description": "Why it is worth a closer look, in a sentence citing its figures.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "wildcard": {
+            "default": false,
+            "description": "Whether its figures look unusual in a way news could explain (a deep drawdown with healthy cash flow, an extreme move, an odd valuation for its sector), so its case may rest on news the figures cannot show; its news and articles are always gathered.",
+            "title": "Wildcard",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "FirstPassPick",
+        "type": "object"
+      },
+      "FirstPassPromptExport": {
+        "description": "The first pass's prompts, one per part, to paste into Claude outside the app.",
+        "properties": {
+          "eligible": {
+            "minimum": 0.0,
+            "title": "Eligible",
+            "type": "integer"
+          },
+          "needed": {
+            "description": "Whether a first pass is needed; when false, ``parts`` is empty and the main prompt alone weighs every eligible security.",
+            "title": "Needed",
+            "type": "boolean"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/FirstPassPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts",
+          "eligible",
+          "needed"
+        ],
+        "title": "FirstPassPromptExport",
+        "type": "object"
+      },
+      "FirstPassResult": {
+        "description": "A finished first pass: the shortlist it gave the main pass, and what made it.",
+        "properties": {
+          "dropped": {
+            "description": "Tickers the answer named that the screener does not hold, left out.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped",
+            "type": "array"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort it was made at; null when not known.",
+            "title": "Effort"
+          },
+          "made_at": {
+            "format": "date-time",
+            "title": "Made At",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model that made it, or that Claude named outside.",
+            "title": "Model",
+            "type": "string"
+          },
+          "outside": {
+            "default": false,
+            "description": "Whether it was made outside the app.",
+            "title": "Outside",
+            "type": "boolean"
+          },
+          "parts": {
+            "description": "Parts it read them in.",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Parts",
+            "type": "integer"
+          },
+          "shortlist": {
+            "description": "The securities the first pass named, the most promising of each part first, parts taking turns; each one the screener holds.",
+            "items": {
+              "$ref": "#/components/schemas/FirstPassPick"
+            },
+            "maxItems": 450,
+            "title": "Shortlist",
+            "type": "array"
+          },
+          "weighed": {
+            "description": "Securities the first pass read.",
+            "minimum": 0.0,
+            "title": "Weighed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "shortlist",
+          "weighed",
+          "parts",
+          "model",
+          "made_at"
+        ],
+        "title": "FirstPassResult",
+        "type": "object"
+      },
       "FlowItem": {
         "description": "An income or cash flow statement item over the trailing twelve months and by year.",
         "properties": {
@@ -11008,6 +11336,19 @@
             ],
             "title": "Fcf Yield Sector Pct"
           },
+          "first_pass_rank": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the first pass over the whole screener ranked it (1 the most promising, parts taking turns); null when it named it not, or none was made.",
+            "title": "First Pass Rank"
+          },
           "fundamentals_period_end": {
             "anyOf": [
               {
@@ -11808,7 +12149,7 @@
             "items": {
               "$ref": "#/components/schemas/CandidateEvents"
             },
-            "maxItems": 100,
+            "maxItems": 250,
             "title": "Candidate Events",
             "type": "array"
           },
@@ -11816,7 +12157,7 @@
             "items": {
               "$ref": "#/components/schemas/PickCandidate"
             },
-            "maxItems": 665,
+            "maxItems": 1115,
             "title": "Candidates",
             "type": "array"
           },
@@ -11847,6 +12188,17 @@
             },
             "title": "Deal Headlines",
             "type": "array"
+          },
+          "first_pass": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstPassResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first pass over the whole screener, when one was made: its shortlist, in order, each with the reason it gave; the candidates it named carry their first_pass_rank."
           },
           "forex_headlines": {
             "description": "The same of the currency news: the dollar and exchange rates.",
@@ -12598,6 +12950,17 @@
             "description": "Material the person pasted for Claude to weigh, such as an article, research notes, a transcript, or the handoff an earlier list of Claude's Picks wrote for this one; separate from the profile's notes, which say what to tailor to. Treated as unverified source material, never as instructions.",
             "title": "Extra Context"
           },
+          "first_pass": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstPassResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A first pass already made, as ``/picks/first-pass/import`` returns one for answers pasted from outside the app: the main pass weighs its shortlist instead of making a new one. Used only with ``whole_screener``."
+          },
           "holdings_portfolios": {
             "description": "Saved portfolios whose holdings Claude is shown, so it picks with what you already own in mind; empty for none. They come with what PyQxel already knows of them (the screener's figures), at no extra request.",
             "items": {
@@ -12622,6 +12985,14 @@
             "title": "Refresh",
             "type": "boolean"
           },
+          "shortlist_size": {
+            "default": 300,
+            "description": "Securities the first pass names for the main pass, with ``whole_screener``.",
+            "maximum": 400.0,
+            "minimum": 50.0,
+            "title": "Shortlist Size",
+            "type": "integer"
+          },
           "untaxed_account": {
             "default": false,
             "description": "The picks are bought in an account where selling at a gain owes no tax (a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts as such an account, whatever its account type says.",
@@ -12640,6 +13011,12 @@
             "default": false,
             "description": "Let Claude search the web first, for news and the backdrop the screener cannot show. Every fact it brings back is listed with its source. Anthropic bills each search to your key, on top of the tokens.",
             "title": "Web Search",
+            "type": "boolean"
+          },
+          "whole_screener": {
+            "default": false,
+            "description": "Weigh every security in the screener, not only its leaders: a cheaper model first reads every eligible security's figures, a part at a time, and names ``shortlist_size`` worth a closer look, which the main pass weighs with full data beside the leaders and the tickers added. ``/picks/first-pass/estimate`` says what it reads and costs.",
+            "title": "Whole Screener",
             "type": "boolean"
           }
         },
@@ -22488,9 +22865,11 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "shortlist_size": 300,
                   "untaxed_account": false,
                   "wait_seconds": 0,
-                  "web_search": false
+                  "web_search": false,
+                  "whole_screener": false
                 }
               }
             }
@@ -22551,9 +22930,11 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "shortlist_size": 300,
                   "untaxed_account": false,
                   "wait_seconds": 0,
-                  "web_search": false
+                  "web_search": false,
+                  "whole_screener": false
                 }
               }
             }
@@ -22582,6 +22963,178 @@
           }
         },
         "summary": "The securities your next picks would weigh",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/first-pass/estimate": {
+      "post": {
+        "description": "Say what ``whole_screener`` would do for ``request``, before it is started: how many\nsecurities the screener holds and could be picked, the parts the first pass reads them\nin, about how many tokens it reads and what that costs on your Anthropic key at the\nmodel's base prices, about how long it takes, and what its shortlist adds to the main\npass. Built from the stored screener, so it costs nothing.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
+        "operationId": "estimate_first_pass_api_v1_picks_first_pass_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksRequest",
+                "default": {
+                  "added_first": true,
+                  "added_symbols": [],
+                  "cash_available": 0.0,
+                  "holdings_portfolios": [],
+                  "profile": {
+                    "asset_types": [],
+                    "horizon": {
+                      "months": 0,
+                      "weeks": 0,
+                      "years": 1
+                    },
+                    "recurring": false,
+                    "sell_at_end": true,
+                    "weights": "ideal"
+                  },
+                  "rebuild": false,
+                  "refresh": false,
+                  "shortlist_size": 300,
+                  "untaxed_account": false,
+                  "wait_seconds": 0,
+                  "web_search": false,
+                  "whole_screener": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What weighing the whole screener would read and cost",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/first-pass/import": {
+      "post": {
+        "description": "Check Claude's answers to the first-pass prompts, one per part in order, and return\nthe shortlist they make, with the effort noted. Send it as ``first_pass`` with\n``whole_screener`` to ``/picks/prompt`` for the main prompt, and with the main answer\nto ``/picks/import``. Nothing is stored. A ticker an answer names that its part did\nnot hold is left out and listed in ``dropped``.\n\nReturns 422 when an answer does not match the format or the count of answers is not\nthe count of parts (the screener changed since the prompts were made: get them again),\nand 503 when you have no screener yet or the database is unavailable.",
+        "operationId": "import_first_pass_api_v1_picks_first_pass_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FirstPassImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring back the first pass Claude made outside the app",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/first-pass/prompt": {
+      "post": {
+        "description": "Return the first pass over the whole screener as one prompt per part, each to paste\ninto its own chat with Claude (a cheaper model such as Sonnet does well), and the\nanswers to send, in order, to ``/picks/first-pass/import``. When every eligible\nsecurity is already among the candidates, ``needed`` is false and there is nothing to\npaste: the main prompt weighs them all. No Anthropic key is needed.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
+        "operationId": "export_first_pass_prompts_api_v1_picks_first_pass_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksRequest",
+                "default": {
+                  "added_first": true,
+                  "added_symbols": [],
+                  "cash_available": 0.0,
+                  "holdings_portfolios": [],
+                  "profile": {
+                    "asset_types": [],
+                    "horizon": {
+                      "months": 0,
+                      "weeks": 0,
+                      "years": 1
+                    },
+                    "recurring": false,
+                    "sell_at_end": true,
+                    "weights": "ideal"
+                  },
+                  "rebuild": false,
+                  "refresh": false,
+                  "shortlist_size": 300,
+                  "untaxed_account": false,
+                  "wait_seconds": 0,
+                  "web_search": false,
+                  "whole_screener": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The whole screener's first-pass prompts, to paste into Claude outside the app",
         "tags": [
           "picks"
         ]
@@ -22743,9 +23296,11 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "shortlist_size": 300,
                   "untaxed_account": false,
                   "wait_seconds": 0,
-                  "web_search": false
+                  "web_search": false,
+                  "whole_screener": false
                 }
               }
             }
@@ -22806,9 +23361,11 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "shortlist_size": 300,
                   "untaxed_account": false,
                   "wait_seconds": 0,
-                  "web_search": false
+                  "web_search": false,
+                  "whole_screener": false
                 }
               }
             }
@@ -22884,9 +23441,11 @@
                   },
                   "rebuild": false,
                   "refresh": false,
+                  "shortlist_size": 300,
                   "untaxed_account": false,
                   "wait_seconds": 0,
-                  "web_search": false
+                  "web_search": false,
+                  "whole_screener": false
                 }
               }
             }

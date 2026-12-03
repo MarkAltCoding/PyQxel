@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import {
   OUTSIDE_EFFORTS,
@@ -28,7 +28,11 @@ export function ExternalClaude({
   disabled = false,
   webSearch,
   askEffort = false,
+  firstStep,
 }: {
+  /** A step to take before the main prompt, such as the whole screener's first pass;
+   * the main prompt is then step 2. */
+  firstStep?: ReactNode
   /** Builds the prompt; throws to show why it cannot. */
   getPrompt: () => Promise<ExportedPrompt>
   /** Checks and keeps a pasted answer, with the effort noted for it when `askEffort`;
@@ -126,6 +130,8 @@ export function ExternalClaude({
         </span>
       </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
+        {firstStep}
+        {firstStep && <strong>Step 2 of 2: the main prompt</strong>}
         <p className="disclaimer">
           Copy the exact prompt the app would send, with the same data, into a new chat on claude.ai
           (or attach the file), then paste Claude’s whole answer below. It costs no API credit and
@@ -211,7 +217,7 @@ export function ExternalClaude({
         {askEffort && (
           <div className="field">
             <span className="heading-with-info">
-              <label htmlFor={effortId}>Effort used</label>
+              <label htmlFor={effortId}>{firstStep ? 'Main pass’s effort' : 'Effort used'}</label>
               <InfoTip topic="outsideSettings" />
             </span>
             <select

@@ -319,6 +319,86 @@ test('tickers can be added to Claude’s Picks, and every candidate searched', a
   await expect(form.getByRole('button', { name: 'Remove ALFB' })).toHaveCount(0)
 })
 
+test('the whole screener is weighed in two passes, outside the app too', async ({ page }, info) => {
+  // The choice follows the account, which the phone run shares.
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  // The seeded screener is small enough for the leaders to cover, so a large one is served.
+  await page.route('**/api/v1/picks/first-pass/estimate', (route) =>
+    route.fulfill({
+      json: {
+        securities: 6200,
+        eligible: 3900,
+        parts: 2,
+        shortlist: 300,
+        first_pass_model: 'claude-sonnet-5-5',
+        first_pass_tokens: 290000,
+        first_pass_cost: 0.81,
+        first_pass_seconds: 120,
+        main_pass_model: 'claude-opus-5-5',
+        main_pass_added_candidates: 300,
+        main_pass_added_tokens: 60000,
+        main_pass_added_cost: 0.24,
+        needed: true,
+      },
+    }),
+  )
+  const part = (number: number) => ({
+    number,
+    of: 2,
+    securities: 1950,
+    sectors: number === 1 ? ['Energy', 'Finance'] : ['Technology', 'ETFs'],
+    quota: 150,
+    prompt: `Part ${number}'s prompt`,
+    filename: `pyqxel-first-pass-part-${number}-of-2-prompt.md`,
+  })
+  await page.route('**/api/v1/picks/first-pass/prompt', (route) =>
+    route.fulfill({ json: { parts: [part(1), part(2)], eligible: 3900, needed: true } }),
+  )
+  let imported: unknown = null
+  await page.route('**/api/v1/picks/first-pass/import', (route) => {
+    imported = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        shortlist: [{ symbol: 'BRAVO', reason: 'Cheap for its growth.', wildcard: false }],
+        weighed: 3900,
+        parts: 2,
+        model: 'claude-sonnet-5-5',
+        effort: 'medium',
+        outside: true,
+        made_at: '2026-12-03T15:00:00Z',
+        dropped: [],
+      },
+    })
+  })
+
+  await page.goto('/picks')
+  const form = page.locator('#picks-form')
+  const whole = form.getByRole('checkbox', { name: 'Weigh the whole screener' })
+  await whole.check()
+  await expect(form.getByText(/reads 3,900 of the screener’s 6,200 securities/)).toBeVisible()
+  await expect(form.getByRole('button', { name: '300 securities' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  await openOptions(page)
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  await expect(page.getByText('Step 1 of 2: the first pass over the whole screener')).toBeVisible()
+  await page.getByRole('button', { name: 'Get the first-pass prompts' }).click()
+  await expect(page.getByRole('button', { name: 'Copy part 2' })).toBeVisible()
+  const use = page.getByRole('button', { name: 'Use these answers' })
+  await expect(use).toBeDisabled()
+  await page.getByLabel('Claude’s answer to part 1').fill('{"shortlist": []}')
+  await page.getByLabel('Claude’s answer to part 2').fill('{"shortlist": []}')
+  await use.click()
+  await expect(page.getByText(/The first pass is ready: 1 security shortlisted/)).toBeVisible()
+  expect(imported).toMatchObject({ request: { whole_screener: true, shortlist_size: 300 } })
+  await expect(page.getByText('Step 2 of 2: the main prompt')).toBeVisible()
+
+  // Left as the other tests expect it: the choice follows the account.
+  await whole.uncheck()
+})
+
 test('the screener links to its refresh schedule, a tab of its own', async ({ page }) => {
   await page.goto('/screener')
   await page.getByRole('link', { name: 'Refresh Schedule' }).first().click()

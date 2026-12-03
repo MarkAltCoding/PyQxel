@@ -1082,6 +1082,23 @@ const entries = {
     what: 'Ideal gives each pick the share Claude thinks best, such as 23%. Clean rounds every share to a multiple of 5%, such as 25%, easier to follow by hand.',
     formula: 'Clean: w_i ∈ {5%, 10%, 15%, …}, Σ w_i = 100%',
   },
+  picksWholeScreener: {
+    title: 'Weigh the whole screener',
+    what: 'A cheaper model first reads every security that could be picked and shortlists the most promising. Claude then weighs that shortlist, beside the usual leaders, with full data.',
+    note: 'Costs more and takes longer; outside the app it costs nothing extra on your plan.',
+    more: 'Without it, Claude weighs the screener’s leaders on single measures (momentum, value, quality, and so on), up to 640. The first pass reads the rest by sector and also flags wildcards: securities whose odd figures news could explain, such as a deep drawdown with healthy cash flow. Their news and articles are always gathered, so an unconventional case reaches Claude with its evidence.',
+  },
+  picksShortlist: {
+    title: 'First pass’s shortlist',
+    what: 'How many securities the first pass names for Claude to weigh in full, beside the leaders and your added tickers.',
+    good: '300 is a good balance; 400 leaves the most to Claude’s judgment.',
+    note: 'Longer waits gather news for up to 250 of them, the first pass’s favorites first.',
+  },
+  picksFirstPassOutside: {
+    title: 'Two steps outside the app',
+    what: 'The whole screener is too big for one prompt, so the first pass comes in parts: paste each into its own chat and its answer back. Then the main prompt holds the shortlist.',
+    note: 'Use Sonnet for the parts and your best model for the main prompt. Note each step’s effort.',
+  },
   picksAdded: {
     title: 'Also weigh these tickers',
     what: 'Tickers you want Claude to consider beside the screener’s leaders. Each is weighed like every other candidate, and picked only if it is among the best.',

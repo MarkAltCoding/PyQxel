@@ -408,9 +408,18 @@ def likeliest_stocks(
     be picked, those that led on the most measures, then the largest. ETFs are left out,
     since their news is the market's and they have no analysts or insiders."""
     stocks = [candidate for candidate in candidates if candidate.asset_type == "stock"]
+    # The first pass over the whole screener, when one was made, ranked them on every
+    # figure for the profile, which says more than how many single measures each led.
     return sorted(
         stocks,
-        key=lambda c: (c.symbol not in first, -len(c.lenses), -(c.market_cap or 0.0), c.symbol),
+        key=lambda c: (
+            c.symbol not in first,
+            c.first_pass_rank is None,
+            c.first_pass_rank or 0,
+            -len(c.lenses),
+            -(c.market_cap or 0.0),
+            c.symbol,
+        ),
     )
 
 
@@ -418,9 +427,11 @@ def events_shortlist(
     candidates: Sequence[PickCandidate],
     count: int = EVENTS_SHORTLIST,
     first: Collection[str] = (),
+    most: int = MAX_CANDIDATE_EVENTS,
 ) -> list[PickCandidate]:
-    """The stocks whose news is worth fetching: the first of :func:`likeliest_stocks`."""
-    return likeliest_stocks(candidates, first)[: min(count, MAX_CANDIDATE_EVENTS)]
+    """The stocks whose news is worth fetching: the first of :func:`likeliest_stocks`, at
+    most ``most``."""
+    return likeliest_stocks(candidates, first)[: min(count, most)]
 
 
 HEADLINES_PER_CANDIDATE: int = 20

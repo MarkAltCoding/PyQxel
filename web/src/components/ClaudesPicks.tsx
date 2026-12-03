@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NO_PROGRESS, readAiStream, type AiProgress } from '../api/aiStream'
+import { ApiError } from '../api/client'
 import {
   deletePicks,
   exportPicksPrompt,
@@ -14,6 +15,7 @@ import {
   streamPicks,
 } from '../api/endpoints'
 import type {
+  FirstPassResult,
   ClaudePick,
   PicksBenchmark,
   PicksContext,
@@ -24,6 +26,8 @@ import type {
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
 import { ExternalClaude } from './ExternalClaude'
+import { FirstPassOutside } from './FirstPassOutside'
+import { WholeScreenerOption } from './WholeScreenerOption'
 import { InfoTip } from './InfoTip'
 import { MultiToggle } from './MultiToggle'
 import { PicksCandidates } from './PicksCandidates'
@@ -113,6 +117,17 @@ const PRESETS: { label: string; years: string; months: string; weeks: string }[]
 const CONVICTION_TONE = { low: 'warning', medium: 'neutral', high: 'good' } as const
 
 const EXPORT_NAME = 'picks'
+const FIRST_PASS_NAME = 'picks-first-pass'
+
+/** What a first pass made outside the app was made for: another profile, kinds of
+ * security, holdings, added tickers, or shortlist size needs a new one. */
+const firstPassFingerprint = (asked: PicksRequest) => ({
+  profile: asked.profile,
+  holdings: asked.holdings_portfolios,
+  added: asked.added_symbols,
+  shortlist: asked.shortlist_size,
+  context: asked.extra_context,
+})
 
 /**
  * Claude's Picks: the securities Claude would buy now and hold for a period the person
@@ -175,6 +190,8 @@ export function ClaudesPicks() {
     added_symbols: form.added,
     added_first: form.addedFirst,
     extra_context: contextForRequest(extra),
+    whole_screener: form.wholeScreener,
+    shortlist_size: form.shortlist,
     refresh,
   })
   // What each wait would gather for these picks; worked out on the server, fetching nothing.
@@ -186,6 +203,8 @@ export function ClaudesPicks() {
     holdings_portfolios: full.holdings_portfolios,
     added_symbols: full.added_symbols,
     added_first: full.added_first,
+    whole_screener: full.whole_screener,
+    shortlist_size: full.shortlist_size,
   }
   const waitPlans = useQuery({
     queryKey: ['picks-wait-plans', planned],
@@ -221,12 +240,35 @@ export function ClaudesPicks() {
     }
   }
 
+  // Outside the app, the whole screener's first pass comes first; its shortlist is kept
+  // in this browser for the main prompt, with what it was made for.
+  const [firstPass, setFirstPass] = useState<FirstPassResult | null>(() => {
+    const kept = keptExport<{ key: string; result: FirstPassResult }>(FIRST_PASS_NAME)
+    return kept?.result ?? null
+  })
+  const firstPassKey = JSON.stringify(firstPassFingerprint(request(false)))
+  const keptFirstPass =
+    firstPass && keptExport<{ key: string }>(FIRST_PASS_NAME)?.key === firstPassKey
+      ? firstPass
+      : null
+  const keepFirstPass = (result: FirstPassResult | null) => {
+    keepExport(FIRST_PASS_NAME, result ? { key: firstPassKey, result } : null)
+    setFirstPass(result)
+  }
+
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
-    const asked = request(false)
-    const exported = await exportPicksPrompt(asked)
-    keepExport(EXPORT_NAME, { request: asked, context: exported.context })
-    return exported
+    const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
+    try {
+      const exported = await exportPicksPrompt(asked)
+      keepExport(EXPORT_NAME, { request: asked, context: exported.context })
+      return exported
+    } catch (failure) {
+      // The whole screener needs its first pass first, unless the leaders cover it all.
+      if (failure instanceof ApiError && failure.status === 409)
+        throw new Error('Make the first pass in step 1 first.')
+      throw failure
+    }
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
     const kept = keptExport<{ request: PicksRequest; context: PicksContext }>(EXPORT_NAME)
@@ -533,6 +575,14 @@ export function ClaudesPicks() {
           request={() => request(false)}
           disabled={writing}
         />
+        <WholeScreenerOption
+          checked={form.wholeScreener}
+          onChange={(wholeScreener) => change({ wholeScreener })}
+          shortlist={form.shortlist}
+          onShortlist={(shortlist) => change({ shortlist })}
+          request={full}
+          disabled={writing}
+        />
         {form.added.length > 0 && (
           <div className="field" style={{ marginTop: 8 }}>
             <span className="heading-with-info">
@@ -580,6 +630,16 @@ export function ClaudesPicks() {
           saveLabel="Save picks"
           disabled={writing || problem !== null}
           webSearch={webSearch}
+          firstStep={
+            form.wholeScreener ? (
+              <FirstPassOutside
+                request={() => request(false)}
+                made={keptFirstPass}
+                onMade={keepFirstPass}
+                disabled={writing || problem !== null}
+              />
+            ) : undefined
+          }
         />
       </section>
 

@@ -196,6 +196,8 @@ describe('PicksPage', () => {
       untaxed_account: false,
       extra_context: null,
       refresh: false,
+      whole_screener: false,
+      shortlist_size: 300,
     })
     // The answers are kept for next time.
     expect(JSON.parse(window.localStorage.getItem('pyqxel.picksProfile')!)).toMatchObject({

@@ -5,11 +5,12 @@ import sends that data back with the answer, so the stored report keeps the data
 was written from.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.ai.external import MAX_RESPONSE_LENGTH
+from app.models.first_pass import MAX_FIRST_PASS_PARTS
 from app.models.picks import PicksContext, PicksRequest
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, PortfolioContext
 from app.models.research import AnalysisContext, AnalysisRequest
@@ -86,3 +87,15 @@ class AssistantImport(BaseModel):
     """An answer Claude wrote outside the app to an exported coding assistant prompt."""
 
     response: str = Field(min_length=1, max_length=MAX_RESPONSE_LENGTH)
+
+
+class FirstPassImport(OutsideSettings):
+    """The answers Claude wrote outside the app to the whole screener's first-pass
+    prompts, one per part, in order; ``effort_used`` is the effort they were written at."""
+
+    request: PicksRequest = Field(
+        default_factory=PicksRequest, description="The options the prompts were made with."
+    )
+    responses: list[
+        Annotated[str, StringConstraints(min_length=1, max_length=MAX_RESPONSE_LENGTH)]
+    ] = Field(min_length=1, max_length=MAX_FIRST_PASS_PARTS)

@@ -25,6 +25,10 @@ import type {
   NightlyRefreshSettings,
   NightlyRefreshStatus,
   RefreshTickerList,
+  FirstPassEstimate,
+  FirstPassImport,
+  FirstPassPromptExport,
+  FirstPassResult,
   TickerCoverageList,
   PlannedFetch,
   UsageEstimate,
@@ -403,6 +407,15 @@ export const getAnalysisWaitPlans = (symbol: string) =>
   api<WaitPlans>(`${path(symbol)}/analysis/wait-plans`)
 export const importPicks = (body: PicksImport) =>
   api<PicksResponse>(`${V1}/picks/import`, { method: 'POST', body })
+/** What weighing the whole screener would read and cost; from stored data, costs nothing. */
+export const estimateFirstPass = (body: PicksRequest) =>
+  api<FirstPassEstimate>(`${V1}/picks/first-pass/estimate`, { method: 'POST', body })
+/** The whole screener's first-pass prompts, one per part, for Claude outside the app. */
+export const exportFirstPassPrompts = (body: PicksRequest) =>
+  api<FirstPassPromptExport>(`${V1}/picks/first-pass/prompt`, { method: 'POST', body })
+/** The shortlist the pasted first-pass answers make; nothing is stored. */
+export const importFirstPass = (body: FirstPassImport) =>
+  api<FirstPassResult>(`${V1}/picks/first-pass/import`, { method: 'POST', body })
 
 /** Everything the app has saved to the account: drafts, screens, answers, and choices. */
 export const getSavedState = () => api<SavedState>(`${V1}/me/saved`)

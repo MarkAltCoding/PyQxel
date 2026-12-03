@@ -40,8 +40,16 @@ from app.ai.external import (
     pasted_model,
     render_prompt,
 )
-from app.ai.picks import picks_messages, picks_research_task, stream_picks, write_picks
-from app.ai.prompts import PICKS_SYSTEM_PROMPT
+from app.ai.first_pass import dollars, first_pass_messages, read_parts, tokens_of
+from app.ai.picks import (
+    COLUMNS,
+    candidates_table,
+    picks_messages,
+    picks_research_task,
+    stream_picks,
+    write_picks,
+)
+from app.ai.prompts import FIRST_PASS_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import (
@@ -99,11 +107,19 @@ from app.db.screener import (
     shows_universe,
     universe_companies,
     universe_counts,
+    universe_securities,
     universe_stocks,
     user_universe,
 )
 from app.db.session import get_session, get_sessionmaker
-from app.models.external import PicksImport, PicksPromptExport
+from app.models.external import FirstPassImport, PicksImport, PicksPromptExport
+from app.models.first_pass import (
+    FirstPassAnswer,
+    FirstPassEstimate,
+    FirstPassPart,
+    FirstPassPromptExport,
+    FirstPassResult,
+)
 from app.models.accounts import sales_taxed
 from app.models.alternative import SecFiling
 from app.models.news import CompanyNews
@@ -111,10 +127,12 @@ from app.models.picks import (
     BENCHMARK_NAMES,
     MAX_CANDIDATE_EVENTS,
     MAX_PICKS,
+    WHOLE_SCREENER_EVENTS,
     MAX_REBUILD_PICKS,
     MIN_PICKS,
     CandidateEvents,
     CandidateFiling,
+    FirstPassContext,
     Pick,
     PickCandidate,
     PickSell,
@@ -151,6 +169,7 @@ from app.stats.evidence import (
     news_focus,
     reading_seconds,
 )
+from app.stats.first_pass import Part, eligible, merge_answers, quotas, split_parts
 from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window
@@ -160,6 +179,7 @@ from app.stats.picks import (
     with_signal_facts,
     candidate_events,
     headlines_each,
+    EVENTS_SHORTLIST,
     events_shortlist,
     likeliest_stocks,
     lenses_for,
@@ -353,14 +373,16 @@ async def wait_plans(
     horizon_days: float | None,
     signals_wanted: int | None = None,
     signals_skip: Collection[str] = (),
+    most: int = MAX_CANDIDATE_EVENTS,
 ) -> WaitPlans:
     """What each wait in :data:`~app.models.picks.WAIT_CHOICES` would gather, by
     :func:`plan_requests`, the same plan the request itself makes: the stocks of
     ``groups`` (name and count, in the order the wait is spent on them) get their news, then
     their analysts' ratings, earnings, and insiders as far as each wait allows. The groups
     named in ``signals_skip`` get no signals (a list of picks asks them for candidates
-    alone), and ``signals_wanted`` counts those wanted beyond the news."""
-    total = min(sum(count for _, count in groups), MAX_CANDIDATE_EVENTS)
+    alone), and ``signals_wanted`` counts those wanted beyond the news. At most ``most``
+    stocks get their news."""
+    total = min(sum(count for _, count in groups), most)
     api_key = finnhub_key()
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
     room = (
@@ -457,8 +479,9 @@ async def read_picks_wait_plans(
     universe = await _universe(session, user.id)
     if universe is None or universe.refreshed_at is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
+    first = request.first_pass if request.whole_screener else None
     try:
-        candidates, _ = await gather_candidates(session, universe, request)
+        candidates, _ = await gather_candidates(session, universe, request, first)
         # Only how many holdings there are matters here, not their sector ranks, so the
         # whole universe's companies are not read.
         held, held_figures = await _holdings(
@@ -467,14 +490,39 @@ async def read_picks_wait_plans(
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     likeliest = signal_order(candidates, request)
+    most = WHOLE_SCREENER_EVENTS if request.whole_screener else MAX_CANDIDATE_EVENTS
     _, groups = fetch_order(
-        candidates, request.added_symbols, held, held_figures, request.added_first
+        candidates,
+        request.added_symbols,
+        held,
+        held_figures,
+        request.added_first,
+        wildcards=[pick.symbol for pick in first.shortlist if pick.wildcard] if first else (),
+        most=most,
     )
+    signals_wanted = len(likeliest)
+    if request.whole_screener and first is None:
+        # The first pass has yet to name its shortlist: plan for its size, in place of the
+        # likeliest picks and other candidates, which it reorders.
+        kept = [
+            (name, count)
+            for name, count in groups
+            if name in ("Tickers you added", "Your holdings")
+        ]
+        room = max(0, most - sum(count for _, count in kept))
+        shortlist = ("First pass's shortlist", min(request.shortlist_size, room))
+        groups = (
+            [*kept[:1], shortlist, *kept[1:]]
+            if kept and kept[0][0] == "Tickers you added"
+            else [shortlist, *kept]
+        )
+        signals_wanted = max(signals_wanted, sum(count for _, count in groups))
     return await wait_plans(
         groups,
         request.profile.horizon.total_weeks * 7,
-        len(likeliest),
+        signals_wanted,
         signals_skip={"Your holdings"},
+        most=most,
     )
 
 
@@ -787,19 +835,29 @@ def fetch_order(
     held: list[PicksHolding],
     held_figures: list[ScreenerFacts],
     added_first: bool = True,
+    wildcards: Collection[str] = (),
+    most: int = MAX_CANDIDATE_EVENTS,
 ) -> tuple[list[PickCandidate], list[tuple[str, int]]]:
     """The stocks whose own news is fetched for a list of picks, in the order the wait is
     spent on them, and the groups they fall in, as (name, count): the tickers the person
-    added and the :data:`CORE_NEWS` likeliest picks, in the order ``added_first`` says;
-    the person's largest held stocks, so Claude knows what they already carry; then the
-    other candidates. ETFs are left out, since their news is the market's."""
-    likely = events_shortlist(candidates, first=added)
+    added and the :data:`CORE_NEWS` likeliest picks, in the order ``added_first`` says,
+    with the first pass's ``wildcards`` right after the added tickers, since their case
+    may rest on news alone; the person's largest held stocks, so Claude knows what they
+    already carry; then the other candidates, up to ``most`` in all. ETFs are left out,
+    since their news is the market's."""
+    count = most if most > MAX_CANDIDATE_EVENTS else EVENTS_SHORTLIST
+    likely = events_shortlist(candidates, count, first=added, most=most)
     mine = [c for c in likely if c.symbol in added]
-    core = [c for c in likely if c.symbol not in added][: max(0, CORE_NEWS - len(mine))]
+    wild = [
+        c for c in likeliest_stocks(candidates) if c.symbol in wildcards and c.symbol not in added
+    ]
+    picked = {c.symbol for c in mine + wild}
+    others = [c for c in likely if c.symbol not in picked]
+    core = others[: max(0, CORE_NEWS - len(mine) - len(wild))]
     if not added_first:
         # The likeliest come first; the added tickers then lose no place to make room.
-        core = [c for c in likely if c.symbol not in added][:CORE_NEWS]
-    taken = {c.symbol for c in mine + core}
+        core = others[:CORE_NEWS]
+    taken = {c.symbol for c in mine + wild + core}
     funds = {f.symbol for f in held_figures if f.asset_type == "etf"}
     holdings = [
         PickCandidate(symbol=h.symbol, name=h.symbol, price=0.0, avg_dollar_volume=0.0, lenses=[])
@@ -808,10 +866,14 @@ def fetch_order(
     ][:MAX_HELD_NEWS]
     taken |= {c.symbol for c in holdings}
     rest = [c for c in likely if c.symbol not in taken]
-    leading = [("Tickers you added", mine), ("Likeliest picks", core)]
+    leading = [
+        ("Tickers you added", mine),
+        ("First pass's wildcards", wild),
+        ("Likeliest picks", core),
+    ]
     if not added_first:
-        leading.reverse()
-    order = ([c for _, group in leading for c in group] + holdings + rest)[:MAX_CANDIDATE_EVENTS]
+        leading = [leading[2], leading[0], leading[1]]
+    order = ([c for _, group in leading for c in group] + holdings + rest)[:most]
     groups = [
         *((name, len(group)) for name, group in leading),
         ("Your holdings", len(holdings)),
@@ -1145,33 +1207,252 @@ async def one_class_each(
 
 
 async def gather_candidates(
-    session: AsyncSession, universe: Universe, request: PicksRequest
+    session: AsyncSession,
+    universe: Universe,
+    request: PicksRequest,
+    first_pass: FirstPassResult | None = None,
 ) -> tuple[list[PickCandidate], list[str]]:
     """The candidates for ``request``: the screener's leaders on each lens for the kinds of
     security asked for, then each added ticker the screener holds that they do not already
-    include, with its figures as any candidate has them, each company once in the share
-    class that stands for it (:func:`one_class_each`); and the added tickers the screener
-    does not hold, which are left out. Reading the stored screener costs no request."""
+    include, then each security ``first_pass`` named, with its figures as any candidate
+    has them and its rank there, each company once in the share class that stands for it
+    (:func:`one_class_each`); and the added tickers the screener does not hold, which are
+    left out. Reading the stored screener costs no request."""
     candidates = await _leaders(session, universe, tuple(request.profile.asset_types))
-    offered = {candidate.symbol for candidate in candidates}
     added = request.added_symbols
-    held = await universe_stocks(session, universe, added)
-    candidates += [
-        PickCandidate(**screener_facts(held[symbol]).model_dump(), lenses=[])
-        for symbol in added
-        if symbol in held and symbol not in offered
-    ]
+    shortlisted = [pick.symbol for pick in first_pass.shortlist] if first_pass else []
+    held = await universe_stocks(session, universe, [*added, *shortlisted])
+    for symbol in [*added, *shortlisted]:
+        if symbol in held and symbol not in {c.symbol for c in candidates}:
+            candidates.append(PickCandidate(**screener_facts(held[symbol]).model_dump(), lenses=[]))
     owned = await held_symbols(session, current_provider_keys().user_id)
     candidates = await one_class_each(session, universe, candidates, {*added, *owned})
+    if shortlisted:
+        ranks: dict[str, int] = {}
+        for rank, symbol in enumerate(shortlisted, start=1):
+            ranks.setdefault(symbol, rank)
+        candidates = [
+            c.model_copy(update={"first_pass_rank": ranks.get(c.symbol)}) for c in candidates
+        ]
     return candidates, [symbol for symbol in added if symbol not in held]
 
 
-async def picks_context(session: AsyncSession, user_id: str, request: PicksRequest) -> PicksContext:
-    """Gather the candidates and the backdrop the picks are made from.
+# The first pass over the whole screener.
+
+
+NO_FIRST_PASS: str = (
+    "Weighing the whole screener outside the app takes its first pass first: get its "
+    "prompts, paste each answer back, then get the main prompt."
+)
+
+
+@dataclass(frozen=True)
+class PlannedPart:
+    """One part as :mod:`app.stats.first_pass` split it, and its quota."""
+
+    part: Part
+    quota: int
+
+
+@dataclass(frozen=True)
+class FirstPassPlan:
+    """What a first pass over the whole screener would read, part by part."""
+
+    securities: int
+    """Securities the screener holds."""
+    eligible: int
+    """Of them, those that could be picked, which the first pass reads."""
+    parts: list[tuple[FirstPassContext, list[PickCandidate]]]
+    """Each part's snapshot and table."""
+    plan: list[PlannedPart]
+    needed: bool
+    """Whether a first pass is needed: false when every eligible security is already among
+    the leaders and the tickers added, which the main pass weighs anyway."""
+
+
+async def first_pass_plan(
+    session: AsyncSession, user_id: str, universe: Universe, request: PicksRequest
+) -> FirstPassPlan:
+    """The parts a first pass for ``request`` reads, from the stored screener alone."""
+    profile = request.profile
+    kinds = tuple(profile.asset_types)
+    securities = await universe_securities(session, universe)
+    owned = await held_symbols(session, user_id)
+    rows = eligible(securities, kinds, {*request.added_symbols, *owned})
+    leaders = await _leaders(session, universe, kinds)
+    lenses = {leader.symbol: leader.lenses for leader in leaders}
+    offered = set(lenses) | set(request.added_symbols)
+    needed = any(stock.symbol not in offered for stock in rows)
+    companies = [stock for stock in securities if stock.asset_type == "stock"]
+    split = split_parts(rows)
+    counts = quotas([len(part.stocks) for part in split], request.shortlist_size)
+    held: set[str] = set()
+    for number in request.holdings_portfolios:
+        held |= {holding.symbol for holding in await get_holdings(session, user_id, number)}
+    sectors = sector_snapshots(companies)
+    parts: list[tuple[FirstPassContext, list[PickCandidate]]] = []
+    for number, (part, quota) in enumerate(zip(split, counts, strict=True), start=1):
+        table = with_sector_percentiles(
+            [
+                PickCandidate(
+                    **screener_facts(stock).model_dump(), lenses=list(lenses.get(stock.symbol, []))
+                )
+                for stock in part.stocks
+            ],
+            companies,
+        )
+        context = FirstPassContext(
+            profile=profile,
+            horizon=profile.horizon.label,
+            horizon_weeks=round(profile.horizon.total_weeks, 1),
+            today=market_today(),
+            added=list(request.added_symbols),
+            held=sorted(held),
+            additional_context=(request.extra_context or "").strip() or None,
+            sectors=sectors,
+            prices_as_of=universe.prices_as_of,
+            part=number,
+            parts=len(split),
+            part_sectors=part.sectors,
+            part_securities=len(part.stocks),
+            eligible=len(rows),
+            quota=max(quota, 1),
+        )
+        parts.append((context, table))
+    return FirstPassPlan(
+        securities=len(securities),
+        eligible=len(rows),
+        parts=parts,
+        plan=[PlannedPart(part, quota) for part, quota in zip(split, counts, strict=True)],
+        needed=needed,
+    )
+
+
+def first_pass_result(
+    plan: FirstPassPlan,
+    answers: Sequence[FirstPassAnswer],
+    model: str,
+    effort: str | None,
+    outside: bool = False,
+) -> FirstPassResult:
+    """The shortlist from each part's answer, and what made it."""
+    joined = merge_answers(
+        answers, [item.part for item in plan.plan], [item.quota for item in plan.plan]
+    )
+    return FirstPassResult(
+        shortlist=joined.picks,
+        weighed=plan.eligible,
+        parts=max(len(plan.parts), 1),
+        model=model,
+        effort=effort,  # type: ignore[arg-type]
+        outside=outside,
+        made_at=datetime.now(timezone.utc),
+        dropped=joined.dropped,
+    )
+
+
+async def run_first_pass(
+    session: AsyncSession,
+    user_id: str,
+    universe: Universe,
+    request: PicksRequest,
+    api_key: SecretStr,
+) -> FirstPassResult | None:
+    """Make the first pass for ``request`` on the user's Anthropic key, or ``None`` when
+    the main pass can weigh every eligible security itself.
 
     Raises:
-        HTTPException: 503 when the account has no screener to pick from, and 422 when the
-            screener holds nothing of the kinds asked for that is liquid enough to offer.
+        AnalysisError: As :func:`app.ai.first_pass.read_parts` does.
+    """
+    plan = await first_pass_plan(session, user_id, universe, request)
+    if not plan.needed or not plan.parts:
+        return None
+    settings = get_settings()
+    async with anthropic_client(api_key) as client:
+        written = await read_parts(
+            plan.parts,
+            client=client,
+            model=settings.first_pass_model,
+            effort=settings.first_pass_effort,
+        )
+    return first_pass_result(
+        plan, [item.output for item in written], written[0].model, settings.first_pass_effort
+    )
+
+
+FIRST_PASS_PART_SECONDS: int = 30
+"""About how long a part takes to start answering."""
+
+FIRST_PASS_TOKENS_PER_SECOND: int = 60
+"""About how fast the first pass writes its answer, thinking included."""
+
+FIRST_PASS_PICK_TOKENS: int = 60
+"""About how many tokens one shortlisted security's line takes in the answer."""
+
+FIRST_PASS_THINKING_TOKENS: int = 6_000
+"""About how many tokens a part thinks for before it answers."""
+
+
+def first_pass_estimate(plan: FirstPassPlan, request: PicksRequest) -> FirstPassEstimate:
+    """What ``plan`` would read and cost, and what its shortlist adds to the main pass."""
+    settings = get_settings()
+    rendered = [
+        render_prompt(FIRST_PASS_SYSTEM_PROMPT, first_pass_messages(context, rows), FirstPassAnswer)
+        for context, rows in plan.parts
+    ]
+    first_tokens = sum(tokens_of(text) for text in rendered) if plan.needed else 0
+    quotas_ = [item.quota for item in plan.plan] if plan.needed else []
+    output = sum(q * FIRST_PASS_PICK_TOKENS + FIRST_PASS_THINKING_TOKENS for q in quotas_)
+    longest = max(quotas_, default=0)
+    seconds = (
+        FIRST_PASS_PART_SECONDS
+        + (longest * FIRST_PASS_PICK_TOKENS + FIRST_PASS_THINKING_TOKENS)
+        // FIRST_PASS_TOKENS_PER_SECOND
+        if plan.needed
+        else 0
+    )
+    added = min(request.shortlist_size, plan.eligible) if plan.needed else 0
+    sample = [row for _, rows in plan.parts for row in rows[:50]]
+    row_tokens = (
+        tokens_of(candidates_table(sample, (*COLUMNS, "first_pass_rank"))) / len(sample)
+        if sample
+        else 0
+    )
+    # Each shortlisted row, and its reason in the snapshot.
+    added_tokens = round(added * (row_tokens + FIRST_PASS_PICK_TOKENS))
+    return FirstPassEstimate(
+        securities=plan.securities,
+        eligible=plan.eligible,
+        parts=len(plan.parts) if plan.needed else 0,
+        shortlist=sum(quotas_),
+        first_pass_model=settings.first_pass_model,
+        first_pass_tokens=first_tokens,
+        first_pass_cost=round(dollars(settings.first_pass_model, first_tokens, output), 2),
+        first_pass_seconds=seconds,
+        main_pass_model=settings.anthropic_model,
+        main_pass_added_candidates=added,
+        main_pass_added_tokens=added_tokens,
+        main_pass_added_cost=round(dollars(settings.anthropic_model, added_tokens), 2),
+        needed=plan.needed,
+    )
+
+
+async def picks_context(
+    session: AsyncSession,
+    user_id: str,
+    request: PicksRequest,
+    api_key: SecretStr | None = None,
+) -> PicksContext:
+    """Gather the candidates and the backdrop the picks are made from. With
+    ``whole_screener``, the first pass's shortlist joins the candidates: the one in the
+    request, else one made now on ``api_key``.
+
+    Raises:
+        HTTPException: 503 when the account has no screener to pick from, 422 when the
+            screener holds nothing of the kinds asked for that is liquid enough to offer,
+            and 409 when the whole screener is to be weighed without ``api_key`` or a
+            first pass made outside the app, but needs one.
+        AnalysisError: When the first pass fails.
     """
     universe = await _universe(session, user_id)
     if universe is None or universe.refreshed_at is None:
@@ -1182,7 +1463,14 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Choose the portfolios to rebuild: their holdings are what the picks replace.",
         )
-    candidates, _ = await gather_candidates(session, universe, request)
+    first: FirstPassResult | None = None
+    if request.whole_screener:
+        first = request.first_pass
+        if first is None and api_key is not None:
+            first = await run_first_pass(session, user_id, universe, request, api_key)
+        elif first is None and (await first_pass_plan(session, user_id, universe, request)).needed:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_FIRST_PASS)
+    candidates, _ = await gather_candidates(session, universe, request, first)
     if not candidates:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -1218,7 +1506,13 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     # fills them in for the candidates beyond those whose news is fetched.
     likeliest = signal_order(candidates, request)
     shortlist, _ = fetch_order(
-        candidates, request.added_symbols, held, held_figures, request.added_first
+        candidates,
+        request.added_symbols,
+        held,
+        held_figures,
+        request.added_first,
+        wildcards=[pick.symbol for pick in first.shortlist if pick.wildcard] if first else (),
+        most=WHOLE_SCREENER_EVENTS if first else MAX_CANDIDATE_EVENTS,
     )
     plan = await plan_requests(len(shortlist), horizon_days, wait, len(likeliest))
     shortlist = shortlist[: plan.news]
@@ -1277,6 +1571,7 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
             has_etfs=etfs > 0,
         ),
         candidates=candidates,
+        first_pass=first,
         market=None if backdrop is None else backdrop.market,
         deal_headlines=[] if backdrop is None else backdrop.deals,
         forex_headlines=[] if backdrop is None else backdrop.forex,
@@ -1311,6 +1606,13 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
         order += f"|rebuild|cash={request.cash_available:.2f}"
     if request.untaxed_account:
         order += "|untaxed"
+    if request.whole_screener:
+        order += f"|whole={request.shortlist_size}"
+        if request.first_pass is not None:
+            order += (
+                "|first="
+                + hashlib.sha256(request.first_pass.model_dump_json().encode()).hexdigest()
+            )
     text = (
         f"{request.profile.model_dump_json()}|{request.web_search}|{refreshed}|{own}|{added}"
         f"{order}"
@@ -1516,9 +1818,11 @@ async def prepare_picks(
                     )
             api_key = anthropic_key()
             await check_ai_limits(user)
-            context = await picks_context(session, user.id, request)
+            context = await picks_context(session, user.id, request, api_key)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    except AnalysisError as exc:  # The first pass over the whole screener failed.
+        raise ai_error(exc) from exc
     return PreparedPicks(
         user_id=user.id, request=request, key=key, context=context, api_key=api_key
     )
@@ -1978,6 +2282,127 @@ async def import_picks(
         raise _database_error(exc) from exc
 
 
+@router.post(
+    "/first-pass/estimate",
+    response_model=FirstPassEstimate,
+    summary="What weighing the whole screener would read and cost",
+)
+async def estimate_first_pass(
+    session: Session, user: CurrentUser, request: Annotated[PicksRequest, Body()] = PicksRequest()
+) -> FirstPassEstimate:
+    """Say what ``whole_screener`` would do for ``request``, before it is started: how many
+    securities the screener holds and could be picked, the parts the first pass reads them
+    in, about how many tokens it reads and what that costs on your Anthropic key at the
+    model's base prices, about how long it takes, and what its shortlist adds to the main
+    pass. Built from the stored screener, so it costs nothing.
+
+    Returns 503 when you have no screener yet or the database is unavailable.
+    """
+    try:
+        universe = await _universe(session, user.id)
+        if universe is None or universe.refreshed_at is None:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
+        plan = await first_pass_plan(session, user.id, universe, request)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    return first_pass_estimate(plan, request)
+
+
+@router.post(
+    "/first-pass/prompt",
+    response_model=FirstPassPromptExport,
+    summary="The whole screener's first-pass prompts, to paste into Claude outside the app",
+)
+async def export_first_pass_prompts(
+    session: Session, user: CurrentUser, request: Annotated[PicksRequest, Body()] = PicksRequest()
+) -> FirstPassPromptExport:
+    """Return the first pass over the whole screener as one prompt per part, each to paste
+    into its own chat with Claude (a cheaper model such as Sonnet does well), and the
+    answers to send, in order, to ``/picks/first-pass/import``. When every eligible
+    security is already among the candidates, ``needed`` is false and there is nothing to
+    paste: the main prompt weighs them all. No Anthropic key is needed.
+
+    Returns 503 when you have no screener yet or the database is unavailable.
+    """
+    try:
+        universe = await _universe(session, user.id)
+        if universe is None or universe.refreshed_at is None:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
+        plan = await first_pass_plan(session, user.id, universe, request)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    parts = [
+        FirstPassPart(
+            number=context.part,
+            of=context.parts,
+            securities=context.part_securities,
+            sectors=context.part_sectors,
+            quota=context.quota,
+            prompt=render_prompt(
+                FIRST_PASS_SYSTEM_PROMPT,
+                first_pass_messages(context, rows),
+                FirstPassAnswer,
+                False,
+            ),
+            filename=f"pyqxel-first-pass-part-{context.part}-of-{context.parts}-prompt.md",
+        )
+        for context, rows in (plan.parts if plan.needed else [])
+    ]
+    return FirstPassPromptExport(parts=parts, eligible=plan.eligible, needed=plan.needed)
+
+
+@router.post(
+    "/first-pass/import",
+    response_model=FirstPassResult,
+    summary="Bring back the first pass Claude made outside the app",
+)
+async def import_first_pass(
+    session: Session, user: CurrentUser, body: Annotated[FirstPassImport, Body()]
+) -> FirstPassResult:
+    """Check Claude's answers to the first-pass prompts, one per part in order, and return
+    the shortlist they make, with the effort noted. Send it as ``first_pass`` with
+    ``whole_screener`` to ``/picks/prompt`` for the main prompt, and with the main answer
+    to ``/picks/import``. Nothing is stored. A ticker an answer names that its part did
+    not hold is left out and listed in ``dropped``.
+
+    Returns 422 when an answer does not match the format or the count of answers is not
+    the count of parts (the screener changed since the prompts were made: get them again),
+    and 503 when you have no screener yet or the database is unavailable.
+    """
+    try:
+        universe = await _universe(session, user.id)
+        if universe is None or universe.refreshed_at is None:
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
+        plan = await first_pass_plan(session, user.id, universe, body.request)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if len(body.responses) != len(plan.parts):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"The first pass has {len(plan.parts)} parts now, and "
+            f"{len(body.responses)} answers were pasted. Your screener may have changed "
+            "since the prompts were made: get them again.",
+        )
+    answers = []
+    for number, response in enumerate(body.responses, start=1):
+        try:
+            answers.append(parse_response(response, FirstPassAnswer))
+        except ExternalResponseError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Part {number}'s answer: {exc}",
+            ) from exc
+    named = next((answer.written_by for answer in answers if answer.written_by), None)
+    effort = outside_effort(body.effort_used, body.responses[-1])
+    result = first_pass_result(plan, answers, pasted_model(named), effort, outside=True)
+    if not result.shortlist:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The answers named no security from their parts of the screener.",
+        )
+    return result
+
+
 @router.get("/{picks_id}", response_model=PicksResponse, summary="A stored list of picks in full")
 async def read_picks(picks_id: UUID, session: Session, user: CurrentUser) -> PicksResponse:
     """Return one of your stored lists of picks with the data it was made from.
@@ -2027,7 +2452,7 @@ async def make_scheduled_picks(user_id: str, request: PicksRequest, api_key: Sec
     """
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
-        context = await picks_context(session, user_id, request)
+        context = await picks_context(session, user_id, request, api_key)
     prepared = PreparedPicks(
         user_id=user_id, request=request, key=key, context=context, api_key=api_key
     )

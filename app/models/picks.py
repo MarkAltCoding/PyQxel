@@ -12,6 +12,12 @@ from uuid import UUID
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from app.core.text import listed
+from app.models.first_pass import (
+    DEFAULT_SHORTLIST,
+    MAX_SHORTLIST,
+    MIN_SHORTLIST,
+    FirstPassResult,
+)
 from app.models.markets import MarketContext
 from app.models.news import NewsHeadline
 from app.models.nightly import CUSTOM_SYMBOL_PATTERN, NightlyRefreshSettings
@@ -60,6 +66,10 @@ MAX_ADDED_SYMBOLS: int = 25
 MAX_CANDIDATE_EVENTS: int = 100
 """Most candidates or holdings whose own news and SEC filings are given to Claude, when
 the person waits long enough for them all."""
+
+WHOLE_SCREENER_EVENTS: int = 250
+"""The same, when the whole screener is weighed: its shortlist and wildcards reach the
+main pass with their news only if there is room for them, and a long wait has it."""
 
 
 def _plural(count: int, unit: str) -> str:
@@ -201,6 +211,27 @@ class PicksRequest(BaseModel):
         description="Cash in those portfolios' accounts that may be traded with, in dollars, "
         "besides any money-market fund they hold; used when ``rebuild`` is true.",
     )
+    whole_screener: bool = Field(
+        default=False,
+        description="Weigh every security in the screener, not only its leaders: a cheaper "
+        "model first reads every eligible security's figures, a part at a time, and names "
+        "``shortlist_size`` worth a closer look, which the main pass weighs with full data "
+        "beside the leaders and the tickers added. ``/picks/first-pass/estimate`` says what "
+        "it reads and costs.",
+    )
+    shortlist_size: int = Field(
+        default=DEFAULT_SHORTLIST,
+        ge=MIN_SHORTLIST,
+        le=MAX_SHORTLIST,
+        description="Securities the first pass names for the main pass, with "
+        "``whole_screener``.",
+    )
+    first_pass: FirstPassResult | None = Field(
+        default=None,
+        description="A first pass already made, as ``/picks/first-pass/import`` returns one "
+        "for answers pasted from outside the app: the main pass weighs its shortlist "
+        "instead of making a new one. Used only with ``whole_screener``.",
+    )
     untaxed_account: bool = Field(
         default=False,
         description="The picks are bought in an account where selling at a gain owes no tax "
@@ -296,6 +327,12 @@ class PickCandidate(ScreenerFacts):
         description="The measures this security led the screener on, such as 12-month "
         "momentum or free cash flow yield."
     )
+    first_pass_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description="Where the first pass over the whole screener ranked it (1 the most "
+        "promising, parts taking turns); null when it named it not, or none was made.",
+    )
 
 
 class PicksUniverse(BaseModel):
@@ -384,7 +421,15 @@ class PicksContext(BaseModel):
         "weekend runs from Monday's open to Friday's close.",
     )
     universe: PicksUniverse
-    candidates: list[PickCandidate] = Field(max_length=MAX_CANDIDATES + MAX_ADDED_SYMBOLS)
+    candidates: list[PickCandidate] = Field(
+        max_length=MAX_CANDIDATES + MAX_ADDED_SYMBOLS + MAX_SHORTLIST + 50
+    )
+    first_pass: FirstPassResult | None = Field(
+        default=None,
+        description="The first pass over the whole screener, when one was made: its "
+        "shortlist, in order, each with the reason it gave; the candidates it named carry "
+        "their first_pass_rank.",
+    )
     market: MarketContext | None = Field(
         default=None,
         description="The market backdrop: upcoming FOMC meetings, market holidays, major "
@@ -414,7 +459,7 @@ class PicksContext(BaseModel):
     )
     candidate_events: list[CandidateEvents] = Field(
         default_factory=list,
-        max_length=MAX_CANDIDATE_EVENTS,
+        max_length=WHOLE_SCREENER_EVENTS,
         description="Recent news and SEC filings of the candidates likeliest to be picked: "
         "the stocks that led on the most measures, then the largest.",
     )
@@ -912,3 +957,28 @@ class WaitPlans(BaseModel):
         "comes from Alpha Vantage's shared feed and waiting adds nothing."
     )
     choices: list[WaitPlan]
+
+
+class FirstPassContext(BaseModel):
+    """What one part of the first pass over the whole screener is given, besides its
+    table of securities."""
+
+    profile: PicksProfile
+    horizon: str = Field(description="The holding period in words.")
+    horizon_weeks: float = Field(gt=0)
+    today: date
+    added: list[str] = Field(description="Tickers the person added to weigh.")
+    held: list[str] = Field(
+        description="Tickers the person already holds, in the portfolios shown."
+    )
+    additional_context: str | None = None
+    sectors: list[SectorSnapshot] = Field(
+        description="The whole screener's medians, then each sector's."
+    )
+    prices_as_of: date | None = None
+    part: int = Field(ge=1)
+    parts: int = Field(ge=1)
+    part_sectors: list[str] = Field(description="The sectors this part covers.")
+    part_securities: int = Field(ge=0, description="Securities in this part.")
+    eligible: int = Field(ge=0, description="Securities the whole first pass reads.")
+    quota: int = Field(ge=1, description="Securities to name from this part.")

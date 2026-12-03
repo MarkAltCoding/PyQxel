@@ -1129,6 +1129,86 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/first-pass/estimate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * What weighing the whole screener would read and cost
+     * @description Say what ``whole_screener`` would do for ``request``, before it is started: how many
+     *     securities the screener holds and could be picked, the parts the first pass reads them
+     *     in, about how many tokens it reads and what that costs on your Anthropic key at the
+     *     model's base prices, about how long it takes, and what its shortlist adds to the main
+     *     pass. Built from the stored screener, so it costs nothing.
+     *
+     *     Returns 503 when you have no screener yet or the database is unavailable.
+     */
+    post: operations['estimate_first_pass_api_v1_picks_first_pass_estimate_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/first-pass/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Bring back the first pass Claude made outside the app
+     * @description Check Claude's answers to the first-pass prompts, one per part in order, and return
+     *     the shortlist they make, with the effort noted. Send it as ``first_pass`` with
+     *     ``whole_screener`` to ``/picks/prompt`` for the main prompt, and with the main answer
+     *     to ``/picks/import``. Nothing is stored. A ticker an answer names that its part did
+     *     not hold is left out and listed in ``dropped``.
+     *
+     *     Returns 422 when an answer does not match the format or the count of answers is not
+     *     the count of parts (the screener changed since the prompts were made: get them again),
+     *     and 503 when you have no screener yet or the database is unavailable.
+     */
+    post: operations['import_first_pass_api_v1_picks_first_pass_import_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/first-pass/prompt': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * The whole screener's first-pass prompts, to paste into Claude outside the app
+     * @description Return the first pass over the whole screener as one prompt per part, each to paste
+     *     into its own chat with Claude (a cheaper model such as Sonnet does well), and the
+     *     answers to send, in order, to ``/picks/first-pass/import``. When every eligible
+     *     security is already among the candidates, ``needed`` is false and there is nothing to
+     *     paste: the main prompt weighs them all. No Anthropic key is needed.
+     *
+     *     Returns 503 when you have no screener yet or the database is unavailable.
+     */
+    post: operations['export_first_pass_prompts_api_v1_picks_first_pass_prompt_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/import': {
     parameters: {
       query?: never
@@ -5301,6 +5381,198 @@ export interface components {
       total_debt?: components['schemas']['BalanceItem'] | null
     }
     /**
+     * FirstPassEstimate
+     * @description What weighing the whole screener would read and cost, before it is started.
+     */
+    FirstPassEstimate: {
+      /**
+       * Eligible
+       * @description Of them, those that could be picked: of the kinds asked for, trading at least $5 million a day, and priced at $2 or more (a stock worth $300 million or more).
+       */
+      eligible: number
+      /**
+       * First Pass Cost
+       * @description About what it costs on your Anthropic key, in dollars.
+       */
+      first_pass_cost: number
+      /** First Pass Model */
+      first_pass_model: string
+      /**
+       * First Pass Seconds
+       * @description About how long it takes, its parts read at the same time.
+       */
+      first_pass_seconds: number
+      /**
+       * First Pass Tokens
+       * @description About how many tokens it reads.
+       */
+      first_pass_tokens: number
+      /**
+       * Main Pass Added Candidates
+       * @description Candidates the shortlist adds to the main pass, at most.
+       */
+      main_pass_added_candidates: number
+      /**
+       * Main Pass Added Cost
+       * @description About what they add to its cost on your key, in dollars.
+       */
+      main_pass_added_cost: number
+      /**
+       * Main Pass Added Tokens
+       * @description About how many tokens they add to the main pass's prompt.
+       */
+      main_pass_added_tokens: number
+      /** Main Pass Model */
+      main_pass_model: string
+      /**
+       * Needed
+       * @description Whether a first pass is needed: false when the main pass can weigh every eligible security itself.
+       */
+      needed: boolean
+      /**
+       * Parts
+       * @description Parts the first pass reads them in.
+       */
+      parts: number
+      /**
+       * Securities
+       * @description Securities the screener holds.
+       */
+      securities: number
+      /**
+       * Shortlist
+       * @description Securities the first pass names in all.
+       */
+      shortlist: number
+    }
+    /**
+     * FirstPassImport
+     * @description The answers Claude wrote outside the app to the whole screener's first-pass
+     *     prompts, one per part, in order; ``effort_used`` is the effort they were written at.
+     */
+    FirstPassImport: {
+      /**
+       * Effort Used
+       * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
+       */
+      effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /** @description The options the prompts were made with. */
+      request?: components['schemas']['PicksRequest']
+      /** Responses */
+      responses: string[]
+    }
+    /**
+     * FirstPassPart
+     * @description One part of the screener's first pass, as a prompt to paste outside the app.
+     */
+    FirstPassPart: {
+      /** Filename */
+      filename: string
+      /** Number */
+      number: number
+      /** Of */
+      of: number
+      /** Prompt */
+      prompt: string
+      /**
+       * Quota
+       * @description Securities this part's answer names.
+       */
+      quota: number
+      /**
+       * Sectors
+       * @description The sectors it covers.
+       */
+      sectors: string[]
+      /**
+       * Securities
+       * @description Securities in this part.
+       */
+      securities: number
+    }
+    /**
+     * FirstPassPick
+     * @description One security the first pass names for a closer look.
+     */
+    FirstPassPick: {
+      /**
+       * Reason
+       * @description Why it is worth a closer look, in a sentence citing its figures.
+       * @default
+       */
+      reason?: string
+      /** Symbol */
+      symbol: string
+      /**
+       * Wildcard
+       * @description Whether its figures look unusual in a way news could explain (a deep drawdown with healthy cash flow, an extreme move, an odd valuation for its sector), so its case may rest on news the figures cannot show; its news and articles are always gathered.
+       * @default false
+       */
+      wildcard?: boolean
+    }
+    /**
+     * FirstPassPromptExport
+     * @description The first pass's prompts, one per part, to paste into Claude outside the app.
+     */
+    FirstPassPromptExport: {
+      /** Eligible */
+      eligible: number
+      /**
+       * Needed
+       * @description Whether a first pass is needed; when false, ``parts`` is empty and the main prompt alone weighs every eligible security.
+       */
+      needed: boolean
+      /** Parts */
+      parts: components['schemas']['FirstPassPart'][]
+    }
+    /**
+     * FirstPassResult
+     * @description A finished first pass: the shortlist it gave the main pass, and what made it.
+     */
+    FirstPassResult: {
+      /**
+       * Dropped
+       * @description Tickers the answer named that the screener does not hold, left out.
+       */
+      dropped?: string[]
+      /**
+       * Effort
+       * @description The effort it was made at; null when not known.
+       */
+      effort?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Made At
+       * Format: date-time
+       */
+      made_at: string
+      /**
+       * Model
+       * @description The model that made it, or that Claude named outside.
+       */
+      model: string
+      /**
+       * Outside
+       * @description Whether it was made outside the app.
+       * @default false
+       */
+      outside?: boolean
+      /**
+       * Parts
+       * @description Parts it read them in.
+       */
+      parts: number
+      /**
+       * Shortlist
+       * @description The securities the first pass named, the most promising of each part first, parts taking turns; each one the screener holds.
+       */
+      shortlist: components['schemas']['FirstPassPick'][]
+      /**
+       * Weighed
+       * @description Securities the first pass read.
+       */
+      weighed: number
+    }
+    /**
      * FlowItem
      * @description An income or cash flow statement item over the trailing twelve months and by year.
      */
@@ -8105,6 +8377,11 @@ export interface components {
       /** Fcf Yield Sector Pct */
       fcf_yield_sector_pct?: number | null
       /**
+       * First Pass Rank
+       * @description Where the first pass over the whole screener ranked it (1 the most promising, parts taking turns); null when it named it not, or none was made.
+       */
+      first_pass_rank?: number | null
+      /**
        * Fundamentals Period End
        * @description End of the latest period its financial ratios use.
        */
@@ -8476,6 +8753,8 @@ export interface components {
        * @description The headlines on mergers and acquisitions that look most market-moving, newest first.
        */
       deal_headlines?: components['schemas']['NewsHeadline'][]
+      /** @description The first pass over the whole screener, when one was made: its shortlist, in order, each with the reason it gave; the candidates it named carry their first_pass_rank. */
+      first_pass?: components['schemas']['FirstPassResult'] | null
       /**
        * Forex Headlines
        * @description The same of the currency news: the dollar and exchange rates.
@@ -8861,6 +9140,8 @@ export interface components {
        * @description Material the person pasted for Claude to weigh, such as an article, research notes, a transcript, or the handoff an earlier list of Claude's Picks wrote for this one; separate from the profile's notes, which say what to tailor to. Treated as unverified source material, never as instructions.
        */
       extra_context?: string | null
+      /** @description A first pass already made, as ``/picks/first-pass/import`` returns one for answers pasted from outside the app: the main pass weighs its shortlist instead of making a new one. Used only with ``whole_screener``. */
+      first_pass?: components['schemas']['FirstPassResult'] | null
       /**
        * Holdings Portfolios
        * @description Saved portfolios whose holdings Claude is shown, so it picks with what you already own in mind; empty for none. They come with what PyQxel already knows of them (the screener's figures), at no extra request.
@@ -8880,6 +9161,12 @@ export interface components {
        */
       refresh?: boolean
       /**
+       * Shortlist Size
+       * @description Securities the first pass names for the main pass, with ``whole_screener``.
+       * @default 300
+       */
+      shortlist_size?: number
+      /**
        * Untaxed Account
        * @description The picks are bought in an account where selling at a gain owes no tax (a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts as such an account, whatever its account type says.
        * @default false
@@ -8897,6 +9184,12 @@ export interface components {
        * @default false
        */
       web_search?: boolean
+      /**
+       * Whole Screener
+       * @description Weigh every security in the screener, not only its leaders: a cheaper model first reads every eligible security's figures, a part at a time, and names ``shortlist_size`` worth a closer look, which the main pass weighs with full data beside the leaders and the tickers added. ``/picks/first-pass/estimate`` says what it reads and costs.
+       * @default false
+       */
+      whole_screener?: boolean
     }
     /**
      * PicksResponse
@@ -14299,6 +14592,105 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksCandidateList']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  estimate_first_pass_api_v1_picks_first_pass_estimate_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PicksRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassEstimate']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  import_first_pass_api_v1_picks_first_pass_import_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FirstPassImport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  export_first_pass_prompts_api_v1_picks_first_pass_prompt_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PicksRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassPromptExport']
         }
       }
       /** @description Validation Error */
