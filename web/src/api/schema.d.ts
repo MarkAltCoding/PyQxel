@@ -887,6 +887,82 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/nightly-refresh/coverage': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Whether your screener refresh fetches some tickers
+     * @description Say, for each ticker in ``symbols``, whether your stored screener holds it, the next
+     *     refresh will fetch it, the last refresh left it out, or your settings do not cover it,
+     *     and whether adding it to the refresh's tickers would bring it in. Built from stored
+     *     data alone, so it costs no provider request. Nothing is saved.
+     *
+     *     Returns 503 when the database is unavailable.
+     */
+    post: operations['check_refresh_coverage_api_v1_me_nightly_refresh_coverage_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/nightly-refresh/custom-symbols': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Add tickers to your screener refresh
+     * @description Add ``symbols`` to the tickers your nightly refresh fetches as well as its sets,
+     *     after those already there, keeping its time, keys, and every other setting as they
+     *     are; the next refresh brings them in, whatever their size. Nothing is fetched now.
+     *
+     *     Returns 404 when you have no nightly refresh, 422 when it would add more than its
+     *     most tickers, and 503 when the database is unavailable.
+     */
+    post: operations['add_refresh_symbols_api_v1_me_nightly_refresh_custom_symbols_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/nightly-refresh/tickers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Every ticker your screener refresh would fetch
+     * @description List every ticker your nightly refresh's settings cover: the stocks of each set you
+     *     chose (every US stock, Nasdaq, the S&P 500, the Nasdaq-100, international companies),
+     *     the ETFs your last refresh kept, and the tickers you added, each with the sets that
+     *     bring it in and whether your stored screener holds it (with the date of the refresh
+     *     that fetched it). Built from stored data alone, so it costs no provider request.
+     *
+     *     Returns 503 when the database is unavailable.
+     */
+    get: operations['read_refresh_tickers_api_v1_me_nightly_refresh_tickers_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/picks-schedule': {
     parameters: {
       query?: never
@@ -7010,6 +7086,16 @@ export interface components {
        */
       relevance?: number | null
       /**
+       * Sentiment
+       * @description How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, otherwise a reading of the headline's and summary's words; null where not scored.
+       */
+      sentiment?: number | null
+      /**
+       * Sentiment Label
+       * @description positive from 0.15 up, negative from -0.15 down, otherwise neutral; null where not scored.
+       */
+      sentiment_label?: ('positive' | 'negative' | 'neutral') | null
+      /**
        * Source
        * @description Publisher or aggregator, e.g. Reuters.
        */
@@ -7093,6 +7179,11 @@ export interface components {
        * Format: date-time
        */
       published_at: string
+      /**
+       * Sentiment
+       * @description Whether the article reads as good (positive), bad (negative), or neither (neutral) for the company: the provider's score where sent, otherwise a reading of the headline's words, so a rough guide.
+       */
+      sentiment?: ('positive' | 'negative' | 'neutral') | null
       /** Source */
       source: string
       /** Summary */
@@ -10286,6 +10377,67 @@ export interface components {
       weekday?: number
     }
     /**
+     * RefreshTicker
+     * @description One ticker the refresh's settings cover.
+     */
+    RefreshTicker: {
+      /**
+       * Kind
+       * @description A company's stock, or an ETF; an added ticker the SEC does not list as a company's is taken for an ETF.
+       * @enum {string}
+       */
+      kind: 'stock' | 'etf'
+      /** Name */
+      name?: string | null
+      /**
+       * Refreshed At
+       * @description When the refresh that stored it finished; null if not stored.
+       */
+      refreshed_at?: string | null
+      /**
+       * Sets
+       * @description What brings it into the refresh.
+       */
+      sets: (
+        'us_stocks' | 'us_etfs' | 'nasdaq' | 'sp500' | 'nasdaq100' | 'international' | 'added'
+      )[]
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'in_screener' | 'next_refresh' | 'left_out' | 'not_covered' | 'no_refresh'
+      /** Symbol */
+      symbol: string
+    }
+    /**
+     * RefreshTickerList
+     * @description Every ticker the refresh's current settings cover, from stored data alone.
+     */
+    RefreshTickerList: {
+      /**
+       * Enabled
+       * @description Whether the account has a nightly refresh.
+       */
+      enabled: boolean
+      /**
+       * In Screener
+       * @description Of them, those the stored screener holds.
+       */
+      in_screener: number
+      /**
+       * Notes
+       * @description What the list can and cannot tell, in words.
+       */
+      notes?: string[]
+      /**
+       * Refreshed At
+       * @description When the latest successful refresh finished.
+       */
+      refreshed_at?: string | null
+      /** Tickers */
+      tickers: components['schemas']['RefreshTicker'][]
+    }
+    /**
      * RefundRequestSent
      * @description A refund request that reached the server's owner.
      */
@@ -11981,6 +12133,53 @@ export interface components {
        * @description Share of the portfolio after the plan, as a decimal.
        */
       target_weight: number
+    }
+    /**
+     * TickerCoverage
+     * @description Whether the refresh fetches one ticker's data.
+     */
+    TickerCoverage: {
+      /**
+       * Can Add
+       * @description Whether adding it to the refresh's tickers would bring it in: true when it is not held and the refresh has room for another added ticker.
+       */
+      can_add: boolean
+      /**
+       * Refreshed At
+       * @description When the refresh that stored it finished; null if not stored.
+       */
+      refreshed_at?: string | null
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'in_screener' | 'next_refresh' | 'left_out' | 'not_covered' | 'no_refresh'
+      /** Symbol */
+      symbol: string
+    }
+    /**
+     * TickerCoverageList
+     * @description Whether the refresh fetches each ticker asked about.
+     */
+    TickerCoverageList: {
+      /**
+       * Enabled
+       * @description Whether the account has a nightly refresh.
+       */
+      enabled: boolean
+      /** Tickers */
+      tickers: components['schemas']['TickerCoverage'][]
+    }
+    /**
+     * TickerCoverageRequest
+     * @description Tickers to check against the refresh's settings.
+     */
+    TickerCoverageRequest: {
+      /**
+       * Symbols
+       * @description Tickers, as PyQxel writes them.
+       */
+      symbols: string[]
     }
     /**
      * TickerInfo
@@ -13767,6 +13966,92 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['NightlyRefreshStatus']
+        }
+      }
+    }
+  }
+  check_refresh_coverage_api_v1_me_nightly_refresh_coverage_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TickerCoverageRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TickerCoverageList']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  add_refresh_symbols_api_v1_me_nightly_refresh_custom_symbols_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TickerCoverageRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NightlyRefreshStatus']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_refresh_tickers_api_v1_me_nightly_refresh_tickers_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RefreshTickerList']
         }
       }
     }

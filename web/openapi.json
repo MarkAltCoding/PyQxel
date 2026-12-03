@@ -8886,6 +8886,37 @@
             "description": "The provider's own score of how much a company's article is about the company, from 0 to 1 (Alpha Vantage's relevance score); null when it sends none.",
             "title": "Relevance"
           },
+          "sentiment": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, otherwise a reading of the headline's and summary's words; null where not scored.",
+            "title": "Sentiment"
+          },
+          "sentiment_label": {
+            "anyOf": [
+              {
+                "enum": [
+                  "positive",
+                  "negative",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "positive from 0.15 up, negative from -0.15 down, otherwise neutral; null where not scored.",
+            "title": "Sentiment Label"
+          },
           "source": {
             "description": "Publisher or aggregator, e.g. Reuters.",
             "title": "Source",
@@ -9030,6 +9061,23 @@
             "format": "date-time",
             "title": "Published At",
             "type": "string"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "positive",
+                  "negative",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the article reads as good (positive), bad (negative), or neither (neutral) for the company: the provider's score where sent, otherwise a reading of the headline's words, so a rough guide.",
+            "title": "Sentiment"
           },
           "source": {
             "title": "Source",
@@ -15587,6 +15635,135 @@
         "title": "RefreshSchedule",
         "type": "object"
       },
+      "RefreshTicker": {
+        "description": "One ticker the refresh's settings cover.",
+        "properties": {
+          "kind": {
+            "description": "A company's stock, or an ETF; an added ticker the SEC does not list as a company's is taken for an ETF.",
+            "enum": [
+              "stock",
+              "etf"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the refresh that stored it finished; null if not stored.",
+            "title": "Refreshed At"
+          },
+          "sets": {
+            "description": "What brings it into the refresh.",
+            "items": {
+              "enum": [
+                "us_stocks",
+                "us_etfs",
+                "nasdaq",
+                "sp500",
+                "nasdaq100",
+                "international",
+                "added"
+              ],
+              "type": "string"
+            },
+            "title": "Sets",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "in_screener",
+              "next_refresh",
+              "left_out",
+              "not_covered",
+              "no_refresh"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind",
+          "sets",
+          "status"
+        ],
+        "title": "RefreshTicker",
+        "type": "object"
+      },
+      "RefreshTickerList": {
+        "description": "Every ticker the refresh's current settings cover, from stored data alone.",
+        "properties": {
+          "enabled": {
+            "description": "Whether the account has a nightly refresh.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "in_screener": {
+            "description": "Of them, those the stored screener holds.",
+            "minimum": 0.0,
+            "title": "In Screener",
+            "type": "integer"
+          },
+          "notes": {
+            "description": "What the list can and cannot tell, in words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the latest successful refresh finished.",
+            "title": "Refreshed At"
+          },
+          "tickers": {
+            "items": {
+              "$ref": "#/components/schemas/RefreshTicker"
+            },
+            "title": "Tickers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "tickers",
+          "in_screener"
+        ],
+        "title": "RefreshTickerList",
+        "type": "object"
+      },
       "RefundRequestSent": {
         "description": "A refund request that reached the server's owner.",
         "properties": {
@@ -18968,6 +19145,94 @@
         "title": "TargetPosition",
         "type": "object"
       },
+      "TickerCoverage": {
+        "description": "Whether the refresh fetches one ticker's data.",
+        "properties": {
+          "can_add": {
+            "description": "Whether adding it to the refresh's tickers would bring it in: true when it is not held and the refresh has room for another added ticker.",
+            "title": "Can Add",
+            "type": "boolean"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the refresh that stored it finished; null if not stored.",
+            "title": "Refreshed At"
+          },
+          "status": {
+            "enum": [
+              "in_screener",
+              "next_refresh",
+              "left_out",
+              "not_covered",
+              "no_refresh"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "status",
+          "can_add"
+        ],
+        "title": "TickerCoverage",
+        "type": "object"
+      },
+      "TickerCoverageList": {
+        "description": "Whether the refresh fetches each ticker asked about.",
+        "properties": {
+          "enabled": {
+            "description": "Whether the account has a nightly refresh.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "tickers": {
+            "items": {
+              "$ref": "#/components/schemas/TickerCoverage"
+            },
+            "title": "Tickers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "tickers"
+        ],
+        "title": "TickerCoverageList",
+        "type": "object"
+      },
+      "TickerCoverageRequest": {
+        "description": "Tickers to check against the refresh's settings.",
+        "properties": {
+          "symbols": {
+            "description": "Tickers, as PyQxel writes them.",
+            "items": {
+              "pattern": "^[A-Z0-9][A-Z0-9.\\-]{0,15}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbols"
+        ],
+        "title": "TickerCoverageRequest",
+        "type": "object"
+      },
       "TickerInfo": {
         "description": "Normalized descriptive and pricing snapshot for a single ticker.",
         "properties": {
@@ -21855,6 +22120,112 @@
           }
         },
         "summary": "Turn on your nightly screener refresh",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/nightly-refresh/coverage": {
+      "post": {
+        "description": "Say, for each ticker in ``symbols``, whether your stored screener holds it, the next\nrefresh will fetch it, the last refresh left it out, or your settings do not cover it,\nand whether adding it to the refresh's tickers would bring it in. Built from stored\ndata alone, so it costs no provider request. Nothing is saved.\n\nReturns 503 when the database is unavailable.",
+        "operationId": "check_refresh_coverage_api_v1_me_nightly_refresh_coverage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TickerCoverageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TickerCoverageList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Whether your screener refresh fetches some tickers",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/nightly-refresh/custom-symbols": {
+      "post": {
+        "description": "Add ``symbols`` to the tickers your nightly refresh fetches as well as its sets,\nafter those already there, keeping its time, keys, and every other setting as they\nare; the next refresh brings them in, whatever their size. Nothing is fetched now.\n\nReturns 404 when you have no nightly refresh, 422 when it would add more than its\nmost tickers, and 503 when the database is unavailable.",
+        "operationId": "add_refresh_symbols_api_v1_me_nightly_refresh_custom_symbols_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TickerCoverageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NightlyRefreshStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add tickers to your screener refresh",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/nightly-refresh/tickers": {
+      "get": {
+        "description": "List every ticker your nightly refresh's settings cover: the stocks of each set you\nchose (every US stock, Nasdaq, the S&P 500, the Nasdaq-100, international companies),\nthe ETFs your last refresh kept, and the tickers you added, each with the sets that\nbring it in and whether your stored screener holds it (with the date of the refresh\nthat fetched it). Built from stored data alone, so it costs no provider request.\n\nReturns 503 when the database is unavailable.",
+        "operationId": "read_refresh_tickers_api_v1_me_nightly_refresh_tickers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshTickerList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Every ticker your screener refresh would fetch",
         "tags": [
           "account"
         ]

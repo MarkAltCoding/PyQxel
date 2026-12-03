@@ -257,3 +257,85 @@ class NightlyTriggerResponse(BaseModel):
     started: bool = Field(
         description="Whether a user's refresh was due, so the nightly refresh job was started."
     )
+
+
+RefreshSet = Literal[
+    "us_stocks", "us_etfs", "nasdaq", "sp500", "nasdaq100", "international", "added"
+]
+"""What brings a ticker into a refresh: one of the sets it rebuilds, or ``added`` for a
+ticker the person added by hand."""
+
+TickerCoverageStatus = Literal[
+    "in_screener", "next_refresh", "left_out", "not_covered", "no_refresh"
+]
+"""Whether a refresh fetches a ticker's data: ``in_screener``, held now; ``next_refresh``,
+the refresh's settings cover it and the next one brings it in; ``left_out``, the settings
+cover it but the last refresh with them left it out (too small, or no figures), which
+adding it by hand fixes, since an added ticker is kept whatever its size; ``not_covered``,
+nothing in the settings brings it in; ``no_refresh``, the account has no refresh."""
+
+
+class RefreshTicker(BaseModel):
+    """One ticker the refresh's settings cover."""
+
+    symbol: str
+    name: str | None = None
+    kind: Literal["stock", "etf"] = Field(
+        description="A company's stock, or an ETF; an added ticker the SEC does not list as a "
+        "company's is taken for an ETF."
+    )
+    sets: list[RefreshSet] = Field(description="What brings it into the refresh.")
+    status: TickerCoverageStatus
+    refreshed_at: datetime | None = Field(
+        default=None, description="When the refresh that stored it finished; null if not stored."
+    )
+
+
+class RefreshTickerList(BaseModel):
+    """Every ticker the refresh's current settings cover, from stored data alone."""
+
+    enabled: bool = Field(description="Whether the account has a nightly refresh.")
+    tickers: list[RefreshTicker]
+    in_screener: int = Field(ge=0, description="Of them, those the stored screener holds.")
+    refreshed_at: datetime | None = Field(
+        default=None, description="When the latest successful refresh finished."
+    )
+    notes: list[str] = Field(
+        default_factory=list, description="What the list can and cannot tell, in words."
+    )
+
+
+class TickerCoverageRequest(BaseModel):
+    """Tickers to check against the refresh's settings."""
+
+    symbols: list[Annotated[str, StringConstraints(pattern=CUSTOM_SYMBOL_PATTERN)]] = Field(
+        max_length=MAX_CUSTOM_SYMBOLS, description="Tickers, as PyQxel writes them."
+    )
+
+    @field_validator("symbols", mode="before")
+    @classmethod
+    def _upper(cls, value: object) -> object:
+        if isinstance(value, list):
+            return [item.strip().upper() if isinstance(item, str) else item for item in value]
+        return value
+
+
+class TickerCoverage(BaseModel):
+    """Whether the refresh fetches one ticker's data."""
+
+    symbol: str
+    status: TickerCoverageStatus
+    refreshed_at: datetime | None = Field(
+        default=None, description="When the refresh that stored it finished; null if not stored."
+    )
+    can_add: bool = Field(
+        description="Whether adding it to the refresh's tickers would bring it in: true when "
+        "it is not held and the refresh has room for another added ticker."
+    )
+
+
+class TickerCoverageList(BaseModel):
+    """Whether the refresh fetches each ticker asked about."""
+
+    enabled: bool = Field(description="Whether the account has a nightly refresh.")
+    tickers: list[TickerCoverage]

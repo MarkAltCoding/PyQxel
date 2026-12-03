@@ -1388,3 +1388,76 @@ def test_holdings_and_the_likeliest_candidates_get_price_histories_first(
     monkeypatch.setattr(job, "gather_candidates", candidates)
 
     assert asyncio.run(job.history_priorities(user.id)) == ["ZED", "ACME", "MANY", "BIG"]
+
+
+# Which tickers a refresh covers, from stored data alone.
+
+
+@pytest.mark.usefixtures("encryption")
+def test_the_refresh_lists_every_ticker_it_covers_and_which_are_held(
+    user: User, key: str, fakes: dict[str, list[str]]
+) -> None:
+    none = client.get("/api/v1/me/nightly-refresh/tickers", headers=_headers(key)).json()
+    assert none == {
+        "enabled": False,
+        "tickers": [],
+        "in_screener": 0,
+        "refreshed_at": None,
+        "notes": [],
+    }
+    nothing = client.post(
+        "/api/v1/me/nightly-refresh/custom-symbols",
+        headers=_headers(key),
+        json={"symbols": ["TINY"]},
+    )
+    assert nothing.status_code == 404
+    _opt_in(user)
+    assert asyncio.run(job.refresh_due_users()) == 1
+    asked = len(fakes["histories"])
+
+    listed = client.get("/api/v1/me/nightly-refresh/tickers", headers=_headers(key)).json()
+    by_symbol = {ticker["symbol"]: ticker for ticker in listed["tickers"]}
+    assert listed["enabled"] and listed["in_screener"] == 4
+    assert by_symbol["BIG"]["status"] == "in_screener" and by_symbol["BIG"]["refreshed_at"]
+    assert by_symbol["BIG"]["sets"] == ["us_stocks"]
+    # Too small for the screener: covered, but left out by the last refresh.
+    assert by_symbol["TINY"]["status"] == "left_out" and by_symbol["TINY"]["refreshed_at"] is None
+    assert by_symbol["SPY"]["kind"] == "etf" and by_symbol["SPY"]["sets"] == ["us_etfs"]
+    # The held stocks come first.
+    assert [t["status"] for t in listed["tickers"][:4]] == ["in_screener"] * 4
+
+    coverage = client.post(
+        "/api/v1/me/nightly-refresh/coverage",
+        headers=_headers(key),
+        json={"symbols": ["tiny", "ZZZ", "BIG"]},
+    ).json()
+    assert coverage["tickers"] == [
+        {"symbol": "TINY", "status": "left_out", "refreshed_at": None, "can_add": True},
+        {"symbol": "ZZZ", "status": "not_covered", "refreshed_at": None, "can_add": True},
+        {
+            "symbol": "BIG",
+            "status": "in_screener",
+            "refreshed_at": by_symbol["BIG"]["refreshed_at"],
+            "can_add": False,
+        },
+    ]
+    # One click adds it to the refresh, keeping every other setting.
+    added = client.post(
+        "/api/v1/me/nightly-refresh/custom-symbols",
+        headers=_headers(key),
+        json={"symbols": ["TINY"]},
+    ).json()
+    assert added["custom_symbols"] == ["TINY"] and added["universes"] == ["us_stocks", "us_etfs"]
+    again = client.post(
+        "/api/v1/me/nightly-refresh/coverage", headers=_headers(key), json={"symbols": ["TINY"]}
+    ).json()["tickers"][0]
+    assert (again["status"], again["can_add"]) == ("next_refresh", False)
+    # Adding a ticker by hand: the next refresh fetches it.
+    _opt_in(user, ["nasdaq"], custom=["TINY"])
+    listed = client.get("/api/v1/me/nightly-refresh/tickers", headers=_headers(key)).json()
+    by_symbol = {ticker["symbol"]: ticker for ticker in listed["tickers"]}
+    assert by_symbol["TINY"]["sets"] == ["added"]
+    assert by_symbol["TINY"]["status"] == "next_refresh"
+    assert by_symbol["BIG"]["sets"] == ["nasdaq"] and "MID" not in by_symbol
+    # Nothing here asks a provider.
+    assert len(fakes["histories"]) == asked

@@ -24,6 +24,8 @@ import type {
   CheckoutLink,
   NightlyRefreshSettings,
   NightlyRefreshStatus,
+  RefreshTickerList,
+  TickerCoverageList,
   PlannedFetch,
   UsageEstimate,
   UsageResponse,
@@ -181,6 +183,21 @@ export const deleteStoredPrices = () =>
 /** Opts in, or changes the time; the keys this request carries are stored, encrypted. */
 export const enableNightlyRefresh = (body: NightlyRefreshSettings) =>
   api<NightlyRefreshStatus>(`${V1}/me/nightly-refresh`, { method: 'PUT', body })
+/** Every ticker the refresh's settings cover, and which the stored screener holds; built
+ * from stored data, so it asks no provider. */
+export const getRefreshTickers = () => api<RefreshTickerList>(`${V1}/me/nightly-refresh/tickers`)
+/** Whether the refresh fetches each of `symbols`, and whether adding it would. */
+export const checkRefreshCoverage = (symbols: string[]) =>
+  api<TickerCoverageList>(`${V1}/me/nightly-refresh/coverage`, {
+    method: 'POST',
+    body: { symbols },
+  })
+/** Adds `symbols` to the tickers the refresh fetches, keeping every other setting. */
+export const addRefreshSymbols = (symbols: string[]) =>
+  api<NightlyRefreshStatus>(`${V1}/me/nightly-refresh/custom-symbols`, {
+    method: 'POST',
+    body: { symbols },
+  })
 /** Opts out; the stored keys are deleted at once. */
 export const disableNightlyRefresh = () =>
   api<NightlyRefreshStatus>(`${V1}/me/nightly-refresh`, { method: 'DELETE' })

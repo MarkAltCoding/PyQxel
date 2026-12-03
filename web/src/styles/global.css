@@ -1450,6 +1450,34 @@ table.data.sign-ins td:first-child {
   font-weight: 500;
 }
 
+/* Whether the refresh fetches an added ticker, beside it in its chip. */
+.chip-note {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+/* Every ticker the screener refresh covers, on the Refresh Schedule tab. */
+.refresh-ticker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.refresh-ticker-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.refresh-ticker-list .refresh-ticker-symbol {
+  font-weight: 600;
+  min-width: 4.5em;
+}
+
 .key-feature-row {
   display: flex;
   flex-wrap: wrap;

@@ -1251,6 +1251,18 @@ const entries = {
     what: 'What the pick’s orders would have done. Bought: filled at “Bought at”. Order open: still waiting. Not filled: canceled, so its money stayed cash. Sold early: a stop or target sold it.',
     note: 'A limit counts as filled when the day’s low reached it; a stop-loss is watched from the day after buying.',
   },
+  refreshCoverage: {
+    title: 'Fetched by your refresh',
+    what: 'Claude sees only tickers in your screener, which your nightly refresh builds. A ticker your refresh skips can be added to it, and the next refresh fetches it whatever its size.',
+    note: 'Checked against stored data, so it costs no requests.',
+    more: 'A ticker is skipped when your chosen sets do not include it, or when the last refresh found it too small or without figures.',
+  },
+  refreshTickers: {
+    title: 'Every ticker the screener would refresh',
+    what: 'Every ticker your refresh settings cover, whether your screener holds it now, and the date it was last refreshed.',
+    note: 'Built from stored lists, so it costs no requests.',
+    more: '“Next refresh” means your settings just added it. “Not held” means the last refresh skipped it as too small or without figures; add it under “Also refresh these tickers” to keep it whatever its size.',
+  },
   picksAddedFirst: {
     title: 'Gather data first for',
     what: 'Which stocks the waiting time is spent on first: your added tickers, or the 25 candidates likeliest to be picked.',
@@ -1393,6 +1405,14 @@ const entries = {
       'Score = (0.6 × topic + 0.4 × publisher) × (0.4 + 0.6 × 0.5^{hours ÷ 24})\ntopic: key words, plus 0.4 for each further outlet running the story (up to 3), ÷ 3, at most 1\nrepeats of a story score 0.6 × theirs; publisher: 1 for a major one, else 0.4',
     note: 'A rule of thumb that reads headlines for key words, so an important story with a plain headline can rank low.',
     more: 'The Fed, interest rates, inflation, jobs, and the economy count most, then big market moves, trade, and large company events. Major publishers such as Reuters, Bloomberg, and The Wall Street Journal count more. A story several outlets run counts more, and its repeats rank lower.',
+  },
+  newsSentiment: {
+    title: 'Good and bad news',
+    what: 'Whether an article reads as good or bad news for the company. Unmarked articles read as neither.',
+    formula:
+      'Good from +0.15, bad from −0.15, on a scale from −1 to +1\nAlpha Vantage’s score where its paid feed sends one; otherwise words like “beats”, “raises guidance”, “misses”, or “lawsuit” in the headline and summary',
+    note: 'A rough reading of the words, not of the story: “shares fall less than feared” can read as bad.',
+    more: 'Claude’s Picks, reviews, and reports always read the most important good and bad story about each stock, so both sides are weighed.',
   },
   companyNewsOrder: {
     title: 'Most important company news',

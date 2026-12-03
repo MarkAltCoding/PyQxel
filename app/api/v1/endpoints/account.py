@@ -68,10 +68,12 @@ from app.db.nightly import (
     MissingFinnhubKeyError,
     PriceLimits,
     UniverseChoice,
+    add_custom_symbols,
     disable,
     enable,
     refresh_status,
 )
+from app.db.refresh_coverage import refresh_tickers, ticker_coverage
 from app.db.session import get_session
 from app.db.users import (
     User,
@@ -101,6 +103,9 @@ from app.models.nightly import (
     NightlyRefreshSettings,
     NightlyRefreshStatus,
     NightlyUniverse,
+    RefreshTickerList,
+    TickerCoverageList,
+    TickerCoverageRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -371,6 +376,78 @@ async def remove_nightly_refresh(user: CurrentUser, session: Session) -> Nightly
     try:
         await disable(session, user.id)
         return await refresh_status(session, user.id, encryption_available())
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+@router.get(
+    "/nightly-refresh/tickers",
+    response_model=RefreshTickerList,
+    summary="Every ticker your screener refresh would fetch",
+)
+async def read_refresh_tickers(user: CurrentUser, session: Session) -> RefreshTickerList:
+    """List every ticker your nightly refresh's settings cover: the stocks of each set you
+    chose (every US stock, Nasdaq, the S&P 500, the Nasdaq-100, international companies),
+    the ETFs your last refresh kept, and the tickers you added, each with the sets that
+    bring it in and whether your stored screener holds it (with the date of the refresh
+    that fetched it). Built from stored data alone, so it costs no provider request.
+
+    Returns 503 when the database is unavailable.
+    """
+    try:
+        return await refresh_tickers(session, user.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+@router.post(
+    "/nightly-refresh/custom-symbols",
+    response_model=NightlyRefreshStatus,
+    summary="Add tickers to your screener refresh",
+)
+async def add_refresh_symbols(
+    user: CurrentUser, session: Session, body: Annotated[TickerCoverageRequest, Body()]
+) -> NightlyRefreshStatus:
+    """Add ``symbols`` to the tickers your nightly refresh fetches as well as its sets,
+    after those already there, keeping its time, keys, and every other setting as they
+    are; the next refresh brings them in, whatever their size. Nothing is fetched now.
+
+    Returns 404 when you have no nightly refresh, 422 when it would add more than its
+    most tickers, and 503 when the database is unavailable.
+    """
+    try:
+        added = await add_custom_symbols(session, user.id, body.symbols)
+        if not added:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Turn on your nightly refresh first, on the Refresh Schedule tab.",
+            )
+        return await refresh_status(session, user.id, encryption_available())
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+@router.post(
+    "/nightly-refresh/coverage",
+    response_model=TickerCoverageList,
+    summary="Whether your screener refresh fetches some tickers",
+)
+async def check_refresh_coverage(
+    user: CurrentUser, session: Session, body: Annotated[TickerCoverageRequest, Body()]
+) -> TickerCoverageList:
+    """Say, for each ticker in ``symbols``, whether your stored screener holds it, the next
+    refresh will fetch it, the last refresh left it out, or your settings do not cover it,
+    and whether adding it to the refresh's tickers would bring it in. Built from stored
+    data alone, so it costs no provider request. Nothing is saved.
+
+    Returns 503 when the database is unavailable.
+    """
+    try:
+        return await ticker_coverage(session, user.id, body.symbols)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
 

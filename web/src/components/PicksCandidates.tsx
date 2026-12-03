@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { getPicksCandidates } from '../api/endpoints'
-import type { PicksCandidateRow, PicksRequest } from '../api/types'
-import { listed } from '../lib/format'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { addRefreshSymbols, checkRefreshCoverage, getPicksCandidates } from '../api/endpoints'
+import type { PicksCandidateRow, PicksRequest, TickerCoverage } from '../api/types'
+import { listed, shortDate } from '../lib/format'
+import { NIGHTLY_QUERY_KEY } from '../lib/nightlyRefresh'
 import { storedPageSize } from '../lib/paging'
 import { MAX_ADDED_SYMBOLS } from '../lib/picks'
 import { writeStored } from '../lib/storage'
@@ -62,6 +63,29 @@ export function PicksCandidates({
   const current = Math.min(page, pages)
   const shown = rows.slice((current - 1) * pageSize, current * pageSize)
   const missing = candidates.data?.missing ?? []
+  // Whether the user's own refresh fetches each added ticker, from stored data alone.
+  const queryClient = useQueryClient()
+  const coverage = useQuery({
+    queryKey: ['refresh-coverage', added],
+    queryFn: () => checkRefreshCoverage(added),
+    enabled: added.length > 0 && candidates.data?.own === true,
+    staleTime: 60_000,
+  })
+  const addToRefresh = useMutation({
+    mutationFn: (symbols: string[]) => addRefreshSymbols(symbols),
+    onSuccess: (status) => {
+      queryClient.setQueryData(NIGHTLY_QUERY_KEY, status)
+      void queryClient.invalidateQueries({ queryKey: ['refresh-coverage'] })
+      void queryClient.invalidateQueries({ queryKey: ['refresh-tickers'] })
+    },
+  })
+  const covered = new Map((coverage.data?.tickers ?? []).map((row) => [row.symbol, row]))
+  const statusOf = (symbol: string): TickerCoverage | undefined => covered.get(symbol)
+  const addable = missing.filter((symbol) => statusOf(symbol)?.can_add)
+  const coming = missing.filter((symbol) => statusOf(symbol)?.status === 'next_refresh')
+  const stuck = missing.filter(
+    (symbol) => statusOf(symbol) && !addable.includes(symbol) && !coming.includes(symbol),
+  )
 
   return (
     <div className="stack" style={{ gap: 6, marginTop: 8 }}>
@@ -74,6 +98,7 @@ export function PicksCandidates({
           {added.map((symbol) => (
             <li key={symbol} className="chip">
               <span>{symbol}</span>
+              <RefreshStatus row={statusOf(symbol)} />
               <button
                 type="button"
                 className="chip-remove"
@@ -104,7 +129,43 @@ export function PicksCandidates({
           That is the most, {MAX_ADDED_SYMBOLS}; remove one to add another.
         </span>
       )}
-      {missing.length > 0 && (
+      {coverage.data?.enabled && addable.length > 0 && (
+        <Notice tone="warning">
+          <span className="heading-with-info">
+            <span>
+              Your nightly refresh does not fetch {listed(addable)}, so Claude would not see{' '}
+              {addable.length === 1 ? 'it' : 'them'}.
+            </span>
+            <InfoTip topic="refreshCoverage" />
+          </span>{' '}
+          <button
+            type="button"
+            className="button small"
+            disabled={addToRefresh.isPending}
+            onClick={() => addToRefresh.mutate(addable)}
+          >
+            {addToRefresh.isPending
+              ? 'Adding…'
+              : `Add ${addable.length === 1 ? addable[0] : `all ${addable.length}`} to my refresh`}
+          </button>
+          {addToRefresh.error !== null && <ErrorNotice error={addToRefresh.error} />}
+        </Notice>
+      )}
+      {coverage.data?.enabled && coming.length > 0 && (
+        <Notice>
+          Your next nightly refresh brings in {listed(coming)}; Claude sees{' '}
+          {coming.length === 1 ? 'it' : 'them'} after it runs. See it on the{' '}
+          <Link to="/screener/refresh">Refresh Schedule</Link> tab.
+        </Notice>
+      )}
+      {coverage.data?.enabled && stuck.length > 0 && (
+        <Notice tone="warning">
+          {listed(stuck)} {stuck.length === 1 ? 'is' : 'are'} not in your screener, and your refresh
+          already adds its most tickers. Remove one on the{' '}
+          <Link to="/screener/refresh">Refresh Schedule</Link> tab to make room.
+        </Notice>
+      )}
+      {missing.length > 0 && !coverage.data?.enabled && (
         <Notice tone="warning">
           {listed(missing)} {missing.length === 1 ? 'is' : 'are'} not in{' '}
           {candidates.data?.own ? 'your screener' : 'the shared screener'}, so Claude would not see{' '}
@@ -186,4 +247,17 @@ export function PicksCandidates({
       )}
     </div>
   )
+}
+
+/** A small mark on an added ticker saying whether the user's refresh fetches it. */
+function RefreshStatus({ row }: { row: TickerCoverage | undefined }) {
+  if (!row || row.status === 'no_refresh') return null
+  const marks: Record<TickerCoverage['status'], string> = {
+    in_screener: row.refreshed_at ? `in screener · ${shortDate(row.refreshed_at)}` : 'in screener',
+    next_refresh: 'next refresh',
+    left_out: 'not fetched',
+    not_covered: 'not fetched',
+    no_refresh: '',
+  }
+  return <span className="muted chip-note">{marks[row.status]}</span>
 }

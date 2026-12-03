@@ -34,6 +34,7 @@ from app.db.tables import (
 )
 from app.models.nightly import (
     FREE_PLAN_HISTORIES,
+    MAX_CUSTOM_SYMBOLS,
     PRICE_KEY_ORDER,
     STORED_PROVIDERS,
     PriceKey,
@@ -168,6 +169,28 @@ async def enable(
     record.schedule = settings.schedule.model_dump(mode="json")
     record.keys_updated_at = now
     await session.commit()
+
+
+async def add_custom_symbols(session: AsyncSession, user_id: str, symbols: list[str]) -> bool:
+    """Add ``symbols`` to the tickers ``user_id``'s refresh adds by hand, after those
+    already there, keeping every other setting and the stored keys as they are; return
+    whether the account has a refresh to add them to.
+
+    Raises:
+        ValueError: If the added tickers would pass :data:`MAX_CUSTOM_SYMBOLS`.
+    """
+    record = await session.get(NightlyRefreshRecord, user_id)
+    if record is None:
+        return False
+    combined = list(dict.fromkeys([*(record.custom_symbols or []), *symbols]))
+    if len(combined) > MAX_CUSTOM_SYMBOLS:
+        raise ValueError(
+            f"Your refresh can add at most {MAX_CUSTOM_SYMBOLS} tickers by hand; remove some "
+            "on the Refresh Schedule tab first."
+        )
+    record.custom_symbols = combined
+    await session.commit()
+    return True
 
 
 async def disable(session: AsyncSession, user_id: str) -> bool:

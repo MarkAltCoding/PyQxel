@@ -507,3 +507,85 @@ test('a review can be offered screener candidates, narrowed, with the wait in vi
   // Left off, as the other tests expect.
   await offer.uncheck()
 })
+
+test('the refresh lists every ticker it covers, and Claude’s Picks adds one in a click', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  // The seeded account has no refresh of its own, so its answers are stood in for.
+  const refreshed = '2026-11-10T06:00:00Z'
+  await page.route('**/api/v1/me/nightly-refresh/tickers', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        in_screener: 1,
+        refreshed_at: refreshed,
+        notes: [],
+        tickers: [
+          {
+            symbol: 'ALFA',
+            name: 'Alfa Example Inc.',
+            kind: 'stock',
+            sets: ['nasdaq'],
+            status: 'in_screener',
+            refreshed_at: refreshed,
+          },
+          {
+            symbol: 'TINY',
+            name: 'Tiny Corp',
+            kind: 'stock',
+            sets: ['nasdaq'],
+            status: 'left_out',
+            refreshed_at: null,
+          },
+        ],
+      },
+    }),
+  )
+  await signIn(page)
+  await page.goto('/screener/refresh')
+  const list = page.locator('#refresh-tickers')
+  await list.getByText(/^See every ticker the screener would refresh/).click()
+  await expect(list).toContainText('1 of them are in your screener now')
+  await expect(list.getByRole('link', { name: 'ALFA', exact: true })).toBeVisible()
+  await expect(list).toContainText('In screener · Nov 10')
+  await list.getByLabel('Show').selectOption('missing')
+  await expect(list.getByRole('link', { name: 'ALFA', exact: true })).toHaveCount(0)
+  await expect(list).toContainText('Not held: too small or no figures')
+
+  let added: string[] = []
+  await page.route('**/api/v1/picks/candidates', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ json: { ...body, own: true, missing: ['ZZZ'] } })
+  })
+  await page.route('**/api/v1/me/nightly-refresh/coverage', (route) =>
+    route.fulfill({
+      json: {
+        enabled: true,
+        tickers: [
+          {
+            symbol: 'ZZZ',
+            status: added.includes('ZZZ') ? 'next_refresh' : 'not_covered',
+            refreshed_at: null,
+            can_add: !added.includes('ZZZ'),
+          },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/v1/me/nightly-refresh/custom-symbols', async (route) => {
+    added = (route.request().postDataJSON() as { symbols: string[] }).symbols
+    await route.fulfill({ json: { enabled: true, custom_symbols: added } })
+  })
+  await page.goto('/picks')
+  const form = page.locator('#picks-form')
+  const add = form.getByRole('combobox', { name: 'Add a ticker for Claude to weigh' })
+  await add.fill('ZZZ')
+  await add.press('Enter')
+  await expect(form).toContainText('Your nightly refresh does not fetch ZZZ')
+  await form.getByRole('button', { name: 'Add ZZZ to my refresh' }).click()
+  await expect(form).toContainText('Your next nightly refresh brings in ZZZ')
+  expect(added).toEqual(['ZZZ'])
+  await form.getByRole('button', { name: 'Remove ZZZ' }).click()
+})

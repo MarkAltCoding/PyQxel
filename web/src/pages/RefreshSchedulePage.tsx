@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { getAccount, getUsage } from '../api/endpoints'
 import { NightlyRefreshCard } from '../components/NightlyRefreshCard'
 import { ErrorNotice } from '../components/Notice'
+import { RefreshTickers } from '../components/RefreshTickers'
 import { ScreenerTabs } from '../components/ScreenerTabs'
 import { planQuery, storedPlans, USAGE_QUERY_KEY } from '../lib/usage'
 
@@ -30,6 +31,7 @@ export function RefreshSchedulePage() {
       </header>
       {account.error !== null && <ErrorNotice error={account.error} />}
       {account.data && <NightlyRefreshCard account={account.data} usage={usage.data} />}
+      {account.data && <RefreshTickers />}
     </div>
   )
 }
