@@ -2,9 +2,10 @@
 
 Finnhub's company news endpoint lists the articles that mention a company over a date
 range; its free plan covers North American companies, a year back, at 60 requests a
-minute. One window, the last :data:`NEWS_DAYS` days, is fetched per company and serves
-both the stock page and the analyses, so viewing a stock and asking for its report costs
-one request.
+minute. The stock page fetches the last :data:`NEWS_DAYS` days of a company's news; an
+AI report, list of picks, or review fetches the window its holding period asks for
+(:func:`app.stats.evidence.news_focus`): the same window for a short hold, so viewing a
+stock first saves the request, and a longer one, still one request, for a longer hold.
 
 Answers are kept for :data:`NEWS_KEEP_SECONDS` in memory and in Redis, under the
 provider's name, so they are only served to users who query Finnhub themselves, and are
@@ -234,8 +235,12 @@ async def _from_alpha_vantage(symbol: str) -> CompanyNews | None:
     return alpha_vantage_news.company_news_from_feed(feed, symbol, _now())
 
 
-async def fetch_company_news(symbol: str, client: httpx2.AsyncClient | None = None) -> CompanyNews:
-    """Fetch the last :data:`NEWS_DAYS` days of news about ``symbol``.
+async def fetch_company_news(
+    symbol: str, client: httpx2.AsyncClient | None = None, days: int = NEWS_DAYS
+) -> CompanyNews:
+    """Fetch the last ``days`` days of news about ``symbol``, :data:`NEWS_DAYS` unless a
+    longer hold asks for more (:func:`app.stats.evidence.news_focus`): one request to
+    Finnhub whatever the length. Alpha Vantage's shared feed covers its own window.
 
     Args:
         symbol: Ticker symbol, e.g. ``"AAPL"``. Case and surrounding whitespace are ignored.
@@ -260,8 +265,9 @@ async def fetch_company_news(symbol: str, client: httpx2.AsyncClient | None = No
         raise NewsNotConfiguredError(NO_NEWS_KEY)
     now = _now()
     end = market_day(now)
-    start = end - timedelta(days=NEWS_DAYS - 1)
-    key = f"news:finnhub:{symbol}{key_scope(api_key)}"
+    start = end - timedelta(days=days - 1)
+    span = "" if days == NEWS_DAYS else f":{days}d"
+    key = f"news:finnhub:{symbol}{span}{key_scope(api_key)}"
     kept = await _kept(key)
     if (
         kept is not None

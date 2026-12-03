@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors, anthropic_client
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
+from app.stats.evidence import READING_AT_ONCE
 
 if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
@@ -34,7 +35,7 @@ advertisements out of what the model reads."""
 ARTICLES_PER_REQUEST: int = 5
 """Articles one request reads, so each stays short and they run side by side."""
 
-REQUESTS_AT_ONCE: int = 6
+REQUESTS_AT_ONCE: int = READING_AT_ONCE
 """Requests reading articles at the same time."""
 
 MAX_CONTENT_TOKENS: int = 8000

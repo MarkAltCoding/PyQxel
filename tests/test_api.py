@@ -653,7 +653,7 @@ def _serve_analysis(
             raise peers
         return peers
 
-    async def fake_news(symbol: str) -> CompanyNews:
+    async def fake_news(symbol: str, days: int = 14) -> CompanyNews:
         if isinstance(news, Exception):
             raise news
         return news or _recent_news(symbol)

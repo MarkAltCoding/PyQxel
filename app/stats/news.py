@@ -17,6 +17,7 @@ from app.models.news import (
     NewsOverview,
     NewsSource,
 )
+from app.stats.evidence import NewsFocus, focus_topic_score
 from app.stats.markets import MAJOR_PUBLISHERS
 
 TOP_SOURCES: int = 8
@@ -67,17 +68,23 @@ def _shorten(text: str | None) -> str | None:
     return text[:CONTEXT_SUMMARY_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
 
 
-def news_context(news: CompanyNews, now: datetime, names: Sequence[str | None] = ()) -> NewsContext:
+def news_context(
+    news: CompanyNews,
+    now: datetime,
+    names: Sequence[str | None] = (),
+    focus: NewsFocus | None = None,
+) -> NewsContext:
     """The :data:`CONTEXT_ARTICLES` of ``news``'s articles that look to matter most for the
     shares (:func:`company_headline_importance`), newest first, as given to Claude, with
     the window's counts. A busy company draws hundreds of articles in two weeks, so the
     newest alone could be a single day's chatter. ``names`` are the company's names, as
-    the SEC or a profile writes them, which tell articles about it from passing mentions."""
+    the SEC or a profile writes them, which tell articles about it from passing mentions.
+    ``focus`` weighs them for a holding period, as :func:`company_headline_importance` does."""
     overview = summarize_news(own_news(news, names), now)
     company = company_names(news.symbol, *names)
     ranked = sorted(
         enumerate(news.articles),
-        key=lambda item: (-company_headline_importance(item[1], company, now), item[0]),
+        key=lambda item: (-company_headline_importance(item[1], company, now, focus), item[0]),
     )[:CONTEXT_ARTICLES]
     order = {index: rank for rank, (index, _) in enumerate(ranked)}
     chosen = [(order[index], article) for index, article in sorted(ranked)]
@@ -302,7 +309,10 @@ def company_focus(article: NewsArticle, company: CompanyNames) -> float:
 
 
 def company_headline_importance(
-    article: NewsArticle, symbol: str | CompanyNames, now: datetime
+    article: NewsArticle,
+    symbol: str | CompanyNames,
+    now: datetime,
+    focus: NewsFocus | None = None,
 ) -> float:
     """Score how much ``article`` looks to matter for a company's shares, from 0 to 1.
 
@@ -314,18 +324,29 @@ def company_headline_importance(
     leadership, legal, and regulatory news), whether a major publisher ran it, and how
     recent it is, halving every :data:`NEWS_HALF_LIFE_HOURS` hours.
 
+    With ``focus`` (:func:`app.stats.evidence.news_focus`, from the holding period), the
+    recency halves over the focus's half-life instead, and the subjects it favors (coming
+    events for a short hold, strategy and competition for a long one) count as well.
+
     Args:
         symbol: The company's ticker, or :func:`company_names` to recognize its names too.
+        focus: How the holding period weighs the news; ``None`` for the usual weighing.
     """
     company = company_names(symbol) if isinstance(symbol, str) else symbol
-    focus = company_focus(article, company)
     topics = sum(weight for pattern, weight in COMPANY_TOPICS if pattern.search(article.headline))
     topic = min(topics / COMPANY_TOPIC_SATURATION, 1.0)
     publisher = 1.0 if article.source.strip().lower() in MAJOR_PUBLISHERS else 0.4
     hours = max((now - article.published_at).total_seconds() / 3600.0, 0.0)
-    recency = math.pow(0.5, hours / NEWS_HALF_LIFE_HOURS)
-    base = (0.45 * focus + 0.35 * topic + 0.2 * publisher) * (0.4 + 0.6 * recency)
-    if focus >= ABOUT_COMPANY:
+    half_life = NEWS_HALF_LIFE_HOURS if focus is None else focus.half_life_hours
+    recency = math.pow(0.5, hours / half_life)
+    if focus is not None:
+        # The subjects the holding period favors share the topic's weight with the usual
+        # company events, as far as the focus says they count.
+        favored = focus_topic_score(article.headline, focus)
+        topic = (1 - focus.topic_weight) * topic + focus.topic_weight * max(topic, favored)
+    about = company_focus(article, company)
+    base = (0.45 * about + 0.35 * topic + 0.2 * publisher) * (0.4 + 0.6 * recency)
+    if about >= ABOUT_COMPANY:
         return round(ABOUT_FLOOR + (1 - ABOUT_FLOOR) * base, 4)
     return round(ASIDE_CEILING * base, 4)
 

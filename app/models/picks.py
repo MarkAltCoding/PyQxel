@@ -407,6 +407,11 @@ class PicksContext(BaseModel):
         description="The whole screener's stocks, then each sector's, as medians: what a "
         "candidate's figures compare against.",
     )
+    news_focus: str | None = Field(
+        default=None,
+        description="How each company's news and SEC filings were chosen for the holding "
+        "period: how far back they reach and what was favored.",
+    )
     candidate_events: list[CandidateEvents] = Field(
         default_factory=list,
         max_length=MAX_CANDIDATE_EVENTS,

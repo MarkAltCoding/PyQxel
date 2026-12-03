@@ -81,6 +81,13 @@ from app.api.v1.endpoints.markets import REPORT_CALENDAR_DAYS
 from app.data.alternative import fetch_alternative
 from app.data.markets import uncached_earnings_weeks
 from app.data.articles import with_article_texts
+from app.stats.evidence import (
+    REPORT_ARTICLE_CHARS,
+    focus_note,
+    news_focus,
+    reading_seconds,
+    report_articles,
+)
 from app.data.finnhub import fetch_company_metrics, fetch_signals, is_cached
 from app.data.peers import fetch_fmp_peers
 from app.data.fetcher import (
@@ -161,6 +168,10 @@ ANALYSIS_FACTOR_MODEL: FactorModel = "carhart4"
 GARCH_PERIOD: AnalysisPeriod = "5y"
 """Window the volatility forecast is fit to, whatever the analysis period: GARCH needs
 about two years of daily returns and is more precise with more."""
+
+REPORT_FOCUS = news_focus(None)
+"""How a stock report's news is chosen: a thesis looks about a year ahead, so the long
+hold's window and subjects (:func:`app.stats.evidence.news_focus`)."""
 
 results_router = APIRouter()
 """Routes under ``/analyses`` that read stored analyses."""
@@ -319,14 +330,6 @@ async def _peer_table(
     )
 
 
-STOCK_ARTICLES_READ: int = 20
-"""A company's articles read in full for its stock report, those that matter most: in
-Markdown they cost Claude a fraction of the pages' size, so a report can weigh many."""
-
-STOCK_ARTICLE_CHARS: int = 6000
-"""Length each article given to a stock report is cut to, about 1,500 words."""
-
-
 def _news_context(
     symbol: str, result: CompanyNews | BaseException, name: str | None = None
 ) -> tuple[NewsContext | None, str | None]:
@@ -353,7 +356,7 @@ def _news_context(
             f"Finnhub could not be reached, so the news is as of "
             f"{result.fetched_at:%Y-%m-%d %H:%M} UTC."
         )
-    return news_context(result, datetime.now(timezone.utc), [name]), notice
+    return news_context(result, datetime.now(timezone.utc), [name], REPORT_FOCUS), notice
 
 
 def _signals_context(
@@ -623,7 +626,7 @@ async def gather_analysis_data(
             asyncio.gather(
                 _garch_forecast(symbol),
                 _peer_group(symbol.upper()),
-                fetch_company_news(symbol),
+                fetch_company_news(symbol, days=REPORT_FOCUS.news_days),
                 fetch_signals(symbol, today),
                 fetch_company_metrics(symbol),
                 return_exceptions=True,
@@ -706,7 +709,9 @@ async def gather_analysis_data(
         name = await company_name(symbol)
     news, news_notice = _news_context(symbol, news_result, name)
     if news is not None:
-        [read] = await with_article_texts([news.articles], STOCK_ARTICLES_READ, STOCK_ARTICLE_CHARS)
+        [read] = await with_article_texts(
+            [news.articles], report_articles(request.wait_seconds), REPORT_ARTICLE_CHARS
+        )
         news = news.model_copy(update={"articles": read})
     signals, signals_notice = _signals_context(signals_result)
     metrics, metrics_notice = _metrics_context(symbol, metrics_result)
@@ -744,6 +749,7 @@ async def gather_analysis_data(
         fund=fund,
         peers=peers,
         peer_table=peer_table,
+        news_focus=focus_note(REPORT_FOCUS) if news is not None else None,
         news=news,
         signals=signals,
         metrics=metrics,
@@ -799,7 +805,8 @@ async def report_finnhub_requests(symbol: str, today: date) -> int:
     weeks = await uncached_earnings_weeks(today, today + timedelta(days=REPORT_CALENDAR_DAYS - 1))
     params = {"symbol": finnhub_symbol(symbol), "metric": "all"}
     loaded = await is_cached("stock/metric", params)
-    own = 0 if loaded else STOCK_FINNHUB_REQUESTS + PEER_FINNHUB_REQUESTS
+    # Once the Stock page has loaded, only the report's longer window of news is new.
+    own = 1 if loaded else STOCK_FINNHUB_REQUESTS + PEER_FINNHUB_REQUESTS
     return own + backdrop_finnhub_requests(0) + weeks
 
 
@@ -833,14 +840,18 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
     if api_key is not None and per_minute is not None:
         room = max(0, per_minute - await finnhub_sent_this_minute(api_key))
         later = 0 if needed <= room else math.ceil((needed - room) / per_minute)
+    keys = current_provider_keys()
+    has_news = api_key is not None or keys.alpha_vantage is not None
     choices = []
     complete_before = False
+    articles_before = 0
     for wait in WAIT_CHOICES:
         reached = min(minutes_reached(wait), later)
         fits = reached >= later
         # On average the next minute starts half a minute away.
         waiting = 0 if reached == 0 else 30 + 60 * (reached - 1)
-        articles = STOCK_ARTICLES_READ
+        # Articles come with the company's news, from Finnhub or Alpha Vantage's feed.
+        articles = report_articles(wait) if has_news else 0
         choices.append(
             WaitPlan(
                 wait_seconds=wait,
@@ -872,11 +883,12 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
                     f"your plan's {per_minute} a minute; with less waiting, the parts that do "
                     "not fit (later weeks of the calendar and peers' figures first) are left out."
                 ),
-                adds=wait == 0 or not complete_before,
-                estimated_seconds=REPORT_GATHER_SECONDS + waiting,
+                adds=wait == 0 or not complete_before or articles > articles_before,
+                estimated_seconds=REPORT_GATHER_SECONDS + waiting + reading_seconds(articles),
             )
         )
         complete_before = complete_before or fits
+        articles_before = max(articles_before, articles)
     return WaitPlans(per_minute=per_minute, choices=choices)
 
 

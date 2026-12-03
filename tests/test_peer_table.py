@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+from app.stats.evidence import reading_seconds, report_articles
 from app.api.v1.endpoints import peers as peers_route
 from app.api.v1.endpoints import research
 from app.core.credentials import ProviderKeys, use_provider_keys
@@ -208,8 +209,8 @@ async def test_the_estimate_counts_fmps_list_and_each_peers_finnhub_figures() ->
 @pytest.mark.parametrize(
     ("sent", "needed", "offered", "complete_at"),
     [
-        # Room in this minute: waiting adds nothing, so only "No waiting" is offered.
-        (0, 30, [0], 0),
+        # Room in this minute: only the articles a minute's wait reads are added.
+        (0, 30, [0, 60], 0),
         # The minute is mostly spent: one more minute of waiting gets everything.
         (40, 30, [0, 60], 60),
         # Twice the plan's minute, after a busy one: two more minutes.
@@ -241,7 +242,8 @@ def test_report_waits_offer_only_what_can_add_something(
     assert first_complete["wait_seconds"] == complete_at
     # Waiting adds about half a minute for the next minute, then a minute each.
     extra = 0 if complete_at == 0 else 30 + 60 * (complete_at // 60 - 1)
-    assert first_complete["estimated_seconds"] == research.REPORT_GATHER_SECONDS + extra
+    reading = reading_seconds(report_articles(complete_at))
+    assert first_complete["estimated_seconds"] == research.REPORT_GATHER_SECONDS + extra + reading
     assert all(plan["estimated_seconds"] is not None for plan in plans)
 
 

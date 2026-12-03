@@ -862,7 +862,19 @@
                 "type": "null"
               }
             ],
-            "description": "Headlines and summaries of the last two weeks of company news from Finnhub; null when it could not be fetched."
+            "description": "Headlines and summaries of the company's news over the window ``news_focus`` gives, from Finnhub or Alpha Vantage, the most important read in full; null when it could not be fetched."
+          },
+          "news_focus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.",
+            "title": "News Focus"
           },
           "notice": {
             "anyOf": [
@@ -11852,6 +11864,18 @@
             ],
             "description": "The market backdrop: upcoming FOMC meetings, market holidays, major companies' earnings reports, and IPOs, and the newest market headlines."
           },
+          "news_focus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.",
+            "title": "News Focus"
+          },
           "notice": {
             "anyOf": [
               {
@@ -13841,6 +13865,18 @@
             },
             "title": "Most Correlated",
             "type": "array"
+          },
+          "news_focus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.",
+            "title": "News Focus"
           },
           "notice": {
             "anyOf": [

@@ -68,7 +68,11 @@ def analysis_research_task(context: AnalysisContext, kind: AnalysisKind) -> str:
         "daily prices and their statistics",
         *(["financial statements and valuation multiples"] if context.fundamentals else []),
         *(["its latest SEC annual and quarterly filings"] if context.filings else []),
-        *(["two weeks of news headlines"] if context.news else []),
+        *(
+            ["three months of news headlines, the most important read in full"]
+            if context.news
+            else []
+        ),
         *(
             ["analysts' rating counts, earnings surprises, and insider trades"]
             if context.signals

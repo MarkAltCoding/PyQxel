@@ -111,8 +111,7 @@ def picks_research_task(context: PicksContext) -> str:
         )
         + ", each candidate's next earnings date, a calendar of FOMC meetings and major "
         "earnings reports, the week's market, deal, currency, and crypto headlines, and the "
-        "last two weeks' "
-        "headlines and last month's SEC filings for the "
+        "recent headlines, full articles, and SEC filings, chosen for the holding period, for the "
         f"{len(context.candidate_events)} candidates likeliest to be picked, analysts' "
         "rating counts and earnings surprises for some of them, and the Treasury yield "
         "curve, inflation, and jobs figures. It has no analysts' price targets or "

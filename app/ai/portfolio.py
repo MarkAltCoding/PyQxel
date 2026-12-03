@@ -54,8 +54,8 @@ def review_research_task(context: PortfolioContext) -> str:
         "The tool already has each holding's prices, volatility, drawdowns, and "
         "correlations, what each fund holds, each stock's valuation, margins, growth, "
         "momentum, and next earnings date from its screener, the week's market, deal, "
-        "currency, and crypto headlines, and the last two weeks' headlines and last "
-        "month's SEC filings of "
+        "currency, and crypto headlines, and recent headlines, full articles, and SEC "
+        "filings, chosen for the holding period, of "
         f"{len(context.holding_events)} of the holdings, analysts' rating counts and "
         "earnings surprises for some of them, and the Treasury yield curve, inflation, "
         "and jobs figures. It has no analysts' price targets or estimate revisions.",

@@ -76,7 +76,7 @@ from app.data.fetcher import (
 )
 from app.data.finnhub import fetch_earnings_surprises, fetch_insider_trades, fetch_recommendations
 from app.data.markets import uncached_earnings_weeks
-from app.data.news import NewsFetchError, fetch_company_news
+from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
 from app.db.picks import (
@@ -141,6 +141,14 @@ from app.models.research import AnalysisDelta, AnalysisStreamError
 from app.models.screener import ScreenedStock
 from app.models.stock import SYMBOL_PATTERN
 from app.models.web import WebSearchQuery
+from app.stats.evidence import (
+    CANDIDATE_ARTICLE_CHARS,
+    article_budget,
+    articles_each,
+    focus_note,
+    news_focus,
+    reading_seconds,
+)
 from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.schedule import holding_window
 from app.stats.picks_performance import ends_on, history_period, start_day, track
@@ -201,9 +209,6 @@ async def _market(
         logger.info("No market backdrop for Claude's Picks: %s", exc)
         return None, "The market calendar and headlines could not be fetched."
 
-
-FILING_DAYS: int = 30
-"""Days of a candidate's SEC filings given to Claude."""
 
 NEWS_MARGIN: int = 2
 """Finnhub requests a minute kept free besides the backdrop's and the news', for the pages
@@ -421,23 +426,16 @@ GATHER_SECONDS: int = 20
 screener and holdings, keyless SEC filings, and the requests the key's current minute
 allows, sent at once."""
 
-ARTICLE_SECONDS: int = 5
-"""About how long one article takes to read, through Anthropic's web fetch or directly;
-:data:`app.ai.articles.REQUESTS_AT_ONCE` are read at a time."""
-
 
 def gather_seconds(requests: int, room: int, per_minute: int | None, articles: int) -> int:
     """About how long gathering takes: :data:`GATHER_SECONDS`, the minutes of Finnhub's
     limit that ``requests`` spill into beyond the ``room`` left this minute (the next
     starting half a minute away on average), and the articles read, a few at a time."""
-    from app.ai.articles import REQUESTS_AT_ONCE
-
     waiting = 0
     if per_minute and requests > room:
         later = math.ceil((requests - room) / per_minute)
         waiting = 30 + 60 * (later - 1)
-    reading = math.ceil(articles / REQUESTS_AT_ONCE) * ARTICLE_SECONDS
-    return GATHER_SECONDS + waiting + reading
+    return GATHER_SECONDS + waiting + reading_seconds(articles)
 
 
 @router.post(
@@ -484,11 +482,11 @@ EDGAR_REQUESTS_AT_ONCE: int = 4
 """Requests to EDGAR in flight together, inside the SEC's ten a second."""
 
 
-async def _news(symbol: str, slots: asyncio.Semaphore) -> CompanyNews | None:
-    """A candidate's news of the last two weeks, or ``None`` when it cannot be had."""
+async def _news(symbol: str, slots: asyncio.Semaphore, days: int = NEWS_DAYS) -> CompanyNews | None:
+    """A candidate's news of the last ``days`` days, or ``None`` when it cannot be had."""
     async with slots:
         try:
-            return await fetch_company_news(symbol)
+            return await fetch_company_news(symbol, days=days)
         except NewsFetchError as exc:
             logger.info("No news on %s for Claude's Picks: %s", symbol, exc)
             return None
@@ -508,43 +506,20 @@ async def _filings(
             return None
 
 
-ARTICLES_BY_WAIT: tuple[tuple[int, int], ...] = ((300, 120), (60, 80), (0, 40))
-"""Company articles read in full for a list of picks or a review, by the least wait that
-earns them: reading a page takes a second or two, not a Finnhub request, so a longer wait
-reads more of them, up to what Claude can weigh among everything else."""
-
-MOST_ARTICLES_EACH: int = 6
-"""Most articles read in full for one stock, however few stocks there are."""
-
-
-def article_budget(wait_seconds: float) -> int:
-    """Company articles read in full in all, for a wait of ``wait_seconds``."""
-    return next(count for least, count in ARTICLES_BY_WAIT if wait_seconds >= least)
-
-
-def articles_each(stocks: int, budget: int) -> int:
-    """Articles read for each of ``stocks`` with news: an even share of ``budget``, from
-    one to :data:`MOST_ARTICLES_EACH`. Each stock's first is read before any stock's
-    second, so when ``budget`` runs out it is the least likely picks or smallest holdings
-    that get fewer."""
-    if stocks <= 0:
-        return 0
-    return max(1, min(MOST_ARTICLES_EACH, budget // stocks))
-
-
-CANDIDATE_ARTICLE_CHARS: int = 2500
-"""Length each of those articles is cut to, about 400 words: enough for the facts of a
-story across 60 stocks."""
-
-
 async def _candidate_events(
-    shortlist: list[PickCandidate], ciks: dict[str, int | None], wait_seconds: float = 0
+    shortlist: list[PickCandidate],
+    ciks: dict[str, int | None],
+    wait_seconds: float = 0,
+    horizon_days: float | None = None,
 ) -> list[CandidateEvents]:
     """The news and SEC filings of each candidate on ``shortlist``: one Finnhub request
-    each (cached for ten minutes and shared with the stock page) and one keyless request
-    to EDGAR. A source that cannot be read is left out for that candidate."""
+    each (cached for ten minutes, and shared with the stock page for a short hold) and one
+    keyless request to EDGAR, over the windows a hold of ``horizon_days`` asks for, with
+    the headlines and the articles read chosen for it (:func:`news_focus`). A source that
+    cannot be read is left out for that candidate."""
     if not shortlist:
         return []
+    focus = news_focus(horizon_days)
     today = market_today()
     news_slots = asyncio.Semaphore(NEWS_REQUESTS_AT_ONCE)
     edgar_slots = asyncio.Semaphore(EDGAR_REQUESTS_AT_ONCE)
@@ -556,11 +531,14 @@ async def _candidate_events(
         edgar = None
     try:
         news, filings = await asyncio.gather(
-            asyncio.gather(*(_news(c.symbol, news_slots) for c in shortlist)),
+            asyncio.gather(*(_news(c.symbol, news_slots, focus.news_days) for c in shortlist)),
             asyncio.gather(
                 *(
                     _filings(
-                        ciks.get(c.symbol), edgar, today - timedelta(days=FILING_DAYS), edgar_slots
+                        ciks.get(c.symbol),
+                        edgar,
+                        today - timedelta(days=focus.filing_days),
+                        edgar_slots,
                     )
                     for c in shortlist
                 )
@@ -580,6 +558,7 @@ async def _candidate_events(
             now,
             each,
             candidate.name,
+            focus,
         )
         for candidate, found_news, found in zip(shortlist, news, filings, strict=True)
     ]
@@ -760,7 +739,7 @@ async def holding_facts(
     with finnhub_patience(_patience(wait_seconds)):
         (backdrop, market_notice), events, signals = await asyncio.gather(
             _market(horizon_days, plan.calendar_days),
-            _candidate_events(shortlist, ciks, wait_seconds),
+            _candidate_events(shortlist, ciks, wait_seconds, horizon_days),
             _signals([c.symbol for c in shortlist[: plan.signals]]),
         )
     earnings = None if backdrop is None else backdrop.earnings
@@ -931,7 +910,7 @@ async def security_facts(
             _filings(
                 cik,
                 edgar,
-                market_today() - timedelta(days=FILING_DAYS),
+                market_today() - timedelta(days=news_focus(None).filing_days),
                 asyncio.Semaphore(1),
             ),
         )
@@ -1189,7 +1168,7 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     with finnhub_patience(_patience(wait)):
         (backdrop, market_notice), events, signals = await asyncio.gather(
             _market(horizon_days, plan.calendar_days),
-            _candidate_events(shortlist, ciks, wait),
+            _candidate_events(shortlist, ciks, wait, horizon_days),
             _signals([c.symbol for c in likeliest[: plan.signals]]),
         )
     candidates = with_listing_facts(
@@ -1247,6 +1226,7 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
         crypto_headlines=[] if backdrop is None else backdrop.crypto,
         sectors=sector_snapshots(companies),
         candidate_events=events,
+        news_focus=focus_note(news_focus(horizon_days)),
         holdings=held,
         rebuild=request.rebuild,
         cash=None if rebuilt is None else round(rebuilt.cash, 2),

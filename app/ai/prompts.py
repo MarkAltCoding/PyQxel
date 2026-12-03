@@ -157,8 +157,9 @@ resembles, by name, where it helps the reader judge its valuation, growth, \
 profitability, or risk; figures from different sources can differ slightly in method.
 
 The snapshot may also hold news: the headlines and publishers' summaries of articles \
-about the company from the last two weeks (start to end), newest first, from the news \
-service in provider. total_articles counts the window's articles about the company \
+about the company from start to end (news_focus says how they were chosen), newest \
+first, from the news service in provider. total_articles counts the window's articles \
+about the company \
 (not those that only mention it), of which only those that matter most are listed, and \
 last_week_articles the last seven days; a burst of coverage often marks an event. When \
 counted_from is set, the provider sent only its newest articles, so the counts begin \
@@ -245,7 +246,7 @@ as Claude's Picks see a candidate: its figures, next earnings date, whether the 
 holds it, and for each figure a *_sector_pct, the percent of its sector's stocks it \
 beats (low is cheap for P/E and EV/EBITDA, and calm for volatility); sector_medians, the \
 medians of the whole screener and of its sector, to compare it with; and \
-recent_filings, its SEC filings of the last month, an 8-K's items in words (results, an \
+recent_filings, its recent SEC filings, an 8-K's items in words (results, an \
 officer leaving, a deal, an auditor change), which can matter more than any figure.
 
 Ground every claim in the snapshot and filings. Filings are written by the company's \
@@ -353,10 +354,11 @@ headlines of the week), deal_headlines (mergers and acquisitions), forex_headlin
 crypto funds and miners), sector_medians (the whole screener's stocks and each of the \
 holdings' sectors, with rising_6m, the share of stocks up over six months), and \
 holding_events (for the largest holdings that are not funds: how many articles were \
-about them in two weeks, their headlines that matter most, the ones that matter most and the \
-most market-moving market and deal stories with text, the article itself in Markdown cut \
-to a length, which outweigh the headlines without text, there for breadth, and their SEC \
-filings of the last month, an 8-K's items saying what it reports; after the holdings come \
+about them in the window news_focus gives, their headlines that matter most, the ones \
+that matter most and the most market-moving market and deal stories with text, the \
+article itself in Markdown cut to a length, which outweigh the headlines without text, \
+there for breadth, and their recent SEC filings, an 8-K's items saying what it reports; \
+after the holdings come \
 any of your latest Claude's Picks not held, which the review weighs adding). After the \
 snapshot comes holding_figures, a table of comma-separated values under a header row, \
 one line per holding the screener holds: exchange, sector, industry, market_cap_rank (the top 500 \
@@ -538,8 +540,9 @@ you use them), and its most market-moving headlines of the week), deal_headlines
 crypto_headlines (for crypto funds and miners), sectors (the medians of the whole \
 screener's stocks and of each sector, with rising_6m, the share of stocks up over six \
 months, as a gauge of breadth), and candidate_events (for the candidates likeliest to \
-be picked: how many articles were about them in two weeks, their headlines that matter \
-most, and their SEC filings of the last month, an 8-K's items saying what it reports). \
+be picked: how many articles were about them in the window news_focus gives, their \
+headlines that matter most, chosen for the holding period as news_focus says, and their \
+recent SEC filings, an 8-K's items saying what it reports). \
 A candidate with no entry there simply had no news fetched; it is not a sign of no \
 news.
 

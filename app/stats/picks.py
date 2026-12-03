@@ -36,6 +36,7 @@ from app.models.screener import (
     ScreenRequest,
     ScreenSort,
 )
+from app.stats.evidence import NewsFocus
 from app.stats.news import (
     ABOUT_COMPANY,
     company_focus,
@@ -446,7 +447,7 @@ def headlines_each(stocks: int) -> int:
 CANDIDATE_SUMMARY_CHARS: int = 200
 """Length a candidate headline's summary is cut to."""
 
-FILINGS_PER_CANDIDATE: int = 6
+FILINGS_PER_CANDIDATE: int = 8
 """Most SEC filings given for one candidate."""
 
 QUIET_FORMS: tuple[str, ...] = ("424B", "FWP", "SC 13G", "13F", "S-8", "11-K", "CORRESP", "UPLOAD")
@@ -467,11 +468,13 @@ def candidate_events(
     now: datetime,
     headlines_kept: int = HEADLINES_PER_CANDIDATE,
     name: str | None = None,
+    focus: NewsFocus | None = None,
 ) -> CandidateEvents:
     """One candidate's news, its headlines that matter most first chosen then shown
     newest first, and its filings, without the forms in :data:`QUIET_FORMS`. ``None``
     means the source could not be read. ``name`` is the company's, which tells articles
-    about it from those that only mention it."""
+    about it from those that only mention it, and ``focus`` weighs the headlines for the
+    holding period (:func:`app.stats.evidence.news_focus`)."""
     headlines: list[NewsHeadline] = []
     company = company_names(symbol, name)
     own = (
@@ -482,7 +485,7 @@ def candidate_events(
     if articles:
         scored = sorted(
             articles,
-            key=lambda article: company_headline_importance(article, company, now),
+            key=lambda article: company_headline_importance(article, company, now, focus),
             reverse=True,
         )[:headlines_kept]
         headlines = [

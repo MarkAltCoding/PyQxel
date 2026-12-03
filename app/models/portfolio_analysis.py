@@ -459,6 +459,11 @@ class PortfolioContext(BaseModel):
         description="The whole screener's stocks, then each of the holdings' sectors, as "
         "medians, to compare the holdings with.",
     )
+    news_focus: str | None = Field(
+        default=None,
+        description="How each company's news and SEC filings were chosen for the holding "
+        "period: how far back they reach and what was favored.",
+    )
     holding_events: list[CandidateEvents] = Field(
         default_factory=list,
         max_length=MAX_CANDIDATE_EVENTS,

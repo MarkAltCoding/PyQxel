@@ -166,6 +166,7 @@ from app.stats.copulas import (
     fit_copulas,
     pairwise_kendall,
 )
+from app.stats.evidence import focus_note, news_focus
 from app.stats.monte_carlo import SimulationError, simulate_portfolio
 from app.stats.performance import change_since, price_range
 from app.stats.panel import ReturnPanel, first_date, return_panel, usable_return_panel
@@ -1482,6 +1483,7 @@ async def with_holding_facts(
         symbols = list(dict.fromkeys([*taking_turns(ranked), *symbols]))
     funds = {fund.symbol for fund in context.funds}
     horizon = context.profile.horizon_years
+    review_days = DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25
     try:
         offered = await _offered(session, user_id, candidates, {h.symbol for h in held})
         facts = await holding_facts(
@@ -1489,7 +1491,7 @@ async def with_holding_facts(
             user_id,
             symbols,
             funds,
-            DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
+            review_days,
             wait_seconds,
             picked_stocks(context.claude_picks, symbols),
             offered,
@@ -1503,6 +1505,7 @@ async def with_holding_facts(
             "holding_figures": facts.figures,
             "sector_medians": facts.sectors,
             "holding_events": facts.events,
+            "news_focus": focus_note(news_focus(review_days)),
             "market": None if facts.backdrop is None else facts.backdrop.market,
             "deal_headlines": [] if facts.backdrop is None else facts.backdrop.deals,
             "forex_headlines": [] if facts.backdrop is None else facts.backdrop.forex,

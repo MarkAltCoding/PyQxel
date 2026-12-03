@@ -231,10 +231,16 @@ class AnalysisContext(BaseModel):
         "and the screener's stocks of its industry nearest in size), with their valuation, "
         "growth, margins, returns, volatility, and beta; null for a fund.",
     )
+    news_focus: str | None = Field(
+        default=None,
+        description="How each company's news and SEC filings were chosen for the holding "
+        "period: how far back they reach and what was favored.",
+    )
     news: NewsContext | None = Field(
         default=None,
-        description="Headlines and summaries of the last two weeks of company news from "
-        "Finnhub; null when it could not be fetched.",
+        description="Headlines and summaries of the company's news over the window "
+        "``news_focus`` gives, from Finnhub or Alpha Vantage, the most important read in "
+        "full; null when it could not be fetched.",
     )
     signals: SignalsContext | None = Field(
         default=None,

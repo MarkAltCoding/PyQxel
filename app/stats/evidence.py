@@ -1,0 +1,188 @@
+"""What Claude reads about a company, chosen for how long it is to be held.
+
+Claude's Picks, portfolio reviews, and stock reports all weigh a company's news, and what
+matters in it depends on the holding period. A one-week hold turns on the last few days'
+news and the events just ahead (an earnings report, an FOMC meeting, a product launch),
+so the newest stories and those naming a coming event come first. A hold of a year or
+more turns on the business itself (strategy, competition, guidance, and what the company
+files with the SEC), so a longer window of news is fetched, an older story fades more
+slowly, and stories on those subjects come first. :func:`news_focus` makes that choice in
+one place for all three, and :func:`article_budget` and :func:`articles_each` decide how
+many articles are read in full for the time the person will wait.
+"""
+
+import math
+import re
+from dataclasses import dataclass
+
+TopicWeights = tuple[tuple[re.Pattern[str], float], ...]
+
+
+def _topics(*pairs: tuple[str, float]) -> TopicWeights:
+    return tuple((re.compile(pattern, re.IGNORECASE), weight) for pattern, weight in pairs)
+
+
+CATALYST_TOPICS: TopicWeights = _topics(
+    # An event that has a date and is coming soon.
+    (r"\b(ahead of|preview|expected to report|reports? (next|this) week|on deck)\b", 1.0),
+    (r"\b(earnings (date|call|preview)|investor day|analyst day|conference|keynote)\b", 0.9),
+    (r"\b(launch\w*|unveil\w*|release date|rollout|debut\w*|event)\b", 0.7),
+    (r"\b(fed|fomc|rate (cut|hike|decision)|cpi|jobs report)\b", 0.6),
+    (r"\b(vote|deadline|ruling|verdict|hearing|pdufa|expir\w+)\b", 0.7),
+)
+"""Headlines naming an event just ahead, which a short hold turns on."""
+
+STRATEGY_TOPICS: TopicWeights = _topics(
+    # The business itself, which a long hold turns on.
+    (r"\b(strategy|strategic|long[- ]term|roadmap|vision|transformation|pivot)\b", 1.0),
+    (r"\b(compet\w+|rival\w*|market share|pricing power|moat|disrupt\w*)\b", 1.0),
+    (r"\b(guidance|outlook|forecast|targets?|multi-year|investor day|capital allocation)\b", 0.9),
+    (r"\b(10-k|10-q|annual report|8-k|filing|proxy)\b", 0.8),
+    (r"\b(capex|capital spending|invest\w* \$|new (plant|factory)|expansion|margins?)\b", 0.7),
+    (r"\b(regulat\w+|antitrust|patent|lawsuit|tariff\w*)\b", 0.5),
+)
+"""Headlines on strategy, competition, guidance, and filings, which a long hold turns on."""
+
+
+@dataclass(frozen=True)
+class NewsFocus:
+    """How a company's news is chosen for one holding period."""
+
+    name: str
+    """``short``, ``medium``, or ``long``."""
+    news_days: int
+    """Days of news fetched for each company: one provider request whatever the length."""
+    filing_days: int
+    """Days of a company's SEC filings given: long enough for a long hold to include the
+    latest quarterly or annual report."""
+    half_life_hours: float
+    """Hours over which a story's weight for being recent halves."""
+    topics: TopicWeights
+    """Subjects that make a headline matter more for this hold, beyond the usual ones."""
+    topic_weight: float
+    """How much those subjects count, from 0 (not at all) to 1."""
+    description: str
+    """What was favored, in words, for Claude and for the copied prompt."""
+
+
+SHORT_HOLD_DAYS: float = 31.0
+"""Longest hold, in days, read as a short one: up to about a month."""
+
+LONG_HOLD_DAYS: float = 365.0
+"""Shortest hold, in days, read as a long one: a year."""
+
+SHORT_FOCUS = NewsFocus(
+    name="short",
+    filing_days=30,
+    news_days=14,
+    half_life_hours=36.0,
+    topics=CATALYST_TOPICS,
+    topic_weight=0.6,
+    description="For this short hold, the company news favors the last few days' stories "
+    "and those naming an event just ahead (an earnings report, an FOMC meeting, a product "
+    "launch, a ruling).",
+)
+
+MEDIUM_FOCUS = NewsFocus(
+    name="medium",
+    filing_days=60,
+    news_days=45,
+    half_life_hours=7 * 24.0,
+    topics=CATALYST_TOPICS + STRATEGY_TOPICS,
+    topic_weight=0.35,
+    description="For this hold of a few months, the company news covers the last six "
+    "weeks, weighing coming events and the business's direction (guidance, competition, "
+    "filings) about equally.",
+)
+
+LONG_FOCUS = NewsFocus(
+    name="long",
+    filing_days=120,
+    news_days=90,
+    half_life_hours=30 * 24.0,
+    topics=STRATEGY_TOPICS,
+    topic_weight=0.6,
+    description="For this long hold, the company news covers the last three months and "
+    "favors strategy, competition, guidance, and filings over day-to-day moves.",
+)
+
+
+def news_focus(horizon_days: float | None) -> NewsFocus:
+    """How news is chosen for a hold of ``horizon_days``: a month or less is short, a year
+    or more is long, and anything between is medium. Without a holding period (a stock
+    report, whose thesis looks about a year ahead), the long focus."""
+    if horizon_days is None or horizon_days >= LONG_HOLD_DAYS:
+        return LONG_FOCUS
+    if horizon_days <= SHORT_HOLD_DAYS:
+        return SHORT_FOCUS
+    return MEDIUM_FOCUS
+
+
+def focus_note(focus: NewsFocus) -> str:
+    """What the news and filings Claude is given cover, in words, for the context's
+    ``news_focus``."""
+    return (
+        f"{focus.description} Each company's news reaches back {focus.news_days} days, "
+        f"and its SEC filings {focus.filing_days} days."
+    )
+
+
+def focus_topic_score(headline: str, focus: NewsFocus, saturation: float = 2.0) -> float:
+    """How strongly ``headline`` names the subjects ``focus`` favors, from 0 to 1."""
+    total = sum(weight for pattern, weight in focus.topics if pattern.search(headline))
+    return min(total / saturation, 1.0)
+
+
+ARTICLES_BY_WAIT: tuple[tuple[int, int], ...] = ((600, 400), (300, 200), (60, 120), (0, 60))
+"""Company articles read in full for a list of picks or a review, by the least wait that
+earns them. Reading a page takes a few seconds on the user's Anthropic key, not a Finnhub
+request, so a longer wait reads more of them, as many as a long wait allows. More articles
+never take the place of other data: the figures, headlines, filings, and signals are kept
+whatever the count."""
+
+MOST_ARTICLES_EACH: int = 10
+"""Most articles read in full for one stock, however few stocks there are."""
+
+CANDIDATE_ARTICLE_CHARS: int = 4000
+"""Length each of those articles is cut to, about 650 words."""
+
+REPORT_ARTICLES_BY_WAIT: tuple[tuple[int, int], ...] = ((60, 40), (0, 25))
+"""A company's articles read in full for its own stock report, by the least wait that
+earns them."""
+
+REPORT_ARTICLE_CHARS: int = 6000
+"""Length each article given to a stock report is cut to, about 1,000 words."""
+
+
+def article_budget(wait_seconds: float) -> int:
+    """Company articles read in full in all for a list of picks or a review, for a wait of
+    ``wait_seconds``."""
+    return next(count for least, count in ARTICLES_BY_WAIT if wait_seconds >= least)
+
+
+def report_articles(wait_seconds: float) -> int:
+    """Articles read in full for a stock report, for a wait of ``wait_seconds``."""
+    return next(count for least, count in REPORT_ARTICLES_BY_WAIT if wait_seconds >= least)
+
+
+def articles_each(stocks: int, budget: int) -> int:
+    """Articles read for each of ``stocks`` with news: an even share of ``budget``, from
+    one to :data:`MOST_ARTICLES_EACH`. Each stock's first is read before any stock's
+    second, so when ``budget`` runs out it is the least likely picks or smallest holdings
+    that get fewer."""
+    if stocks <= 0:
+        return 0
+    return max(1, min(MOST_ARTICLES_EACH, budget // stocks))
+
+
+READING_AT_ONCE: int = 6
+"""Requests reading articles at the same time (:mod:`app.ai.articles`)."""
+
+ARTICLE_SECONDS: int = 5
+"""About how long one article takes to read, through Anthropic's web fetch or directly."""
+
+
+def reading_seconds(articles: int) -> int:
+    """About how long reading ``articles`` in full takes, :data:`READING_AT_ONCE` at a
+    time."""
+    return math.ceil(max(articles, 0) / READING_AT_ONCE) * ARTICLE_SECONDS

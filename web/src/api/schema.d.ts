@@ -3017,8 +3017,13 @@ export interface components {
       market?: components['schemas']['MarketContext'] | null
       /** @description Finnhub's key metrics (52-week range, beta, valuation including a forward P/E, dividends, margins, growth, leverage) and its list of peers; null when unavailable. */
       metrics?: components['schemas']['CompanyMetrics'] | null
-      /** @description Headlines and summaries of the last two weeks of company news from Finnhub; null when it could not be fetched. */
+      /** @description Headlines and summaries of the company's news over the window ``news_focus`` gives, from Finnhub or Alpha Vantage, the most important read in full; null when it could not be fetched. */
       news?: components['schemas']['NewsContext'] | null
+      /**
+       * News Focus
+       * @description How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.
+       */
+      news_focus?: string | null
       /**
        * Notice
        * @description Explains which part of the window has no data, if any.
@@ -8413,6 +8418,11 @@ export interface components {
       /** @description The market backdrop: upcoming FOMC meetings, market holidays, major companies' earnings reports, and IPOs, and the newest market headlines. */
       market?: components['schemas']['MarketContext'] | null
       /**
+       * News Focus
+       * @description How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.
+       */
+      news_focus?: string | null
+      /**
        * Notice
        * @description Anything missing from the data.
        */
@@ -9401,6 +9411,11 @@ export interface components {
       market?: components['schemas']['MarketContext'] | null
       /** Most Correlated */
       most_correlated?: components['schemas']['PairCorrelation'][]
+      /**
+       * News Focus
+       * @description How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.
+       */
+      news_focus?: string | null
       /**
        * Notice
        * @description Explains anything left out of the window or the holdings.

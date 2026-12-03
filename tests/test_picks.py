@@ -142,7 +142,7 @@ def screener(monkeypatch: pytest.MonkeyPatch) -> list[PicksContext]:
         asked.append(context)
         return REPORT, "claude-opus-5-5"
 
-    async def no_news(symbol: str) -> CompanyNews:
+    async def no_news(symbol: str, days: int = 14) -> CompanyNews:
         raise NewsNotConfiguredError("No Finnhub key.")
 
     async def no_members(index: str, listings: object) -> IndexMembers:
@@ -342,7 +342,7 @@ def test_picks_get_news_filings_earnings_dates_and_the_index(
 
     asked_news: list[str] = []
 
-    async def news(symbol: str) -> CompanyNews:
+    async def news(symbol: str, days: int = 14) -> CompanyNews:
         asked_news.append(symbol)
         return CompanyNews(
             symbol=symbol,
@@ -829,7 +829,7 @@ def test_a_review_is_given_its_holdings_figures_news_and_filings(
     async def backdrop(today: object, *rest: object) -> PicksBackdrop:
         return _rich_backdrop(today)
 
-    async def news(symbol: str) -> CompanyNews:
+    async def news(symbol: str, days: int = 14) -> CompanyNews:
         return CompanyNews(
             symbol=symbol,
             start="2026-11-06",  # type: ignore[arg-type]
