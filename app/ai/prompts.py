@@ -339,6 +339,24 @@ directly (a holding's real weight in a company is its own weight plus each fund'
 weight times the company's weight in that fund), and sector exposure through the \
 funds. sectors counts each fund under its own holdings' sectors where they are known.
 
+dependence, when present, measures how the holdings move together by rank over the \
+same window: kendall_tau (1 moves in step, 0 unrelated, below 0 opposite; it is less \
+swayed by a few wild days than correlation) and tail_dependence, the chance two holdings \
+have their extreme days together, under the t copula, for every pair in symbols' order; \
+preferred_copula is student_t when joint crashes are more common than a normal model \
+allows (fewer degrees_of_freedom, more of them), and strongest_tails names the pairs most \
+likely to fall together, whose diversification may fail when it is needed most. \
+simulation, when present, is a Monte Carlo simulation of the portfolio's value \
+horizon_days trading days ahead from its own history (source says whether it is the \
+person's own recent run or one made for this review): expected and median return, \
+probability_of_loss, return_percentiles, value_at_risk and conditional_value_at_risk \
+at 95% and 99% (fractions of today's value lost; negative is still a gain), \
+max_drawdown_percentiles, and a fan_chart of value percentiles as multiples of today's \
+value. It assumes the future resembles the fitted history and leaves out holdings \
+without enough of it (see weights); understated_tails names pairs whose joint crashes it \
+shows less often than history. Use these to judge whether the portfolio's downside fits \
+the person's risk tolerance and horizon, and say what your plan does to them.
+
 Where they could be had, the snapshot also holds what the screener knows of the \
 holdings and what is in the news, as Claude's Picks are given: market (the Markets \
 page's calendar for calendar_days ahead, from four weeks up to a quarter, within the \

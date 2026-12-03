@@ -1,6 +1,6 @@
 """Schemas for Claude's review of the account's saved portfolio."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -21,7 +21,13 @@ from app.models.picks import (
     SectorSnapshot,
 )
 from app.models.screener import AssetType
-from app.models.portfolio import MAX_PORTFOLIOS, MAX_SYMBOLS, PortfolioNumber, PortfolioPeriod
+from app.models.portfolio import (
+    MAX_PORTFOLIOS,
+    MAX_SYMBOLS,
+    Matrix,
+    PortfolioNumber,
+    PortfolioPeriod,
+)
 from app.models.research import (
     EXTRA_CONTEXT_DESCRIPTION,
     MAX_EXTRA_CONTEXT,
@@ -396,6 +402,111 @@ class PortfolioRiskStats(BaseModel):
     )
 
 
+class TailPair(BaseModel):
+    """Two holdings that tend to have their extreme days together."""
+
+    symbols: tuple[str, str]
+    kendall_tau: float = Field(ge=-1, le=1, description="Rank correlation over the window.")
+    tail_dependence: float = Field(
+        ge=0,
+        le=1,
+        description="Under the t copula, the limiting chance one has an extreme day given the "
+        "other does.",
+    )
+    observed_lower_tail: float = Field(
+        ge=0,
+        le=1,
+        description="Share of one's worst 5% of days on which the other was also in its "
+        "worst 5%; about 0.05 for unrelated holdings.",
+    )
+
+
+class ReviewDependence(BaseModel):
+    """How the holdings move together, by rank, as the Portfolio page's copula card fits
+    it: Kendall's tau and the t copula's tail dependence between every pair."""
+
+    symbols: list[str] = Field(
+        description="The holdings in the matrices, largest first: those with enough price "
+        "history, up to the review's limit."
+    )
+    start: date = Field(description="First day of the returns fitted.")
+    end: date = Field(description="Last day of the returns fitted.")
+    observations: int = Field(ge=1, description="Days on which every one of them traded.")
+    kendall_tau: Matrix = Field(
+        description="Rank correlation of each pair, rows and columns in ``symbols``' order, "
+        "to two decimals: 1 moves in step, 0 unrelated, below 0 opposite."
+    )
+    tail_dependence: Matrix = Field(
+        description="The t copula's tail dependence of each pair, in the same order: the "
+        "chance of crashing (or soaring) together beyond what the correlation alone implies."
+    )
+    preferred_copula: Literal["gaussian", "student_t"] = Field(
+        description="The copula the returns favor by AIC; student_t means joint extremes are "
+        "more common than a normal model allows."
+    )
+    degrees_of_freedom: float = Field(
+        gt=0, description="The t copula's; lower means more joint extremes (below 10 is many)."
+    )
+    aic_difference: float = Field(ge=0, description="How clearly AIC favors that copula.")
+    strongest_tails: list[TailPair] = Field(
+        description="The pairs most likely to have their worst days together, most first."
+    )
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ReviewSimulation(BaseModel):
+    """A Monte Carlo simulation of the portfolio's value, as the Portfolio page runs it:
+    a stored one that matches these holdings, or one run for this review on the same prices,
+    with no extra requests to any provider."""
+
+    source: Literal["stored", "run"] = Field(
+        description="``stored``: the person's own recent simulation of these holdings; "
+        "``run``: simulated for this review."
+    )
+    saved_at: datetime | None = Field(
+        default=None, description="When the stored simulation was made; null for one run here."
+    )
+    start: date = Field(description="First day of the history it is fitted on.")
+    end: date = Field(description="Last day of that history.")
+    horizon_days: int = Field(ge=1, description="Trading days simulated ahead.")
+    paths: int = Field(ge=1)
+    dependence: str = Field(description="How the holdings move together in it.")
+    marginals: str = Field(description="How each holding's own returns are drawn.")
+    rebalancing: str = Field(description="``daily`` resets weights; ``none`` lets them drift.")
+    expected_return: float = Field(description="Mean return over the horizon.")
+    median_return: float
+    probability_of_loss: float = Field(ge=0, le=1)
+    return_percentiles: dict[str, float] = Field(
+        description="Return over the horizon at the 1st to 99th percentiles, keyed p01 to p99."
+    )
+    value_at_risk: dict[str, float] = Field(
+        description="Loss exceeded on only 5% (``95``) or 1% (``99``) of paths, as a fraction "
+        "of the starting value; negative is still a gain."
+    )
+    conditional_value_at_risk: dict[str, float] = Field(
+        description="Average loss on the paths at or beyond that Value at Risk."
+    )
+    max_drawdown_percentiles: dict[str, float] = Field(
+        description="The largest peak-to-trough fall along a path, at percentiles keyed p01 "
+        "to p99; p01 is among the worst."
+    )
+    fan_chart: list[dict[str, float]] = Field(
+        description="The fan chart, thinned to about a dozen days: for each, ``day`` and the "
+        "value at the 5th, 25th, 50th, 75th, and 95th percentiles, as multiples of today's "
+        "value (1.0 is unchanged)."
+    )
+    understated_tails: list[tuple[str, str]] = Field(
+        default_factory=list,
+        description="Pairs that crash together in history clearly more often than in the "
+        "simulation, so its tail risk may be understated for them.",
+    )
+    weights: dict[str, float] = Field(
+        description="The weights simulated: the holdings with enough history, scaled to the "
+        "whole, cash included."
+    )
+    warnings: list[str] = Field(default_factory=list)
+
+
 class PortfolioContext(BaseModel):
     """The data a portfolio review is written from, sent to Claude verbatim."""
 
@@ -458,6 +569,16 @@ class PortfolioContext(BaseModel):
         default_factory=list,
         description="The whole screener's stocks, then each of the holdings' sectors, as "
         "medians, to compare the holdings with.",
+    )
+    dependence: ReviewDependence | None = Field(
+        default=None,
+        description="Kendall's tau and tail dependence between the holdings, from the "
+        "same prices as the statistics; null with fewer than two holdings that have them.",
+    )
+    simulation: ReviewSimulation | None = Field(
+        default=None,
+        description="A Monte Carlo simulation of the portfolio's value; null when it could "
+        "not be run.",
     )
     news_focus: str | None = Field(
         default=None,

@@ -9368,6 +9368,8 @@ export interface components {
        * @description The headlines on mergers and acquisitions that look most market-moving, newest first.
        */
       deal_headlines?: components['schemas']['NewsHeadline'][]
+      /** @description Kendall's tau and tail dependence between the holdings, from the same prices as the statistics; null with fewer than two holdings that have them. */
+      dependence?: components['schemas']['ReviewDependence'] | null
       /**
        * Forex Headlines
        * @description The same of the currency news: the dollar and exchange rates.
@@ -9445,6 +9447,8 @@ export interface components {
       sectors: {
         [key: string]: number
       }
+      /** @description A Monte Carlo simulation of the portfolio's value; null when it could not be run. */
+      simulation?: components['schemas']['ReviewSimulation'] | null
       /**
        * Total Value
        * @description Value of the priced holdings, at latest prices.
@@ -10330,6 +10334,179 @@ export interface components {
        * @description Offer stocks of these sizes only; empty for every size. ETFs are kept.
        */
       sizes?: ('mega' | 'large' | 'mid' | 'small')[]
+    }
+    /**
+     * ReviewDependence
+     * @description How the holdings move together, by rank, as the Portfolio page's copula card fits
+     *     it: Kendall's tau and the t copula's tail dependence between every pair.
+     */
+    ReviewDependence: {
+      /**
+       * Aic Difference
+       * @description How clearly AIC favors that copula.
+       */
+      aic_difference: number
+      /**
+       * Degrees Of Freedom
+       * @description The t copula's; lower means more joint extremes (below 10 is many).
+       */
+      degrees_of_freedom: number
+      /**
+       * End
+       * Format: date
+       * @description Last day of the returns fitted.
+       */
+      end: string
+      /**
+       * Kendall Tau
+       * @description Rank correlation of each pair, rows and columns in ``symbols``' order, to two decimals: 1 moves in step, 0 unrelated, below 0 opposite.
+       */
+      kendall_tau: number[][]
+      /**
+       * Observations
+       * @description Days on which every one of them traded.
+       */
+      observations: number
+      /**
+       * Preferred Copula
+       * @description The copula the returns favor by AIC; student_t means joint extremes are more common than a normal model allows.
+       * @enum {string}
+       */
+      preferred_copula: 'gaussian' | 'student_t'
+      /**
+       * Start
+       * Format: date
+       * @description First day of the returns fitted.
+       */
+      start: string
+      /**
+       * Strongest Tails
+       * @description The pairs most likely to have their worst days together, most first.
+       */
+      strongest_tails: components['schemas']['TailPair'][]
+      /**
+       * Symbols
+       * @description The holdings in the matrices, largest first: those with enough price history, up to the review's limit.
+       */
+      symbols: string[]
+      /**
+       * Tail Dependence
+       * @description The t copula's tail dependence of each pair, in the same order: the chance of crashing (or soaring) together beyond what the correlation alone implies.
+       */
+      tail_dependence: number[][]
+      /** Warnings */
+      warnings?: string[]
+    }
+    /**
+     * ReviewSimulation
+     * @description A Monte Carlo simulation of the portfolio's value, as the Portfolio page runs it:
+     *     a stored one that matches these holdings, or one run for this review on the same prices,
+     *     with no extra requests to any provider.
+     */
+    ReviewSimulation: {
+      /**
+       * Conditional Value At Risk
+       * @description Average loss on the paths at or beyond that Value at Risk.
+       */
+      conditional_value_at_risk: {
+        [key: string]: number
+      }
+      /**
+       * Dependence
+       * @description How the holdings move together in it.
+       */
+      dependence: string
+      /**
+       * End
+       * Format: date
+       * @description Last day of that history.
+       */
+      end: string
+      /**
+       * Expected Return
+       * @description Mean return over the horizon.
+       */
+      expected_return: number
+      /**
+       * Fan Chart
+       * @description The fan chart, thinned to about a dozen days: for each, ``day`` and the value at the 5th, 25th, 50th, 75th, and 95th percentiles, as multiples of today's value (1.0 is unchanged).
+       */
+      fan_chart: {
+        [key: string]: number
+      }[]
+      /**
+       * Horizon Days
+       * @description Trading days simulated ahead.
+       */
+      horizon_days: number
+      /**
+       * Marginals
+       * @description How each holding's own returns are drawn.
+       */
+      marginals: string
+      /**
+       * Max Drawdown Percentiles
+       * @description The largest peak-to-trough fall along a path, at percentiles keyed p01 to p99; p01 is among the worst.
+       */
+      max_drawdown_percentiles: {
+        [key: string]: number
+      }
+      /** Median Return */
+      median_return: number
+      /** Paths */
+      paths: number
+      /** Probability Of Loss */
+      probability_of_loss: number
+      /**
+       * Rebalancing
+       * @description ``daily`` resets weights; ``none`` lets them drift.
+       */
+      rebalancing: string
+      /**
+       * Return Percentiles
+       * @description Return over the horizon at the 1st to 99th percentiles, keyed p01 to p99.
+       */
+      return_percentiles: {
+        [key: string]: number
+      }
+      /**
+       * Saved At
+       * @description When the stored simulation was made; null for one run here.
+       */
+      saved_at?: string | null
+      /**
+       * Source
+       * @description ``stored``: the person's own recent simulation of these holdings; ``run``: simulated for this review.
+       * @enum {string}
+       */
+      source: 'stored' | 'run'
+      /**
+       * Start
+       * Format: date
+       * @description First day of the history it is fitted on.
+       */
+      start: string
+      /**
+       * Understated Tails
+       * @description Pairs that crash together in history clearly more often than in the simulation, so its tail risk may be understated for them.
+       */
+      understated_tails?: [string, string][]
+      /**
+       * Value At Risk
+       * @description Loss exceeded on only 5% (``95``) or 1% (``99``) of paths, as a fraction of the starting value; negative is still a gain.
+       */
+      value_at_risk: {
+        [key: string]: number
+      }
+      /** Warnings */
+      warnings?: string[]
+      /**
+       * Weights
+       * @description The weights simulated: the holdings with enough history, scaled to the whole, cash included.
+       */
+      weights: {
+        [key: string]: number
+      }
     }
     /**
      * ReviewedPick
@@ -11727,6 +11904,29 @@ export interface components {
        * @description True when the simulation shows joint crashes clearly less often than history, by more than sampling noise explains.
        */
       understated: boolean
+    }
+    /**
+     * TailPair
+     * @description Two holdings that tend to have their extreme days together.
+     */
+    TailPair: {
+      /**
+       * Kendall Tau
+       * @description Rank correlation over the window.
+       */
+      kendall_tau: number
+      /**
+       * Observed Lower Tail
+       * @description Share of one's worst 5% of days on which the other was also in its worst 5%; about 0.05 for unrelated holdings.
+       */
+      observed_lower_tail: number
+      /** Symbols */
+      symbols: [string, string]
+      /**
+       * Tail Dependence
+       * @description Under the t copula, the limiting chance one has an extreme day given the other does.
+       */
+      tail_dependence: number
     }
     /**
      * TargetPosition

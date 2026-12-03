@@ -3,12 +3,13 @@ and Claude's review of the saved portfolio."""
 
 import asyncio
 import hashlib
+import math
 import logging
 import re
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -82,6 +83,7 @@ from app.db.portfolio_analyses import (
 )
 from app.db.session import get_session, get_sessionmaker
 from app.db.simulations import (
+    recent_simulations,
     delete_simulation,
     get_simulation,
     list_simulations,
@@ -136,6 +138,9 @@ from app.models.accounts import (
 )
 from app.models.portfolio_analysis import (
     ReviewCandidates,
+    ReviewDependence,
+    ReviewSimulation,
+    TailPair,
     AccountOrders,
     PortfolioReviewList,
     AccountPlan,
@@ -156,7 +161,15 @@ from app.models.portfolio_analysis import (
 )
 from app.models.research import AnalysisDelta, AnalysisStreamError
 from app.models.web import WebSearchQuery
-from app.models.simulation import SimulationList, SimulationRequest, SimulationResponse
+from app.models.simulation import (
+    MAX_DRAWS,
+    MAX_HORIZON_DAYS,
+    MAX_PATH_DAYS,
+    Percentile,
+    SimulationList,
+    SimulationRequest,
+    SimulationResponse,
+)
 from app.models.stock import SYMBOL_PATTERN, FundProfile, TickerInfo
 from app.stats.backtest import cash_returns, run_portfolio_backtest, strategy_for
 from app.stats.copulas import (
@@ -1293,14 +1306,245 @@ async def _fund_profiles(symbols: list[str]) -> list[FundProfile]:
     return [profile for profile in found if profile is not None]
 
 
+REVIEW_DEPENDENCE_HOLDINGS: int = MAX_SYMBOLS
+"""Most holdings, largest first, in a review's Kendall's tau and tail dependence matrices."""
+
+REVIEW_TAIL_PAIRS: int = 10
+"""Pairs most likely to crash together that a review names."""
+
+STORED_SIMULATION_DAYS: int = 7
+"""How recent a stored simulation must be for a review to use it instead of running one."""
+
+SIMULATION_WEIGHT_TOLERANCE: float = 0.02
+"""How far each holding's weight in a stored simulation may be from today's for it to
+count as a simulation of this portfolio."""
+
+REVIEW_SIMULATION_PATHS: int = 10_000
+"""Paths a review's own simulation runs, fewer for a large portfolio."""
+
+FEWEST_REVIEW_PATHS: int = 1_000
+"""Fewest paths worth running; a large portfolio's horizon is shortened to keep them."""
+
+REVIEW_FAN_POINTS: int = 12
+"""Days of the fan chart a review is given, evenly spaced."""
+
+
+def _rounded(values: np.ndarray) -> Matrix:
+    """A matrix to two decimals, which is all a review turns on."""
+    return [[round(float(value), 2) for value in row] for row in values]
+
+
+async def review_dependence(
+    returns: pd.DataFrame, order: list[str], timezones: dict[str, str | None]
+) -> ReviewDependence | None:
+    """Kendall's tau and the t copula's tail dependence between the largest
+    :data:`REVIEW_DEPENDENCE_HOLDINGS` of ``order`` that have returns, from the returns the
+    review's statistics use; ``None`` with fewer than two or when the fit fails."""
+    symbols = [symbol for symbol in order if symbol in returns.columns]
+    symbols = symbols[:REVIEW_DEPENDENCE_HOLDINGS]
+    if len(symbols) < 2:
+        return None
+    try:
+        fit = await asyncio.to_thread(fit_copulas, returns[symbols])
+    except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
+        logger.info("No copula fit for a review: %s", exc)
+        return None
+    tail = fit.t_tail_dependence
+    t_preferred = fit.t_aic < fit.gaussian_aic
+    pairs = [
+        TailPair(
+            symbols=(fit.symbols[i], fit.symbols[j]),
+            kendall_tau=round(float(fit.kendall_tau[i, j]), 3),
+            tail_dependence=round(float(tail[i, j]), 3),
+            observed_lower_tail=round(float(fit.empirical_lower_tail[i, j]), 3),
+        )
+        for i in range(fit.dimension)
+        for j in range(i + 1, fit.dimension)
+    ]
+    pairs.sort(
+        key=lambda pair: -(pair.tail_dependence if t_preferred else pair.observed_lower_tail)
+    )
+    return ReviewDependence(
+        symbols=fit.symbols,
+        start=returns.index[0].date(),
+        end=returns.index[-1].date(),
+        observations=fit.observations,
+        kendall_tau=_rounded(fit.kendall_tau),
+        tail_dependence=_rounded(tail),
+        preferred_copula="student_t" if t_preferred else "gaussian",
+        degrees_of_freedom=round(fit.degrees_of_freedom, 2),
+        aic_difference=round(abs(fit.gaussian_aic - fit.t_aic), 1),
+        strongest_tails=pairs[:REVIEW_TAIL_PAIRS],
+        warnings=_warnings(fit, timezones),
+    )
+
+
+def matching_simulation(
+    stored: Sequence[SimulationResponse], weights: dict[str, float]
+) -> SimulationResponse | None:
+    """The newest of ``stored`` that simulates the holdings in ``weights`` at about the
+    same weights (each within :data:`SIMULATION_WEIGHT_TOLERANCE`), or ``None``."""
+    for result in stored:
+        theirs = {holding.symbol: holding.weight for holding in result.holdings}
+        total = sum(theirs.values())
+        if set(theirs) != set(weights) or total <= 0:
+            continue
+        if all(
+            abs(theirs[symbol] / total - weight) <= SIMULATION_WEIGHT_TOLERANCE
+            for symbol, weight in weights.items()
+        ):
+            return result
+    return None
+
+
+def _percentiles(percentiles: Sequence[Percentile]) -> dict[str, float]:
+    return {f"p{int(p.percentile):02d}": round(p.value, 4) for p in percentiles}
+
+
+def review_simulation(
+    result: SimulationResponse, source: Literal["stored", "run"]
+) -> ReviewSimulation:
+    """``result`` in the compact form a review is given."""
+    summary = result.simulation
+    start_value = summary.initial_value
+    fan = summary.fan_chart
+    step = max(1, math.ceil((len(fan) - 1) / REVIEW_FAN_POINTS))
+    days = sorted({*range(0, len(fan), step), len(fan) - 1})
+    return ReviewSimulation(
+        source=source,
+        saved_at=result.saved_at if source == "stored" else None,
+        start=result.start,
+        end=result.end,
+        horizon_days=summary.horizon,
+        paths=summary.paths,
+        dependence=summary.dependence,
+        marginals=summary.marginals,
+        rebalancing=summary.rebalancing,
+        expected_return=round(summary.expected_return, 4),
+        median_return=round(summary.median_return, 4),
+        probability_of_loss=round(summary.probability_of_loss, 3),
+        return_percentiles=_percentiles(summary.terminal_return.percentiles),
+        value_at_risk={
+            f"{measure.confidence * 100:.0f}": round(measure.value_at_risk, 4)
+            for measure in summary.risk
+        },
+        conditional_value_at_risk={
+            f"{measure.confidence * 100:.0f}": round(measure.conditional_value_at_risk, 4)
+            for measure in summary.risk
+        },
+        max_drawdown_percentiles=_percentiles(summary.max_drawdown.percentiles),
+        fan_chart=[
+            {
+                "day": fan[day].day,
+                **{
+                    name: round(getattr(fan[day], name) / start_value, 4)
+                    for name in ("p05", "p25", "p50", "p75", "p95")
+                },
+            }
+            for day in days
+        ],
+        understated_tails=[check.symbols for check in summary.tail_checks if check.understated],
+        weights={holding.symbol: round(holding.weight, 4) for holding in result.simulated},
+        warnings=summary.warnings,
+    )
+
+
+def review_horizon_days(horizon_years: float | None, assets: int) -> tuple[int, int]:
+    """The trading days a review's simulation looks ahead and its paths: the person's
+    horizon (a year without one, five at most), shortened for a large portfolio so it
+    keeps :data:`FEWEST_REVIEW_PATHS` within the server's limits."""
+    years = 1.0 if horizon_years is None else min(max(horizon_years, 1 / 12), 5.0)
+    horizon = max(1, min(round(years * 252), MAX_HORIZON_DAYS))
+    most = MAX_DRAWS // max(1, assets)
+    horizon = max(1, min(horizon, most // FEWEST_REVIEW_PATHS))
+    paths = min(REVIEW_SIMULATION_PATHS, MAX_PATH_DAYS // horizon, most // horizon)
+    return horizon, paths
+
+
+async def run_review_simulation(
+    usable: UsableReturns,
+    weights: dict[str, float],
+    horizon_years: float | None,
+    total_value: float,
+    period: PortfolioPeriod,
+) -> tuple[ReviewSimulation | None, str | None]:
+    """Simulate the portfolio as the Portfolio page would, with its default models, on the
+    returns the review already fetched, so no provider is asked again. Holdings without
+    enough history are left out and the rest scaled up, as there. Returns the simulation, or
+    ``None`` with why."""
+    kept = [str(symbol) for symbol in usable.panel.returns.columns]
+    included = sum(weights.get(symbol, 0.0) for symbol in [*kept, *usable.cash])
+    if not kept or included <= 0:
+        return None, None
+    scaled = {
+        symbol: weights[symbol] / included
+        for symbol in [*kept, *usable.cash]
+        if weights.get(symbol, 0.0) > 0
+    }
+    horizon, paths = review_horizon_days(horizon_years, len(kept))
+    # The same holdings on the same prices draw the same paths, so the prompt copied for
+    # use outside the app holds exactly the figures the app's own review is given.
+    fingerprint = ",".join(f"{symbol}={weight:.6f}" for symbol, weight in sorted(scaled.items()))
+    last = usable.panel.returns.index[-1].date()
+    seed = int(hashlib.sha256(f"{fingerprint}|{last}|{horizon}".encode()).hexdigest()[:8], 16)
+    try:
+        await asyncio.wait_for(_simulation_slots.acquire(), SIMULATION_QUEUE_SECONDS)
+    except TimeoutError:
+        return None, "The Monte Carlo simulation was left out: the server was busy."
+    try:
+        summary = await asyncio.to_thread(
+            simulate_portfolio,
+            usable.panel.returns,
+            {symbol: scaled.get(symbol, 0.0) for symbol in kept},
+            horizon=horizon,
+            paths=paths,
+            dependence="student_t",
+            marginals="empirical",
+            initial_value=total_value,
+            rebalancing="daily",
+            seed=seed,
+            cash={symbol: scaled[symbol] for symbol in usable.cash if symbol in scaled},
+        )
+    except SimulationError as exc:
+        return None, f"The Monte Carlo simulation was left out: {exc}"
+    finally:
+        _simulation_slots.release()
+    if asynchronous := asynchronous_trading_warning(usable.timezones):
+        summary.warnings.append(asynchronous)
+    result = SimulationResponse(
+        holdings=[Holding(symbol=s, weight=w) for s, w in scaled.items()],
+        period=period,
+        start=usable.panel.returns.index[0].date(),
+        end=usable.panel.returns.index[-1].date(),
+        observations=usable.panel.observations,
+        excluded_dates=usable.panel.excluded_dates,
+        simulation=summary,
+        simulated=[Holding(symbol=s, weight=w) for s, w in scaled.items()],
+        cash=list(usable.cash),
+        left_out=usable.left_out,
+    )
+    return review_simulation(result, "run"), None
+
+
+async def _stored_simulations(session: AsyncSession, user_id: str) -> list[SimulationResponse]:
+    """``user_id``'s simulations of the last :data:`STORED_SIMULATION_DAYS` days, which a
+    review uses when one matches its holdings."""
+    since = datetime.now(timezone.utc) - timedelta(days=STORED_SIMULATION_DAYS)
+    return await recent_simulations(session, user_id, since)
+
+
 async def _portfolio_context(
     holdings: list[HoldingShares],
     period: PortfolioPeriod,
     profile: InvestorProfile,
     months: int | None = None,
     accounts: list[tuple[str, list[HoldingShares]]] | None = None,
+    stored: Sequence[SimulationResponse] = (),
 ) -> PortfolioContext:
-    """Value the holdings and compute the statistics a review is written from.
+    """Value the holdings and compute the statistics a review is written from, with how
+    the holdings move together (Kendall's tau and tail dependence) and a Monte Carlo
+    simulation: the newest of ``stored`` that matches the holdings, else one run on the
+    same prices.
 
     With ``accounts``, the holdings are those accounts' combined, and each holding and
     the context say which account holds what and what each is worth.
@@ -1331,6 +1575,17 @@ async def _portfolio_context(
         pd.Series({h.symbol: (h.value or 0.0) / measured_total for h in measured}),
     )
     most, least = ranked_pairs(stats.correlations, CORRELATED_PAIRS)
+    largest_first = [h.symbol for h in sorted(measured, key=lambda h: -(h.value or 0.0))]
+    dependence = await review_dependence(usable.panel.returns, largest_first, usable.timezones)
+    weight_map = {str(symbol): float(weight) for symbol, weight in weights.items()}
+    stored_match = matching_simulation(stored, weight_map)
+    simulation_notice: str | None = None
+    if stored_match is not None:
+        simulation: ReviewSimulation | None = review_simulation(stored_match, "stored")
+    else:
+        simulation, simulation_notice = await run_review_simulation(
+            usable, weight_map, profile.horizon_years, total, period
+        )
     funds = await _fund_profiles(
         [h.symbol for h in sorted(priced, key=lambda h: -(h.value or 0.0)) if h.kind in FUNDS]
     )
@@ -1384,6 +1639,7 @@ async def _portfolio_context(
                 if usable.cash
                 else None
             ),
+            simulation_notice,
         )
         if notice
     ]
@@ -1448,6 +1704,8 @@ async def _portfolio_context(
         ),
         most_correlated=[PairCorrelation(first=a, second=b, correlation=c) for a, b, c in most],
         least_correlated=[PairCorrelation(first=a, second=b, correlation=c) for a, b, c in least],
+        dependence=dependence,
+        simulation=simulation,
         left_out=left_out,
         notice=" ".join(notices) or None,
     )
@@ -1650,6 +1908,7 @@ async def prepare_portfolio_review(
             covered = await _review_holdings(session, user.id, request)
             holdings = covered.holdings
             picks = await latest_picks(session, user.id)
+            stored = await _stored_simulations(session, user.id)
             key = _review_key(covered, request, picks)
             cached = None
             if holdings and not request.refresh and settings.analysis_cache_ttl_seconds > 0:
@@ -1681,7 +1940,12 @@ async def prepare_portfolio_review(
     api_key = anthropic_key()
     await check_ai_limits(user)
     context = await _portfolio_context(
-        holdings, request.window, request.profile, request.history_months, covered.accounts
+        holdings,
+        request.window,
+        request.profile,
+        request.history_months,
+        covered.accounts,
+        stored,
     )
     context = with_accounts(context, covered, request)
     context = context.model_copy(
@@ -2277,6 +2541,7 @@ async def export_portfolio_prompt(
     covered = await _saved_holdings(session, user.id, request)
     try:
         picks = await latest_picks(session, user.id)
+        stored = await _stored_simulations(session, user.id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     context = await _portfolio_context(
@@ -2285,6 +2550,7 @@ async def export_portfolio_prompt(
         request.profile,
         request.history_months,
         covered.accounts,
+        stored,
     )
     context = with_accounts(context, covered, request)
     context = context.model_copy(

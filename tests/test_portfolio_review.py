@@ -961,3 +961,81 @@ def test_reviews_are_saved_listed_reopened_and_deleted(market: list[PortfolioCon
     assert client.delete(f"/api/v1/portfolio/analyses/{first['id']}").status_code == 204
     assert client.get(f"/api/v1/portfolio/analyses/{first['id']}").status_code == 404
     assert len(client.get("/api/v1/portfolio/analyses").json()["items"]) == 1
+
+
+def test_a_review_is_given_tau_tails_and_a_simulation(market: list[PortfolioContext]) -> None:
+    _save({"AAPL": 10, "MSFT": 5, "XOM": 20})
+
+    assert client.post("/api/v1/portfolio/analysis", json={"period": "1y"}).status_code == 200
+
+    context = market[-1]
+    dependence = context.dependence
+    assert dependence is not None
+    assert set(dependence.symbols) == {"AAPL", "MSFT", "XOM"}
+    assert len(dependence.kendall_tau) == 3 and dependence.kendall_tau[0][0] == 1.0
+    # AAPL and MSFT share a market factor, so they lead the pairs that fall together.
+    tau = {frozenset(p.symbols): p.kendall_tau for p in dependence.strongest_tails}
+    assert tau[frozenset({"AAPL", "MSFT"})] > tau[frozenset({"AAPL", "XOM"})]
+    simulation = context.simulation
+    assert simulation is not None and simulation.source == "run"
+    assert simulation.horizon_days == 252
+    assert set(simulation.value_at_risk) == {"95", "99"}
+    assert simulation.fan_chart[0]["p50"] == pytest.approx(1.0)
+    assert len(simulation.fan_chart) <= portfolio.REVIEW_FAN_POINTS + 2
+    assert sum(simulation.weights.values()) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_a_review_reuses_a_stored_simulation_of_the_same_holdings(
+    market: list[PortfolioContext],
+) -> None:
+    _save({"AAPL": 10, "MSFT": 5, "XOM": 20})
+    third = 1 / 3
+    stored = client.post(
+        "/api/v1/portfolio/simulate",
+        json={
+            "holdings": [
+                {"symbol": "AAPL", "weight": third},
+                {"symbol": "MSFT", "weight": third},
+                {"symbol": "XOM", "weight": 1 - 2 * third},
+            ],
+            "horizon": 63,
+            "paths": 500,
+        },
+    )
+    assert stored.status_code == 200
+
+    client.post("/api/v1/portfolio/analysis", json={"period": "1y"})
+
+    simulation = market[-1].simulation
+    assert simulation is not None
+    assert (simulation.source, simulation.horizon_days, simulation.paths) == ("stored", 63, 500)
+    assert simulation.saved_at is not None
+
+
+def test_a_stored_simulation_of_other_weights_is_not_reused() -> None:
+    from app.models.portfolio import Holding
+    from app.models.simulation import SimulationResponse
+
+    def stored(weights: dict[str, float]) -> SimulationResponse:
+        fake: Any = SimulationResponse.model_construct
+        result: SimulationResponse = fake(
+            holdings=[Holding(symbol=s, weight=w) for s, w in weights.items()]
+        )
+        return result
+
+    today = {"AAPL": 0.5, "XOM": 0.5}
+    assert portfolio.matching_simulation([stored({"AAPL": 0.7, "XOM": 0.3})], today) is None
+    assert portfolio.matching_simulation([stored({"AAPL": 0.5})], today) is None
+    near = stored({"AAPL": 0.51, "XOM": 0.49})
+    assert portfolio.matching_simulation([near], today) is near
+
+
+def test_a_large_portfolio_keeps_enough_paths_on_a_shorter_horizon() -> None:
+    horizon, paths = portfolio.review_horizon_days(None, 3)
+    assert (horizon, paths) == (252, 10_000)
+    horizon, paths = portfolio.review_horizon_days(10, 200)
+    assert horizon < 252 * 5
+    assert paths >= portfolio.FEWEST_REVIEW_PATHS
+    from app.models.simulation import MAX_DRAWS
+
+    assert horizon * paths * 200 <= MAX_DRAWS

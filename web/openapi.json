@@ -13762,6 +13762,17 @@
             "title": "Deal Headlines",
             "type": "array"
           },
+          "dependence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDependence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Kendall's tau and tail dependence between the holdings, from the same prices as the statistics; null with fewer than two holdings that have them."
+          },
           "forex_headlines": {
             "description": "The same of the currency news: the dollar and exchange rates.",
             "items": {
@@ -13930,6 +13941,17 @@
             "description": "Weight in each sector, by the providers' classification; a fund's stocks are spread over their sectors where they are known, and its bonds and cash count as Bonds and Cash; holdings without a sector are under Unclassified.",
             "title": "Sectors",
             "type": "object"
+          },
+          "simulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewSimulation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A Monte Carlo simulation of the portfolio's value; null when it could not be run."
           },
           "total_value": {
             "description": "Value of the priced holdings, at latest prices.",
@@ -15654,6 +15676,286 @@
           }
         },
         "title": "ReviewCandidates",
+        "type": "object"
+      },
+      "ReviewDependence": {
+        "description": "How the holdings move together, by rank, as the Portfolio page's copula card fits\nit: Kendall's tau and the t copula's tail dependence between every pair.",
+        "properties": {
+          "aic_difference": {
+            "description": "How clearly AIC favors that copula.",
+            "minimum": 0.0,
+            "title": "Aic Difference",
+            "type": "number"
+          },
+          "degrees_of_freedom": {
+            "description": "The t copula's; lower means more joint extremes (below 10 is many).",
+            "exclusiveMinimum": 0.0,
+            "title": "Degrees Of Freedom",
+            "type": "number"
+          },
+          "end": {
+            "description": "Last day of the returns fitted.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "kendall_tau": {
+            "description": "Rank correlation of each pair, rows and columns in ``symbols``' order, to two decimals: 1 moves in step, 0 unrelated, below 0 opposite.",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Kendall Tau",
+            "type": "array"
+          },
+          "observations": {
+            "description": "Days on which every one of them traded.",
+            "minimum": 1.0,
+            "title": "Observations",
+            "type": "integer"
+          },
+          "preferred_copula": {
+            "description": "The copula the returns favor by AIC; student_t means joint extremes are more common than a normal model allows.",
+            "enum": [
+              "gaussian",
+              "student_t"
+            ],
+            "title": "Preferred Copula",
+            "type": "string"
+          },
+          "start": {
+            "description": "First day of the returns fitted.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "strongest_tails": {
+            "description": "The pairs most likely to have their worst days together, most first.",
+            "items": {
+              "$ref": "#/components/schemas/TailPair"
+            },
+            "title": "Strongest Tails",
+            "type": "array"
+          },
+          "symbols": {
+            "description": "The holdings in the matrices, largest first: those with enough price history, up to the review's limit.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Symbols",
+            "type": "array"
+          },
+          "tail_dependence": {
+            "description": "The t copula's tail dependence of each pair, in the same order: the chance of crashing (or soaring) together beyond what the correlation alone implies.",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Tail Dependence",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "symbols",
+          "start",
+          "end",
+          "observations",
+          "kendall_tau",
+          "tail_dependence",
+          "preferred_copula",
+          "degrees_of_freedom",
+          "aic_difference",
+          "strongest_tails"
+        ],
+        "title": "ReviewDependence",
+        "type": "object"
+      },
+      "ReviewSimulation": {
+        "description": "A Monte Carlo simulation of the portfolio's value, as the Portfolio page runs it:\na stored one that matches these holdings, or one run for this review on the same prices,\nwith no extra requests to any provider.",
+        "properties": {
+          "conditional_value_at_risk": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Average loss on the paths at or beyond that Value at Risk.",
+            "title": "Conditional Value At Risk",
+            "type": "object"
+          },
+          "dependence": {
+            "description": "How the holdings move together in it.",
+            "title": "Dependence",
+            "type": "string"
+          },
+          "end": {
+            "description": "Last day of that history.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "expected_return": {
+            "description": "Mean return over the horizon.",
+            "title": "Expected Return",
+            "type": "number"
+          },
+          "fan_chart": {
+            "description": "The fan chart, thinned to about a dozen days: for each, ``day`` and the value at the 5th, 25th, 50th, 75th, and 95th percentiles, as multiples of today's value (1.0 is unchanged).",
+            "items": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "title": "Fan Chart",
+            "type": "array"
+          },
+          "horizon_days": {
+            "description": "Trading days simulated ahead.",
+            "minimum": 1.0,
+            "title": "Horizon Days",
+            "type": "integer"
+          },
+          "marginals": {
+            "description": "How each holding's own returns are drawn.",
+            "title": "Marginals",
+            "type": "string"
+          },
+          "max_drawdown_percentiles": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The largest peak-to-trough fall along a path, at percentiles keyed p01 to p99; p01 is among the worst.",
+            "title": "Max Drawdown Percentiles",
+            "type": "object"
+          },
+          "median_return": {
+            "title": "Median Return",
+            "type": "number"
+          },
+          "paths": {
+            "minimum": 1.0,
+            "title": "Paths",
+            "type": "integer"
+          },
+          "probability_of_loss": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability Of Loss",
+            "type": "number"
+          },
+          "rebalancing": {
+            "description": "``daily`` resets weights; ``none`` lets them drift.",
+            "title": "Rebalancing",
+            "type": "string"
+          },
+          "return_percentiles": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Return over the horizon at the 1st to 99th percentiles, keyed p01 to p99.",
+            "title": "Return Percentiles",
+            "type": "object"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the stored simulation was made; null for one run here.",
+            "title": "Saved At"
+          },
+          "source": {
+            "description": "``stored``: the person's own recent simulation of these holdings; ``run``: simulated for this review.",
+            "enum": [
+              "stored",
+              "run"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "start": {
+            "description": "First day of the history it is fitted on.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "understated_tails": {
+            "description": "Pairs that crash together in history clearly more often than in the simulation, so its tail risk may be understated for them.",
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Understated Tails",
+            "type": "array"
+          },
+          "value_at_risk": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Loss exceeded on only 5% (``95``) or 1% (``99``) of paths, as a fraction of the starting value; negative is still a gain.",
+            "title": "Value At Risk",
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "The weights simulated: the holdings with enough history, scaled to the whole, cash included.",
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "start",
+          "end",
+          "horizon_days",
+          "paths",
+          "dependence",
+          "marginals",
+          "rebalancing",
+          "expected_return",
+          "median_return",
+          "probability_of_loss",
+          "return_percentiles",
+          "value_at_risk",
+          "conditional_value_at_risk",
+          "max_drawdown_percentiles",
+          "fan_chart",
+          "weights"
+        ],
+        "title": "ReviewSimulation",
         "type": "object"
       },
       "ReviewedPick": {
@@ -18535,6 +18837,54 @@
           "understated"
         ],
         "title": "TailCheck",
+        "type": "object"
+      },
+      "TailPair": {
+        "description": "Two holdings that tend to have their extreme days together.",
+        "properties": {
+          "kendall_tau": {
+            "description": "Rank correlation over the window.",
+            "maximum": 1.0,
+            "minimum": -1.0,
+            "title": "Kendall Tau",
+            "type": "number"
+          },
+          "observed_lower_tail": {
+            "description": "Share of one's worst 5% of days on which the other was also in its worst 5%; about 0.05 for unrelated holdings.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Observed Lower Tail",
+            "type": "number"
+          },
+          "symbols": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Symbols",
+            "type": "array"
+          },
+          "tail_dependence": {
+            "description": "Under the t copula, the limiting chance one has an extreme day given the other does.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Tail Dependence",
+            "type": "number"
+          }
+        },
+        "required": [
+          "symbols",
+          "kendall_tau",
+          "tail_dependence",
+          "observed_lower_tail"
+        ],
+        "title": "TailPair",
         "type": "object"
       },
       "TargetPosition": {

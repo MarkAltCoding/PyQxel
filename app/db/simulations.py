@@ -125,3 +125,26 @@ async def delete_simulation(session: AsyncSession, user_id: str, simulation_id: 
     )
     await session.commit()
     return bool(deleted.rowcount)  # type: ignore[attr-defined]
+
+
+async def recent_simulations(
+    session: AsyncSession, user_id: str, since: datetime, limit: int = 20
+) -> list[SimulationResponse]:
+    """``user_id``'s simulations stored since ``since``, newest first, at most ``limit``."""
+    records = await session.scalars(
+        select(SimulationRecord)
+        .where(SimulationRecord.user_id == user_id, SimulationRecord.created_at >= since)
+        .order_by(SimulationRecord.created_at.desc(), SimulationRecord.id)
+        .limit(limit)
+    )
+    return [
+        SimulationResponse.model_validate(
+            {
+                **record.result,
+                "id": record.id,
+                "saved_at": as_utc(record.created_at),
+                "app_version": record.app_version,
+            }
+        )
+        for record in records
+    ]
