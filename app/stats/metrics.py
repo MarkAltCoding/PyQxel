@@ -8,6 +8,7 @@ returns below zero, taken over every bar.
 """
 
 import math
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
@@ -36,7 +37,9 @@ def per_period_rate(annual_rate: float, periods_per_year: int) -> float:
 
 def _timestamp(value: object) -> pd.Timestamp:
     """Return an index label as a timestamp."""
-    return pd.Timestamp(value)  # type: ignore[arg-type]
+    # Index labels are typed loosely, and stubs differ in what they accept and return.
+    stamp: pd.Timestamp = pd.Timestamp(cast(Any, value))
+    return stamp
 
 
 def performance_metrics(

@@ -91,7 +91,8 @@ def _start_index(series: pd.Series, start: date) -> pd.Timestamp | None:
         return None
     before = known[known.index <= pd.Timestamp(start)]
     found = before.index[-1] if not before.empty else known.index[0]
-    return pd.Timestamp(found)
+    stamp: pd.Timestamp = pd.Timestamp(found)
+    return stamp
 
 
 def track(
