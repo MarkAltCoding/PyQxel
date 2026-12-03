@@ -150,6 +150,18 @@ test('outside Claude is easy to find, and says why to use it', async ({ page }) 
   const way = page.locator('#ai-review .external-claude summary')
   await expect(way).toContainText('Use Claude outside the app, without API costs')
   await expect(way).toContainText('no Anthropic key needed')
+  await expect(way).toContainText('Recommended')
+  await expect(way).toContainText('Highly recommended for long waits')
+})
+
+test('Settings says an Anthropic key is optional, since Claude works outside the app', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.goto('/settings')
+  const coverage = page.locator('#key-coverage')
+  await expect(coverage).toContainText('“Use Claude outside the app” gives the same prompt')
+  await expect(page.locator('#provider-keys')).toContainText('this key is not required')
 })
 
 test('Settings lists the signed-in devices, and revokes one', async ({ page, request }, info) => {

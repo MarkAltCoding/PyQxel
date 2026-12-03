@@ -6,7 +6,8 @@ import {
   storedOutsideEffort,
   type OutsideEffort,
 } from '../lib/outsideClaude'
-import { LONG_PROMPT_TOKENS, promptTokens } from '../lib/promptSize'
+import { money } from '../lib/format'
+import { LONG_PROMPT_TOKENS, leastApiCost, promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 
@@ -109,10 +110,19 @@ export function ExternalClaude({
   return (
     <details className="external-claude">
       <summary>
-        <span className="external-claude-title">Use Claude outside the app, without API costs</span>
+        <span className="external-claude-title">
+          Use Claude outside the app, without API costs
+          {askEffort && (
+            <span className="badge good" style={{ marginLeft: 8 }}>
+              Recommended
+            </span>
+          )}
+        </span>
         <span className="external-claude-why">
           Get the prompt for your own Claude plan: no Anthropic key needed, it saves money, and you
           choose the model and effort.
+          {askEffort &&
+            ' Highly recommended for long waits, which gather much more data: a large prompt can cost dollars a run on an API key, and nothing extra on your plan.'}
         </span>
       </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
@@ -164,6 +174,13 @@ export function ExternalClaude({
             </>
           )}
         </div>
+        {exported && askEffort && (
+          <p className="disclaimer">
+            On an Anthropic key, sending this prompt once would cost at least{' '}
+            {money(leastApiCost(promptTokens(exported.prompt)))} on Opus 5.5, before Claude’s
+            answer; on your Claude plan it costs nothing extra.
+          </p>
+        )}
         {exported && promptTokens(exported.prompt) > LONG_PROMPT_TOKENS && (
           <Notice tone="warning">
             This prompt is long, about {promptTokens(exported.prompt).toLocaleString()} tokens,

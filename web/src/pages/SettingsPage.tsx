@@ -80,8 +80,9 @@ const PROVIDERS: ProviderInfo[] = [
     account: 'anthropic',
     about: 'Claude’s reports, portfolio reviews, picks, and coding assistant, billed to this key.',
     signUp: 'https://console.anthropic.com/settings/keys',
-    free: 'none; pay as you go, a few cents to a few tens of cents a report.',
-    without: () => 'No AI reports, reviews, picks, or coding assistant. Everything else works.',
+    free: 'none; pay as you go, from a few cents for a short report to dollars for picks with a long wait. Your own Claude plan, through “Use Claude outside the app”, costs nothing extra.',
+    without: () =>
+      'Claude writes nothing inside the app, but this key is not required: every AI feature (reports, reviews, picks, and the coding assistant) also works through “Use Claude outside the app”, which gives the same prompt for your own Claude plan. That is recommended for large prompts anyway, since it costs no API credit.',
   },
   {
     name: 'Tiingo',
@@ -168,14 +169,15 @@ const FEATURES: Feature[] = [
     needs: 'a Finnhub or Tiingo key (both free), or another price key',
   },
   {
-    name: 'AI research reports and portfolio reviews',
+    name: 'AI research reports, portfolio reviews, and Claude’s Picks, written in the app',
     works: (account) => has(account, 'anthropic') && hasPrices(account),
-    needs: 'an Anthropic key, and a price key (Tiingo is free)',
+    needs:
+      'an Anthropic key, and a price key (Tiingo is free). No Anthropic key? “Use Claude outside the app” gives the same prompt for your own Claude plan, at no API cost',
   },
   {
-    name: 'AI coding assistant for custom strategies',
+    name: 'AI coding assistant for custom strategies, in the app',
     works: (account) => has(account, 'anthropic'),
-    needs: 'an Anthropic key',
+    needs: 'an Anthropic key, or use “Use Claude outside the app” with your own Claude plan',
   },
   {
     name: 'News, analyst ratings, earnings, insider trades, and key metrics',
