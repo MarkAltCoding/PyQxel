@@ -214,7 +214,7 @@ def test_the_candidates_go_to_claude_as_a_table(screener: list[PicksContext]) ->
     table = candidates_table(context.candidates).splitlines()
     assert table[0].startswith(
         "symbol,name,asset_type,exchange,sector,industry,market_cap_rank,sp500,"
-        "next_earnings,lenses,price,market_cap"
+        "other_classes,next_earnings,lenses,price,market_cap"
     )
     assert table[0].endswith(
         "volatility_sector_pct,analyst_buy,analyst_hold,analyst_sell,"

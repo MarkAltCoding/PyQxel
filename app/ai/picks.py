@@ -34,8 +34,8 @@ SECTOR_PERCENTILE_COLUMNS: tuple[str, ...] = tuple(
 
 COLUMNS: tuple[str, ...] = (
     "symbol", "name", "asset_type", "exchange", "sector", "industry", "market_cap_rank",
-    "sp500", "next_earnings", "lenses", *METRIC_COLUMNS, *SECTOR_PERCENTILE_COLUMNS,
-    *SIGNAL_COLUMNS,
+    "sp500", "other_classes", "next_earnings", "lenses", *METRIC_COLUMNS,
+    *SECTOR_PERCENTILE_COLUMNS, *SIGNAL_COLUMNS,
     "fundamentals_period_end",
 )  # fmt: skip
 """The candidates table's columns: everything the screener filters on, and more."""

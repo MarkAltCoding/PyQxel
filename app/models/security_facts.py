@@ -32,6 +32,11 @@ class ScreenerFacts(ScreenMetrics):
         description="Whether the S&P 500 holds it; null when the index's members could not "
         "be read.",
     )
+    other_classes: list[str] = Field(
+        default_factory=list,
+        description="The company's other share classes in the screener, most traded first; "
+        "this one stands for the company, being the most traded or the one held.",
+    )
     fundamentals_period_end: date | None = Field(
         default=None, description="End of the latest period its financial ratios use."
     )

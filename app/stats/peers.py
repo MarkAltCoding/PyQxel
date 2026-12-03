@@ -12,6 +12,7 @@ import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from app.stats.share_classes import main_classes
 from app.models.metrics import KeyMetrics
 from app.models.peers import ListedPeer, PeerReason, PeerRow, us_peer_symbol
 from app.models.screener import PeerMetric, ScreenedStock, ScreenField, ScreenMetrics
@@ -134,6 +135,10 @@ def choose_peers(
         limit: Peers wanted.
     """
     own = symbol.strip().upper()
+    # A company that lists several share classes is one peer, in the class that stands
+    # for it: the most traded (app.stats.share_classes).
+    main = main_classes([*industry, *screened.values()])
+    industry = [stock for stock in industry if main.get(stock.symbol, stock.symbol) == stock.symbol]
     in_industry = {stock.symbol for stock in industry}
     listed: dict[str, PeerCandidate] = {}
     order: dict[str, int] = {}
@@ -141,6 +146,7 @@ def choose_peers(
     def add(found: str | None, reason: PeerReason, name: str | None, cap: float | None) -> None:
         if found is None or found == own:
             return
+        found = main.get(found, found)
         known = screened.get(found)
         if known is not None and own_cik is not None and known.cik == own_cik:
             return

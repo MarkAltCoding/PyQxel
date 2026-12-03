@@ -8067,6 +8067,11 @@ export interface components {
       operating_margin?: number | null
       /** Operating Margin Sector Pct */
       operating_margin_sector_pct?: number | null
+      /**
+       * Other Classes
+       * @description The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.
+       */
+      other_classes?: string[]
       /** Pe Ratio */
       pe_ratio?: number | null
       /**
@@ -11280,6 +11285,11 @@ export interface components {
       operating_margin?: number | null
       /** Operating Margin Sector Pct */
       operating_margin_sector_pct?: number | null
+      /**
+       * Other Classes
+       * @description The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.
+       */
+      other_classes?: string[]
       /** Pe Ratio */
       pe_ratio?: number | null
       /**

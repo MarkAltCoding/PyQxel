@@ -10,6 +10,7 @@ from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, tru
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
+from app.stats.share_classes import main_class_first
 from app.core.text import tidy_name
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
@@ -492,19 +493,27 @@ async def screen(
     pe = column("pe_ratio")
     losses_last = case((pe.is_(None), 2), (pe < 0, 1), else_=0)
     matches = await session.execute(
-        query.with_only_columns(column("symbol"), column("cik")).order_by(
+        query.with_only_columns(
+            column("symbol"), column("cik"), column("avg_dollar_volume")
+        ).order_by(
             *([losses_last] if request.sort.field == "pe_ratio" else []),
             (order.desc() if request.sort.descending else order.asc()).nulls_last(),
             column("symbol"),
         )
     )
     # A company's share classes, such as Alphabet's GOOGL and GOOG, are one result: the
-    # company takes the place of its first class in the order, and its other classes
-    # follow it there, sharing its rank.
+    # company takes the place of its first class in the order, and its classes are listed
+    # there together, sharing its rank, the most traded first, as the one that stands for
+    # the company (app.stats.share_classes).
     companies: dict[int | str, list[str]] = {}
-    for symbol, cik in matches:
+    volumes: dict[str, float] = {}
+    for symbol, cik, volume in matches:
         companies.setdefault(symbol if cik is None else cik, []).append(symbol)
-    page = list(companies.values())[request.offset : request.offset + request.limit]
+        volumes[symbol] = volume or 0.0
+    page = [
+        main_class_first(classes, volumes)
+        for classes in list(companies.values())[request.offset : request.offset + request.limit]
+    ]
     wanted = [symbol for classes in page for symbol in classes]
     found = {
         getattr(record, "symbol"): record
@@ -544,6 +553,20 @@ async def universe_stocks(
     records = await session.scalars(select(table).where(universe.rows, symbol.in_(wanted)))
     stocks = [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
     return {stock.symbol: stock for stock in stocks}
+
+
+async def company_classes(
+    session: AsyncSession, universe: Universe, ciks: Iterable[int]
+) -> list[ScreenedStock]:
+    """Every share class ``universe`` holds of the companies with ``ciks``, the SEC's
+    registrant numbers, so the class that stands for each company can be chosen."""
+    wanted = sorted(set(ciks))
+    if not wanted:
+        return []
+    table = universe.table
+    cik: InstrumentedAttribute[Any] = getattr(table, "cik")
+    records = await session.scalars(select(table).where(universe.rows, cik.in_(wanted)))
+    return [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
 
 
 async def universe_companies(session: AsyncSession, universe: Universe) -> list[ScreenedStock]:

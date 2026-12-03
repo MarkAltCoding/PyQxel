@@ -11125,6 +11125,14 @@
             ],
             "title": "Operating Margin Sector Pct"
           },
+          "other_classes": {
+            "description": "The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Classes",
+            "type": "array"
+          },
           "pe_ratio": {
             "anyOf": [
               {
@@ -17519,6 +17527,14 @@
               }
             ],
             "title": "Operating Margin Sector Pct"
+          },
+          "other_classes": {
+            "description": "The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Classes",
+            "type": "array"
           },
           "pe_ratio": {
             "anyOf": [

@@ -90,6 +90,7 @@ from app.db.picks import (
 )
 from app.db.holdings import account_settings, get_holdings, get_portfolio_name
 from app.db.screener import (
+    company_classes,
     index_classes,
     Universe,
     index_symbols,
@@ -139,6 +140,7 @@ from app.models.picks import (
 )
 from app.models.research import AnalysisDelta, AnalysisStreamError
 from app.models.screener import ScreenedStock
+from app.models.portfolio import MAX_PORTFOLIOS
 from app.models.stock import SYMBOL_PATTERN
 from app.models.web import WebSearchQuery
 from app.stats.evidence import (
@@ -150,6 +152,7 @@ from app.stats.evidence import (
     reading_seconds,
 )
 from app.stats.picks_orders import settle_orders, settle_sell
+from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window
 from app.stats.picks_performance import ends_on, history_period, start_day, track
 from app.stats.picks import (
@@ -659,6 +662,9 @@ async def screener_candidates(
     if universe is None or universe.refreshed_at is None:
         return []
     leaders = await _leaders(session, universe, tuple(sorted(set(asset_types))))
+    # A held class stands for its company, so the review never suggests buying another
+    # class of a company the person already owns.
+    leaders = await one_class_each(session, universe, leaders, {*added, *exclude})
     found = await universe_stocks(session, universe, list(added))
     chosen = [
         PickCandidate(**screener_facts(found[symbol]).model_dump(), lenses=[])
@@ -1095,12 +1101,56 @@ async def _leaders(
     return list(leaders)
 
 
+async def held_symbols(session: AsyncSession, user_id: str | None) -> set[str]:
+    """Every symbol ``user_id`` holds in any of their portfolios."""
+    if user_id is None:
+        return set()
+    held: set[str] = set()
+    for number in range(1, MAX_PORTFOLIOS + 1):
+        held |= {holding.symbol for holding in await get_holdings(session, user_id, number)}
+    return held
+
+
+async def one_class_each(
+    session: AsyncSession,
+    universe: Universe,
+    candidates: list[PickCandidate],
+    kept: Collection[str] = (),
+) -> list[PickCandidate]:
+    """``candidates`` with a company that lists several share classes offered once, as the
+    class that stands for it (:func:`app.stats.share_classes.main_classes`: one in
+    ``kept``, those held or added by hand, else the most traded), with the lenses any of
+    its classes led on, and each told its company's other classes. Order is kept."""
+    found = await universe_stocks(session, universe, [c.symbol for c in candidates])
+    ciks = {stock.cik for stock in found.values() if stock.cik is not None}
+    classes = await company_classes(session, universe, ciks)
+    main = main_classes(classes, kept)
+    others = other_classes(classes)
+    by_symbol = {stock.symbol: stock for stock in classes}
+    merged: dict[str, PickCandidate] = {}
+    for candidate in candidates:
+        symbol = main.get(candidate.symbol, candidate.symbol)
+        known = merged.get(symbol)
+        if known is not None:
+            known.lenses.extend(lens for lens in candidate.lenses if lens not in known.lenses)
+            continue
+        if symbol != candidate.symbol and symbol in by_symbol:
+            candidate = PickCandidate(
+                **screener_facts(by_symbol[symbol]).model_dump(), lenses=list(candidate.lenses)
+            )
+        merged[symbol] = candidate.model_copy(
+            update={"other_classes": others.get(symbol, []), "lenses": list(candidate.lenses)}
+        )
+    return list(merged.values())
+
+
 async def gather_candidates(
     session: AsyncSession, universe: Universe, request: PicksRequest
 ) -> tuple[list[PickCandidate], list[str]]:
     """The candidates for ``request``: the screener's leaders on each lens for the kinds of
     security asked for, then each added ticker the screener holds that they do not already
-    include, with its figures as any candidate has them; and the added tickers the screener
+    include, with its figures as any candidate has them, each company once in the share
+    class that stands for it (:func:`one_class_each`); and the added tickers the screener
     does not hold, which are left out. Reading the stored screener costs no request."""
     candidates = await _leaders(session, universe, tuple(request.profile.asset_types))
     offered = {candidate.symbol for candidate in candidates}
@@ -1111,6 +1161,8 @@ async def gather_candidates(
         for symbol in added
         if symbol in held and symbol not in offered
     ]
+    owned = await held_symbols(session, current_provider_keys().user_id)
+    candidates = await one_class_each(session, universe, candidates, {*added, *owned})
     return candidates, [symbol for symbol in added if symbol not in held]
 
 
@@ -1145,6 +1197,11 @@ async def picks_context(session: AsyncSession, user_id: str, request: PicksReque
     held, held_figures = await _holdings(
         session, user_id, universe, request.holdings_portfolios, companies, request.untaxed_account
     )
+    classes = other_classes(companies)
+    held_figures = [
+        figure.model_copy(update={"other_classes": classes.get(figure.symbol, [])})
+        for figure in held_figures
+    ]
     rebuilt: RebuildValues | None = None
     if request.rebuild:
         rebuilt = await rebuild_values(held, request.cash_available)
