@@ -68,11 +68,13 @@ WRITTEN_BY_DESCRIPTION: str = (
     "5.5, so the saved report says which model wrote it."
 )
 
-MAX_WAIT_SECONDS: int = 1800
-"""Longest a report may wait out data providers' per-minute limits: thirty minutes, about
-what a free Finnhub plan needs to give every one of Claude's Picks' candidates its
-analysts' ratings, earnings surprises, and insiders' trades. Claude's own writing still
-fits within the server's hour-long request limit."""
+MAX_WAIT_SECONDS: int = 3600
+"""Longest a report may wait out data providers' per-minute limits: an hour, about what a
+free Finnhub plan needs to give every security Claude's Picks weighs from the whole
+screener its news, analysts' ratings, earnings surprises, insiders' trades, and list of
+competitors. A run in the app waits only as long as leaves Claude's writing room within
+the server's hour-long request limit (``RUN_SECONDS`` in the picks endpoint); a prompt
+taken outside the app may wait the whole time."""
 
 WAIT_DESCRIPTION: str = (
     "How long, in seconds, you will wait beyond the first minute for more data where a "

@@ -410,7 +410,11 @@ test('the whole screener is weighed in two passes, outside the app too', async (
 
   await openOptions(page)
   await page.getByText('Use Claude outside the app, without API costs').click()
-  await expect(page.getByText('Step 1 of 2: the first pass over the whole screener')).toBeVisible()
+  await expect(page.getByText(/Step 1 of 2: the first pass over the whole screener/)).toBeVisible()
+  // The main prompt holds the first pass's shortlist, so it waits for step 1.
+  await expect(page.getByText(/Step 2 of 2: the main pass/)).toBeVisible()
+  await expect(page.getByText(/Finish step 1 first/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Get the prompt' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Get the first-pass prompts' }).click()
   await expect(page.getByRole('button', { name: 'Copy part 2' })).toBeVisible()
   const use = page.getByRole('button', { name: 'Use these answers' })
@@ -420,7 +424,8 @@ test('the whole screener is weighed in two passes, outside the app too', async (
   await use.click()
   await expect(page.getByText(/The first pass is ready: 1 security shortlisted/)).toBeVisible()
   expect(imported).toMatchObject({ request: { whole_screener: true, shortlist_size: 300 } })
-  await expect(page.getByText('Step 2 of 2: the main prompt')).toBeVisible()
+  await expect(page.getByText(/Finish step 1 first/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Get the prompt' })).toBeEnabled()
 
   // Left as the other tests expect it: the choice follows the account.
   await whole.uncheck()
@@ -658,9 +663,10 @@ test('a review can weigh the whole screener for its candidates, in two steps out
   // the review itself, and so its prompts, cannot be made here.)
   await review.locator('.external-claude summary').click()
   await expect(
-    review.getByText('Step 1 of 2: the first pass over the whole screener'),
+    review.getByText(/Step 1 of 2: the first pass over the whole screener/),
   ).toBeVisible()
-  await expect(review.getByText('Step 2 of 2: the main prompt')).toBeVisible()
+  await expect(review.getByText(/Step 2 of 2: the main pass/)).toBeVisible()
+  await expect(review.getByText(/Finish step 1 first/)).toBeVisible()
 
   // Left off, as the other tests expect.
   await review.getByRole('button', { name: '300 securities' }).click()

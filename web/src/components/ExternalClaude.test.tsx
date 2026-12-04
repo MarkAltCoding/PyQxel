@@ -31,6 +31,28 @@ describe('ExternalClaude', () => {
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
+  it('keeps the main prompt locked in its own step until the first step is done', async () => {
+    const getPrompt = vi.fn(async () => PROMPT)
+    const step = <strong>Step 1 of 2: the first pass</strong>
+    const { rerender } = render(
+      <ExternalClaude
+        getPrompt={getPrompt}
+        onPaste={vi.fn()}
+        firstStep={step}
+        waitingForFirstStep
+      />,
+    )
+    await open()
+
+    expect(screen.getByText(/Step 2 of 2: the main pass/)).toBeInTheDocument()
+    expect(screen.getByText(/Finish step 1 first/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Get the prompt' })).toBeNull()
+
+    rerender(<ExternalClaude getPrompt={getPrompt} onPaste={vi.fn()} firstStep={step} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+    expect(getPrompt).toHaveBeenCalled()
+  })
+
   it('asks an analysis for the effort used, and remembers it', async () => {
     const onPaste = vi.fn(async () => undefined)
     const { unmount } = render(

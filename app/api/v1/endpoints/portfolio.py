@@ -6,6 +6,7 @@ import hashlib
 import math
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -49,6 +50,7 @@ from app.api.v1.endpoints.picks import (
     FirstPassPlan,
     first_pass_estimate,
     first_pass_prompts,
+    fitting_wait,
     holding_facts,
     pasted_first_pass,
     read_first_pass,
@@ -1994,6 +1996,7 @@ async def prepare_portfolio_review(
     """Load the saved holdings, then reuse a recent review of them or gather the data for
     a new one. Runs as a dependency, so a streamed review fails with an HTTP status before
     its stream opens."""
+    started = time.monotonic()
     settings = get_settings()
     try:
         async with get_sessionmaker()() as session:
@@ -2049,9 +2052,16 @@ async def prepare_portfolio_review(
     try:
         async with get_sessionmaker()() as session:
             asked = await _with_first_pass(session, user.id, request, api_key)
-            context = await with_holding_facts(
-                session, user.id, context, request.wait_seconds, asked.candidates
+            # The first pass and Claude's writing share the request's hour with the wait.
+            wait = await fitting_wait(
+                request.wait_seconds,
+                started,
+                "review",
+                asked.candidates is not None and asked.candidates.whole_screener,
+                request.web_search,
+                writes=True,
             )
+            context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
     except SQLAlchemyError as exc:
         logger.error("Could not open the database for the holdings' figures: %s", exc)
     return PreparedReview(
@@ -2748,6 +2758,7 @@ async def export_portfolio_prompt(
     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
     ``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.
     """
+    started = time.monotonic()
     covered = await _saved_holdings(session, user.id, request)
     try:
         picks = await latest_picks(session, user.id)
@@ -2770,9 +2781,8 @@ async def export_portfolio_prompt(
         }
     )
     asked = await _with_first_pass(session, user.id, request, None)
-    context = await with_holding_facts(
-        session, user.id, context, request.wait_seconds, asked.candidates
-    )
+    wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
+    context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
     return PortfolioPromptExport(
         prompt=render_prompt(
             PORTFOLIO_SYSTEM_PROMPT,

@@ -20,7 +20,14 @@ export const WAIT_CHOICES: { value: number; label: string }[] = [
   { value: 900, label: 'Up to 15 minutes' },
   { value: 1200, label: 'Up to 20 minutes' },
   { value: 1800, label: 'Up to 30 minutes' },
+  { value: 2700, label: 'Up to 45 minutes' },
+  { value: 3600, label: 'Up to 1 hour' },
 ]
+
+/** Longest a run in the app may take: the server's request limit. A run whose wait would
+ * not leave Claude time to write within it waits less, and its notice says what that left
+ * out; a prompt taken outside the app may wait the whole time. */
+export const IN_APP_SECONDS = 3600
 
 /** Five minutes unless the person chose otherwise: enough for a full picks list or a
  * review of 40 holdings on a free Finnhub plan. */
@@ -125,5 +132,7 @@ export function runTimeLine(
   const found = runTime(plan, plans, extras)
   if (!found) return null
   // The stages run one after another, so they are told in order.
-  return `In all, ${aboutTime(found.total)} in the app: ${found.stages.join(', then ')}.`
+  const line = `In all, ${aboutTime(found.total)} in the app: ${found.stages.join(', then ')}.`
+  if (found.total <= IN_APP_SECONDS) return line
+  return `${line} A run in the app stops at an hour, so it waits only as long as leaves Claude time to write; use Claude outside the app to wait the whole time.`
 }

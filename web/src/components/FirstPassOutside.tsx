@@ -89,7 +89,7 @@ export function FirstPassOutside({
   return (
     <div className="stack first-pass-outside" style={{ gap: 10 }}>
       <div className="heading-with-info">
-        <strong>Step 1 of 2: the first pass over the whole screener</strong>
+        <strong>Step 1 of 2: the first pass over the whole screener, in Sonnet</strong>
         <InfoTip topic="picksFirstPassOutside" />
       </div>
       {made ? (
@@ -100,7 +100,7 @@ export function FirstPassOutside({
           {(made.dropped ?? []).length > 0 && (
             <> ({listed(made.dropped ?? [])} left out: not in its part)</>
           )}
-          . Now get the main prompt in step 2.{' '}
+          . Now get the main prompt in step 2, below.{' '}
           <button type="button" className="button ghost small" onClick={() => onMade(null)}>
             Make it again
           </button>

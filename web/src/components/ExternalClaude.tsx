@@ -29,10 +29,14 @@ export function ExternalClaude({
   webSearch,
   askEffort = false,
   firstStep,
+  waitingForFirstStep = false,
 }: {
   /** A step to take before the main prompt, such as the whole screener's first pass;
-   * the main prompt is then step 2. */
+   * the main prompt is then step 2, in a box of its own. */
   firstStep?: ReactNode
+  /** Whether the main prompt needs `firstStep` finished first: until it is, step 2 says
+   * so and its prompt cannot be had. */
+  waitingForFirstStep?: boolean
   /** Builds the prompt; throws to show why it cannot. */
   getPrompt: () => Promise<ExportedPrompt>
   /** Checks and keeps a pasted answer, with the effort noted for it when `askEffort`;
@@ -58,6 +62,7 @@ export function ExternalClaude({
   const [error, setError] = useState<unknown>(null)
   const [effort, setEffort] = useState(storedOutsideEffort)
   const effortId = useId()
+  const locked = Boolean(firstStep) && waitingForFirstStep
   const note = (next: OutsideEffort | null) => {
     setEffort(next)
     storeOutsideEffort(next)
@@ -130,120 +135,149 @@ export function ExternalClaude({
         </span>
       </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
-        {firstStep}
-        {firstStep && <strong>Step 2 of 2: the main prompt</strong>}
-        <p className="disclaimer">
-          Copy the exact prompt the app would send, with the same data, into a new chat on claude.ai
-          (or attach the file), then paste Claude’s whole answer below. It costs no API credit and
-          does not count against your AI limits.
-        </p>
-        {webSearch !== undefined && (
-          <Notice tone="warning">
-            {webSearch ? (
-              <>
-                One difference from the app: the web search. In the app, PyQxel searches the web
-                first and lists every source under the report as a numbered link. Outside it, the
-                prompt tells Claude it may use outside information and to search the web itself,
-                which it can do only if web search is on in that chat (the + button’s tools on
-                claude.ai). Its sources are then named in the text of its answer, not listed under
-                the report. Uncheck “Let Claude search the web” to keep it to PyQxel’s data.
-              </>
-            ) : (
-              <>
-                “Let Claude search the web” is unchecked, so the prompt tells Claude to use only
-                PyQxel’s data and not search the web.
-              </>
-            )}
-          </Notice>
-        )}
-        <div className="filter-row" style={{ alignItems: 'center' }}>
-          <button
-            type="button"
-            className="button small"
-            disabled={disabled || loading}
-            onClick={() => void prepare()}
-          >
-            {loading ? 'Gathering the data…' : exported ? 'Get a fresh prompt' : 'Get the prompt'}
-          </button>
-          {exported && (
-            <>
-              <button type="button" className="button primary small" onClick={() => void copy()}>
-                {copied ? 'Copied' : 'Copy prompt'}
-              </button>
-              <button type="button" className="button ghost small" onClick={download}>
-                Download {exported.filename}
-              </button>
+        {firstStep && <section className="outside-step">{firstStep}</section>}
+        <MainStep stepped={Boolean(firstStep)}>
+          {firstStep && (
+            <div className="stack" style={{ gap: 4 }}>
+              <strong>Step 2 of 2: the main pass, in your best model (such as Opus)</strong>
               <span className="disclaimer">
-                {exported.prompt.length.toLocaleString()} characters, about{' '}
-                {promptTokens(exported.prompt).toLocaleString()} tokens
+                One prompt, in a new chat: it weighs the first pass’s shortlist with full data.
               </span>
+            </div>
+          )}
+          {locked ? (
+            <Notice>
+              Finish step 1 first: this prompt holds the shortlist its answers make. Once they are
+              pasted and used, get the prompt here.
+            </Notice>
+          ) : (
+            <>
+              <p className="disclaimer">
+                Copy the exact prompt the app would send, with the same data, into a new chat on
+                claude.ai (or attach the file), then paste Claude’s whole answer below. It costs no
+                API credit and does not count against your AI limits.
+              </p>
+              {webSearch !== undefined && (
+                <Notice tone="warning">
+                  {webSearch ? (
+                    <>
+                      One difference from the app: the web search. In the app, PyQxel searches the
+                      web first and lists every source under the report as a numbered link. Outside
+                      it, the prompt tells Claude it may use outside information and to search the
+                      web itself, which it can do only if web search is on in that chat (the +
+                      button’s tools on claude.ai). Its sources are then named in the text of its
+                      answer, not listed under the report. Uncheck “Let Claude search the web” to
+                      keep it to PyQxel’s data.
+                    </>
+                  ) : (
+                    <>
+                      “Let Claude search the web” is unchecked, so the prompt tells Claude to use
+                      only PyQxel’s data and not search the web.
+                    </>
+                  )}
+                </Notice>
+              )}
+              <div className="filter-row" style={{ alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="button small"
+                  disabled={disabled || loading}
+                  onClick={() => void prepare()}
+                >
+                  {loading
+                    ? 'Gathering the data…'
+                    : exported
+                      ? 'Get a fresh prompt'
+                      : 'Get the prompt'}
+                </button>
+                {exported && (
+                  <>
+                    <button
+                      type="button"
+                      className="button primary small"
+                      onClick={() => void copy()}
+                    >
+                      {copied ? 'Copied' : 'Copy prompt'}
+                    </button>
+                    <button type="button" className="button ghost small" onClick={download}>
+                      Download {exported.filename}
+                    </button>
+                    <span className="disclaimer">
+                      {exported.prompt.length.toLocaleString()} characters, about{' '}
+                      {promptTokens(exported.prompt).toLocaleString()} tokens
+                    </span>
+                  </>
+                )}
+              </div>
+              {exported && askEffort && (
+                <p className="disclaimer">
+                  On an Anthropic key, sending this prompt once would cost at least{' '}
+                  {money(leastApiCost(promptTokens(exported.prompt)))} on Opus 5.5, before Claude’s
+                  answer; on your Claude plan it costs nothing extra.
+                </p>
+              )}
+              {exported && promptTokens(exported.prompt) > LONG_PROMPT_TOKENS && (
+                <Notice tone="warning">
+                  This prompt is long, about {promptTokens(exported.prompt).toLocaleString()}{' '}
+                  tokens, because it holds all the data the app gives Claude. Some claude.ai plans
+                  may not take that much in one chat. If Claude says it is too long, attach the
+                  downloaded file in a new chat; if that is refused too, write the report in the app
+                  on your Anthropic key, which has room for it.
+                </Notice>
+              )}
+              {exported && (
+                <label className="field">
+                  <span className="visually-hidden">Prompt for Claude</span>
+                  <textarea className="prompt-preview" rows={6} readOnly value={exported.prompt} />
+                </label>
+              )}
+              <label className="field">
+                <span>Claude’s answer</span>
+                <textarea
+                  rows={4}
+                  placeholder="Paste Claude’s whole answer here"
+                  value={answer}
+                  onChange={(event) => {
+                    setAnswer(event.target.value)
+                    setSaved(false)
+                  }}
+                />
+              </label>
+              {askEffort && (
+                <div className="field">
+                  <span className="heading-with-info">
+                    <label htmlFor={effortId}>
+                      {firstStep ? 'Main pass’s effort' : 'Effort used'}
+                    </label>
+                    <InfoTip topic="outsideSettings" />
+                  </span>
+                  <select
+                    id={effortId}
+                    value={effort ?? ''}
+                    onChange={(event) => note((event.target.value || null) as OutsideEffort | null)}
+                  >
+                    {OUTSIDE_EFFORTS.map((choice) => (
+                      <option key={choice.value} value={choice.value}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className="filter-row">
+                <button
+                  type="button"
+                  className="button primary small"
+                  disabled={!answer.trim() || saving}
+                  onClick={() => void save()}
+                >
+                  {saving ? 'Checking…' : saveLabel}
+                </button>
+              </div>
+              {saved && <Notice>Saved.</Notice>}
             </>
           )}
-        </div>
-        {exported && askEffort && (
-          <p className="disclaimer">
-            On an Anthropic key, sending this prompt once would cost at least{' '}
-            {money(leastApiCost(promptTokens(exported.prompt)))} on Opus 5.5, before Claude’s
-            answer; on your Claude plan it costs nothing extra.
-          </p>
-        )}
-        {exported && promptTokens(exported.prompt) > LONG_PROMPT_TOKENS && (
-          <Notice tone="warning">
-            This prompt is long, about {promptTokens(exported.prompt).toLocaleString()} tokens,
-            because it holds all the data the app gives Claude. Some claude.ai plans may not take
-            that much in one chat. If Claude says it is too long, attach the downloaded file in a
-            new chat; if that is refused too, write the report in the app on your Anthropic key,
-            which has room for it.
-          </Notice>
-        )}
-        {exported && (
-          <label className="field">
-            <span className="visually-hidden">Prompt for Claude</span>
-            <textarea className="prompt-preview" rows={6} readOnly value={exported.prompt} />
-          </label>
-        )}
-        <label className="field">
-          <span>Claude’s answer</span>
-          <textarea
-            rows={4}
-            placeholder="Paste Claude’s whole answer here"
-            value={answer}
-            onChange={(event) => {
-              setAnswer(event.target.value)
-              setSaved(false)
-            }}
-          />
-        </label>
-        {askEffort && (
-          <div className="field">
-            <span className="heading-with-info">
-              <label htmlFor={effortId}>{firstStep ? 'Main pass’s effort' : 'Effort used'}</label>
-              <InfoTip topic="outsideSettings" />
-            </span>
-            <select
-              id={effortId}
-              value={effort ?? ''}
-              onChange={(event) => note((event.target.value || null) as OutsideEffort | null)}
-            >
-              {OUTSIDE_EFFORTS.map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-        <div className="filter-row">
-          <button
-            type="button"
-            className="button primary small"
-            disabled={!answer.trim() || saving}
-            onClick={() => void save()}
-          >
-            {saving ? 'Checking…' : saveLabel}
-          </button>
-        </div>
-        {saved && <Notice>Saved.</Notice>}
+        </MainStep>
         {error !== null &&
           (error instanceof ApiError || !(error instanceof Error) ? (
             <ErrorNotice error={error} />
@@ -253,5 +287,15 @@ export function ExternalClaude({
           ))}
       </div>
     </details>
+  )
+}
+
+/** The main prompt's part: a box of its own, as step 2, after a first step; else as it is. */
+function MainStep({ stepped, children }: { stepped: boolean; children: ReactNode }) {
+  if (!stepped) return <>{children}</>
+  return (
+    <section className="outside-step stack" style={{ gap: 12 }}>
+      {children}
+    </section>
   )
 }

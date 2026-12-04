@@ -881,6 +881,11 @@ export function PortfolioReviewCard({
         askEffort
         disabled={writing || blocked}
         webSearch={webSearch}
+        waitingForFirstStep={
+          Boolean(candidates?.whole_screener) &&
+          keptFirstPass === null &&
+          firstPassEstimate.data?.needed !== false
+        }
         firstStep={
           candidates?.whole_screener ? (
             <FirstPassOutside

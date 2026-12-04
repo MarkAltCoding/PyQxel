@@ -906,8 +906,10 @@ class ScheduleConflicts(BaseModel):
     )
 
 
-WAIT_CHOICES: tuple[int, ...] = (0, 60, 120, 300, 600, 900, 1200, 1800)
-"""The waits offered, in seconds, as the web app's menu lists them."""
+WAIT_CHOICES: tuple[int, ...] = (0, 60, 120, 300, 600, 900, 1200, 1800, 2700, 3600)
+"""The waits offered, in seconds, as the web app's menu lists them. The two longest, 45
+minutes and an hour, add something only when the whole screener is weighed, so other
+reports leave them out (a wait that adds nothing is marked so)."""
 
 
 class WaitGroupPlan(BaseModel):

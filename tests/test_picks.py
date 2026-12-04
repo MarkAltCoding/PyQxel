@@ -723,7 +723,18 @@ def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContex
 
     assert plans.status_code == 200, plans.text
     choices = plans.json()["choices"]
-    assert [c["wait_seconds"] for c in choices] == [0, 60, 120, 300, 600, 900, 1200, 1800]
+    assert [c["wait_seconds"] for c in choices] == [
+        0,
+        60,
+        120,
+        300,
+        600,
+        900,
+        1200,
+        1800,
+        2700,
+        3600,
+    ]
     assert choices[0]["groups"][0]["name"] == "Likeliest picks"
     assert all(c["articles"] <= next_c["articles"] for c, next_c in zip(choices, choices[1:]))
     # Claude's writing comes after the wait, at the app's model and effort.
@@ -1352,3 +1363,28 @@ def test_one_request_reads_its_universe_and_holdings_once(user: User) -> None:
                 event.remove(engine, "before_cursor_execute", count)
 
     asyncio.run(run())
+
+
+def test_a_run_in_the_app_waits_only_as_long_as_leaves_claude_time_to_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first pass, the wait, the web search, and Claude's writing share one request's
+    hour, so a long wait is cut to fit; a prompt taken outside the app keeps it all."""
+
+    async def claude_seconds(kind: str, whole_screener: bool = False) -> tuple[int, int]:
+        return 600, 120
+
+    monkeypatch.setattr(picks_route, "claude_seconds", claude_seconds)
+    monkeypatch.setattr("app.api.v1.endpoints.picks.time.monotonic", lambda: 1_000.0 + 900)
+    margin = picks_route.RUN_MARGIN_SECONDS
+
+    def fit(wait: int, web_search: bool, writes: bool) -> int:
+        return asyncio.run(
+            picks_route.fitting_wait(wait, 1_000.0, "picks", True, web_search, writes)
+        )
+
+    # 15 minutes of first pass, 10 of writing, 2 of searching, and the margin.
+    assert fit(3600, True, True) == 3600 - 900 - 600 - 120 - margin
+    assert fit(3600, False, True) == 3600 - 900 - 600 - margin
+    assert fit(300, True, True) == 300
+    assert fit(3600, True, False) == 3600 - 900 - margin

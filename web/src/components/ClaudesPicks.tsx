@@ -644,6 +644,9 @@ export function ClaudesPicks() {
           saveLabel="Save picks"
           disabled={writing || problem !== null}
           webSearch={webSearch}
+          waitingForFirstStep={
+            form.wholeScreener && keptFirstPass === null && firstPassEstimate.data?.needed !== false
+          }
           firstStep={
             form.wholeScreener ? (
               <FirstPassOutside

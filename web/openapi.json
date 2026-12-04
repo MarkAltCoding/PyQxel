@@ -1179,7 +1179,7 @@
           "wait_seconds": {
             "default": 0,
             "description": "How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.",
-            "maximum": 1800.0,
+            "maximum": 3600.0,
             "minimum": 0.0,
             "title": "Wait Seconds",
             "type": "integer"
@@ -13468,7 +13468,7 @@
           "wait_seconds": {
             "default": 0,
             "description": "How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.",
-            "maximum": 1800.0,
+            "maximum": 3600.0,
             "minimum": 0.0,
             "title": "Wait Seconds",
             "type": "integer"
@@ -14147,7 +14147,7 @@
           "wait_seconds": {
             "default": 0,
             "description": "How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.",
-            "maximum": 1800.0,
+            "maximum": 3600.0,
             "minimum": 0.0,
             "title": "Wait Seconds",
             "type": "integer"
@@ -22082,7 +22082,7 @@
   },
   "info": {
     "title": "PyQxel",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "openapi": "3.1.0",
   "paths": {

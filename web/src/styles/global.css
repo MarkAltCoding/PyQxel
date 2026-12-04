@@ -2628,6 +2628,15 @@ li code {
   text-decoration: underline;
 }
 
+/* Each step of a two-step prompt (the whole screener's first pass, then the main pass) in
+   a box of its own, so what is copied and pasted where is never in doubt. */
+.outside-step {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
 .prompt-preview {
   font-family: var(--font-mono);
   font-size: 0.75rem;

@@ -515,6 +515,36 @@ screener and holdings, keyless SEC filings, and the requests the key's current m
 allows, sent at once."""
 
 
+RUN_SECONDS: int = 3600
+"""Longest one request may run: Cloud Run's request timeout (``--timeout`` in
+``deploy/cloud-run.sh``), and a scheduled job's task timeout."""
+
+RUN_MARGIN_SECONDS: int = 240
+"""Seconds kept free of the run's limit besides the wait, Claude's writing, and the web
+search: the minute of requests sent before any waiting, :data:`GATHER_SECONDS`, the
+articles read, the patience allowed past the wait, and the estimates' own error."""
+
+
+async def fitting_wait(
+    wait_seconds: int,
+    started: float,
+    kind: ReportKind,
+    whole_screener: bool,
+    web_search: bool,
+    writes: bool,
+) -> int:
+    """The wait a run that began at ``started`` (on :func:`time.monotonic`'s clock) may
+    spend and still finish within :data:`RUN_SECONDS`: ``wait_seconds``, or less when the
+    first pass took long or Claude's writing (and the web search, when on) will, as recent
+    runs took them. A prompt taken outside the app (``writes`` false) leaves no room for
+    writing. The plan's notice says what a shortened wait left out."""
+    reserve = RUN_MARGIN_SECONDS + (time.monotonic() - started)
+    if writes:
+        writing, search = await claude_seconds(kind, whole_screener)
+        reserve += writing + (search if web_search else 0)
+    return max(0, min(wait_seconds, int(RUN_SECONDS - reserve)))
+
+
 async def _minute_room() -> tuple[int | None, int]:
     """The Finnhub key's requests a minute (``None`` without a key), and how many it may
     still send this minute."""
@@ -583,6 +613,7 @@ async def read_picks_wait_plans(
         most=most,
     )
     signals_wanted = len(likeliest)
+    shortlisted = 0
     if request.whole_screener and first is None:
         # The first pass has yet to name its shortlist: plan for its size, in place of the
         # likeliest picks and other candidates, which it reorders.
@@ -592,19 +623,21 @@ async def read_picks_wait_plans(
             if name in ("Tickers you added", "Your holdings")
         ]
         room = max(0, most - sum(count for _, count in kept))
-        shortlist = ("First pass's shortlist", min(request.shortlist_size, room))
+        shortlisted = min(request.shortlist_size, room)
+        shortlist = ("First pass's shortlist", shortlisted)
         groups = (
             [*kept[:1], shortlist, *kept[1:]]
             if kept and kept[0][0] == "Tickers you added"
             else [shortlist, *kept]
         )
-        signals_wanted = max(signals_wanted, sum(count for _, count in groups))
+        # The run asks every candidate's signals, the leaders' and the shortlist's alike.
+        signals_wanted = max(signals_wanted + shortlisted, sum(count for _, count in groups))
     _, peers_order = rival_symbols(
         candidates, request.added_symbols, held_figures, every=request.whole_screener
     )
     peers_wanted = len(peers_order)
-    if request.whole_screener and first is None:
-        peers_wanted += request.shortlist_size
+    # The shortlist's own, as many as the plan above makes room for.
+    peers_wanted += shortlisted
     return await wait_plans(
         groups,
         request.profile.horizon.total_weeks * 7,
@@ -1775,6 +1808,7 @@ async def picks_context(
             first pass made outside the app, but needs one.
         AnalysisError: When the first pass fails.
     """
+    started = time.monotonic()
     universe = await _universe(session, user_id)
     if universe is None or universe.refreshed_at is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
@@ -1825,7 +1859,15 @@ async def picks_context(
             )
     horizon_days = profile.horizon.total_weeks * 7
     window = holding_window(datetime.now(timezone.utc), round(horizon_days))
-    wait = request.wait_seconds
+    # The first pass and Claude's writing share the request's hour with the wait.
+    wait = await fitting_wait(
+        request.wait_seconds,
+        started,
+        "picks",
+        request.whole_screener,
+        request.web_search,
+        writes=api_key is not None,
+    )
     # Every stock's signals fit in the table at little cost in tokens, so a long wait
     # fills them in for the candidates beyond those whose news is fetched.
     likeliest = signal_order(candidates, request)
