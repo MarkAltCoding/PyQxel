@@ -72,6 +72,9 @@ INSIDER_SENTIMENT_MONTHS: int = 12
 """Months of insider sentiment kept."""
 SEARCH_TTL_SECONDS: float = 24 * 60 * 60
 """How long a symbol search's answer is reused."""
+PEERS_TTL_SECONDS: float = SEARCH_TTL_SECONDS
+"""How long a company's peer list is reused: a day, since Finnhub's lists rarely change
+and a long picks run or review may ask for hundreds of them."""
 
 PERCENT, MILLIONS, PLAIN = 0.01, 1e6, 1.0
 METRIC_FIELDS: dict[str, tuple[str, float]] = {
@@ -522,7 +525,7 @@ async def fetch_company_metrics(
     params = {"symbol": finnhub_symbol(symbol)}
     results: tuple[Any, Any] = await asyncio.gather(
         cached_get("stock/metric", params | {"metric": "all"}, client),
-        cached_get("stock/peers", params, client),
+        cached_get("stock/peers", params, client, ttl=PEERS_TTL_SECONDS),
         return_exceptions=True,
     )
     payload, peers = results
@@ -558,7 +561,7 @@ async def fetch_finnhub_peers(symbol: str, client: httpx2.AsyncClient | None = N
         DataFetchError: If Finnhub fails or the plan does not cover the company.
     """
     params = {"symbol": finnhub_symbol(symbol.strip().upper())}
-    peers = await cached_get("stock/peers", params, client)
+    peers = await cached_get("stock/peers", params, client, ttl=PEERS_TTL_SECONDS)
     return [peer for peer in _strings(peers) if peer != params["symbol"]]
 
 

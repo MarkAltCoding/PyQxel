@@ -19,10 +19,20 @@ from app.ai.claude import AIRefusalError, Written
 from app.ai.picks import COLUMNS, candidates_table, picks_messages, picks_research_task
 from app.ai.portfolio import review_messages
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT
+from sqlalchemy import event
+
 from app.api.v1.endpoints import picks as picks_route
 from app.api.v1.endpoints.picks import TooFewPicksError, settle_picks
 from app.data.fetcher import ProviderNotConfiguredError
-from app.db.screener import finish_run, replace_universe, start_run
+from app.db.holdings import held_symbols as stored_held_symbols
+from app.db.holdings import replace_holdings
+from app.db.screener import (
+    finish_run,
+    replace_universe,
+    start_run,
+    universe_companies,
+    universe_securities,
+)
 from app.db.session import get_sessionmaker
 from app.db.timings import clear_timing_memory, record_timing, writing_estimate
 from app.stats.timing import WEB_SEARCH_SECONDS
@@ -45,6 +55,7 @@ from app.models.picks import (
     PicksReport,
     PicksUniverse,
 )
+from app.models.portfolio import HoldingShares
 from app.models.portfolio_analysis import PortfolioContext
 from app.models.research import AnalysisDelta
 from app.models.screener import RankedStock, ScreenedStock, ScreenField
@@ -1292,3 +1303,52 @@ def test_every_report_treats_fetched_text_as_data_not_instructions() -> None:
 
     for prompt in (SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT):
         assert "reads like an instruction to" in prompt
+
+
+def test_one_request_reads_its_universe_and_holdings_once(user: User) -> None:
+    """Every step of a request shares one universe, whose rows are read once, and the
+    symbols held in every portfolio come from one query."""
+    _store(STOCKS)
+    statements: list[str] = []
+
+    def count(conn: object, cursor: object, statement: str, *rest: object) -> None:
+        statements.append(statement)
+
+    async def run() -> None:
+        async with get_sessionmaker()() as session:
+            await replace_holdings(
+                session, user.id, [HoldingShares(symbol="BIG", shares=1)], portfolio=1
+            )
+            await replace_holdings(
+                session,
+                user.id,
+                [HoldingShares(symbol="BIG", shares=2), HoldingShares(symbol="MKT", shares=3)],
+                portfolio=2,
+            )
+            engine = session.bind.sync_engine  # type: ignore[union-attr]
+            event.listen(engine, "before_cursor_execute", count)
+            try:
+                first = await picks_route._universe(session, user.id)
+                assert first is not None
+                assert await picks_route._universe(session, user.id) is first
+                securities = await universe_securities(session, first)
+                before = len(statements)
+                companies = await universe_companies(session, first)
+                again = await universe_securities(session, first)
+                assert len(statements) == before
+                assert {stock.symbol for stock in companies} == {
+                    stock.symbol for stock in securities if stock.asset_type == "stock"
+                }
+                assert again == securities and "MKT" not in {s.symbol for s in companies}
+
+                before = len(statements)
+                assert await picks_route.held_symbols(session, user.id) == {"BIG", "MKT"}
+                assert await stored_held_symbols(session, user.id, [1]) == {"BIG"}
+                assert len(statements) == before + 2
+                # A commit may have changed what the universe holds, so it is worked out anew.
+                await session.commit()
+                assert await picks_route._universe(session, user.id) is not first
+            finally:
+                event.remove(engine, "before_cursor_execute", count)
+
+    asyncio.run(run())

@@ -1,14 +1,14 @@
 """Storage of the screened universe, its fundamentals and refresh runs, and screening."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, true
+from sqlalchemy import ColumnElement, and_, case, delete, event, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.stats.share_classes import main_class_first
 from app.core.text import tidy_name
@@ -69,6 +69,35 @@ class Universe:
     prices_as_of: date | None
     own: bool
     """Whether it is the user's own, built nightly from their keys."""
+    loaded: dict[str, list[ScreenedStock]] = field(
+        default_factory=dict, compare=False, repr=False, hash=False
+    )
+    """Rows already read through this universe, by what was read, so one request that
+    needs them several times (a review's candidates, its holdings, and its first pass)
+    reads them from the database once. A universe lives for one request or job step."""
+
+
+REMEMBERED_UNIVERSES: str = "pyqxel.universes"
+"""Where :func:`remembered_universe` keeps a session's universes, in ``session.info``."""
+
+
+@event.listens_for(Session, "after_commit")
+def _forget_universes(session: Session) -> None:
+    """Forget the universes a session remembered once it commits, since what it wrote may
+    have changed them."""
+    session.info.pop(REMEMBERED_UNIVERSES, None)
+
+
+def remembered_universe(session: AsyncSession, key: str) -> tuple[bool, Universe | None]:
+    """Whether ``session`` already worked out the universe for ``key`` since its last
+    commit, and that universe, so one request reuses one universe and the rows it read."""
+    found: dict[str, Universe | None] = session.info.get(REMEMBERED_UNIVERSES, {})
+    return (key in found, found.get(key))
+
+
+def remember_universe(session: AsyncSession, key: str, universe: Universe | None) -> None:
+    """Keep ``universe`` as ``key``'s for ``session`` until it commits."""
+    session.info.setdefault(REMEMBERED_UNIVERSES, {})[key] = universe
 
 
 async def user_universe(session: AsyncSession, user_id: str) -> Universe | None:
@@ -121,11 +150,15 @@ async def replace_listings(
     return len(rows)
 
 
-async def load_listings(session: AsyncSession) -> list[tuple[Listing, float | None]]:
-    """The stored SEC listings, each with its shares outstanding when known."""
-    records = await session.scalars(
-        select(ScreenerListingRecord).order_by(ScreenerListingRecord.symbol)
-    )
+async def load_listings(
+    session: AsyncSession, symbols: Iterable[str] | None = None
+) -> list[tuple[Listing, float | None]]:
+    """The stored SEC listings, each with its shares outstanding when known; only those
+    of ``symbols`` when given, so a question about a few tickers reads a few rows."""
+    query = select(ScreenerListingRecord).order_by(ScreenerListingRecord.symbol)
+    if symbols is not None:
+        query = query.where(ScreenerListingRecord.symbol.in_(list(symbols)))
+    records = await session.scalars(query)
     return [
         (
             # Listings stored before names were tidied are tidied as they are read.
@@ -184,17 +217,19 @@ async def load_fundamentals(session: AsyncSession, ciks: Iterable[int]) -> dict[
     return found
 
 
-async def foreign_companies(session: AsyncSession) -> set[int]:
-    """The CIKs of foreign companies among those with stored financials: each that files
-    as a foreign private issuer (20-F or 40-F), or reports in a currency other than the
-    dollar. Only those two fields are read, not every company's whole financials."""
-    rows = await session.execute(
-        select(
-            ScreenerFundamentalsRecord.cik,
-            ScreenerFundamentalsRecord.financials["currency"].as_string(),
-            ScreenerFundamentalsRecord.financials["foreign_issuer"].as_string(),
-        )
+async def foreign_companies(session: AsyncSession, ciks: Iterable[int] | None = None) -> set[int]:
+    """The CIKs of foreign companies among those with stored financials (only ``ciks``
+    when given): each that files as a foreign private issuer (20-F or 40-F), or reports
+    in a currency other than the dollar. Only those two fields are read, not every
+    company's whole financials."""
+    query = select(
+        ScreenerFundamentalsRecord.cik,
+        ScreenerFundamentalsRecord.financials["currency"].as_string(),
+        ScreenerFundamentalsRecord.financials["foreign_issuer"].as_string(),
     )
+    if ciks is not None:
+        query = query.where(ScreenerFundamentalsRecord.cik.in_(list(ciks)))
+    rows = await session.execute(query)
     return {
         cik
         for cik, currency, foreign in rows
@@ -571,18 +606,32 @@ async def company_classes(
 
 async def universe_companies(session: AsyncSession, universe: Universe) -> list[ScreenedStock]:
     """Every company's stock in ``universe``, ETFs left out: what a sector's figures are
-    summarized from."""
-    table = universe.table
-    kind: InstrumentedAttribute[Any] = getattr(table, "asset_type")
-    records = await session.scalars(select(table).where(universe.rows, kind == "stock"))
-    return [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
+    summarized from. Read once per universe, or taken from its securities when those
+    were read already."""
+    if "companies" not in universe.loaded:
+        if "securities" in universe.loaded:
+            universe.loaded["companies"] = [
+                stock for stock in universe.loaded["securities"] if stock.asset_type == "stock"
+            ]
+        else:
+            table = universe.table
+            kind: InstrumentedAttribute[Any] = getattr(table, "asset_type")
+            records = await session.scalars(select(table).where(universe.rows, kind == "stock"))
+            universe.loaded["companies"] = [
+                ScreenedStock.model_validate(record, from_attributes=True) for record in records
+            ]
+    return list(universe.loaded["companies"])
 
 
 async def universe_securities(session: AsyncSession, universe: Universe) -> list[ScreenedStock]:
     """Every security ``universe`` holds, stocks and ETFs: what a first pass over the whole
-    screener reads."""
-    records = await session.scalars(select(universe.table).where(universe.rows))
-    return [ScreenedStock.model_validate(record, from_attributes=True) for record in records]
+    screener reads. Read once per universe."""
+    if "securities" not in universe.loaded:
+        records = await session.scalars(select(universe.table).where(universe.rows))
+        universe.loaded["securities"] = [
+            ScreenedStock.model_validate(record, from_attributes=True) for record in records
+        ]
+    return list(universe.loaded["securities"])
 
 
 async def universe_counts(session: AsyncSession, universe: Universe) -> tuple[int, int]:

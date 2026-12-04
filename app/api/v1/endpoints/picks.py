@@ -103,11 +103,14 @@ from app.db.picks import (
     save_picks,
 )
 from app.db.holdings import account_settings, get_holdings, get_portfolio_name
+from app.db.holdings import held_symbols as stored_held_symbols
 from app.db.screener import (
     company_classes,
     index_classes,
     Universe,
     index_symbols,
+    remember_universe,
+    remembered_universe,
     screen,
     shared_universe,
     shows_universe,
@@ -182,7 +185,6 @@ from app.models.picks import (
 )
 from app.models.research import AnalysisDelta, AnalysisStreamError
 from app.models.screener import ScreenedStock
-from app.models.portfolio import MAX_PORTFOLIOS
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, ReviewCandidates
 from app.models.stock import SYMBOL_PATTERN
 from app.models.web import WebSearchQuery
@@ -241,11 +243,16 @@ def _database_error(exc: SQLAlchemyError) -> HTTPException:
 
 async def _universe(session: AsyncSession, user_id: str) -> Universe | None:
     """The screener ``user_id`` may pick from: their own, else the shared one when it may
-    be shown to them, else ``None``."""
-    own = await user_universe(session, user_id)
-    if own is not None:
-        return own
-    return await shared_universe(session) if await shows_universe(session) else None
+    be shown to them, else ``None``. Worked out once per request (until the session
+    commits), so its rows are read from the database once however many steps use them."""
+    known, universe = remembered_universe(session, user_id)
+    if known:
+        return universe
+    universe = await user_universe(session, user_id)
+    if universe is None and await shows_universe(session):
+        universe = await shared_universe(session)
+    remember_universe(session, user_id, universe)
+    return universe
 
 
 async def _market(
@@ -1353,10 +1360,7 @@ async def held_symbols(session: AsyncSession, user_id: str | None) -> set[str]:
     """Every symbol ``user_id`` holds in any of their portfolios."""
     if user_id is None:
         return set()
-    held: set[str] = set()
-    for number in range(1, MAX_PORTFOLIOS + 1):
-        held |= {holding.symbol for holding in await get_holdings(session, user_id, number)}
-    return held
+    return await stored_held_symbols(session, user_id)
 
 
 async def one_class_each(
@@ -1484,6 +1488,7 @@ async def first_pass_plan(
     offered: int | None = None,
     purpose: Literal["picks", "review"] = "picks",
     fetch_calendar: bool = False,
+    tables: bool = True,
 ) -> FirstPassPlan:
     """The parts a first pass for ``request`` reads, from the stored screener alone: every
     eligible security of ``sectors`` and ``sizes`` (any, when empty). For a review
@@ -1492,14 +1497,13 @@ async def first_pass_plan(
 
     Each row also says when the company next reports earnings (from a cached calendar, or
     a fetched one with ``fetch_calendar``), whether the S&P 500 holds it, and its other
-    share classes."""
+    share classes. Without ``tables``, only whether it is needed and how many fit are
+    worked out, with no parts, for a caller that reads nothing else."""
     profile = request.profile
     kinds = tuple(profile.asset_types)
     securities = await universe_securities(session, universe)
     owned = await held_symbols(session, user_id)
-    held: set[str] = set()
-    for number in request.holdings_portfolios:
-        held |= {holding.symbol for holding in await get_holdings(session, user_id, number)}
+    held = await stored_held_symbols(session, user_id, request.holdings_portfolios)
     rows = [
         stock
         for stock in eligible(securities, kinds, {*request.added_symbols, *owned})
@@ -1514,6 +1518,10 @@ async def first_pass_plan(
     else:
         added = set(request.added_symbols)
         needed = len([stock for stock in rows if stock.symbol not in added]) > offered
+    if not tables:
+        return FirstPassPlan(
+            securities=len(securities), eligible=len(rows), parts=[], plan=[], needed=needed
+        )
     companies = [stock for stock in securities if stock.asset_type == "stock"]
     split = split_parts(rows)
     counts = quotas([len(part.stocks) for part in split], request.shortlist_size)
@@ -1595,10 +1603,11 @@ async def review_first_pass_plan(
     request: PortfolioAnalysisRequest,
     *,
     fetch_calendar: bool = False,
+    tables: bool = True,
 ) -> FirstPassPlan | None:
     """The first pass a review weighing the whole screener for its candidates reads, or
     ``None`` when it asks for no candidates or the account has no screener;
-    ``fetch_calendar`` as :func:`first_pass_plan` takes it."""
+    ``fetch_calendar`` and ``tables`` as :func:`first_pass_plan` takes them."""
     candidates = request.candidates
     universe = await _universe(session, user_id)
     if candidates is None or universe is None or universe.refreshed_at is None:
@@ -1613,6 +1622,7 @@ async def review_first_pass_plan(
         offered=candidates.count,
         purpose="review",
         fetch_calendar=fetch_calendar,
+        tables=tables,
     )
 
 
@@ -1779,7 +1789,10 @@ async def picks_context(
         first = request.first_pass
         if first is None and api_key is not None:
             first = await run_first_pass(session, user_id, universe, request, api_key)
-        elif first is None and (await first_pass_plan(session, user_id, universe, request)).needed:
+        elif (
+            first is None
+            and (await first_pass_plan(session, user_id, universe, request, tables=False)).needed
+        ):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_FIRST_PASS)
     candidates, _ = await gather_candidates(session, universe, request, first)
     if not candidates:

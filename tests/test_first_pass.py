@@ -1,6 +1,7 @@
 """Tests for weighing the whole screener in Claude's Picks: the first pass's parts, quotas,
 and shortlist (``app.stats.first_pass``), its routes, and how the main pass uses it."""
 
+import asyncio
 import json
 from datetime import date, timedelta
 from collections.abc import Sequence
@@ -16,7 +17,14 @@ from app.api.v1.endpoints.picks import HoldingFacts
 from app.main import app
 from app.models.markets import EarningsEvent
 from app.models.first_pass import FirstPassAnswer, FirstPassPick
-from app.models.picks import FirstPassContext, PickCandidate, PicksContext, PicksHolding
+from app.db.session import get_sessionmaker
+from app.models.picks import (
+    FirstPassContext,
+    PickCandidate,
+    PicksContext,
+    PicksHolding,
+    PicksRequest,
+)
 from app.models.portfolio_analysis import PortfolioContext
 from app.models.screener import ScreenedStock
 from app.stats import first_pass as first_pass_stats
@@ -396,3 +404,29 @@ def test_a_review_makes_its_first_pass_in_the_app(
         json={"candidates": {"whole_screener": True, "shortlist_size": 50}},
     ).json()
     assert "First pass's shortlist" in [g["name"] for g in plans["choices"][0]["groups"]]
+
+
+def test_a_plan_without_tables_answers_the_same_need(
+    whole: list[PicksContext], user: Any  # noqa: F811
+) -> None:
+    """A caller that reads only whether a first pass is needed gets the same answer
+    without its tables being built."""
+    request = PicksRequest.model_validate({"shortlist_size": 50, "whole_screener": True})
+
+    async def plans() -> tuple[Any, Any]:
+        async with get_sessionmaker()() as session:
+            universe = await picks_route._universe(session, user.id)
+            assert universe is not None
+            full = await picks_route.first_pass_plan(session, user.id, universe, request)
+            bare = await picks_route.first_pass_plan(
+                session, user.id, universe, request, tables=False
+            )
+            return full, bare
+
+    full, bare = asyncio.run(plans())
+    assert (bare.needed, bare.eligible, bare.securities) == (
+        full.needed,
+        full.eligible,
+        full.securities,
+    )
+    assert full.parts and not bare.parts

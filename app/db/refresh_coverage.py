@@ -9,6 +9,7 @@ settings cover, and Claude's Picks can say whether an added ticker will be fetch
 without asking any provider.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -58,15 +59,22 @@ class _Covered:
     notes: list[str] = field(default_factory=list)
 
 
-async def _covered(session: AsyncSession, user_id: str) -> _Covered:
+async def _covered(
+    session: AsyncSession, user_id: str, only: Collection[str] | None = None
+) -> _Covered:
     """Every ticker ``user_id``'s refresh covers, with what brings each in and whether the
-    stored screener holds it."""
+    stored screener holds it; with ``only``, just those symbols (and the added tickers),
+    read from their own rows rather than every listing and every held stock."""
     record = await session.get(NightlyRefreshRecord, user_id)
     if record is None:
         return _Covered(enabled=False)
     choice = UniverseChoice.of(record)
     covered = _Covered(enabled=True, choice=choice)
     chosen = set(choice.universes)
+    wanted: set[str] | None = None
+    if only is not None:
+        asked = {*only, *choice.custom_symbols}
+        wanted = asked | {symbol.replace(".", "-") for symbol in asked}
 
     def add(symbol: str, name: str | None, kind: str, reason: RefreshSet) -> None:
         covered.names.setdefault(symbol, name)
@@ -75,13 +83,19 @@ async def _covered(session: AsyncSession, user_id: str) -> _Covered:
         if reason not in reasons:
             reasons.append(reason)
 
-    listings = await load_listings(session)
-    if chosen - {"us_etfs"} and not listings:
+    listings = await load_listings(session, wanted)
+    if wanted is None and chosen - {"us_etfs"} and not listings:
         covered.notes.append(
             "The SEC's list of US stocks has not been stored yet, so the sets of stocks "
             "cannot be listed; they will be after the shared refresh runs."
         )
-    foreign = await foreign_companies(session) if "international" in chosen else set()
+    foreign = (
+        await foreign_companies(
+            session, None if wanted is None else {listing.cik for listing, _ in listings}
+        )
+        if "international" in chosen
+        else set()
+    )
     members: dict[str, set[int]] = {}
     for index in ("sp500", "nasdaq100"):
         if index in chosen:
@@ -102,13 +116,14 @@ async def _covered(session: AsyncSession, user_id: str) -> _Covered:
             if listing.cik in ciks:
                 add(listing.symbol, listing.name, "stock", index)  # type: ignore[arg-type]
 
-    rows = await session.execute(
-        select(
-            UserScreenerStockRecord.symbol,
-            UserScreenerStockRecord.name,
-            UserScreenerStockRecord.asset_type,
-        ).where(UserScreenerStockRecord.user_id == user_id)
-    )
+    held_query = select(
+        UserScreenerStockRecord.symbol,
+        UserScreenerStockRecord.name,
+        UserScreenerStockRecord.asset_type,
+    ).where(UserScreenerStockRecord.user_id == user_id)
+    if wanted is not None:
+        held_query = held_query.where(UserScreenerStockRecord.symbol.in_(wanted))
+    rows = await session.execute(held_query)
     for symbol, name, kind in rows:
         covered.held[symbol] = kind
         covered.held_names[symbol] = name
@@ -194,7 +209,7 @@ async def ticker_coverage(
 ) -> TickerCoverageList:
     """Whether ``user_id``'s refresh fetches each of ``symbols``, and whether adding it by
     hand would bring it in."""
-    covered = await _covered(session, user_id)
+    covered = await _covered(session, user_id, symbols)
     room = MAX_CUSTOM_SYMBOLS - len(covered.choice.custom_symbols)
     tickers = []
     for symbol in dict.fromkeys(symbols):

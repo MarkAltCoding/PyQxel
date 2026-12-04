@@ -1583,5 +1583,16 @@ def test_the_refresh_lists_every_ticker_it_covers_and_which_are_held(
     assert by_symbol["TINY"]["sets"] == ["added"]
     assert by_symbol["TINY"]["status"] == "next_refresh"
     assert by_symbol["BIG"]["sets"] == ["nasdaq"] and "MID" not in by_symbol
+    # Checking a few tickers reads only their rows, and agrees with the whole list.
+    checked = client.post(
+        "/api/v1/me/nightly-refresh/coverage",
+        headers=_headers(key),
+        json={"symbols": [*by_symbol, "MID"]},
+    ).json()["tickers"]
+    assert {t["symbol"]: t["status"] for t in checked} == {
+        **{symbol: ticker["status"] for symbol, ticker in by_symbol.items()},
+        # Still in the screener until the next refresh, though no longer listed.
+        "MID": "in_screener",
+    }
     # Nothing here asks a provider.
     assert len(fakes["histories"]) == asked

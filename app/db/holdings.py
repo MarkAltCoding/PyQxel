@@ -1,5 +1,7 @@
 """Storage of each account's saved portfolios, numbered from 1, and their names."""
 
+from collections.abc import Collection
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +25,22 @@ async def get_holdings(
         .order_by(HoldingRecord.position)
     )
     return [HoldingShares(symbol=record.symbol, shares=record.shares) for record in records]
+
+
+async def held_symbols(
+    session: AsyncSession, user_id: str, portfolios: Collection[int] | None = None
+) -> set[str]:
+    """Every symbol ``user_id`` holds in ``portfolios`` (any of them, when not given), in
+    one query."""
+    numbers = range(1, MAX_PORTFOLIOS + 1) if portfolios is None else portfolios
+    if not numbers:
+        return set()
+    symbols = await session.scalars(
+        select(HoldingRecord.symbol)
+        .where(HoldingRecord.user_id == user_id, HoldingRecord.portfolio.in_(list(numbers)))
+        .distinct()
+    )
+    return set(symbols)
 
 
 async def get_portfolio_name(session: AsyncSession, user_id: str, portfolio: int = 1) -> str:

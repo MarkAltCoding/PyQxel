@@ -1848,8 +1848,13 @@ async def _with_first_pass(
     candidates = request.candidates
     if candidates is None or not candidates.whole_screener or candidates.first_pass is not None:
         return request
+    # Without a key only whether a first pass is needed matters, not its tables.
     plan = await review_first_pass_plan(
-        session, user_id, request, fetch_calendar=api_key is not None
+        session,
+        user_id,
+        request,
+        fetch_calendar=api_key is not None,
+        tables=api_key is not None,
     )
     if plan is None or not plan.needed:
         return request
