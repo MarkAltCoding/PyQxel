@@ -18,7 +18,7 @@ import math
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, TypeVar
 
 import httpx2
@@ -38,6 +38,8 @@ from app.data.fetcher import (
     finnhub_symbol,
     finnhub_get,
     finnhub_requests_per_minute,
+    tiingo_get,
+    tiingo_symbol,
 )
 from app.core.credentials import current_provider_keys, use_provider_keys
 from app.data.exchange_rates import fetch_exchange_rates
@@ -424,6 +426,57 @@ async def fetch_quote_prices(symbols: Iterable[str]) -> dict[str, float]:
         ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
     """
     return await _paced_finnhub(symbols, "quote", {}, parse_quote_price)
+
+
+SNAPSHOT_MAX_AGE: timedelta = timedelta(days=5)
+"""How old Tiingo's latest session may be for its snapshot to be used: older, as when
+Tiingo has stopped updating, it is left out and Finnhub's quotes give every price."""
+
+
+async def fetch_last_prices() -> dict[str, float]:
+    """The latest price of every US stock and ETF Tiingo has one for, from its IEX
+    snapshot on the user's Tiingo key, by the symbol as Tiingo names it
+    (:func:`app.data.fetcher.tiingo_symbol`); empty without a Tiingo key or when Tiingo
+    does not answer.
+
+    The snapshot is one request (about 1 MB compressed) and names no ticker, so it counts
+    toward none of the different symbols a free plan allows a month. Tiingo's last price is
+    the session's close once the market has closed. Only symbols that traded in the latest
+    session Tiingo has are kept, so no price is older than a Finnhub quote's would be.
+    """
+    api_key = current_provider_keys().tiingo
+    if api_key is None:
+        return {}
+    try:
+        payload = await tiingo_get("iex/", {}, api_key.get_secret_value())
+    except DataFetchError as exc:
+        logger.warning("Tiingo's price snapshot is left out: %s", exc)
+        return {}
+    return parse_last_prices(payload, datetime.now().astimezone())
+
+
+def parse_last_prices(payload: Any, now: datetime) -> dict[str, float]:
+    """The prices in Tiingo's IEX snapshot from its latest session, by Tiingo's symbol;
+    empty when that session is more than :data:`SNAPSHOT_MAX_AGE` before ``now``."""
+    if not isinstance(payload, list):
+        return {}
+    dated: list[tuple[date, str, float]] = []
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        price = _number(row.get("tngoLast"))
+        ticker, stamp = row.get("ticker"), row.get("timestamp")
+        if price is None or price <= 0 or not isinstance(ticker, str) or not isinstance(stamp, str):
+            continue
+        try:
+            day = datetime.fromisoformat(stamp).date()
+        except ValueError:
+            continue
+        dated.append((day, tiingo_symbol(ticker), price))
+    latest = max((day for day, _, _ in dated), default=None)
+    if latest is None or latest < (now - SNAPSHOT_MAX_AGE).date():
+        return {}
+    return {ticker: price for day, ticker, price in dated if day == latest}
 
 
 async def fetch_histories(

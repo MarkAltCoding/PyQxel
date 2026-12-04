@@ -30,7 +30,8 @@ Each run refreshes every user whose chosen time has come since their last refres
    one-month return, 12-1 momentum, volatility, drawdown, and Carhart factor betas. The
    rest keep Finnhub's stand-ins (see
    :func:`app.stats.screening.user_screen_metrics`), and those whose price is unknown
-   take a Finnhub quote.
+   take one from Tiingo's snapshot of the latest prices, one request for every US stock
+   and ETF (:func:`_price_snapshot`), or else from a Finnhub quote.
 4. Adds the ETFs listed on US exchanges. Once every :data:`ETF_SCAN_DAYS` days it checks
    them all, from Finnhub's free symbol list; on the other nights only those already in
    the user's universe, so a refresh takes about two hours rather than four, and a new or
@@ -38,7 +39,7 @@ Each run refreshes every user whose chosen time has come since their last refres
    financials (its returns, volatility, beta, and volume; an ETF has no market cap or
    company figures). Those that could clear the dollar
    volume floor even at their 52-week high share the price histories with the stocks, in
-   proportion to their number, most traded first, and the rest take a Finnhub quote.
+   proportion to their number, most traded first, and the rest take a price as stocks do.
 5. Takes sectors and industries from the companies' SEC industry codes, keeps stocks and
    ETFs above the price and dollar volume floors, and replaces the user's own universe
    with them, shown only to that user.
@@ -83,7 +84,7 @@ from app.core.text import listed as listed_text
 from app.data import usage
 from app.data.exchange_rates import fetch_exchange_rates
 from app.data.factors import fetch_factors
-from app.data.fetcher import DataFetchError, symbol_kind, us_listings
+from app.data.fetcher import DataFetchError, symbol_kind, tiingo_symbol, us_listings
 from app.data.fetcher import ProviderNotConfiguredError
 from app.data.index_members import INDEX_NAMES, index_members
 from app.data.screener_metrics import (
@@ -92,6 +93,7 @@ from app.data.screener_metrics import (
     fetch_non_common,
     fetch_etf_metrics,
     fetch_histories,
+    fetch_last_prices,
     fetch_quote_prices,
     fetch_screen_metrics,
 )
@@ -531,6 +533,26 @@ async def history_priorities(user_id: str) -> list[str]:
     return list(dict.fromkeys([*held, *(candidate.symbol for candidate in likeliest)]))
 
 
+async def _price_snapshot(
+    choice: UniverseChoice, price_history_limits: PriceLimits | None
+) -> dict[str, float]:
+    """Tiingo's snapshot of the latest prices (:func:`fetch_last_prices`), for a refresh of
+    every US stock or ETF; empty for a smaller one, or when the user's Tiingo key may fetch
+    no price histories.
+
+    Every US stock and ETF would otherwise take thousands of Finnhub quotes, about an hour
+    and a half at the free plan's pace, for prices the snapshot gives in one request. It is
+    taken as the refresh starts, hours before the price histories in such a refresh, so it
+    does not take one of a free Tiingo plan's 50 requests an hour from them. A smaller
+    refresh asks few quotes, and keeps its Tiingo requests for histories.
+    """
+    if not {"us_stocks", "us_etfs"} & set(choice.universes):
+        return {}
+    if price_history_limits is not None and price_history_limits.get("tiingo") == 0:
+        return {}
+    return await fetch_last_prices()
+
+
 async def build_user_universe(
     user_id: str,
     now: datetime,
@@ -560,6 +582,8 @@ async def build_user_universe(
     shares = {listing.symbol: count for listing, count in chosen.listings}
     by_symbol = {listing.symbol: listing for listing, _ in chosen.listings}
 
+    snapshot_taken = time.monotonic()
+    snapshot = await _price_snapshot(choice, price_history_limits)
     provided = await fetch_screen_metrics(by_symbol) if by_symbol else {}
     stocks = [
         _Stock(by_symbol[symbol], shares[symbol], metrics)
@@ -606,20 +630,39 @@ async def build_user_universe(
     first = list(dict.fromkeys([*(s for s in ranked if s in added), *important]))
     chosen_first = set(first)
     priced_first = [*first, *(symbol for symbol in ranked if symbol not in chosen_first)]
+    history_limits = price_history_limits
+    tiingo_limit = (price_history_limits or {}).get("tiingo")
+    if snapshot and tiingo_limit and time.monotonic() - snapshot_taken < 60 * 60:
+        # The snapshot was one of the Tiingo plan's requests this hour.
+        history_limits = {**(price_history_limits or {}), "tiingo": tiingo_limit - 1}
     histories = await fetch_histories(
-        priced_first, today - timedelta(days=PRICE_HISTORY_DAYS), price_history_limits
+        priced_first, today - timedelta(days=PRICE_HISTORY_DAYS), history_limits
     )
     histories = completed_sessions(histories, now)
 
-    # A stock with neither price history nor SEC shares outstanding takes a quote for its
-    # price, so it is not left out.
+    # A stock with neither price history nor SEC shares outstanding takes a price, so it
+    # is not left out, as does every ETF without a history: from Tiingo's snapshot where it
+    # has one, and otherwise from a Finnhub quote.
     unpriced = [
         stock.listing.symbol
         for stock in stocks
         if stock.listing.symbol not in histories and not stock.shares
     ]
     unpriced += [etf.listing.symbol for etf in etfs if etf.listing.symbol not in histories]
-    prices = await fetch_quote_prices(unpriced) if unpriced else {}
+    prices = {
+        symbol: price
+        for symbol in unpriced
+        if (price := snapshot.get(tiingo_symbol(symbol))) is not None
+    }
+    quoted = [symbol for symbol in unpriced if symbol not in prices]
+    if quoted:
+        prices |= await fetch_quote_prices(quoted)
+    logger.info(
+        "User %s: %d prices from Tiingo's snapshot, %d asked of Finnhub's quotes.",
+        user_id,
+        len(unpriced) - len(quoted),
+        len(quoted),
+    )
     etfs = [
         (
             replace(etf, metrics=etf.metrics.model_copy(update={"price": price}))

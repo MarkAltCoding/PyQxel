@@ -230,6 +230,18 @@ keeps its name and industry, prices it in dollars, and converts its market cap.
   only those already in the user's universe (about 30 to 50 minutes), so a new or newly
   traded ETF joins within the week. Those that could clear the dollar volume floor even at
   their 52-week high are kept and share the price histories with the stocks.
+- **Prices in the nightly refresh:** an ETF without a price history, and a stock with
+  neither a history nor SEC shares outstanding, needs a price. In a refresh of every US
+  stock or ETF, these come from Tiingo's IEX snapshot on the user's Tiingo key: one
+  request (`iex/` with no ticker) gives the last price of about 15,000 US stocks and ETFs
+  that traded in the latest session (34,651 rows in all, the rest older and left out). It
+  is about 10 MB, 1 MB compressed, and names no ticker, so it counts toward none of the
+  free plan's 500 symbols a month (tested December 4, 2026: new symbols' histories still
+  worked after it). After the close its last price equals Tiingo's official daily close.
+  Without a Tiingo key, and for symbols the snapshot lacks, each price is a Finnhub quote,
+  one request each: about an hour and a half of a free Finnhub key's pace for every ETF.
+  The snapshot is taken as the refresh starts, so it does not take one of a free Tiingo
+  plan's 50 requests an hour from the price histories that come hours later.
 - **Mutual funds:** Tiingo's free plan prices them (its last NAV) and gives their history;
   Finnhub's free plan refuses them. Their holdings come from their SEC filings (below).
 

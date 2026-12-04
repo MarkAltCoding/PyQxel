@@ -25,7 +25,12 @@ from app.core.credentials import (
 from app.core.security import decrypt_secret, generate_encryption_key
 from app.data import usage
 from app.data import screener_metrics
-from app.data.fetcher import DataFetchError, ProviderLimitError, ProviderNotConfiguredError
+from app.data.fetcher import (
+    DataFetchError,
+    ProviderLimitError,
+    ProviderNotConfiguredError,
+    tiingo_symbol,
+)
 from app.data.screener_metrics import (
     EtfListing,
     parse_etf_listings,
@@ -37,6 +42,7 @@ from app.data.screener_metrics import (
 from app.data.index_members import IndexMembers, name_keys
 from app.data.universe import Listing, RequestPacer
 from app.db import nightly as storage
+from app.db.nightly import PriceLimits, UniverseChoice
 from app.db.screener import foreign_companies, replace_listings, save_companies
 from app.db.session import get_sessionmaker
 from app.db.tables import NightlyRefreshRecord, ScreenerFundamentalsRecord, UserScreenerRunRecord
@@ -296,6 +302,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
         "quotes": [],
         "etf_metrics": [],
         "etf_lists": [],
+        "snapshots": [],
     }
 
     async def seed() -> None:
@@ -340,8 +347,9 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
         return {}
 
     async def quotes(symbols: Iterable[str]) -> dict[str, float]:
-        seen["quotes"].extend(symbols)
-        return {"DUAL": 40.0, "SPY": 680.0}
+        asked = list(symbols)
+        seen["quotes"].extend(asked)
+        return {s: p for s, p in {"DUAL": 40.0, "SPY": 680.0}.items() if s in asked}
 
     async def etf_listings() -> list[EtfListing]:
         seen["etf_lists"].append("asked")
@@ -371,7 +379,12 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
     monkeypatch.setattr(job, "fetch_non_common", non_common)
     monkeypatch.setattr(job, "fetch_etf_metrics", etf_metrics)
 
+    async def no_snapshot() -> dict[str, float]:
+        seen["snapshots"].append("asked")
+        return {}
+
     monkeypatch.setattr(job, "fetch_quote_prices", quotes)
+    monkeypatch.setattr(job, "fetch_last_prices", no_snapshot)
     monkeypatch.setattr(job, "fetch_screen_metrics", metrics)
     # A server others use: only the owner's account may see unlicensed data.
     monkeypatch.setattr(get_settings(), "admin_email", "owner@example.invalid")
@@ -738,6 +751,91 @@ def test_sic_codes_map_to_sectors_and_readable_industries() -> None:
     assert sector_for_company(64803, 5912) == "Health Care"  # CVS Health
     assert sector_for_company(None, 5912) == "Consumer Staples"
     assert industry_name("SERVICES-PREPACKAGED SOFTWARE") == "Services-Prepackaged Software"
+
+
+@pytest.mark.usefixtures("encryption")
+def test_tiingos_snapshot_prices_etfs_in_place_of_finnhub_quotes(
+    user: User, key: str, fakes: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def enable() -> None:
+        async with get_sessionmaker()() as session:
+            await storage.enable(
+                session,
+                user.id,
+                NightlyRefreshSettings(
+                    refresh_time="00:00",
+                    time_zone="UTC",
+                    price_history_limits={"tiingo": 50},
+                    schedule=RefreshSchedule(frequency="nightly"),
+                ),
+                ProviderKeys(finnhub=SecretStr(FINNHUB), tiingo=SecretStr(TIINGO)),
+            )
+
+    asyncio.run(enable())
+    histories = getattr(job, "fetch_histories")
+    limits_used: list[Mapping[str, int | None] | None] = []
+
+    async def snapshot() -> dict[str, float]:
+        assert current_provider_keys().tiingo is not None, "on the user's own Tiingo key"
+        return {"spy": 690.0, "thin": 9.0}
+
+    async def recorded(
+        symbols: Iterable[str], start: date, limits: Mapping[str, int | None] | None = None
+    ) -> dict[str, pd.DataFrame]:
+        limits_used.append(limits)
+        found: dict[str, pd.DataFrame] = await histories(symbols, start, limits)
+        return found
+
+    monkeypatch.setattr(job, "fetch_last_prices", snapshot)
+    monkeypatch.setattr(job, "fetch_histories", recorded)
+
+    assert asyncio.run(job.refresh_due_users()) == 1
+
+    # SPY's price comes from the snapshot; DUAL, which it lacks, still takes a quote.
+    assert fakes["quotes"] == ["DUAL"]
+    # The snapshot was one of the plan's requests this hour, so one history fewer.
+    assert limits_used == [{"tiingo": 49}]
+    screened = client.post("/api/v1/screener", headers=_headers(key), json={}).json()
+    assert {item["symbol"]: item["price"] for item in screened["items"]}["SPY"] == 690.0
+
+
+def test_only_a_refresh_of_every_stock_or_etf_takes_tiingos_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def snapshot() -> dict[str, float]:
+        return {"spy": 690.0}
+
+    monkeypatch.setattr(job, "fetch_last_prices", snapshot)
+
+    def taken(universes: tuple[NightlyUniverse, ...], limits: PriceLimits | None) -> bool:
+        choice = UniverseChoice(universes=universes)
+        return bool(asyncio.run(job._price_snapshot(choice, limits)))
+
+    assert taken(("us_etfs",), None) and taken(("us_stocks",), {"tiingo": 50})
+    # A smaller refresh asks few quotes, and keeps its Tiingo requests for histories.
+    assert not taken(("sp500",), None)
+    # A Tiingo key allowed no histories is not used at all.
+    assert not taken(("us_stocks", "us_etfs"), {"tiingo": 0})
+
+
+def test_tiingos_snapshot_keeps_only_its_latest_session() -> None:
+    now = datetime(2026, 12, 4, 0, 30, tzinfo=timezone.utc)
+    payload = [
+        {"ticker": "SPY", "tngoLast": 739.18, "timestamp": "2026-12-03T21:00:00+00:00"},
+        {"ticker": "brk-b", "tngoLast": 574.46, "timestamp": "2026-12-03T21:00:00+00:00"},
+        # Not traded in the latest session, so a Finnhub quote prices it instead.
+        {"ticker": "OLD", "tngoLast": 11.57, "timestamp": "2026-09-30T20:00:00+00:00"},
+        {"ticker": "NONE", "tngoLast": None, "timestamp": "2026-12-03T21:00:00+00:00"},
+        {"ticker": "ZERO", "tngoLast": 0, "timestamp": "2026-12-03T21:00:00+00:00"},
+    ]
+
+    prices = screener_metrics.parse_last_prices(payload, now)
+
+    assert prices == {"spy": 739.18, "brk-b": 574.46}
+    assert prices[tiingo_symbol("BRK.B")] == 574.46
+    # A snapshot Tiingo stopped updating a week ago is not used at all.
+    assert screener_metrics.parse_last_prices(payload, now + timedelta(days=7)) == {}
+    assert screener_metrics.parse_last_prices({"detail": "error"}, now) == {}
 
 
 def test_finnhub_stand_ins_and_quotes_are_read() -> None:
