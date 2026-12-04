@@ -3659,6 +3659,11 @@ export interface components {
        */
       price?: number | null
       /**
+       * Recent Volatility
+       * @description Its volatility now, annualized: an EWMA estimate weighing recent days most (half its weight on about the last 11), as the Stock page shows. Above ``volatility``, the holding has been more turbulent lately than over the window; null when it could not be estimated.
+       */
+      recent_volatility?: number | null
+      /**
        * Risk Contribution
        * @description Share of the portfolio's variance this holding accounts for; the shares sum to 1 over the holdings with statistics, and one above the holding's weight means it adds more risk than capital.
        */

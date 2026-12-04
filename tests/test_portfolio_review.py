@@ -387,6 +387,8 @@ def test_review_is_grounded_in_the_saved_holdings(market: list[PortfolioContext]
     }
     assert context.sectors == pytest.approx({"Technology": 2 / 3, "Energy": 1 / 3})
     assert context.total_value == pytest.approx(6000.0)
+    # Each holding's volatility now, from the prices the review already has.
+    assert all(h.recent_volatility is not None for h in context.holdings)
     # 2,000 in each holding of 6,000: to 1,500, 1,500, 1,800 and 1,200 of VXUS, to the
     # fraction of a share, as brokers that trade fractions take by default.
     trades = {t["symbol"]: (t["action"], t["shares"]) for t in body["plan"]["trades"]}

@@ -352,6 +352,14 @@ class AssetRisk(BaseModel):
     )
     annualized_return: float | None = None
     volatility: float | None = None
+    recent_volatility: float | None = Field(
+        default=None,
+        ge=0,
+        description="Its volatility now, annualized: an EWMA estimate weighing recent days "
+        "most (half its weight on about the last 11), as the Stock page shows. Above "
+        "``volatility``, the holding has been more turbulent lately than over the window; "
+        "null when it could not be estimated.",
+    )
     max_drawdown: float | None = Field(default=None, le=0)
     risk_contribution: float | None = Field(
         default=None,

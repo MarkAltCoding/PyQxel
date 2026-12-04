@@ -60,7 +60,12 @@ from app.stats.picks import taking_turns
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
 from app.api.v1.endpoints.backtest import attribute, equity_points, load_benchmark, load_factors
-from app.api.v1.endpoints.stocks import COVERAGE_TOLERANCE, PERIOD_OFFSETS, upstream_error
+from app.api.v1.endpoints.stocks import (
+    COVERAGE_TOLERANCE,
+    PERIOD_OFFSETS,
+    PERIODS_PER_YEAR,
+    upstream_error,
+)
 from app.data.cash import MONEY_MARKET_PRICE, is_money_market
 from app.data.exchange_rates import dollars_per_unit
 from app.data.funds import fetch_fund_profile
@@ -204,6 +209,7 @@ from app.stats.performance import change_since, price_range
 from app.stats.panel import ReturnPanel, first_date, return_panel, usable_return_panel
 from app.stats.portfolio_risk import portfolio_stats, ranked_pairs
 from app.stats.rebalance import CASH, Target, plan_trades
+from app.stats.ewma import fit_ewma
 from app.stats.volatility import InsufficientDataError
 
 logger = logging.getLogger(__name__)
@@ -1663,6 +1669,7 @@ async def _portfolio_context(
         if notice
     ]
     prices = {h.symbol: h.price for h in valued.holdings if h.price is not None}
+    recent = recent_volatilities(usable.closes, list(usable.panel.returns.columns))
     held_by = {
         h.symbol: [
             AccountShares(account=name, shares=held_holding.shares)
@@ -1698,6 +1705,7 @@ async def _portfolio_context(
                 cash=h.symbol in usable.cash or h.cash,
                 accounts=held_by.get(h.symbol, []),
                 data_note=data_notes.get(h.symbol),
+                recent_volatility=recent.get(h.symbol),
                 **(vars(stats.assets[h.symbol]) if h.symbol in stats.assets else {}),
             )
             for h in valued.holdings
@@ -1845,6 +1853,21 @@ async def _with_first_pass(
     return request.model_copy(
         update={"candidates": candidates.model_copy(update={"first_pass": first})}
     )
+
+
+def recent_volatilities(closes: pd.DataFrame, symbols: Sequence[str]) -> dict[str, float]:
+    """Each of ``symbols``' EWMA volatility at its latest close, from ``closes``, the prices
+    the review already has; a symbol too short for an estimate is left out."""
+    found: dict[str, float] = {}
+    for symbol in symbols:
+        if symbol not in closes.columns:
+            continue
+        try:
+            fit = fit_ewma(closes[symbol].dropna(), PERIODS_PER_YEAR["1d"])
+        except InsufficientDataError:
+            continue
+        found[symbol] = fit.forecast[0].volatility
+    return found
 
 
 def picked_stocks(picks: PicksForReview | None, held: Collection[str]) -> list[str]:

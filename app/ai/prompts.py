@@ -338,6 +338,9 @@ say so if it matters to a point. Returns, volatilities, weights, and drawdowns a
 decimals (0.25 means 25%) and volatilities are annualized; write percentages in your \
 review. risk_contribution is each holding's share of the portfolio's variance, so a \
 holding whose contribution far exceeds its weight adds more risk than capital. \
+recent_volatility is a holding's volatility now, weighing recent days most: well above \
+its volatility over the window, it has turned turbulent lately, which the window's \
+figures understate. \
 diversification_ratio is the weighted average of the holdings' volatilities over the \
 portfolio's: 1 means no benefit from combining them. effective_holdings is how many \
 equal positions the portfolio's concentration matches. Correlations are of daily \
