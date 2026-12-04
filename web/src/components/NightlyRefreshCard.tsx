@@ -198,7 +198,9 @@ export function NightlyRefreshCard({
                 betas) from the price keys you choose below. Every stock and ETF takes about four
                 hours at Finnhub’s free pace of 60 requests a minute, an hour and a half at 150, and
                 under 20 minutes at 900; since you pay for the server’s time, a faster plan is also
-                cheaper. The S&P 500 and a few tickers of your own take minutes.
+                cheaper. The S&P 500 and a few tickers of your own take minutes. The ETFs already in
+                your screener are refreshed every night; once a week, the refresh also looks through
+                every US ETF for new ones, which takes about an hour longer.
               </p>
               <p>
                 It runs while your browser is closed, so turning it on stores your market data keys
