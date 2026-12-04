@@ -363,6 +363,7 @@ shared with another kind of business are named one by one (CVS Health under drug
 Visa, Mastercard, and PayPal under business services).
 | A company's SEC filings | SEC EDGAR (public) | **Covered, with no key** |
 | Screener: listings, sectors, financials | SEC EDGAR (public), shared by every account | **Covered** |
+| Screener: quality and steadiness (5-year average EPS and P/E on it, earnings swings, ROIC, net debt / EBITDA, Piotroski F-score) | SEC EDGAR (public) financials, through the same stand-ins as the rest (Finnhub's relay of the filings, then Alpha Vantage's statements); `app/stats/quality.py` | **Covered, with no key**; forward EPS needs analysts' estimates, which only paid plans give (FMP, Finnhub, EODHD) at a request a stock, too many for a nightly screener, so it is not offered |
 | Screener: market cap, returns, beta, volatility, volume, and ratios the SEC financials lack | Each user's own Finnhub key (basic financials, 1 request per stock, about 70 minutes for 4,000 stocks); the SEC financials come first for valuation, margins, and growth, since Finnhub's are wrong for banks | **Covered for that user** |
 | Screener: daily prices for every stock (12-1 momentum, max drawdown, factor betas) | EODHD Historian ($19.99; a bulk call returns a whole exchange's day) → FMP Starter ($29; one request per stock) | **No free source** |
 

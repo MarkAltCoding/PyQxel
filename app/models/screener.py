@@ -56,6 +56,12 @@ ScreenField = Literal[
     "return_on_equity",
     "revenue_growth",
     "earnings_growth",
+    "eps_5y_avg",
+    "pe_5y_avg",
+    "earnings_variability",
+    "roic",
+    "net_debt_to_ebitda",
+    "piotroski_f_score",
     "return_1m",
     "return_6m",
     "momentum_12_1",
@@ -91,6 +97,40 @@ class ScreenMetrics(BaseModel):
     revenue_growth: float | None = Field(default=None, description="TTM revenue, year on year.")
     earnings_growth: float | None = Field(
         default=None, description="TTM net income, year on year; null after a loss."
+    )
+    eps_5y_avg: float | None = Field(
+        default=None,
+        description="Average net income of the last five fiscal years (three at least) per "
+        "share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+    )
+    pe_5y_avg: float | None = Field(
+        default=None,
+        description="Market cap over five years' average net income; null when that "
+        "average is a loss.",
+    )
+    earnings_variability: float | None = Field(
+        default=None,
+        ge=0,
+        description="Standard deviation of the last five fiscal years' net income over "
+        "their average (0.2 = typically 20% off it); null when the average is a loss.",
+    )
+    roic: float | None = Field(
+        default=None,
+        description="Return on invested capital: TTM operating income after tax (the "
+        "effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+    )
+    net_debt_to_ebitda: float | None = Field(
+        default=None,
+        description="Debt less cash over TTM EBITDA; negative with more cash than debt, "
+        "null when EBITDA is not positive.",
+    )
+    piotroski_f_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=9,
+        description="Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising "
+        "return on assets, cash flow above profits, falling leverage, a rising current "
+        "ratio, no new shares, a rising gross margin, and rising asset turnover.",
     )
     return_1m: float | None = Field(default=None, description="Return over 21 trading days.")
     return_6m: float | None = Field(default=None, description="Return over 126 trading days.")

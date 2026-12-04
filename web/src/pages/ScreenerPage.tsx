@@ -20,7 +20,7 @@ import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
 import { NIGHTLY_QUERY_KEY } from '../lib/nightlyRefresh'
 import { readStored, writeStored } from '../lib/storage'
 
-type Kind = 'percent' | 'ratio' | 'money' | 'compact' | 'beta'
+type Kind = 'percent' | 'ratio' | 'money' | 'compact' | 'beta' | 'score'
 
 /** Every screenable metric: how to label it, show it, and enter bounds for it. */
 const FIELDS: Record<
@@ -60,6 +60,27 @@ const FIELDS: Record<
     kind: 'percent',
     descending: true,
   },
+  eps_5y_avg: {
+    label: 'Average EPS (5 years)',
+    info: 'eps5yAvg',
+    kind: 'money',
+    descending: true,
+  },
+  pe_5y_avg: { label: 'P/E (5-year average)', info: 'pe5yAvg', kind: 'ratio', descending: false },
+  earnings_variability: {
+    label: 'Earnings swings',
+    info: 'earningsVariability',
+    kind: 'percent',
+    descending: false,
+  },
+  roic: { label: 'ROIC', info: 'roic', kind: 'percent', descending: true },
+  net_debt_to_ebitda: {
+    label: 'Net debt / EBITDA',
+    info: 'netDebtEbitda',
+    kind: 'ratio',
+    descending: false,
+  },
+  piotroski_f_score: { label: 'F-score', info: 'fScore', kind: 'score', descending: true },
   return_1m: { label: '1-month return', info: 'return1m', kind: 'percent', descending: true },
   return_6m: { label: '6-month return', info: 'return6m', kind: 'percent', descending: true },
   momentum_12_1: {
@@ -143,6 +164,8 @@ function show(field: ScreenField, value: number | null | undefined): string {
       return compact(value)
     case 'ratio':
       return number(value, 1)
+    case 'score':
+      return number(value, 0)
     default:
       return number(value)
   }

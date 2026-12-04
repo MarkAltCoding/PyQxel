@@ -404,7 +404,12 @@ price, market_cap and avg_dollar_volume in dollars (under $5 million a day is be
 the screener's cutoff for liquid); pe_ratio, price_to_sales, and ev_to_ebitda as \
 multiples (a negative P/E is a loss); fcf_yield, margins, return_on_equity, \
 revenue_growth and earnings_growth (trailing twelve months), return_1m, return_6m, \
-momentum_12_1, volatility, and max_drawdown as decimals; the Carhart betas; each \
+momentum_12_1, volatility, and max_drawdown as decimals; eps_5y_avg (five fiscal \
+years' average net income per share today, in dollars) and pe_5y_avg (the P/E on it); \
+earnings_variability (how far yearly net income strays from its average, as a decimal; \
+under 0.2 is steady); roic (return on invested capital, a decimal); \
+net_debt_to_ebitda (years of earnings to repay debt beyond cash; over 3 is heavy); \
+piotroski_f_score (0 to 9, 7 or more strong, 3 or less weak); the Carhart betas; each \
 *_sector_pct column, the percentile from 0 to 100 of that figure among its sector's \
 stocks in the whole screener; fundamentals_period_end, which says how old the ratios \
 are; and, where they could be fetched, analyst_buy, analyst_hold, and analyst_sell \
@@ -620,7 +625,16 @@ ev_to_ebitda as multiples (a negative P/E is a loss); fcf_yield, margins, \
 return_on_equity, revenue_growth and earnings_growth (trailing twelve months, year on \
 year), return_1m, return_6m, momentum_12_1 (the return from twelve months to one month \
 ago), volatility (annualized, over a year), and max_drawdown (over a year) as \
-decimals, where 0.25 means 25%; the Carhart betas to the market, size, value, and \
+decimals, where 0.25 means 25%; eps_5y_avg (five fiscal years' average net income per \
+share outstanding today, in dollars, which no stock split distorts) and pe_5y_avg (the \
+P/E on that average, steadier than one year's); earnings_variability (the standard \
+deviation of five years' net income over its average: under 0.2 is steady, over 0.5 \
+cyclical or erratic); roic (operating profit after tax over the debt and equity the \
+business uses, less cash: above 0.15 is a strong business, below 0.06 earns little \
+more than its capital costs); net_debt_to_ebitda (debt less cash in years of EBITDA: \
+under 1 is light, over 3 heavy, negative is net cash); piotroski_f_score (nine tests \
+of profits, debt, liquidity, and efficiency improving on the year before, 0 to 9: 7 or \
+more is strong, 3 or less weak); the Carhart betas to the market, size, value, and \
 momentum, with factor_r_squared; then each *_sector_pct column, the percentile from 0 \
 to 100 of that figure among the stocks of its sector in the whole screener (a P/E \
 percentile of 20 is cheaper than 80% of its profitable peers; a higher percentile is a \

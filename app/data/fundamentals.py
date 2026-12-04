@@ -133,6 +133,7 @@ FLOW_CONCEPTS: dict[FlowItemName, tuple[str, ...]] = {
         "DepreciationAmortizationAndAccretionNet",
         "Depreciation",
     ),
+    "income_tax": ("IncomeTaxExpenseBenefit",),
 }
 """US GAAP concepts that carry each period item, most specific first."""
 
@@ -145,6 +146,9 @@ BALANCE_CONCEPTS: dict[BalanceItemName, tuple[str, ...]] = {
         "StockholdersEquity",
         "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
     ),
+    "total_assets": ("Assets",),
+    "current_assets": ("AssetsCurrent",),
+    "current_liabilities": ("LiabilitiesCurrent",),
 }
 """US GAAP concepts that carry each balance sheet item, most specific first."""
 
@@ -178,6 +182,7 @@ IFRS_FLOW_CONCEPTS: dict[FlowItemName, tuple[str, ...]] = {
         "DepreciationAndAmortisationExpense",
         "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
     ),
+    "income_tax": ("IncomeTaxExpenseContinuingOperations",),
 }
 """IFRS concepts that carry each period item, most specific first."""
 
@@ -188,6 +193,9 @@ US GAAP concept carries the two together."""
 IFRS_BALANCE_CONCEPTS: dict[BalanceItemName, tuple[str, ...]] = {
     "cash": ("CashAndCashEquivalents",),
     "stockholders_equity": ("EquityAttributableToOwnersOfParent", "Equity"),
+    "total_assets": ("Assets",),
+    "current_assets": ("CurrentAssets",),
+    "current_liabilities": ("CurrentLiabilities",),
 }
 """IFRS concepts that carry each balance sheet item, most specific first."""
 
@@ -673,7 +681,11 @@ def _shares(company: dict[str, Any]) -> BalanceItem | None:
     if not latest:
         return None
     day, concept = max(latest)
-    return BalanceItem(concept=concept, value=sources[concept][day], as_of=day)
+    series = sources[concept]
+    year_ago = next(
+        (value for when, value in series.items() if _near(when, _year_before(day))), None
+    )
+    return BalanceItem(concept=concept, value=series[day], as_of=day, year_ago=year_ago)
 
 
 def _last_date(item: FlowItem) -> date | None:
@@ -739,12 +751,28 @@ def normalize(company: dict[str, Any], cik: int) -> Financials:
     }
     equity = balances["stockholders_equity"]
     balance_date = max((_latest_end(series) for series in equity.values()), default=None)
-    cash = equity_item = debt = None
+    cash = equity_item = debt = assets = current_assets = current_liabilities = None
     if balance_date is not None:
         cash = _balance(balances["cash"], balance_date)
         equity_item = _balance(equity, balance_date)
+        assets = _balance(balances["total_assets"], balance_date)
+        current_assets = _balance(balances["current_assets"], balance_date)
+        current_liabilities = _balance(balances["current_liabilities"], balance_date)
         debt_at = _ifrs_debt_at if found.taxonomy == IFRS else _debt_at
         debt = debt_at(company, balance_date, currency)
+        # Debt a year before, at the balance sheet date nearest then, for the change.
+        before = next(
+            (
+                day
+                for series in equity.values()
+                for day in series
+                if _near(day, _year_before(balance_date))
+            ),
+            None,
+        )
+        earlier = None if before is None else debt_at(company, before, currency)
+        if debt is not None and earlier is not None:
+            debt = debt.model_copy(update={"year_ago": earlier.value})
 
     reached = [day for item in items.values() if item and (day := _last_date(item))]
     if balance_date is not None:
@@ -770,6 +798,9 @@ def normalize(company: dict[str, Any], cik: int) -> Financials:
         cash=cash,
         total_debt=debt,
         stockholders_equity=equity_item,
+        total_assets=assets,
+        current_assets=current_assets,
+        current_liabilities=current_liabilities,
         shares_outstanding=shares if shares and shares.as_of >= cutoff else None,
         **current,
     )

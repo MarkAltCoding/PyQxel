@@ -15,6 +15,7 @@ from app.models.factors import FactorName
 from app.models.fundamentals import Financials, FlowItem
 from app.models.screener import ProviderScreenMetrics, ScreenMetrics
 from app.stats.factors import fit_factor_model
+from app.stats.quality import quality_metrics
 from app.stats.valuation import is_current, value_company
 from app.stats.volatility import InsufficientDataError
 
@@ -98,6 +99,17 @@ def _ttm_growth(item: FlowItem | None) -> float | None:
     return None if item is None else item.ttm_growth
 
 
+QUALITY_FIELDS: tuple[str, ...] = (
+    "eps_5y_avg",
+    "pe_5y_avg",
+    "earnings_variability",
+    "roic",
+    "net_debt_to_ebitda",
+    "piotroski_f_score",
+)
+"""The quality and steadiness figures, from the SEC financials alone (:mod:`app.stats.quality`)."""
+
+
 def fundamental_metrics(
     financials: Financials | None,
     price: float,
@@ -122,6 +134,7 @@ def fundamental_metrics(
     ]
     empty: dict[str, float | None] = {field: None for field in fields}
     empty |= {"revenue_growth": None, "earnings_growth": None}
+    empty |= {field: None for field in QUALITY_FIELDS}
     if financials is None or not is_current(financials, today):
         return empty
     rate = (exchange_rates or {}).get(financials.currency)
@@ -129,10 +142,15 @@ def fundamental_metrics(
     ratios: dict[str, float | None] = (
         empty if valuation is None else {field: getattr(valuation, field) for field in fields}
     )
-    return ratios | {
-        "revenue_growth": _ttm_growth(financials.revenue),
-        "earnings_growth": _ttm_growth(financials.net_income),
-    }
+    dollars = 1.0 if financials.currency.upper() == "USD" else rate
+    return (
+        ratios
+        | {
+            "revenue_growth": _ttm_growth(financials.revenue),
+            "earnings_growth": _ttm_growth(financials.net_income),
+        }
+        | quality_metrics(financials, market_cap, dollars)
+    )
 
 
 def _finite(value: float | None) -> float | None:

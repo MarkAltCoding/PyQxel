@@ -21,10 +21,13 @@ FlowItemName = Literal[
     "operating_cash_flow",
     "capital_expenditure",
     "depreciation_amortization",
+    "income_tax",
 ]
 """Income and cash flow statement items read from filings, each covering a period."""
 
-BalanceItemName = Literal["cash", "stockholders_equity"]
+BalanceItemName = Literal[
+    "cash", "stockholders_equity", "total_assets", "current_assets", "current_liabilities"
+]
 """Balance sheet items read from single concepts, each measured at a date."""
 
 AccountingStandard = Literal["US GAAP", "IFRS"]
@@ -147,6 +150,12 @@ class Financials(BaseModel):
         default=None, description="Equity attributable to the company's shareholders."
     )
     shares_outstanding: BalanceItem | None = None
+    income_tax: FlowItem | None = Field(
+        default=None, description="Income tax expense; negative for a tax benefit."
+    )
+    total_assets: BalanceItem | None = None
+    current_assets: BalanceItem | None = None
+    current_liabilities: BalanceItem | None = None
     filled_items: list[str] = Field(
         default_factory=list,
         description="Items the SEC filings left out that Alpha Vantage filled in.",

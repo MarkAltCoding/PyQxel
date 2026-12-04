@@ -46,6 +46,26 @@ test('the screener narrows to Nasdaq and sorts by a column', async ({ page }, in
   await universe.selectOption('all')
   await page.getByRole('button', { name: 'P/E', exact: true }).click()
   await expect(symbols.first()).toHaveText('BRAVO')
+
+  // The quality filters are offered, each explained by its "i".
+  const add = page.getByLabel('Add a filter')
+  for (const name of [
+    'Average EPS (5 years)',
+    'P/E (5-year average)',
+    'Earnings swings',
+    'ROIC',
+    'Net debt / EBITDA',
+    'F-score',
+  ])
+    await expect(add.locator('option', { hasText: name })).toHaveCount(1)
+  await add.selectOption({ label: 'F-score' })
+  await expect(page.getByLabel('F-score min')).toBeVisible()
+  // The filter adds a column too, explained by the same "i".
+  await expect(page.getByRole('button', { name: 'About Piotroski F-score' })).toHaveCount(2)
+  await page.getByRole('button', { name: 'About Piotroski F-score' }).first().click()
+  await expect(page.getByRole('tooltip')).toContainText('7 to 9')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Remove the F-score filter' }).click()
 })
 
 test('the portfolio keeps fractional shares, and removing a holding waits for Save', async ({

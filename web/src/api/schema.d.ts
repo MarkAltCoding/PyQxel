@@ -5489,6 +5489,8 @@ export interface components {
        * @default USD
        */
       currency?: string
+      current_assets?: components['schemas']['BalanceItem'] | null
+      current_liabilities?: components['schemas']['BalanceItem'] | null
       depreciation_amortization?: components['schemas']['FlowItem'] | null
       /** @description Operating income plus depreciation and amortization. */
       ebitda?: components['schemas']['FlowItem'] | null
@@ -5508,6 +5510,8 @@ export interface components {
       /** @description Operating cash flow less capital expenditure. */
       free_cash_flow?: components['schemas']['FlowItem'] | null
       gross_profit?: components['schemas']['FlowItem'] | null
+      /** @description Income tax expense; negative for a tax benefit. */
+      income_tax?: components['schemas']['FlowItem'] | null
       /**
        * Latest Period End
        * @description End of the most recent period any statement covers.
@@ -5526,6 +5530,7 @@ export interface components {
       source?: 'sec_edgar' | 'finnhub' | 'alpha_vantage'
       /** @description Equity attributable to the company's shareholders. */
       stockholders_equity?: components['schemas']['BalanceItem'] | null
+      total_assets?: components['schemas']['BalanceItem'] | null
       /** @description Short- and long-term borrowings, excluding operating leases; null when the company does not report its long-term debt in a recognized form. */
       total_debt?: components['schemas']['BalanceItem'] | null
     }
@@ -8178,6 +8183,12 @@ export interface components {
         | 'return_on_equity'
         | 'revenue_growth'
         | 'earnings_growth'
+        | 'eps_5y_avg'
+        | 'pe_5y_avg'
+        | 'earnings_variability'
+        | 'roic'
+        | 'net_debt_to_ebitda'
+        | 'piotroski_f_score'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -8538,6 +8549,16 @@ export interface components {
        */
       earnings_growth?: number | null
       /**
+       * Earnings Variability
+       * @description Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.
+       */
+      earnings_variability?: number | null
+      /**
+       * Eps 5Y Avg
+       * @description Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.
+       */
+      eps_5y_avg?: number | null
+      /**
        * Eps Beats
        * @description Quarters of the last four in which earnings beat the estimate.
        */
@@ -8610,6 +8631,11 @@ export interface components {
       momentum_12_1_sector_pct?: number | null
       /** Name */
       name: string
+      /**
+       * Net Debt To Ebitda
+       * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
+       */
+      net_debt_to_ebitda?: number | null
       /** Net Margin */
       net_margin?: number | null
       /**
@@ -8626,6 +8652,11 @@ export interface components {
        * @description The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.
        */
       other_classes?: string[]
+      /**
+       * Pe 5Y Avg
+       * @description Market cap over five years' average net income; null when that average is a loss.
+       */
+      pe_5y_avg?: number | null
       /** Pe Ratio */
       pe_ratio?: number | null
       /**
@@ -8633,6 +8664,11 @@ export interface components {
        * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.
        */
       pe_ratio_sector_pct?: number | null
+      /**
+       * Piotroski F Score
+       * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
+       */
+      piotroski_f_score?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -8661,6 +8697,11 @@ export interface components {
       revenue_growth?: number | null
       /** Revenue Growth Sector Pct */
       revenue_growth_sector_pct?: number | null
+      /**
+       * Roic
+       * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
+       */
+      roic?: number | null
       /** Sector */
       sector?: string | null
       /**
@@ -10650,6 +10691,16 @@ export interface components {
        * @description TTM net income, year on year; null after a loss.
        */
       earnings_growth?: number | null
+      /**
+       * Earnings Variability
+       * @description Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.
+       */
+      earnings_variability?: number | null
+      /**
+       * Eps 5Y Avg
+       * @description Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.
+       */
+      eps_5y_avg?: number | null
       /** Ev To Ebitda */
       ev_to_ebitda?: number | null
       /** Exchange */
@@ -10700,12 +10751,27 @@ export interface components {
       momentum_12_1?: number | null
       /** Name */
       name: string
+      /**
+       * Net Debt To Ebitda
+       * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
+       */
+      net_debt_to_ebitda?: number | null
       /** Net Margin */
       net_margin?: number | null
       /** Operating Margin */
       operating_margin?: number | null
+      /**
+       * Pe 5Y Avg
+       * @description Market cap over five years' average net income; null when that average is a loss.
+       */
+      pe_5y_avg?: number | null
       /** Pe Ratio */
       pe_ratio?: number | null
+      /**
+       * Piotroski F Score
+       * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
+       */
+      piotroski_f_score?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -10735,6 +10801,11 @@ export interface components {
        * @description TTM revenue, year on year.
        */
       revenue_growth?: number | null
+      /**
+       * Roic
+       * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
+       */
+      roic?: number | null
       /**
        * Sector
        * @description Sector, as Financial Modeling Prep classifies it.
@@ -11550,6 +11621,12 @@ export interface components {
         | 'return_on_equity'
         | 'revenue_growth'
         | 'earnings_growth'
+        | 'eps_5y_avg'
+        | 'pe_5y_avg'
+        | 'earnings_variability'
+        | 'roic'
+        | 'net_debt_to_ebitda'
+        | 'piotroski_f_score'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -11670,6 +11747,12 @@ export interface components {
         | 'return_on_equity'
         | 'revenue_growth'
         | 'earnings_growth'
+        | 'eps_5y_avg'
+        | 'pe_5y_avg'
+        | 'earnings_variability'
+        | 'roic'
+        | 'net_debt_to_ebitda'
+        | 'piotroski_f_score'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -11728,6 +11811,16 @@ export interface components {
        * @description TTM net income, year on year; null after a loss.
        */
       earnings_growth?: number | null
+      /**
+       * Earnings Variability
+       * @description Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.
+       */
+      earnings_variability?: number | null
+      /**
+       * Eps 5Y Avg
+       * @description Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.
+       */
+      eps_5y_avg?: number | null
       /** Ev To Ebitda */
       ev_to_ebitda?: number | null
       /** Exchange */
@@ -11778,12 +11871,27 @@ export interface components {
       momentum_12_1?: number | null
       /** Name */
       name: string
+      /**
+       * Net Debt To Ebitda
+       * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
+       */
+      net_debt_to_ebitda?: number | null
       /** Net Margin */
       net_margin?: number | null
       /** Operating Margin */
       operating_margin?: number | null
+      /**
+       * Pe 5Y Avg
+       * @description Market cap over five years' average net income; null when that average is a loss.
+       */
+      pe_5y_avg?: number | null
       /** Pe Ratio */
       pe_ratio?: number | null
+      /**
+       * Piotroski F Score
+       * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
+       */
+      piotroski_f_score?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -11808,6 +11916,11 @@ export interface components {
        * @description TTM revenue, year on year.
        */
       revenue_growth?: number | null
+      /**
+       * Roic
+       * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
+       */
+      roic?: number | null
       /**
        * Sector
        * @description Sector, as Financial Modeling Prep classifies it.
@@ -11890,6 +12003,16 @@ export interface components {
        */
       earnings_growth?: number | null
       /**
+       * Earnings Variability
+       * @description Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.
+       */
+      earnings_variability?: number | null
+      /**
+       * Eps 5Y Avg
+       * @description Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.
+       */
+      eps_5y_avg?: number | null
+      /**
        * Eps Beats
        * @description Quarters of the last four in which earnings beat the estimate.
        */
@@ -11952,6 +12075,11 @@ export interface components {
       momentum_12_1_sector_pct?: number | null
       /** Name */
       name: string
+      /**
+       * Net Debt To Ebitda
+       * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
+       */
+      net_debt_to_ebitda?: number | null
       /** Net Margin */
       net_margin?: number | null
       /**
@@ -11968,6 +12096,11 @@ export interface components {
        * @description The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.
        */
       other_classes?: string[]
+      /**
+       * Pe 5Y Avg
+       * @description Market cap over five years' average net income; null when that average is a loss.
+       */
+      pe_5y_avg?: number | null
       /** Pe Ratio */
       pe_ratio?: number | null
       /**
@@ -11975,6 +12108,11 @@ export interface components {
        * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.
        */
       pe_ratio_sector_pct?: number | null
+      /**
+       * Piotroski F Score
+       * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
+       */
+      piotroski_f_score?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -12003,6 +12141,11 @@ export interface components {
       revenue_growth?: number | null
       /** Revenue Growth Sector Pct */
       revenue_growth_sector_pct?: number | null
+      /**
+       * Roic
+       * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
+       */
+      roic?: number | null
       /** Sector */
       sector?: string | null
       /**

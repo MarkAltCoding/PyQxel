@@ -5148,6 +5148,26 @@
             "title": "Currency",
             "type": "string"
           },
+          "current_assets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_liabilities": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "depreciation_amortization": {
             "anyOf": [
               {
@@ -5207,6 +5227,17 @@
                 "type": "null"
               }
             ]
+          },
+          "income_tax": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Income tax expense; negative for a tax benefit."
           },
           "latest_period_end": {
             "anyOf": [
@@ -5291,6 +5322,16 @@
               }
             ],
             "description": "Equity attributable to the company's shareholders."
+          },
+          "total_assets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BalanceItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_debt": {
             "anyOf": [
@@ -10697,6 +10738,12 @@
               "return_on_equity",
               "revenue_growth",
               "earnings_growth",
+              "eps_5y_avg",
+              "pe_5y_avg",
+              "earnings_variability",
+              "roic",
+              "net_debt_to_ebitda",
+              "piotroski_f_score",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -11446,6 +11493,31 @@
             "description": "TTM net income, year on year; null after a loss.",
             "title": "Earnings Growth"
           },
+          "earnings_variability": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.",
+            "title": "Earnings Variability"
+          },
+          "eps_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+            "title": "Eps 5Y Avg"
+          },
           "eps_beats": {
             "anyOf": [
               {
@@ -11669,6 +11741,18 @@
             "title": "Name",
             "type": "string"
           },
+          "net_debt_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.",
+            "title": "Net Debt To Ebitda"
+          },
           "net_margin": {
             "anyOf": [
               {
@@ -11723,6 +11807,18 @@
             "title": "Other Classes",
             "type": "array"
           },
+          "pe_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Market cap over five years' average net income; null when that average is a loss.",
+            "title": "Pe 5Y Avg"
+          },
           "pe_ratio": {
             "anyOf": [
               {
@@ -11745,6 +11841,20 @@
             ],
             "description": "Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.",
             "title": "Pe Ratio Sector Pct"
+          },
+          "piotroski_f_score": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.",
+            "title": "Piotroski F Score"
           },
           "price": {
             "description": "Latest adjusted close.",
@@ -11830,6 +11940,18 @@
               }
             ],
             "title": "Revenue Growth Sector Pct"
+          },
+          "roic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+            "title": "Roic"
           },
           "sector": {
             "anyOf": [
@@ -15749,6 +15871,31 @@
             "description": "TTM net income, year on year; null after a loss.",
             "title": "Earnings Growth"
           },
+          "earnings_variability": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.",
+            "title": "Earnings Variability"
+          },
+          "eps_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+            "title": "Eps 5Y Avg"
+          },
           "ev_to_ebitda": {
             "anyOf": [
               {
@@ -15885,6 +16032,18 @@
             "title": "Name",
             "type": "string"
           },
+          "net_debt_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.",
+            "title": "Net Debt To Ebitda"
+          },
           "net_margin": {
             "anyOf": [
               {
@@ -15907,6 +16066,18 @@
             ],
             "title": "Operating Margin"
           },
+          "pe_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Market cap over five years' average net income; null when that average is a loss.",
+            "title": "Pe 5Y Avg"
+          },
           "pe_ratio": {
             "anyOf": [
               {
@@ -15917,6 +16088,20 @@
               }
             ],
             "title": "Pe Ratio"
+          },
+          "piotroski_f_score": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.",
+            "title": "Piotroski F Score"
           },
           "price": {
             "description": "Latest adjusted close.",
@@ -15986,6 +16171,18 @@
             ],
             "description": "TTM revenue, year on year.",
             "title": "Revenue Growth"
+          },
+          "roic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+            "title": "Roic"
           },
           "sector": {
             "anyOf": [
@@ -17422,6 +17619,12 @@
               "return_on_equity",
               "revenue_growth",
               "earnings_growth",
+              "eps_5y_avg",
+              "pe_5y_avg",
+              "earnings_variability",
+              "roic",
+              "net_debt_to_ebitda",
+              "piotroski_f_score",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -17485,7 +17688,7 @@
             "items": {
               "$ref": "#/components/schemas/ScreenFilter"
             },
-            "maxItems": 23,
+            "maxItems": 29,
             "title": "Filters",
             "type": "array"
           },
@@ -17628,6 +17831,12 @@
               "return_on_equity",
               "revenue_growth",
               "earnings_growth",
+              "eps_5y_avg",
+              "pe_5y_avg",
+              "earnings_variability",
+              "roic",
+              "net_debt_to_ebitda",
+              "piotroski_f_score",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -17735,6 +17944,31 @@
             ],
             "description": "TTM net income, year on year; null after a loss.",
             "title": "Earnings Growth"
+          },
+          "earnings_variability": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.",
+            "title": "Earnings Variability"
+          },
+          "eps_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+            "title": "Eps 5Y Avg"
           },
           "ev_to_ebitda": {
             "anyOf": [
@@ -17872,6 +18106,18 @@
             "title": "Name",
             "type": "string"
           },
+          "net_debt_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.",
+            "title": "Net Debt To Ebitda"
+          },
           "net_margin": {
             "anyOf": [
               {
@@ -17894,6 +18140,18 @@
             ],
             "title": "Operating Margin"
           },
+          "pe_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Market cap over five years' average net income; null when that average is a loss.",
+            "title": "Pe 5Y Avg"
+          },
           "pe_ratio": {
             "anyOf": [
               {
@@ -17904,6 +18162,20 @@
               }
             ],
             "title": "Pe Ratio"
+          },
+          "piotroski_f_score": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.",
+            "title": "Piotroski F Score"
           },
           "price": {
             "description": "Latest adjusted close.",
@@ -17967,6 +18239,18 @@
             ],
             "description": "TTM revenue, year on year.",
             "title": "Revenue Growth"
+          },
+          "roic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+            "title": "Roic"
           },
           "sector": {
             "anyOf": [
@@ -18140,6 +18424,31 @@
             ],
             "description": "TTM net income, year on year; null after a loss.",
             "title": "Earnings Growth"
+          },
+          "earnings_variability": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.",
+            "title": "Earnings Variability"
+          },
+          "eps_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+            "title": "Eps 5Y Avg"
           },
           "eps_beats": {
             "anyOf": [
@@ -18343,6 +18652,18 @@
             "title": "Name",
             "type": "string"
           },
+          "net_debt_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.",
+            "title": "Net Debt To Ebitda"
+          },
           "net_margin": {
             "anyOf": [
               {
@@ -18397,6 +18718,18 @@
             "title": "Other Classes",
             "type": "array"
           },
+          "pe_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Market cap over five years' average net income; null when that average is a loss.",
+            "title": "Pe 5Y Avg"
+          },
           "pe_ratio": {
             "anyOf": [
               {
@@ -18419,6 +18752,20 @@
             ],
             "description": "Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.",
             "title": "Pe Ratio Sector Pct"
+          },
+          "piotroski_f_score": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.",
+            "title": "Piotroski F Score"
           },
           "price": {
             "description": "Latest adjusted close.",
@@ -18504,6 +18851,18 @@
               }
             ],
             "title": "Revenue Growth Sector Pct"
+          },
+          "roic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+            "title": "Roic"
           },
           "sector": {
             "anyOf": [

@@ -53,6 +53,7 @@ FLOW_FIELDS: dict[str, tuple[str, str]] = {
     "operating_cash_flow": (CASH_FLOW, "operatingCashflow"),
     "capital_expenditure": (CASH_FLOW, "capitalExpenditures"),
     "depreciation_amortization": (CASH_FLOW, "depreciationDepletionAndAmortization"),
+    "income_tax": (INCOME, "incomeTaxExpense"),
 }
 """Statement and field each income and cash flow item is read from."""
 
@@ -67,6 +68,9 @@ BALANCE_FIELDS: dict[str, str] = {
     "total_debt": "shortLongTermDebtTotal",
     "stockholders_equity": "totalShareholderEquity",
     "shares_outstanding": "commonStockSharesOutstanding",
+    "total_assets": "totalAssets",
+    "current_assets": "totalCurrentAssets",
+    "current_liabilities": "totalCurrentLiabilities",
 }
 """Balance sheet field each balance item is read from."""
 
@@ -347,9 +351,22 @@ def fill_financials(financials: Financials, statements: Statements) -> Financial
     )
 
 
+QUALITY_ITEMS: frozenset[str] = frozenset(
+    {"income_tax", "total_assets", "current_assets", "current_liabilities"}
+)
+"""Items for the screener's quality figures, filled along with the others but never a
+reason to ask Alpha Vantage on their own: banks report no current assets, and each
+would spend a request of the free plan's 25 a day."""
+
+
 def missing_items(financials: Financials) -> list[str]:
-    """The items of ``financials`` Alpha Vantage could fill."""
-    return [name for name in ITEM_STATEMENTS if getattr(financials, name) is None]
+    """The items of ``financials`` Alpha Vantage could fill, and that are worth asking
+    it for."""
+    return [
+        name
+        for name in ITEM_STATEMENTS
+        if name not in QUALITY_ITEMS and getattr(financials, name) is None
+    ]
 
 
 async def _stand_in(symbol: str, api_key: str | None) -> Financials | None:

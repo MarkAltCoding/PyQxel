@@ -322,12 +322,14 @@ async def test_a_universe_built_on_yfinance_is_dropped_when_migrated(licensed: b
     used yfinance and Nasdaq's feed, keeps a licensed one, and keeps every run either way."""
     from tests.test_screener_api import STOCKS
 
-    async with get_engine().begin() as connection:
-        await connection.run_sync(lambda sync: command.downgrade(_alembic_config(sync), "0034"))
+    # Written with today's columns first, then taken back to before the revision, which
+    # drops the columns added since and keeps the rows.
     async with get_sessionmaker()() as session:
         await replace_universe(session, STOCKS)
         run_id = await start_run(session)
         await finish_run(session, run_id, stocks=len(STOCKS), licensed=licensed)
+    async with get_engine().begin() as connection:
+        await connection.run_sync(lambda sync: command.downgrade(_alembic_config(sync), "0034"))
 
     assert await init_db() is True
     async with get_sessionmaker()() as session:
