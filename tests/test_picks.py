@@ -24,6 +24,8 @@ from app.api.v1.endpoints.picks import TooFewPicksError, settle_picks
 from app.data.fetcher import ProviderNotConfiguredError
 from app.db.screener import finish_run, replace_universe, start_run
 from app.db.session import get_sessionmaker
+from app.db.timings import clear_timing_memory, record_timing, writing_estimate
+from app.stats.timing import WEB_SEARCH_SECONDS
 from app.db.users import User, ai_usage
 from app.main import app
 from app.api.v1.endpoints.markets import PicksBackdrop
@@ -713,7 +715,26 @@ def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContex
     assert [c["wait_seconds"] for c in choices] == [0, 60, 120, 300, 600, 900, 1200, 1800]
     assert choices[0]["groups"][0]["name"] == "Likeliest picks"
     assert all(c["articles"] <= next_c["articles"] for c, next_c in zip(choices, choices[1:]))
+    # Claude's writing comes after the wait, at the app's model and effort.
+    assert plans.json()["writing_seconds"] == writing_estimate("picks")
+    assert plans.json()["web_search_seconds"] == WEB_SEARCH_SECONDS
     assert len(screener) == 0, "nothing was sent to Claude"
+
+
+def test_the_wait_follows_how_long_recent_gathering_took(
+    screener: list[PicksContext],
+) -> None:
+    body = {"profile": {"horizon": {"months": 6}}}
+    before = client.post(f"{PICKS}/wait-plans", json=body).json()["choices"]
+    for _ in range(3):
+        asyncio.run(record_timing("picks_gather", 100, 150))
+    clear_timing_memory()
+
+    after = client.post(f"{PICKS}/wait-plans", json=body).json()["choices"]
+
+    assert [a["estimated_seconds"] for a in after] == [
+        round(b["estimated_seconds"] * 1.5) for b in before
+    ]
 
 
 def test_the_research_task_states_the_profile() -> None:

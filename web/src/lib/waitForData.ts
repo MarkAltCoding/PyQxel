@@ -83,3 +83,47 @@ export function waitLabel(choice: { value: number; label: string }, plan?: WaitP
   const time = aboutTime(plan.estimated_seconds)
   return `${time.charAt(0).toUpperCase()}${time.slice(1)}, ${plan.complete ? 'everything' : 'some data left out'}`
 }
+
+/** What the app's whole run takes besides the wait itself: Claude's first pass over the
+ * whole screener when chosen, and the web search when on. */
+export interface RunExtras {
+  webSearch: boolean
+  /** The first pass's estimate, when the whole screener is weighed; 0 otherwise. */
+  firstPassSeconds?: number
+}
+
+/** The whole run's time in the app, stage by stage, where the server worked it out: the
+ * first pass, gathering the data, the web search, and Claude's writing, one after another.
+ * Null until the gathering and the writing are both known. */
+export function runTime(
+  plan: WaitPlan | undefined,
+  plans: WaitPlans | undefined,
+  extras: RunExtras,
+): { total: number; stages: string[] } | null {
+  const gather = plan?.estimated_seconds
+  const writing = plans?.writing_seconds
+  if (gather == null || writing == null) return null
+  const parts: [number, string][] = []
+  if (extras.firstPassSeconds) parts.push([extras.firstPassSeconds, 'for the first pass'])
+  parts.push([gather, 'to gather data'])
+  if (extras.webSearch && plans?.web_search_seconds)
+    parts.push([plans.web_search_seconds, 'to search the web'])
+  parts.push([writing, 'for Claude to write'])
+  return {
+    total: parts.reduce((sum, [seconds]) => sum + seconds, 0),
+    stages: parts.map(([seconds, what]) => `${aboutTime(seconds)} ${what}`),
+  }
+}
+
+/** "In all, about 6 minutes in the app: about 3 minutes to gather data, then about 3
+ * minutes for Claude to write." Null until the server has worked it out. */
+export function runTimeLine(
+  plan: WaitPlan | undefined,
+  plans: WaitPlans | undefined,
+  extras: RunExtras,
+): string | null {
+  const found = runTime(plan, plans, extras)
+  if (!found) return null
+  // The stages run one after another, so they are told in order.
+  return `In all, ${aboutTime(found.total)} in the app: ${found.stages.join(', then ')}.`
+}

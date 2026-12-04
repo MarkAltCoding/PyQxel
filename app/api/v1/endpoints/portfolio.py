@@ -100,6 +100,7 @@ from app.db.portfolio_analyses import (
     save_portfolio_analysis,
 )
 from app.db.session import get_session, get_sessionmaker
+from app.db.timings import search_timer, timed_writing, writing_timer
 from app.db.simulations import (
     recent_simulations,
     delete_simulation,
@@ -1826,6 +1827,11 @@ async def _offered(
     )
 
 
+def _whole(request: PortfolioAnalysisRequest) -> bool:
+    """Whether ``request`` weighs the whole screener's shortlist."""
+    return request.candidates is not None and request.candidates.whole_screener
+
+
 async def _with_first_pass(
     session: AsyncSession,
     user_id: str,
@@ -2417,10 +2423,12 @@ async def create_portfolio_review(prepared: PreparedPortfolioReview) -> Portfoli
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    context = await add_web_research(
-                        context, review_research_task(context), client=client
-                    )
-                report, model = await write_portfolio_review(context, client=client)
+                    async with search_timer():
+                        context = await add_web_research(
+                            context, review_research_task(context), client=client
+                        )
+                async with writing_timer("review", _whole(prepared.request)):
+                    report, model = await write_portfolio_review(context, client=client)
         except AnalysisError as exc:
             raise ai_error(exc) from exc
         report = settle_review(context, report)
@@ -2461,16 +2469,22 @@ async def stream_portfolio_review_events(
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    async for found in with_web_research(
-                        context, review_research_task(context), client=client
-                    ):
-                        if isinstance(found, AnalysisDelta):
-                            yield ServerSentEvent(event=found.channel, data=found)
-                        elif isinstance(found, WebSearchQuery):
-                            yield ServerSentEvent(event="search", data=found)
-                        else:
-                            context = found
-                async for item in stream_portfolio_review(context, client=client):
+                    async with search_timer():
+                        async for found in with_web_research(
+                            context, review_research_task(context), client=client
+                        ):
+                            if isinstance(found, AnalysisDelta):
+                                yield ServerSentEvent(event=found.channel, data=found)
+                            elif isinstance(found, WebSearchQuery):
+                                yield ServerSentEvent(event="search", data=found)
+                            else:
+                                context = found
+                async for item in timed_writing(
+                    stream_portfolio_review(context, client=client),
+                    "review",
+                    _whole(prepared.request),
+                    lambda item: isinstance(item, Written),
+                ):
                     if isinstance(item, Written):
                         report = settle_review(context, item.output)
                         plan = await _plan(context, report)
@@ -2614,6 +2628,8 @@ async def read_review_wait_plans(
         DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
         most=WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
         peers_wanted=peers_wanted,
+        kind="review",
+        whole_screener=whole,
     )
 
 
@@ -2659,7 +2675,7 @@ async def estimate_review_first_pass(
     database is unavailable.
     """
     plan = await _review_plan(session, user.id, request)
-    return first_pass_estimate(plan, review_picks_request(request))
+    return await first_pass_estimate(plan, review_picks_request(request))
 
 
 @router.post(

@@ -257,6 +257,11 @@ test('Claude’s Picks offer only the waits that gather more, each named by its 
   await expect(wait.locator('option')).toHaveCount(1)
   await expect(wait).toHaveValue('0')
   await expect(wait.locator('option').first()).toHaveText(/^About \d+ (seconds|minutes), /)
+  // Under it, the whole run's time: the data, then Claude's writing, which the wait leaves out.
+  await expect(page.getByText(/^In all, about \d+ (seconds|minutes) in the app: /)).toContainText(
+    'for Claude to write',
+  )
+  await expect(page.getByText(/^In all, /)).toContainText('Outside the app')
   // The "i" says what each wait would gather, the likeliest picks first.
   await page.getByRole('button', { name: 'About Time to gather data' }).click()
   const tip = page.getByRole('tooltip')
@@ -564,6 +569,7 @@ test('a review can be offered screener candidates, narrowed, with the wait in vi
   const review = page.locator('#ai-review')
   // How long gathering takes is in view without opening the options.
   await expect(review.getByRole('combobox', { name: 'Wait for more data' })).toBeVisible()
+  await expect(review.getByText(/^In all, about /)).toContainText('for Claude to write')
 
   const offer = review.getByRole('checkbox', { name: 'Suggest buys from the screener' })
   await offer.check()

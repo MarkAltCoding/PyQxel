@@ -970,6 +970,20 @@ class WaitPlans(BaseModel):
         "comes from Alpha Vantage's shared feed and waiting adds nothing."
     )
     choices: list[WaitPlan]
+    writing_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        description="About how long Claude takes in the app to think through and write the "
+        "report once the data is gathered, on the app's model and effort, from what recent "
+        "reports took; it comes after each choice's estimated_seconds. Taken outside the "
+        "app, the model and effort chosen there set it instead. Null where not worked out.",
+    )
+    web_search_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        description="About how long the web search takes when it is on, between gathering "
+        "and writing. Null where not worked out.",
+    )
 
 
 class FirstPassContext(BaseModel):

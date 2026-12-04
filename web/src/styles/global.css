@@ -3334,6 +3334,11 @@ summary > .heading-with-info {
   margin-bottom: 8px;
 }
 
+.ai-wait .run-time {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+}
+
 .ai-options {
   border: 1px solid var(--border);
   border-radius: var(--radius-small);

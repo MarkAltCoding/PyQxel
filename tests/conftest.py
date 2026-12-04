@@ -123,9 +123,13 @@ def fresh_app_settings() -> Iterator[None]:
     """Server settings start at their defaults, read again from each test's database."""
     from app.db import app_settings
 
+    from app.db.timings import clear_timing_memory
+
     app_settings.clear_memory()
+    clear_timing_memory()
     yield
     app_settings.clear_memory()
+    clear_timing_memory()
 
 
 @pytest.fixture(autouse=True)

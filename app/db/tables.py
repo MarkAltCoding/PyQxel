@@ -817,3 +817,27 @@ class BillingEntryRecord(Base):
     """The payment a top-up was paid with, so its refund or dispute can find it."""
     run_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class StageTimingRecord(Base):
+    """How long one stage of an AI report took beside what was estimated, so the times the
+    app shows before a report (gathering data, Claude's first pass, web search, and
+    Claude's writing) can be corrected by what recent ones took
+    (:mod:`app.db.timings`). No user is recorded, only the stage and the model.
+
+    Rows older than :data:`app.db.timings.KEEP_DAYS` are deleted.
+    """
+
+    __tablename__ = "stage_timings"
+    __table_args__ = (Index("ix_stage_timings_stage_recorded_at", "stage", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    stage: Mapped[str] = mapped_column(String(32))
+    """What was timed, e.g. ``picks_gather`` or ``review_writing``."""
+    variant: Mapped[str] = mapped_column(String(64), default="")
+    """What else sets its pace: the model and effort for Claude's stages, else empty."""
+    estimated_seconds: Mapped[float] = mapped_column(Float)
+    """The uncorrected estimate made for it."""
+    seconds: Mapped[float] = mapped_column(Float)
+    """How long it took."""
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

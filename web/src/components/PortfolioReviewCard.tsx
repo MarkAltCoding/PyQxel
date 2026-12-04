@@ -475,6 +475,15 @@ export function PortfolioReviewCard({
     candidates,
   }
 
+  // The first pass's time, shared with the whole-screener option's own estimate.
+  const wholeScreener = candidates?.whole_screener ?? false
+  const firstPassEstimate = useQuery({
+    queryKey: ['first-pass-estimate', plannedFirstPass],
+    queryFn: () => estimateReviewFirstPass(plannedFirstPass),
+    enabled: wholeScreener,
+    staleTime: 5 * 60_000,
+  })
+
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
     const request: PortfolioAnalysisRequest = {
@@ -665,6 +674,7 @@ export function PortfolioReviewCard({
           context={extra}
           onContext={setExtra}
           disabled={writing}
+          firstPassSeconds={wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0}
         />
       </div>
       <ReviewCandidatesField

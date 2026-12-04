@@ -1,5 +1,12 @@
 import type { WaitPlan, WaitPlans } from '../api/types'
-import { effectiveWait, offeredWaits, WAIT_CHOICES, waitLabel } from '../lib/waitForData'
+import {
+  effectiveWait,
+  offeredWaits,
+  type RunExtras,
+  runTimeLine,
+  WAIT_CHOICES,
+  waitLabel,
+} from '../lib/waitForData'
 import { InfoTip } from './InfoTip'
 
 /** How long to wait for data a provider's per-minute limit holds back, with what each
@@ -9,39 +16,50 @@ export function WaitForDataOption({
   onChange,
   disabled = false,
   plans,
+  extras = { webSearch: false },
 }: {
   seconds: number
   onChange: (seconds: number) => void
   disabled?: boolean
   /** What each wait would gather for this request, from the server. */
   plans?: WaitPlans
+  /** The other stages the run takes in the app, for its whole time. */
+  extras?: RunExtras
 }) {
   // Only waits that can gather more are offered, each with how long it takes, where the
   // server has worked that out; a longer wait chosen elsewhere shows as the longest useful.
   const choices = offeredWaits(plans)
   const shown = effectiveWait(seconds, plans)
   const planFor = (wait: number) => plans?.choices?.find((plan) => plan.wait_seconds === wait)
+  const whole = runTimeLine(planFor(shown), plans, extras)
   return (
-    <span className="heading-with-info wait-for-data-option">
-      <label className="field inline">
-        <span>Time to gather data</span>
-        <select
-          aria-label="Wait for more data"
-          value={shown}
-          disabled={disabled}
-          onChange={(event) => onChange(Number(event.target.value))}
-        >
-          {choices.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {waitLabel(choice, planFor(choice.value))}
-            </option>
-          ))}
-        </select>
-      </label>
-      <InfoTip topic="waitForData">
-        {plans && <WaitPlanTable plans={plans} chosen={seconds} />}
-      </InfoTip>
-    </span>
+    <>
+      <span className="heading-with-info wait-for-data-option">
+        <label className="field inline">
+          <span>Time to gather data</span>
+          <select
+            aria-label="Wait for more data"
+            value={shown}
+            disabled={disabled}
+            onChange={(event) => onChange(Number(event.target.value))}
+          >
+            {choices.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {waitLabel(choice, planFor(choice.value))}
+              </option>
+            ))}
+          </select>
+        </label>
+        <InfoTip topic="waitForData">
+          {plans && <WaitPlanTable plans={plans} chosen={seconds} />}
+        </InfoTip>
+      </span>
+      {whole && (
+        <p className="muted run-time" aria-live="polite">
+          {whole} Outside the app, the model and effort you choose there set Claude’s part.
+        </p>
+      )}
+    </>
   )
 }
 

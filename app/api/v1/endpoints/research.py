@@ -116,6 +116,15 @@ from app.api.v1.endpoints.peers import PEER_FINNHUB_REQUESTS, build_peer_table
 from app.db.analyses import delete_analysis, get_analysis, list_analyses, save_analysis
 from app.db.screener import PeerGroup, peer_group, visible_universe
 from app.db.session import get_session, get_sessionmaker
+from app.db.timings import (
+    claude_seconds,
+    gather_stage,
+    search_timer,
+    timed,
+    timed_writing,
+    timing_factor,
+    writing_timer,
+)
 from app.db.users import User, ai_usage
 from app.models.fundamentals import Financials, Fundamentals
 from app.models.alternative import AlternativeContext, AlternativeRecords
@@ -642,6 +651,16 @@ async def gather_analysis_data(
     from app.api.v1.endpoints.picks import screened_security
 
     screened = await screened_security(symbol.upper())
+    _, _, later, has_news = await _report_load(symbol)
+    estimate = report_gather_seconds(request.wait_seconds, later, has_news)
+    async with timed(gather_stage("report"), estimate):
+        return await _gathered_analysis_data(symbol, request, today, screened)
+
+
+async def _gathered_analysis_data(
+    symbol: str, request: AnalysisRequest, today: date, screened: ScreenedSecurity
+) -> tuple[str, AnalysisContext, list[Filing]]:
+    """What :func:`gather_analysis_data` gathers, from ``screened``."""
     with finnhub_patience(request.wait_seconds + 30 if request.wait_seconds else 0):
         (
             (info_result, history_result, filings_result, factors_result, financials_result),
@@ -851,6 +870,32 @@ async def report_finnhub_requests(symbol: str, today: date) -> int:
     return own + backdrop_finnhub_requests(0) + weeks
 
 
+async def _report_load(symbol: str) -> tuple[int | None, int, int, bool]:
+    """For a stock report of ``symbol`` now: the Finnhub key's requests a minute (``None``
+    without one), the requests the report would send, the later minutes they spill into
+    at that pace, and whether any key gives it news."""
+    api_key = finnhub_key()
+    per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
+    needed = await report_finnhub_requests(symbol.upper(), market_today())
+    later = 0
+    if api_key is not None and per_minute is not None:
+        room = max(0, per_minute - await finnhub_sent_this_minute(api_key))
+        later = 0 if needed <= room else math.ceil((needed - room) / per_minute)
+    has_news = api_key is not None or current_provider_keys().alpha_vantage is not None
+    return per_minute, needed, later, has_news
+
+
+def report_gather_seconds(wait: int, later: int, has_news: bool) -> int:
+    """The uncorrected estimate of gathering a stock report's data with ``wait``, when its
+    requests spill into ``later`` minutes of Finnhub's limit: every fetch at once, the
+    minutes waited (the next starting half a minute away on average), and the articles
+    read."""
+    reached = min(minutes_reached(wait), later)
+    waiting = 0 if reached == 0 else 30 + 60 * (reached - 1)
+    articles = report_articles(wait) if has_news else 0
+    return REPORT_GATHER_SECONDS + waiting + reading_seconds(articles)
+
+
 @router.get(
     "/{symbol}/analysis/wait-plans",
     response_model=WaitPlans,
@@ -873,24 +918,14 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
         PICKS_HEADLINES,
     )
 
-    api_key = finnhub_key()
-    per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
-    needed = await report_finnhub_requests(symbol.upper(), market_today())
-    # Minutes after this one the requests spill into, at the plan's pace.
-    later = 0
-    if api_key is not None and per_minute is not None:
-        room = max(0, per_minute - await finnhub_sent_this_minute(api_key))
-        later = 0 if needed <= room else math.ceil((needed - room) / per_minute)
-    keys = current_provider_keys()
-    has_news = api_key is not None or keys.alpha_vantage is not None
+    per_minute, needed, later, has_news = await _report_load(symbol)
+    factor = await timing_factor(gather_stage("report"))
     choices = []
     complete_before = False
     articles_before = 0
     for wait in WAIT_CHOICES:
         reached = min(minutes_reached(wait), later)
         fits = reached >= later
-        # On average the next minute starts half a minute away.
-        waiting = 0 if reached == 0 else 30 + 60 * (reached - 1)
         # Articles come with the company's news, from Finnhub or Alpha Vantage's feed.
         articles = report_articles(wait) if has_news else 0
         choices.append(
@@ -925,12 +960,18 @@ async def read_analysis_wait_plans(symbol: str, user: CurrentUser) -> WaitPlans:
                     "not fit (later weeks of the calendar and peers' figures first) are left out."
                 ),
                 adds=wait == 0 or not complete_before or articles > articles_before,
-                estimated_seconds=REPORT_GATHER_SECONDS + waiting + reading_seconds(articles),
+                estimated_seconds=round(report_gather_seconds(wait, later, has_news) * factor),
             )
         )
         complete_before = complete_before or fits
         articles_before = max(articles_before, articles)
-    return WaitPlans(per_minute=per_minute, choices=choices)
+    writing, search = await claude_seconds("report")
+    return WaitPlans(
+        per_minute=per_minute,
+        choices=choices,
+        writing_seconds=writing,
+        web_search_seconds=search,
+    )
 
 
 @router.post(
@@ -981,14 +1022,16 @@ async def create_analysis(prepared: Prepared) -> AnalysisResponse:
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    context = await add_web_research(
-                        context,
-                        analysis_research_task(context, prepared.request.kind),
-                        client=client,
+                    async with search_timer():
+                        context = await add_web_research(
+                            context,
+                            analysis_research_task(context, prepared.request.kind),
+                            client=client,
+                        )
+                async with writing_timer("report"):
+                    report, model = await write_analysis(
+                        context, prepared.request.kind, prepared.filings, client=client
                     )
-                report, model = await write_analysis(
-                    context, prepared.request.kind, prepared.filings, client=client
-                )
         except AnalysisError as exc:
             raise ai_error(exc) from exc
         return await remember_analysis(
@@ -1037,19 +1080,25 @@ async def stream_analysis_events(prepared: Prepared) -> AsyncIterator[ServerSent
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    async for found in with_web_research(
-                        context,
-                        analysis_research_task(context, prepared.request.kind),
-                        client=client,
-                    ):
-                        if isinstance(found, AnalysisDelta):
-                            yield ServerSentEvent(event=found.channel, data=found)
-                        elif isinstance(found, WebSearchQuery):
-                            yield ServerSentEvent(event="search", data=found)
-                        else:
-                            context = found
-                async for item in stream_analysis(
-                    context, prepared.request.kind, prepared.filings, client=client
+                    async with search_timer():
+                        async for found in with_web_research(
+                            context,
+                            analysis_research_task(context, prepared.request.kind),
+                            client=client,
+                        ):
+                            if isinstance(found, AnalysisDelta):
+                                yield ServerSentEvent(event=found.channel, data=found)
+                            elif isinstance(found, WebSearchQuery):
+                                yield ServerSentEvent(event="search", data=found)
+                            else:
+                                context = found
+                async for item in timed_writing(
+                    stream_analysis(
+                        context, prepared.request.kind, prepared.filings, client=client
+                    ),
+                    "report",
+                    False,
+                    lambda item: isinstance(item, WrittenReport),
                 ):
                     if isinstance(item, WrittenReport):
                         response = await remember_analysis(

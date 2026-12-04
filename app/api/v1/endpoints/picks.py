@@ -118,6 +118,18 @@ from app.db.screener import (
     user_universe,
 )
 from app.db.session import get_session, get_sessionmaker
+from app.db.timings import (
+    FIRST_PASS_STAGE,
+    claude_seconds,
+    corrected_seconds,
+    first_pass_variant,
+    gather_stage,
+    search_timer,
+    timed,
+    timed_writing,
+    timing_factor,
+    writing_timer,
+)
 from app.models.external import FirstPassImport, PicksImport, PicksPromptExport
 from app.models.first_pass import (
     FirstPassAnswer,
@@ -173,6 +185,7 @@ from app.models.portfolio import MAX_PORTFOLIOS
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, ReviewCandidates
 from app.models.stock import SYMBOL_PATTERN
 from app.models.web import WebSearchQuery
+from app.stats.timing import ReportKind
 from app.stats.evidence import (
     CANDIDATE_ARTICLE_CHARS,
     article_budget,
@@ -408,6 +421,8 @@ async def wait_plans(
     signals_skip: Collection[str] = (),
     most: int = MAX_CANDIDATE_EVENTS,
     peers_wanted: int = 0,
+    kind: ReportKind = "picks",
+    whole_screener: bool = False,
 ) -> WaitPlans:
     """What each wait in :data:`~app.models.picks.WAIT_CHOICES` would gather, by
     :func:`plan_requests`, the same plan the request itself makes: the stocks of
@@ -415,17 +430,14 @@ async def wait_plans(
     their analysts' ratings, earnings, and insiders as far as each wait allows. The groups
     named in ``signals_skip`` get no signals (a list of picks asks them for candidates
     alone), and ``signals_wanted`` counts those wanted beyond the news. At most ``most``
-    stocks get their news, and up to ``peers_wanted`` Finnhub's lists of competitors."""
+    stocks get their news, and up to ``peers_wanted`` Finnhub's lists of competitors.
+    Each wait's time, and Claude's writing of ``kind`` after it, are corrected by what
+    recent runs took."""
     total = min(sum(count for _, count in groups), most)
-    api_key = finnhub_key()
-    per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
-    room = (
-        0
-        if api_key is None or per_minute is None
-        else max(0, per_minute - await finnhub_sent_this_minute(api_key))
-    )
+    per_minute, room = await _minute_room()
     choices: list[WaitPlan] = []
     gathered: tuple[int, ...] | None = None
+    factor = await timing_factor(gather_stage(kind))
     for wait in WAIT_CHOICES:
         plan = await plan_requests(total, horizon_days, wait, signals_wanted, peers_wanted)
         headlines = headlines_each(plan.news)
@@ -475,16 +487,43 @@ async def wait_plans(
                 complete=plan.more is None,
                 more=plan.more,
                 adds=adds,
-                estimated_seconds=gather_seconds(plan.requests, room, per_minute, read),
+                estimated_seconds=round(
+                    gather_seconds(plan.requests, room, per_minute, read) * factor
+                ),
             )
         )
-    return WaitPlans(per_minute=per_minute, choices=choices)
+    writing, search = await claude_seconds(kind, whole_screener)
+    return WaitPlans(
+        per_minute=per_minute,
+        choices=choices,
+        writing_seconds=writing,
+        web_search_seconds=search,
+    )
 
 
 GATHER_SECONDS: int = 20
 """Seconds a list of picks or a review takes to gather what needs no waiting: the stored
 screener and holdings, keyless SEC filings, and the requests the key's current minute
 allows, sent at once."""
+
+
+async def _minute_room() -> tuple[int | None, int]:
+    """The Finnhub key's requests a minute (``None`` without a key), and how many it may
+    still send this minute."""
+    api_key = finnhub_key()
+    per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
+    if api_key is None or per_minute is None:
+        return per_minute, 0
+    return per_minute, max(0, per_minute - await finnhub_sent_this_minute(api_key))
+
+
+async def gather_estimate(plan: FetchPlan, wait_seconds: float) -> int:
+    """The uncorrected estimate of gathering ``plan`` with ``wait_seconds``, as the wait's
+    menu works it out, for timing the gathering against it."""
+    per_minute, room = await _minute_room()
+    budget = article_budget(wait_seconds)
+    read = min(budget, articles_each(plan.news, budget) * plan.news)
+    return gather_seconds(plan.requests, room, per_minute, read)
 
 
 def gather_seconds(requests: int, room: int, per_minute: int | None, articles: int) -> int:
@@ -565,6 +604,8 @@ async def read_picks_wait_plans(
         signals_skip={"Your holdings"},
         most=most,
         peers_wanted=peers_wanted,
+        kind="picks",
+        whole_screener=request.whole_screener,
     )
 
 
@@ -871,6 +912,7 @@ async def holding_facts(
     candidates: Sequence[PickCandidate] = (),
     most: int = MAX_CANDIDATE_EVENTS,
     every_competitor: bool = False,
+    kind: ReportKind = "review",
 ) -> HoldingFacts:
     """The screener's figures, sector ranks, next earnings dates, and index membership of
     ``symbols`` (most important first), the news and SEC filings of the first
@@ -883,7 +925,8 @@ async def holding_facts(
     among ``candidates`` (screener candidates a review may suggest buying), which come back
     with their listing facts and signals. Every held stock's closest competitors are named,
     and those of the first :data:`COMPETITOR_STOCKS` candidates, or of every one with
-    ``every_competitor``. A source that cannot be read is left out with a notice."""
+    ``every_competitor``. A source that cannot be read is left out with a notice. The
+    gathering is timed as ``kind``'s, to correct the times shown before the next."""
     universe = await _universe(session, user_id)
     figures: list[ScreenerFacts] = []
     sectors: list[SectorSnapshot] = []
@@ -919,13 +962,15 @@ async def holding_facts(
         min(len(shortlist), most), horizon_days, wait_seconds, peers_wanted=len(peers_order)
     )
     shortlist = shortlist[: plan.news]
-    with finnhub_patience(_patience(wait_seconds)):
-        (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
-            _market(horizon_days, plan.calendar_days),
-            _candidate_events(shortlist, ciks, wait_seconds, horizon_days),
-            _signals([c.symbol for c in shortlist[: plan.signals]]),
-            _peer_lists(peers_order[: plan.peers]),
-        )
+    estimate = await gather_estimate(plan, wait_seconds)
+    async with timed(gather_stage(kind), estimate):
+        with finnhub_patience(_patience(wait_seconds)):
+            (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
+                _market(horizon_days, plan.calendar_days),
+                _candidate_events(shortlist, ciks, wait_seconds, horizon_days),
+                _signals([c.symbol for c in shortlist[: plan.signals]]),
+                _peer_lists(peers_order[: plan.peers]),
+            )
     earnings = None if backdrop is None else backdrop.earnings
     figures = with_signal_facts(with_listing_facts(figures, earnings, sp500), signals)
     offered = with_signal_facts(with_listing_facts(list(candidates), earnings, sp500), signals)
@@ -1580,7 +1625,10 @@ async def read_first_pass(plan: FirstPassPlan, api_key: SecretStr) -> FirstPassR
     if not plan.needed or not plan.parts:
         return None
     settings = get_settings()
-    async with anthropic_client(api_key) as client:
+    async with (
+        anthropic_client(api_key) as client,
+        timed(FIRST_PASS_STAGE, first_pass_seconds(plan), first_pass_variant()),
+    ):
         written = await read_parts(
             plan.parts,
             client=client,
@@ -1605,8 +1653,22 @@ FIRST_PASS_THINKING_TOKENS: int = 6_000
 """About how many tokens a part thinks for before it answers."""
 
 
-def first_pass_estimate(plan: FirstPassPlan, request: PicksRequest) -> FirstPassEstimate:
-    """What ``plan`` would read and cost, and what its shortlist adds to the main pass."""
+def first_pass_seconds(plan: FirstPassPlan) -> int:
+    """The uncorrected estimate of how long ``plan``'s first pass takes: its parts run at
+    the same time, so the one with the longest shortlist sets it."""
+    if not plan.needed:
+        return 0
+    longest = max((item.quota for item in plan.plan), default=0)
+    return (
+        FIRST_PASS_PART_SECONDS
+        + (longest * FIRST_PASS_PICK_TOKENS + FIRST_PASS_THINKING_TOKENS)
+        // FIRST_PASS_TOKENS_PER_SECOND
+    )
+
+
+async def first_pass_estimate(plan: FirstPassPlan, request: PicksRequest) -> FirstPassEstimate:
+    """What ``plan`` would read and cost, and what its shortlist adds to the main pass,
+    its time corrected by what recent first passes took."""
     settings = get_settings()
     rendered = [
         render_prompt(FIRST_PASS_SYSTEM_PROMPT, first_pass_messages(context, rows), FirstPassAnswer)
@@ -1615,13 +1677,8 @@ def first_pass_estimate(plan: FirstPassPlan, request: PicksRequest) -> FirstPass
     first_tokens = sum(tokens_of(text) for text in rendered) if plan.needed else 0
     quotas_ = [item.quota for item in plan.plan] if plan.needed else []
     output = sum(q * FIRST_PASS_PICK_TOKENS + FIRST_PASS_THINKING_TOKENS for q in quotas_)
-    longest = max(quotas_, default=0)
-    seconds = (
-        FIRST_PASS_PART_SECONDS
-        + (longest * FIRST_PASS_PICK_TOKENS + FIRST_PASS_THINKING_TOKENS)
-        // FIRST_PASS_TOKENS_PER_SECOND
-        if plan.needed
-        else 0
+    seconds = await corrected_seconds(
+        FIRST_PASS_STAGE, first_pass_seconds(plan), first_pass_variant()
     )
     added = min(request.shortlist_size, plan.eligible) if plan.needed else 0
     sample = [row for _, rows in plan.parts for row in rows[:50]]
@@ -1733,13 +1790,15 @@ async def picks_context(
         len(shortlist), horizon_days, wait, len(likeliest), peers_wanted=len(peers_order)
     )
     shortlist = shortlist[: plan.news]
-    with finnhub_patience(_patience(wait)):
-        (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
-            _market(horizon_days, plan.calendar_days),
-            _candidate_events(shortlist, ciks, wait, horizon_days),
-            _signals([c.symbol for c in likeliest[: plan.signals]]),
-            _peer_lists(peers_order[: plan.peers]),
-        )
+    estimate = await gather_estimate(plan, wait)
+    async with timed(gather_stage("picks"), estimate):
+        with finnhub_patience(_patience(wait)):
+            (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
+                _market(horizon_days, plan.calendar_days),
+                _candidate_events(shortlist, ciks, wait, horizon_days),
+                _signals([c.symbol for c in likeliest[: plan.signals]]),
+                _peer_lists(peers_order[: plan.peers]),
+            )
     candidates = with_listing_facts(
         candidates, None if backdrop is None else backdrop.earnings, sp500
     )
@@ -2189,10 +2248,12 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    context = await add_web_research(
-                        context, picks_research_task(context), client=client
-                    )
-                report, model = await write_picks(context, client=client)
+                    async with search_timer():
+                        context = await add_web_research(
+                            context, picks_research_task(context), client=client
+                        )
+                async with writing_timer("picks", prepared.request.whole_screener):
+                    report, model = await write_picks(context, client=client)
             return await _finish(prepared, context, Written(output=report, model=model))
         except AnalysisError as exc:
             raise ai_error(exc) from exc
@@ -2229,16 +2290,22 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
         try:
             async with anthropic_client(prepared.api_key) as client:
                 if prepared.request.web_search:
-                    async for found in with_web_research(
-                        context, picks_research_task(context), client=client
-                    ):
-                        if isinstance(found, AnalysisDelta):
-                            yield ServerSentEvent(event=found.channel, data=found)
-                        elif isinstance(found, WebSearchQuery):
-                            yield ServerSentEvent(event="search", data=found)
-                        else:
-                            context = found
-                async for item in stream_picks(context, client=client):
+                    async with search_timer():
+                        async for found in with_web_research(
+                            context, picks_research_task(context), client=client
+                        ):
+                            if isinstance(found, AnalysisDelta):
+                                yield ServerSentEvent(event=found.channel, data=found)
+                            elif isinstance(found, WebSearchQuery):
+                                yield ServerSentEvent(event="search", data=found)
+                            else:
+                                context = found
+                async for item in timed_writing(
+                    stream_picks(context, client=client),
+                    "picks",
+                    prepared.request.whole_screener,
+                    lambda item: isinstance(item, Written),
+                ):
                     if isinstance(item, Written):
                         response = await _finish(prepared, context, item)
                         yield ServerSentEvent(event="result", data=response)
@@ -2548,7 +2615,7 @@ async def estimate_first_pass(
         plan = await first_pass_plan(session, user.id, universe, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    return first_pass_estimate(plan, request)
+    return await first_pass_estimate(plan, request)
 
 
 @router.post(
@@ -2719,6 +2786,10 @@ async def make_scheduled_picks(user_id: str, request: PicksRequest, api_key: Sec
     )
     async with anthropic_client(api_key) as client:
         if request.web_search:
-            context = await add_web_research(context, picks_research_task(context), client=client)
-        report, model = await write_picks(context, client=client)
+            async with search_timer():
+                context = await add_web_research(
+                    context, picks_research_task(context), client=client
+                )
+        async with writing_timer("picks", request.whole_screener):
+            report, model = await write_picks(context, client=client)
     await _finish(prepared, context, Written(output=report, model=model))

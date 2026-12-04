@@ -215,6 +215,13 @@ export function ClaudesPicks() {
     staleTime: 60_000,
     enabled: problem === null,
   })
+  // The first pass's time, shared with the whole-screener option's own estimate.
+  const firstPassEstimate = useQuery({
+    queryKey: ['first-pass-estimate', planned],
+    queryFn: () => estimateFirstPass(planned),
+    enabled: form.wholeScreener && problem === null,
+    staleTime: 5 * 60_000,
+  })
   const keepLatest = (result: PicksResponse) => {
     queryClient.setQueryData(LATEST_PICKS_KEY, result)
     void queryClient.invalidateQueries({ queryKey: PICKS_LIST_KEY })
@@ -614,6 +621,9 @@ export function ClaudesPicks() {
             context={extra}
             onContext={setExtra}
             disabled={writing}
+            firstPassSeconds={
+              form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0
+            }
           />
         </div>
 

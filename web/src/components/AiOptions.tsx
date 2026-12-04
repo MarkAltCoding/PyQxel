@@ -18,6 +18,7 @@ export function AiOptions({
   context,
   onContext,
   disabled = false,
+  firstPassSeconds = 0,
   children,
 }: {
   webSearch: boolean
@@ -29,6 +30,8 @@ export function AiOptions({
   context: string
   onContext: (text: string) => void
   disabled?: boolean
+  /** The first pass's estimated time, when the whole screener is weighed first. */
+  firstPassSeconds?: number
   /** Choices of this report's own, shown beside the shared ones. */
   children?: ReactNode
 }) {
@@ -41,7 +44,13 @@ export function AiOptions({
   return (
     <>
       <div className="ai-wait">
-        <WaitForDataOption seconds={wait} onChange={onWait} disabled={disabled} plans={plans} />
+        <WaitForDataOption
+          seconds={wait}
+          onChange={onWait}
+          disabled={disabled}
+          plans={plans}
+          extras={{ webSearch, firstPassSeconds }}
+        />
       </div>
       <details className="ai-options">
         <summary>

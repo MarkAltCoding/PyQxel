@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { WaitPlan, WaitPlans } from '../api/types'
-import { aboutTime, effectiveWait, offeredWaits, WAIT_CHOICES, waitEstimate } from './waitForData'
+import {
+  aboutTime,
+  effectiveWait,
+  offeredWaits,
+  runTimeLine,
+  WAIT_CHOICES,
+  waitEstimate,
+} from './waitForData'
 
 function plan(wait: number, adds: boolean, complete: boolean, estimated: number | null): WaitPlan {
   return {
@@ -45,5 +52,25 @@ describe('report waits', () => {
     expect(waitEstimate(PLANS.choices[1])).toBe('about 45 seconds, all of it')
     expect(waitEstimate(plan(0, true, true, null))).toBeNull()
     expect(aboutTime(150)).toBe('about 3 minutes')
+  })
+})
+
+describe('the whole run', () => {
+  const plans: WaitPlans = { ...PLANS, writing_seconds: 180, web_search_seconds: 60 }
+
+  it('adds Claude’s writing after the data', () => {
+    expect(runTimeLine(plans.choices[1], plans, { webSearch: false })).toBe(
+      'In all, about 4 minutes in the app: about 45 seconds to gather data, then about 3 minutes for Claude to write.',
+    )
+  })
+
+  it('counts the first pass and the web search, in the order they run', () => {
+    expect(runTimeLine(plans.choices[1], plans, { webSearch: true, firstPassSeconds: 120 })).toBe(
+      'In all, about 7 minutes in the app: about 2 minutes for the first pass, then about 45 seconds to gather data, then about 60 seconds to search the web, then about 3 minutes for Claude to write.',
+    )
+  })
+
+  it('says nothing until the server has worked out the writing', () => {
+    expect(runTimeLine(PLANS.choices[1], PLANS, { webSearch: false })).toBeNull()
   })
 })
