@@ -60,6 +60,19 @@ class UserRecord(Base):
     """The Argon2id hash of the password the account signs in with, set only through a
     link emailed to its address; null when it signs in only with GitHub, Google, Apple,
     or an API key."""
+    totp_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """The authenticator app's shared secret, Fernet-encrypted under
+    ``CREDENTIALS_ENCRYPTION_KEY``, while two-factor sign-in is on; null when it is off."""
+    totp_pending_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """A secret being set up, encrypted the same way, until a code from it confirms that
+    the authenticator app has it and two-factor sign-in is turned on."""
+    two_factor_enabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    """When two-factor sign-in was turned on; null while it is off."""
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    """The 30-second step of the last authenticator code accepted, so no code works
+    twice: only a later step's code is accepted after it."""
     """Whether the admin's own requests use data sources not cleared for a paid product
     while the server does not; it applies only to the admin."""
     """Whether the admin had turned on the yfinance fallback for their own requests; no
@@ -134,6 +147,61 @@ class AppSignInRecord(Base):
     destination: Mapped[str] = mapped_column(Text)
     """The page of the app to open once signed in."""
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwoFactorRecoveryCodeRecord(Base):
+    """One unused recovery code of an account with two-factor sign-in, which signs in in
+    place of an authenticator code once. Only its SHA-256 hash is stored; a used code's
+    row is deleted, and making new codes deletes the old ones."""
+
+    __tablename__ = "two_factor_recovery_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwoFactorChallengeRecord(Base):
+    """A sign-in that passed its first step (a password, or GitHub, Google, or Apple) and
+    waits for a two-factor code before a key is issued.
+
+    Only the token's hash is stored. A row is deleted when its code is accepted, after
+    ``attempts`` reaches its limit, or soon after it expires. For a sign-in the native app
+    started in the system browser, ``app_challenge`` keeps the app's PKCE challenge, so the
+    code accepted in the browser hands the app a one-time code rather than a key.
+    """
+
+    __tablename__ = "two_factor_challenges"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    signed_in_with: Mapped[str] = mapped_column(String(16))
+    """How the first step signed in: ``email`` for a password, else the provider."""
+    key_name: Mapped[str] = mapped_column(String(100))
+    """The name the issued key gets, such as ``GitHub sign-in``."""
+    app_challenge: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    destination: Mapped[str] = mapped_column(Text)
+    """The page to open once signed in."""
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwoFactorFailureRecord(Base):
+    """A wrong two-factor code tried on an account, kept a day, so codes are limited per
+    account across every server instance and however many client addresses send them."""
+
+    __tablename__ = "two_factor_failures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class EmailLinkRecord(Base):

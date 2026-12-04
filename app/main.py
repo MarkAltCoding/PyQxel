@@ -18,7 +18,7 @@ from app.ai.articles import read_with_web_fetch
 from app.api import docs, health, internal, webhooks
 from app.api.auth import authenticate
 from app.api.v1.api import api_router
-from app.api.v1.endpoints import account, password_signin, signin
+from app.api.v1.endpoints import account, password_signin, signin, two_factor
 from app.core.cache import close_cache
 from app.data.articles import use_remote_reader
 from app.core.config import get_settings
@@ -164,6 +164,11 @@ def create_app() -> FastAPI:
     application.include_router(
         password_signin.router,
         prefix=f"{settings.api_v1_prefix}/auth/password",
+        tags=["sign-in"],
+    )
+    application.include_router(
+        two_factor.auth_router,
+        prefix=f"{settings.api_v1_prefix}/auth/two-factor",
         tags=["sign-in"],
     )
     application.include_router(

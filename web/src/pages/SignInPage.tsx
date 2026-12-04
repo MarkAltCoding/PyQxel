@@ -16,18 +16,21 @@ import {
   signInStartedRecently,
 } from '../auth/pendingSignIn'
 import { PasswordSignIn } from '../auth/PasswordSignIn'
+import { TwoFactorStep } from '../auth/TwoFactorStep'
 import { useAuth } from '../auth/useAuth'
 import { ErrorNotice, Notice } from '../components/Notice'
 import { OpenInBrowserDialog } from '../components/OpenInBrowserDialog'
 
 /** What a GitHub, Google, or Apple sign-in sends back in the URL fragment, which never
  * reaches a server: an API key (or, in the native app, a one-time code for one) and the
- * page to return to, or why signing in failed. */
+ * page to return to, or why signing in failed; or, for an account with two-factor
+ * sign-in, the token to finish with a code. */
 function readFragment(hash: string): {
   key: string | null
   code: string | null
   next: string
   error: string | null
+  twoFactor: string | null
 } {
   const params = new URLSearchParams(hash.replace(/^#/, ''))
   const next = params.get('next') ?? '/'
@@ -37,6 +40,7 @@ function readFragment(hash: string): {
     // Only pages on this site, as the server also checks.
     next: next.startsWith('/') && !next.startsWith('//') ? next : '/',
     error: params.get('error'),
+    twoFactor: params.get('two_factor'),
   }
 }
 
@@ -60,6 +64,16 @@ export function SignInPage() {
   /** The fragment being handled, so the same one is not handled twice. */
   const finishing = useRef<string | null>(null)
   const from = (location.state as { from?: string } | null)?.from ?? '/'
+  /** A sign-in waiting for its two-factor code. It needs no mark of having been started
+   * here: it gives nothing without a code from the account's own authenticator app, and
+   * one the native app started in this browser could not have left a mark. */
+  /** The token finished or given up, which the router's location still holds after the
+   * address bar is cleared. */
+  const [doneToken, setDoneToken] = useState<string | null>(null)
+  const waitingForCode =
+    fragment.twoFactor && fragment.twoFactor !== doneToken
+      ? { token: fragment.twoFactor, next: fragment.next }
+      : null
   const providers = useQuery({ queryKey: ['sign-in-providers'], queryFn: getSignInProviders })
   const offered = Array.isArray(providers.data) ? providers.data : []
   const passwords = useQuery({ queryKey: ['password-sign-in'], queryFn: getPasswordSignIn })
@@ -116,6 +130,35 @@ export function SignInPage() {
     location.pathname,
     signIn,
   ])
+
+  // The token is taken out of the address bar and history; the code step keeps it.
+  useEffect(() => {
+    if (!fragment.twoFactor) return
+    window.history.replaceState(window.history.state, '', location.pathname)
+    forgetSignInStarted()
+  }, [fragment.twoFactor, location.pathname])
+
+  if (waitingForCode) {
+    return (
+      <main>
+        <section className="card signin stack" style={{ gap: 18 }}>
+          <h1>Enter Your Code</h1>
+          <TwoFactorStep
+            token={waitingForCode.token}
+            onSignedIn={async (issued, next) => {
+              await signIn(issued, true)
+              setReturnTo(next)
+              setDoneToken(waitingForCode.token)
+            }}
+            onCancel={() => {
+              setDoneToken(waitingForCode.token)
+              navigate('/signin', { replace: true })
+            }}
+          />
+        </section>
+      </main>
+    )
+  }
 
   if (apiKey) return <Navigate to={returnTo ?? from} replace />
 

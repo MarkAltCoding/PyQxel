@@ -161,7 +161,8 @@ export interface paths {
      * Choose a password
      * @description Set the password of the account an emailed link was sent to, making the account
      *     if there is none, and sign this browser in. Replacing a password signs out every
-     *     device that signed in with the old one.
+     *     device that signed in with the old one. An account with two-factor sign-in gets
+     *     ``two_factor_token`` in place of the key, to finish with a code.
      *
      *     Returns 400 for a link that is unknown, used, or expired, 422 for a password too
      *     short, too long, or too easy to guess (the link still works then), 429 beyond the
@@ -187,6 +188,9 @@ export interface paths {
      * Sign in with a password
      * @description Sign in with an email and password and get an API key, which expires after
      *     ``SIGN_IN_KEY_DAYS`` and is revoked by signing out.
+     *
+     *     An account with two-factor sign-in gets ``two_factor_token`` in place of the key when
+     *     the client sends ``two_factor``, and 401 with how to finish otherwise.
      *
      *     Returns 401 when the email and password do not match an account (the same for an
      *     unknown address), 404 when this server does not offer password sign-in, 429 beyond
@@ -260,6 +264,33 @@ export interface paths {
      *     scripts keep working, so signing out of the website does not break them.
      */
     post: operations['sign_out_api_v1_auth_signout_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/two-factor': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Finish signing in with a code
+     * @description Finish a sign-in whose first step gave a two-factor token, with a code from the
+     *     authenticator app or a recovery code, and get its API key. A sign-in the native app
+     *     started in the system browser gets ``app_link`` instead, which hands the app a
+     *     one-time code to collect its key with.
+     *
+     *     Returns 400 for a wrong or used code, or a token that is unknown, expired, or has had
+     *     five tries (sign in again then), 429 beyond the codes one client may send a minute or
+     *     an account may be tried with, and 503 when accounts are unavailable.
+     */
+    post: operations['finish_two_factor_sign_in_api_v1_auth_two_factor_post']
     delete?: never
     options?: never
     head?: never
@@ -1053,6 +1084,130 @@ export interface paths {
      *     database is unavailable.
      */
     post: operations['check_schedule_conflicts_api_v1_me_schedule_conflicts_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Your two-factor sign-in
+     * @description Whether your account asks for a code after the first step of signing in, and how
+     *     many recovery codes are left.
+     *
+     *     Returns 503 when the database is unavailable.
+     */
+    get: operations['read_two_factor_api_v1_me_two_factor_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor/disable': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Turn off two-factor sign-in
+     * @description Turn two-factor sign-in off with a current code (or a recovery code), forgetting
+     *     the secret and the recovery codes. An email tells the account's address.
+     *
+     *     Returns 400 for a wrong code, 409 when it is already off, 429 beyond the codes one
+     *     client may send a minute or an account may be tried with, and 503 when the database
+     *     or the encryption key is unavailable.
+     */
+    post: operations['disable_two_factor_api_v1_me_two_factor_disable_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor/enable': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Turn on two-factor sign-in
+     * @description Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which
+     *     proves the authenticator app has it, and get recovery codes, shown this once. With
+     *     ``sign_out_other_devices``, every other browser and app signed in is signed out;
+     *     keys made for scripts keep working.
+     *
+     *     Returns 400 for a wrong code, 409 when no setup was started or it is already on, 429
+     *     beyond the codes one client may send a minute or an account may be tried with, and
+     *     503 when the database or the encryption key is unavailable.
+     */
+    post: operations['enable_two_factor_api_v1_me_two_factor_enable_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor/recovery-codes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make new recovery codes
+     * @description Replace your recovery codes with new ones, shown this once; the old ones stop
+     *     working. Needs a current code, so a stolen sign-in alone cannot take them.
+     *
+     *     Returns 400 for a wrong code, 409 when two-factor sign-in is off, 429 beyond the codes
+     *     one client may send a minute or an account may be tried with, and 503 when the
+     *     database or the encryption key is unavailable.
+     */
+    post: operations['new_recovery_codes_api_v1_me_two_factor_recovery_codes_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor/setup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Start setting up two-factor
+     * @description Make a new authenticator secret to scan. Nothing changes at sign-in until a code
+     *     from it is confirmed with ``/enable``; starting again replaces it.
+     *
+     *     Returns 409 when two-factor sign-in is already on, and 503 when this server cannot
+     *     store the secret or the database is unavailable.
+     */
+    post: operations['start_two_factor_api_v1_me_two_factor_setup_post']
     delete?: never
     options?: never
     head?: never
@@ -8057,6 +8212,12 @@ export interface components {
        * @description The account's password.
        */
       password: string
+      /**
+       * Two Factor
+       * @description Whether this client can ask for a two-factor code. Without it, an account with two-factor sign-in is refused with 401 and told how to finish.
+       * @default false
+       */
+      two_factor?: boolean
     }
     /**
      * PasswordSignInInfo
@@ -8076,7 +8237,8 @@ export interface components {
     }
     /**
      * PasswordSignedIn
-     * @description The API key a password sign-in issued, and whose account it is.
+     * @description The API key a password sign-in issued, and whose account it is; or, for an account
+     *     with two-factor sign-in, the token to finish with a code.
      */
     PasswordSignedIn: {
       /**
@@ -8086,9 +8248,14 @@ export interface components {
       email: string
       /**
        * Key
-       * @description The new API key, shown this once.
+       * @description The new API key, shown this once; null when a two-factor code is needed first.
        */
-      key: string
+      key: string | null
+      /**
+       * Two Factor Token
+       * @description When the account has two-factor sign-in: the token that POST /auth/two-factor takes with a code for the key, good for ten minutes.
+       */
+      two_factor_token?: string | null
     }
     /**
      * Patent
@@ -10902,6 +11069,23 @@ export interface components {
       strong_sell: number
     }
     /**
+     * RecoveryCodes
+     * @description New recovery codes, shown this once.
+     */
+    RecoveryCodes: {
+      /**
+       * Recovery Codes
+       * @description Each signs in once in place of an authenticator code.
+       */
+      recovery_codes: string[]
+      /**
+       * Signed Out
+       * @description Other devices signed out as two-factor sign-in was turned on.
+       * @default 0
+       */
+      signed_out?: number
+    }
+    /**
      * RefreshSchedule
      * @description Which days a refresh runs on, and at what time on each.
      */
@@ -12938,6 +13122,126 @@ export interface components {
       save_card?: boolean
     }
     /**
+     * TwoFactorCode
+     * @description A code from the authenticator app, or a recovery code where one is accepted.
+     */
+    TwoFactorCode: {
+      /**
+       * Code
+       * @description Six digits from the authenticator app, or a recovery code.
+       */
+      code: string
+    }
+    /**
+     * TwoFactorEnable
+     * @description The code that confirms the authenticator app has the new secret.
+     */
+    TwoFactorEnable: {
+      /**
+       * Code
+       * @description Six digits the authenticator app shows for PyQxel.
+       */
+      code: string
+      /**
+       * Sign Out Other Devices
+       * @description Whether to sign out every other browser and app signed in to the account, which must then sign in again with a code. Script keys keep working.
+       * @default false
+       */
+      sign_out_other_devices?: boolean
+    }
+    /**
+     * TwoFactorSetup
+     * @description A new authenticator secret to scan, kept until a code from it confirms the setup.
+     */
+    TwoFactorSetup: {
+      /**
+       * Secret
+       * @description The secret in base32, for typing into an authenticator app that cannot scan the QR code.
+       */
+      secret: string
+      /**
+       * Uri
+       * @description The otpauth:// link the QR code carries.
+       */
+      uri: string
+    }
+    /**
+     * TwoFactorSignIn
+     * @description A sign-in waiting for its code, and the code.
+     */
+    TwoFactorSignIn: {
+      /**
+       * Code
+       * @description Six digits from the authenticator app, or a recovery code.
+       */
+      code: string
+      /**
+       * Token
+       * @description The token the first step gave.
+       */
+      token: string
+    }
+    /**
+     * TwoFactorSignedIn
+     * @description A finished two-factor sign-in: an API key, or for the native app's sign-in in the
+     *     system browser, the link that hands the app its one-time code.
+     */
+    TwoFactorSignedIn: {
+      /**
+       * App Link
+       * @description A pyqxel://signin link to open, which finishes the native app's sign-in with a one-time code; null when the key is given here.
+       */
+      app_link?: string | null
+      /**
+       * Email
+       * @description The account's email address.
+       */
+      email: string
+      /**
+       * Key
+       * @description The new API key, shown this once; null for the app's link.
+       */
+      key?: string | null
+      /**
+       * Next
+       * @description The page to open once signed in.
+       * @default /
+       */
+      next?: string
+      /**
+       * Recovery Codes Left
+       * @description Recovery codes left, when a recovery code signed in; null otherwise.
+       */
+      recovery_codes_left?: number | null
+    }
+    /**
+     * TwoFactorStatus
+     * @description Whether the account signs in with a second factor, as Settings shows it.
+     */
+    TwoFactorStatus: {
+      /**
+       * Available
+       * @description Whether this server can turn two-factor sign-in on: it needs the encryption key the authenticator secret is stored under.
+       */
+      available: boolean
+      /**
+       * Enabled
+       * @description Whether signing in asks for a code after the first step.
+       */
+      enabled: boolean
+      /**
+       * Enabled At
+       * @description When it was turned on; null while it is off.
+       */
+      enabled_at?: string | null
+      /**
+       * Recovery Codes Left
+       * @description Unused recovery codes; 0 while it is off.
+       * @default 0
+       */
+      recovery_codes_left?: number
+    }
+    /**
      * UniverseStatus
      * @description The state of the screened universe and its last refresh.
      */
@@ -13840,6 +14144,39 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+    }
+  }
+  finish_two_factor_sign_in_api_v1_auth_two_factor_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TwoFactorSignIn']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TwoFactorSignedIn']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
       }
     }
   }
@@ -14896,6 +15233,145 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_two_factor_api_v1_me_two_factor_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TwoFactorStatus']
+        }
+      }
+    }
+  }
+  disable_two_factor_api_v1_me_two_factor_disable_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TwoFactorCode']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TwoFactorStatus']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  enable_two_factor_api_v1_me_two_factor_enable_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TwoFactorEnable']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecoveryCodes']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  new_recovery_codes_api_v1_me_two_factor_recovery_codes_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TwoFactorCode']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecoveryCodes']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  start_two_factor_api_v1_me_two_factor_setup_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TwoFactorSetup']
         }
       }
     }

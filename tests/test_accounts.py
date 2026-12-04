@@ -31,6 +31,9 @@ from app.db.tables import (
     AssistantRequestRecord,
     BillingAccountRecord,
     BillingEntryRecord,
+    TwoFactorChallengeRecord,
+    TwoFactorFailureRecord,
+    TwoFactorRecoveryCodeRecord,
     Base,
     HoldingRecord,
     IdentityRecord,
@@ -651,6 +654,24 @@ def _give_data(user: User) -> None:
                     created_at=now,
                 )
             )
+            session.add(
+                TwoFactorRecoveryCodeRecord(
+                    code_hash=f"recovery-{user.id}", user_id=user.id, created_at=now
+                )
+            )
+            session.add(
+                TwoFactorChallengeRecord(
+                    token_hash=f"challenge-{user.id}",
+                    user_id=user.id,
+                    signed_in_with="email",
+                    key_name="Email sign-in",
+                    destination="/",
+                    attempts=0,
+                    created_at=now,
+                    expires_at=now,
+                )
+            )
+            session.add(TwoFactorFailureRecord(user_id=user.id, failed_at=now))
             await session.commit()
 
     asyncio.run(add())
@@ -716,6 +737,9 @@ def test_deleting_an_account_removes_everything_it_holds(
         "stored_price_history": 1,
         "billing_accounts": 1,
         "billing_entries": 1,
+        "two_factor_challenges": 1,
+        "two_factor_failures": 1,
+        "two_factor_recovery_codes": 1,
         "users": 1,
     }
 

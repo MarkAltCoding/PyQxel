@@ -61,6 +61,7 @@ describe('signing in with an email and password', () => {
       email: 'me@example.com',
       password: 'correct horse battery',
       app: false,
+      two_factor: true,
     })
     expect(window.localStorage.getItem('pyqxel.apiKey')).toContain('pq_from_password')
   })
@@ -134,5 +135,52 @@ describe('the page an emailed link opens', () => {
     await waitFor(() =>
       expect(screen.getByRole('link', { name: 'Back to sign in' })).toBeInTheDocument(),
     )
+  })
+})
+
+describe('two-factor sign-in', () => {
+  it('asks for a code after a right password, then signs in', async () => {
+    answers['/api/v1/auth/password/sign-in'] = () =>
+      json({ key: null, email: 'me@example.com', two_factor_token: 't'.repeat(40) })
+    answers['/api/v1/auth/two-factor'] = () =>
+      json({ key: 'pq_after_code', email: 'me@example.com', next: '/', app_link: null })
+    renderAt('/signin')
+
+    await userEvent.type(await screen.findByLabelText('Email'), 'me@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct horse battery')
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    await userEvent.type(await screen.findByLabelText('Code'), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    expect(calls.find((call) => call.path === '/api/v1/auth/two-factor')?.body).toEqual({
+      token: 't'.repeat(40),
+      code: '123456',
+    })
+    expect(window.localStorage.getItem('pyqxel.apiKey')).toContain('pq_after_code')
+  })
+
+  it('takes a recovery code instead, and explains a wrong one', async () => {
+    answers['/api/v1/auth/two-factor'] = () =>
+      json({ detail: 'That code is not right, or was already used.' }, 400)
+    renderAt(`/signin#two_factor=${'t'.repeat(40)}&next=%2F`)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Use a recovery code' }))
+    await userEvent.type(screen.getByLabelText('Recovery code'), 'abcd-efgh-jkmn-pqrs')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText(/not right/)).toBeInTheDocument()
+  })
+
+  it('finishes a sign-in GitHub sent back with a token', async () => {
+    answers['/api/v1/auth/two-factor'] = () =>
+      json({ key: 'pq_github', email: 'me@example.com', next: '/', app_link: null })
+    renderAt(`/signin#two_factor=${'g'.repeat(40)}&next=%2F`)
+
+    await userEvent.type(await screen.findByLabelText('Code'), '654321')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    expect(window.localStorage.getItem('pyqxel.apiKey')).toContain('pq_github')
   })
 })

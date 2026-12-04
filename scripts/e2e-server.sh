@@ -24,6 +24,9 @@ export EMAIL_TO_CONSOLE=true
 # Every test signs in as the one seeded account, which loads far more pages a minute than
 # a person does.
 export RATE_LIMIT_PER_MINUTE=3000
+# A throwaway key for this run, so two-factor secrets (and stored refresh keys) can be kept.
+CREDENTIALS_ENCRYPTION_KEY="$("$python" -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')"
+export CREDENTIALS_ENCRYPTION_KEY
 
 PYTHONPATH="$PWD" "$python" scripts/e2e_seed.py "$data/api-key"
 exec "$python" -m uvicorn app.main:app --host 127.0.0.1 --port "${E2E_PORT:-8765}"

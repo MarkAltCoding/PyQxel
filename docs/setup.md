@@ -17,7 +17,7 @@ cp .env.example .env
 Settings in `.env` (all optional for a first run):
 
 * `SEC_USER_AGENT`: your name and email, which the [SEC asks](https://www.sec.gov/os/accessing-edgar-data) of automated clients; it turns on financial statements and filing text from EDGAR.
-* `CREDENTIALS_ENCRYPTION_KEY`: encrypts the keys of users who turn on the nightly refresh or scheduled picks (`python -m app.jobs.users generate-encryption-key`); without it, neither can be turned on.
+* `CREDENTIALS_ENCRYPTION_KEY`: encrypts the keys of users who turn on the nightly refresh or scheduled picks, and two-factor sign-in's secrets (`python -m app.jobs.users generate-encryption-key`); without it, none of them can be turned on.
 * `SCREENER_FMP_API_KEY`: a licensed FMP key for the shared screener every account sees.
 * `DATABASE_URL`: Postgres (`postgresql+asyncpg://localhost/pyqxel`); SQLite in `data_cache/` otherwise. Migrations run at startup.
 * `REDIS_URL`: optional; it shares the in-memory caches, and each Finnhub key's count of requests a minute, among instances, so they fetch less between them.

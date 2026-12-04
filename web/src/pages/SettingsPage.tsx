@@ -36,6 +36,7 @@ import { InfoTip } from '../components/InfoTip'
 import { ReadMore } from '../components/ReadMore'
 import { BillingCard } from '../components/BillingCard'
 import { SignInsCard } from '../components/SignInsCard'
+import { TwoFactorCard } from '../components/TwoFactorCard'
 import { NIGHTLY_QUERY_KEY, resyncNightlyKeys } from '../lib/nightlyRefresh'
 import { setProviderKey, type ProviderName } from '../lib/providerKeys'
 import { KeyFeatures } from '../components/KeyFeatures'
@@ -291,6 +292,7 @@ export function SettingsPage() {
             {account.data.admin && (
               <AdminSettingsForm admin={account.data.admin} onSaved={onSaved} />
             )}
+            <TwoFactorCard />
             <SignInsCard />
             <DeleteAccount email={account.data.email} />
             <AppVersion server={account.data.server_version} />
@@ -312,6 +314,7 @@ const SECTIONS: { id: string; label: string; admin?: boolean }[] = [
   { id: 'billing', label: 'Billing' },
   { id: 'ai-limits', label: 'AI Limits' },
   { id: 'admin', label: 'Admin', admin: true },
+  { id: 'two-factor', label: 'Two-Factor Sign-In' },
   { id: 'sign-ins', label: 'Signed-In Devices' },
   { id: 'delete-account', label: 'Delete Account' },
 ]

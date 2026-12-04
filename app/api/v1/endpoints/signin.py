@@ -10,6 +10,12 @@ with the SHA-256 challenge of a secret verifier it keeps. When the sign-in finis
 browser is handed a one-time code in a ``pyqxel://signin`` link, which opens the app;
 the app then trades the code and its verifier for an API key. Another app that claimed
 the link would hold only the code, which is useless without the verifier.
+
+An account with two-factor sign-in is sent from the callback to the website's sign-in page
+with a token (``#two_factor=…``) in place of the key, where the code is asked for and
+``/auth/two-factor`` issues the key. A sign-in the native app started takes its code in the
+same browser page, which then opens the ``pyqxel://signin`` link with the app's one-time
+code, so apps released before two-factor sign-in finish it unchanged.
 """
 
 import base64
@@ -40,6 +46,7 @@ from app.core.oauth import (
     configured_providers,
     new_secret,
 )
+from app.db import two_factor
 from app.db.session import get_session
 from app.db.users import (
     authenticate,
@@ -443,6 +450,16 @@ async def _finish(
     next_page = _destination(_decode(destination))
     try:
         user = await user_for_identity(session, provider, identity.subject, identity.email)
+        if await two_factor.is_on(session, user.id):
+            token = await two_factor.new_challenge(
+                session,
+                user.id,
+                provider,
+                f"{oauth.label} sign-in",
+                next_page,
+                app_challenge=challenge or None,
+            )
+            return _back_to_sign_in(request, two_factor=token, next=next_page)
         if challenge:
             handoff = await hold_app_sign_in(session, user.id, provider, challenge, next_page)
             return _back_to_app(code=handoff, next=next_page)

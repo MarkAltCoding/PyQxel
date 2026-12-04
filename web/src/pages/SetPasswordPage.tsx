@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { SignInAgreement } from '../components/LegalSection'
 import { useQuery } from '@tanstack/react-query'
 import { checkPasswordLink, getPasswordSignIn, setPassword } from '../api/endpoints'
+import { TwoFactorStep } from '../auth/TwoFactorStep'
 import { useAuth } from '../auth/useAuth'
 import { ErrorNotice, Notice } from '../components/Notice'
 
@@ -24,6 +25,8 @@ export function SetPasswordPage() {
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
+  /** Set when the account asks for a two-factor code after the new password. */
+  const [twoFactor, setTwoFactor] = useState<string | null>(null)
   const info = useQuery({ queryKey: ['password-sign-in'], queryFn: getPasswordSignIn })
   const minLength = info.data?.min_length ?? 12
   const link = useQuery({
@@ -46,8 +49,13 @@ export function SetPasswordPage() {
     setError(null)
     try {
       const issued = await setPassword(token, password)
-      await signIn(issued.key, true)
-      navigate('/', { replace: true })
+      if (issued.key) {
+        await signIn(issued.key, true)
+        navigate('/', { replace: true })
+      } else if (issued.two_factor_token) {
+        setTwoFactor(issued.two_factor_token)
+        setBusy(false)
+      }
     } catch (caught) {
       setError(caught)
       setBusy(false)
@@ -67,7 +75,19 @@ export function SetPasswordPage() {
             </p>
           )}
         </div>
-        {broken ? (
+        {twoFactor ? (
+          <>
+            <Notice>Your new password is saved.</Notice>
+            <TwoFactorStep
+              token={twoFactor}
+              onSignedIn={async (key) => {
+                await signIn(key, true)
+                navigate('/', { replace: true })
+              }}
+              onCancel={() => navigate('/signin', { replace: true })}
+            />
+          </>
+        ) : broken ? (
           <>
             {link.isError ? (
               <ErrorNotice error={link.error} />

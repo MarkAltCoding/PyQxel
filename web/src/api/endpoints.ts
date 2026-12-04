@@ -17,6 +17,10 @@ import type {
   RenewedKey,
   LinkSent,
   PasswordSignedIn,
+  RecoveryCodes,
+  TwoFactorSetup,
+  TwoFactorSignedIn,
+  TwoFactorStatus,
   PasswordSignInInfo,
   AutoTopUp,
   RefundRequestSent,
@@ -120,8 +124,29 @@ export const setPassword = (token: string, password: string) =>
 export const signInWithPassword = (email: string, password: string, app: boolean) =>
   api<PasswordSignedIn>(`${V1}/auth/password/sign-in`, {
     method: 'POST',
-    body: { email, password, app },
+    // `two_factor` says this app can ask for a code; released apps before it cannot.
+    body: { email, password, app, two_factor: true },
   })
+/** Finishes a sign-in that needs a two-factor code, with the token its first step gave. */
+export const finishTwoFactorSignIn = (token: string, code: string) =>
+  api<TwoFactorSignedIn>(`${V1}/auth/two-factor`, { method: 'POST', body: { token, code } })
+/** Whether the account asks for a two-factor code, and how many recovery codes are left. */
+export const getTwoFactor = () => api<TwoFactorStatus>(`${V1}/me/two-factor`)
+/** A new authenticator secret to scan; nothing changes until a code from it confirms it. */
+export const startTwoFactor = () =>
+  api<TwoFactorSetup>(`${V1}/me/two-factor/setup`, { method: 'POST' })
+/** Turns two-factor sign-in on with a code from the new secret; returns recovery codes. */
+export const enableTwoFactor = (code: string, signOutOtherDevices: boolean) =>
+  api<RecoveryCodes>(`${V1}/me/two-factor/enable`, {
+    method: 'POST',
+    body: { code, sign_out_other_devices: signOutOtherDevices },
+  })
+/** New recovery codes in place of the old ones, with a current code. */
+export const replaceRecoveryCodes = (code: string) =>
+  api<RecoveryCodes>(`${V1}/me/two-factor/recovery-codes`, { method: 'POST', body: { code } })
+/** Turns two-factor sign-in off, with a current code or a recovery code. */
+export const disableTwoFactor = (code: string) =>
+  api<TwoFactorStatus>(`${V1}/me/two-factor/disable`, { method: 'POST', body: { code } })
 /** A new sign-in key in place of `key` once it is a day old, or `null` when not due. */
 export const renewSignIn = (key: string) =>
   api<RenewedKey>(`${V1}/auth/renew`, { method: 'POST', key })

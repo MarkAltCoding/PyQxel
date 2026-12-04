@@ -747,3 +747,47 @@ test('the refresh lists every ticker it covers, and Claude’s Picks adds one in
   expect(added).toEqual(['ZZZ'])
   await form.getByRole('button', { name: 'Remove ZZZ' }).click()
 })
+
+/** The authenticator code for a base32 `secret` at `moment`, as an authenticator app
+ * computes it (RFC 6238, HMAC-SHA1, six digits). */
+async function totpCode(secret: string, moment: number = Date.now()): Promise<string> {
+  const { createHmac } = await import('node:crypto')
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  let bits = ''
+  for (const letter of secret.replace(/\s/g, '').toUpperCase()) {
+    bits += alphabet.indexOf(letter).toString(2).padStart(5, '0')
+  }
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((byte) => parseInt(byte, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(moment / 30_000)))
+  const digest = createHmac('sha1', key).update(counter).digest()
+  const offset = digest[digest.length - 1] & 0x0f
+  return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+test('two-factor sign-in turns on with a scanned code and off with a recovery code', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  await page.goto('/settings#two-factor')
+  const card = page.locator('#two-factor')
+  await card.getByRole('button', { name: 'Turn on two-factor sign-in' }).click()
+  await expect(card.getByRole('img', { name: /QR code/ })).toBeVisible()
+  await card.getByText('Cannot scan it? Type this key instead').click()
+  const secret = (await card.locator('.two-factor-secret').textContent()) ?? ''
+  await card.getByLabel(/six-digit code/).fill(await totpCode(secret))
+  // The seeded account's key is the one these tests use, so no device is signed out.
+  await card.getByLabel(/Sign out every other browser/).uncheck()
+  await card.getByRole('button', { name: 'Turn on', exact: true }).click()
+
+  const codes = card.getByRole('list', { name: 'Recovery codes' }).locator('code')
+  await expect(codes).toHaveCount(10)
+  const recovery = (await codes.first().textContent()) ?? ''
+  await card.getByRole('button', { name: 'I saved them' }).click()
+  await expect(card.getByText('10 recovery codes left.')).toBeVisible()
+
+  await card.getByRole('button', { name: 'Turn off' }).click()
+  await card.getByLabel(/to turn two-factor sign-in off/).fill(recovery)
+  await card.getByRole('button', { name: 'Turn off' }).click()
+  await expect(card.getByRole('button', { name: 'Turn on two-factor sign-in' })).toBeVisible()
+})

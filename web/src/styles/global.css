@@ -1339,6 +1339,14 @@ table.data .muted {
   background: color-mix(in srgb, var(--warning-mark) 14%, transparent);
 }
 
+/* A link in a warning or an error takes the notice's own color, which is chosen for its
+   tinted background; the blue of links is too light on the dark theme's amber. */
+.notice.warning a,
+.notice.error a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .notice .icon {
   flex: none;
   display: inline-grid;
@@ -2691,6 +2699,49 @@ li code {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px 16px;
+}
+
+/* Two-factor sign-in in Settings: the steps to set it up, its QR code, and the recovery
+   codes shown once. */
+.two-factor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.two-factor-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.two-factor-qr {
+  margin: 12px 0 8px;
+}
+
+.qr-code {
+  display: block;
+  border-radius: 8px;
+}
+
+.two-factor-secret {
+  display: inline-block;
+  margin-top: 6px;
+  word-break: break-all;
+}
+
+.recovery-codes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px 16px;
+}
+
+.recovery-codes code {
+  font-size: 15px;
 }
 
 .signin-divider {

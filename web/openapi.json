@@ -10516,6 +10516,12 @@
             "minLength": 1,
             "title": "Password",
             "type": "string"
+          },
+          "two_factor": {
+            "default": false,
+            "description": "Whether this client can ask for a two-factor code. Without it, an account with two-factor sign-in is refused with 401 and told how to finish.",
+            "title": "Two Factor",
+            "type": "boolean"
           }
         },
         "required": [
@@ -10547,7 +10553,7 @@
         "type": "object"
       },
       "PasswordSignedIn": {
-        "description": "The API key a password sign-in issued, and whose account it is.",
+        "description": "The API key a password sign-in issued, and whose account it is; or, for an account\nwith two-factor sign-in, the token to finish with a code.",
         "properties": {
           "email": {
             "description": "The account's email address.",
@@ -10555,9 +10561,28 @@
             "type": "string"
           },
           "key": {
-            "description": "The new API key, shown this once.",
-            "title": "Key",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new API key, shown this once; null when a two-factor code is needed first.",
+            "title": "Key"
+          },
+          "two_factor_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the account has two-factor sign-in: the token that POST /auth/two-factor takes with a code for the key, good for ten minutes.",
+            "title": "Two Factor Token"
           }
         },
         "required": [
@@ -16384,6 +16409,30 @@
         "title": "RecommendationMonth",
         "type": "object"
       },
+      "RecoveryCodes": {
+        "description": "New recovery codes, shown this once.",
+        "properties": {
+          "recovery_codes": {
+            "description": "Each signs in once in place of an authenticator code.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Recovery Codes",
+            "type": "array"
+          },
+          "signed_out": {
+            "default": 0,
+            "description": "Other devices signed out as two-factor sign-in was turned on.",
+            "title": "Signed Out",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "RecoveryCodes",
+        "type": "object"
+      },
       "RefreshSchedule": {
         "description": "Which days a refresh runs on, and at what time on each.",
         "properties": {
@@ -20453,6 +20502,189 @@
         "title": "TopUpRequest",
         "type": "object"
       },
+      "TwoFactorCode": {
+        "description": "A code from the authenticator app, or a recovery code where one is accepted.",
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app, or a recovery code.",
+            "maxLength": 32,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TwoFactorCode",
+        "type": "object"
+      },
+      "TwoFactorEnable": {
+        "description": "The code that confirms the authenticator app has the new secret.",
+        "properties": {
+          "code": {
+            "description": "Six digits the authenticator app shows for PyQxel.",
+            "maxLength": 32,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          },
+          "sign_out_other_devices": {
+            "default": false,
+            "description": "Whether to sign out every other browser and app signed in to the account, which must then sign in again with a code. Script keys keep working.",
+            "title": "Sign Out Other Devices",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TwoFactorEnable",
+        "type": "object"
+      },
+      "TwoFactorSetup": {
+        "description": "A new authenticator secret to scan, kept until a code from it confirms the setup.",
+        "properties": {
+          "secret": {
+            "description": "The secret in base32, for typing into an authenticator app that cannot scan the QR code.",
+            "title": "Secret",
+            "type": "string"
+          },
+          "uri": {
+            "description": "The otpauth:// link the QR code carries.",
+            "title": "Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "uri"
+        ],
+        "title": "TwoFactorSetup",
+        "type": "object"
+      },
+      "TwoFactorSignIn": {
+        "description": "A sign-in waiting for its code, and the code.",
+        "properties": {
+          "code": {
+            "description": "Six digits from the authenticator app, or a recovery code.",
+            "maxLength": 32,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          },
+          "token": {
+            "description": "The token the first step gave.",
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "code"
+        ],
+        "title": "TwoFactorSignIn",
+        "type": "object"
+      },
+      "TwoFactorSignedIn": {
+        "description": "A finished two-factor sign-in: an API key, or for the native app's sign-in in the\nsystem browser, the link that hands the app its one-time code.",
+        "properties": {
+          "app_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A pyqxel://signin link to open, which finishes the native app's sign-in with a one-time code; null when the key is given here.",
+            "title": "App Link"
+          },
+          "email": {
+            "description": "The account's email address.",
+            "title": "Email",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The new API key, shown this once; null for the app's link.",
+            "title": "Key"
+          },
+          "next": {
+            "default": "/",
+            "description": "The page to open once signed in.",
+            "title": "Next",
+            "type": "string"
+          },
+          "recovery_codes_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recovery codes left, when a recovery code signed in; null otherwise.",
+            "title": "Recovery Codes Left"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "TwoFactorSignedIn",
+        "type": "object"
+      },
+      "TwoFactorStatus": {
+        "description": "Whether the account signs in with a second factor, as Settings shows it.",
+        "properties": {
+          "available": {
+            "description": "Whether this server can turn two-factor sign-in on: it needs the encryption key the authenticator secret is stored under.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Whether signing in asks for a code after the first step.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "enabled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was turned on; null while it is off.",
+            "title": "Enabled At"
+          },
+          "recovery_codes_left": {
+            "default": 0,
+            "description": "Unused recovery codes; 0 while it is off.",
+            "title": "Recovery Codes Left",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "enabled"
+        ],
+        "title": "TwoFactorStatus",
+        "type": "object"
+      },
       "UniverseStatus": {
         "description": "The state of the screened universe and its last refresh.",
         "properties": {
@@ -21847,7 +22079,7 @@
     },
     "/api/v1/auth/password/set": {
       "post": {
-        "description": "Set the password of the account an emailed link was sent to, making the account\nif there is none, and sign this browser in. Replacing a password signs out every\ndevice that signed in with the old one.\n\nReturns 400 for a link that is unknown, used, or expired, 422 for a password too\nshort, too long, or too easy to guess (the link still works then), 429 beyond the\nattempts one client may make a minute, and 503 when accounts are unavailable.",
+        "description": "Set the password of the account an emailed link was sent to, making the account\nif there is none, and sign this browser in. Replacing a password signs out every\ndevice that signed in with the old one. An account with two-factor sign-in gets\n``two_factor_token`` in place of the key, to finish with a code.\n\nReturns 400 for a link that is unknown, used, or expired, 422 for a password too\nshort, too long, or too easy to guess (the link still works then), 429 beyond the\nattempts one client may make a minute, and 503 when accounts are unavailable.",
         "operationId": "set_password_api_v1_auth_password_set_post",
         "requestBody": {
           "content": {
@@ -21889,7 +22121,7 @@
     },
     "/api/v1/auth/password/sign-in": {
       "post": {
-        "description": "Sign in with an email and password and get an API key, which expires after\n``SIGN_IN_KEY_DAYS`` and is revoked by signing out.\n\nReturns 401 when the email and password do not match an account (the same for an\nunknown address), 404 when this server does not offer password sign-in, 429 beyond\n30 attempts a minute from one client, ten in 15 minutes at one account or the\nserver's limit, and 503 when accounts are unavailable.",
+        "description": "Sign in with an email and password and get an API key, which expires after\n``SIGN_IN_KEY_DAYS`` and is revoked by signing out.\n\nAn account with two-factor sign-in gets ``two_factor_token`` in place of the key when\nthe client sends ``two_factor``, and 401 with how to finish otherwise.\n\nReturns 401 when the email and password do not match an account (the same for an\nunknown address), 404 when this server does not offer password sign-in, 429 beyond\n30 attempts a minute from one client, ten in 15 minutes at one account or the\nserver's limit, and 503 when accounts are unavailable.",
         "operationId": "sign_in_with_password_api_v1_auth_password_sign_in_post",
         "requestBody": {
           "content": {
@@ -21987,6 +22219,48 @@
           }
         },
         "summary": "Sign out",
+        "tags": [
+          "sign-in"
+        ]
+      }
+    },
+    "/api/v1/auth/two-factor": {
+      "post": {
+        "description": "Finish a sign-in whose first step gave a two-factor token, with a code from the\nauthenticator app or a recovery code, and get its API key. A sign-in the native app\nstarted in the system browser gets ``app_link`` instead, which hands the app a\none-time code to collect its key with.\n\nReturns 400 for a wrong or used code, or a token that is unknown, expired, or has had\nfive tries (sign in again then), 429 beyond the codes one client may send a minute or\nan account may be tried with, and 503 when accounts are unavailable.",
+        "operationId": "finish_two_factor_sign_in_api_v1_auth_two_factor_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSignedIn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish signing in with a code",
         "tags": [
           "sign-in"
         ]
@@ -23488,6 +23762,176 @@
           }
         },
         "summary": "Check scheduled picks against the screener refresh",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor": {
+      "get": {
+        "description": "Whether your account asks for a code after the first step of signing in, and how\nmany recovery codes are left.\n\nReturns 503 when the database is unavailable.",
+        "operationId": "read_two_factor_api_v1_me_two_factor_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Your two-factor sign-in",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/disable": {
+      "post": {
+        "description": "Turn two-factor sign-in off with a current code (or a recovery code), forgetting\nthe secret and the recovery codes. An email tells the account's address.\n\nReturns 400 for a wrong code, 409 when it is already off, 429 beyond the codes one\nclient may send a minute or an account may be tried with, and 503 when the database\nor the encryption key is unavailable.",
+        "operationId": "disable_two_factor_api_v1_me_two_factor_disable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn off two-factor sign-in",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/enable": {
+      "post": {
+        "description": "Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which\nproves the authenticator app has it, and get recovery codes, shown this once. With\n``sign_out_other_devices``, every other browser and app signed in is signed out;\nkeys made for scripts keep working.\n\nReturns 400 for a wrong code, 409 when no setup was started or it is already on, 429\nbeyond the codes one client may send a minute or an account may be tried with, and\n503 when the database or the encryption key is unavailable.",
+        "operationId": "enable_two_factor_api_v1_me_two_factor_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorEnable"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn on two-factor sign-in",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/recovery-codes": {
+      "post": {
+        "description": "Replace your recovery codes with new ones, shown this once; the old ones stop\nworking. Needs a current code, so a stolen sign-in alone cannot take them.\n\nReturns 400 for a wrong code, 409 when two-factor sign-in is off, 429 beyond the codes\none client may send a minute or an account may be tried with, and 503 when the\ndatabase or the encryption key is unavailable.",
+        "operationId": "new_recovery_codes_api_v1_me_two_factor_recovery_codes_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make new recovery codes",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/two-factor/setup": {
+      "post": {
+        "description": "Make a new authenticator secret to scan. Nothing changes at sign-in until a code\nfrom it is confirmed with ``/enable``; starting again replaces it.\n\nReturns 409 when two-factor sign-in is already on, and 503 when this server cannot\nstore the secret or the database is unavailable.",
+        "operationId": "start_two_factor_api_v1_me_two_factor_setup_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorSetup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start setting up two-factor",
         "tags": [
           "account"
         ]

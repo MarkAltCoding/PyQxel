@@ -11,6 +11,11 @@ The native app signs in here directly, with no browser: these routes answer the 
 origin like any other. Only choosing a password happens on the website, where the
 emailed link opens.
 
+An account with two-factor sign-in gets a token in place of a key once its password is
+right, which ``/auth/two-factor`` trades with a code for the key (see
+:mod:`app.api.v1.endpoints.two_factor`). Apps released before two-factor sign-in cannot
+ask for a code, so they say so with ``two_factor`` left out, and are told how to finish.
+
 Attempts are limited per client address, per email address, and for the whole server,
 so guessing one account's password from many addresses is as slow as from one.
 """
@@ -28,6 +33,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.core.oauth import configured_providers
+from app.core.text import listed
+from app.db import two_factor
 from app.core.devices import device_label
 from app.core.identity import client_address
 from app.core.email import Email, EmailError, EmailSender, email_sender, site_url
@@ -134,13 +142,27 @@ class PasswordSignIn(BaseModel):
     app: bool = Field(
         default=False, description="Whether the native app is signing in, which names its key."
     )
+    two_factor: bool = Field(
+        default=False,
+        description="Whether this client can ask for a two-factor code. Without it, an "
+        "account with two-factor sign-in is refused with 401 and told how to finish.",
+    )
 
 
 class PasswordSignedIn(BaseModel):
-    """The API key a password sign-in issued, and whose account it is."""
+    """The API key a password sign-in issued, and whose account it is; or, for an account
+    with two-factor sign-in, the token to finish with a code."""
 
-    key: str = Field(description="The new API key, shown this once.")
+    key: str | None = Field(
+        description="The new API key, shown this once; null when a two-factor code is "
+        "needed first."
+    )
     email: str = Field(description="The account's email address.")
+    two_factor_token: str | None = Field(
+        default=None,
+        description="When the account has two-factor sign-in: the token that "
+        "POST /auth/two-factor takes with a code for the key, good for ten minutes.",
+    )
 
 
 def _too_many(exc: RateLimitExceeded, message: str) -> HTTPException:
@@ -315,7 +337,8 @@ async def check_password_link(body: LinkToken, request: Request, session: Sessio
 async def set_password(body: NewPassword, request: Request, session: Session) -> PasswordSignedIn:
     """Set the password of the account an emailed link was sent to, making the account
     if there is none, and sign this browser in. Replacing a password signs out every
-    device that signed in with the old one.
+    device that signed in with the old one. An account with two-factor sign-in gets
+    ``two_factor_token`` in place of the key, to finish with a code.
 
     Returns 400 for a link that is unknown, used, or expired, 422 for a password too
     short, too long, or too easy to guess (the link still works then), 429 beyond the
@@ -342,6 +365,12 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="That link has expired or was already used. Ask for a new one.",
             )
+        # The link proves the address, not the phone: the code is still asked for.
+        if await two_factor.is_on(session, result.user.id):
+            token = await two_factor.new_challenge(
+                session, result.user.id, PASSWORD_SIGN_IN, "Email sign-in", "/"
+            )
+            return PasswordSignedIn(key=None, email=result.user.email, two_factor_token=token)
         issued = await create_api_key(
             session,
             result.user.id,
@@ -362,6 +391,9 @@ async def sign_in_with_password(
 ) -> PasswordSignedIn:
     """Sign in with an email and password and get an API key, which expires after
     ``SIGN_IN_KEY_DAYS`` and is revoked by signing out.
+
+    An account with two-factor sign-in gets ``two_factor_token`` in place of the key when
+    the client sends ``two_factor``, and 401 with how to finish otherwise.
 
     Returns 401 when the email and password do not match an account (the same for an
     unknown address), 404 when this server does not offer password sign-in, 429 beyond
@@ -390,10 +422,18 @@ async def sign_in_with_password(
                 detail="That email and password do not match an account. Check them, or "
                 "use Forgot password to choose a new one.",
             )
+        name = "Email sign-in (app)" if body.app else "Email sign-in"
+        if await two_factor.is_on(session, user.id):
+            if not body.two_factor:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED, detail=_update_to_finish()
+                )
+            token = await two_factor.new_challenge(session, user.id, PASSWORD_SIGN_IN, name, "/")
+            return PasswordSignedIn(key=None, email=user.email, two_factor_token=token)
         issued = await create_api_key(
             session,
             user.id,
-            "Email sign-in (app)" if body.app else "Email sign-in",
+            name,
             signed_in_with=PASSWORD_SIGN_IN,
             expires_after=timedelta(days=get_settings().sign_in_key_days),
             device=_device(request),
@@ -402,6 +442,23 @@ async def sign_in_with_password(
         await session.rollback()
         raise _unavailable(exc) from exc
     return PasswordSignedIn(key=issued.key, email=user.email)
+
+
+def _update_to_finish() -> str:
+    """What an app too old to ask for a two-factor code is told, once the password was
+    right: the ways it can still finish."""
+    providers = [provider.label for provider in configured_providers(get_settings()).values()]
+    lead = (
+        "Your password is right, but this account also uses two-factor sign-in, which this "
+        "version of PyQxel cannot ask for."
+    )
+    if not providers:
+        return f"{lead} Update PyQxel to sign in here, or sign in on the website."
+    return (
+        f"{lead} Update PyQxel, or choose Continue with {listed(providers, 'or')} here, which "
+        "finishes in your browser and asks for the code there. It reaches this account when "
+        "it uses the same email address."
+    )
 
 
 def _device(request: Request) -> str | None:

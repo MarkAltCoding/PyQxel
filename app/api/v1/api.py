@@ -23,11 +23,13 @@ from app.api.v1.endpoints import (
     signals,
     stocks,
     strategy_assistant,
+    two_factor,
     usage,
 )
 
 api_router = APIRouter()
 api_router.include_router(account.router, prefix="/me", tags=["account"])
+api_router.include_router(two_factor.router, prefix="/me/two-factor", tags=["account"])
 api_router.include_router(billing.router, prefix="/me/billing", tags=["billing"])
 api_router.include_router(saved.router, prefix="/me/saved", tags=["account"])
 api_router.include_router(stocks.router, prefix="/stocks", tags=["stocks"])

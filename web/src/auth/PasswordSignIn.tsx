@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { sendPasswordLink, signInWithPassword } from '../api/endpoints'
 import { ErrorNotice, Notice } from '../components/Notice'
+import { TwoFactorStep } from './TwoFactorStep'
 
 /** Signing in with an email and password, or asking for a link by email to make an
  * account or choose a new password. Both happen in the page itself, so the native app
@@ -21,6 +22,8 @@ export function PasswordSignIn({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [sent, setSent] = useState<string | null>(null)
+  /** The token of a sign-in whose password was right, waiting for a two-factor code. */
+  const [twoFactor, setTwoFactor] = useState<string | null>(null)
 
   const switchTo = (next: typeof mode) => {
     setMode(next)
@@ -35,7 +38,8 @@ export function PasswordSignIn({
     try {
       if (mode === 'sign-in') {
         const issued = await signInWithPassword(email.trim(), password, native)
-        await onSignedIn(issued.key)
+        if (issued.key) await onSignedIn(issued.key)
+        else if (issued.two_factor_token) setTwoFactor(issued.two_factor_token)
       } else {
         const answer = await sendPasswordLink(email.trim())
         setSent(answer.message)
@@ -62,6 +66,19 @@ export function PasswordSignIn({
       />
     </label>
   )
+
+  if (twoFactor) {
+    return (
+      <TwoFactorStep
+        token={twoFactor}
+        onSignedIn={(key) => onSignedIn(key)}
+        onCancel={() => {
+          setTwoFactor(null)
+          setPassword('')
+        }}
+      />
+    )
+  }
 
   if (mode !== 'sign-in') {
     return (

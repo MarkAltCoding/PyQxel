@@ -1462,6 +1462,13 @@ const entries = {
     bad: 'One you do not recognize, or a phone or computer you lost or sold: revoke it.',
     note: 'A sign-in key expires 30 days after it was last used; revoking ends it at once. Sign-ins from before PyQxel 0.2.0 show no device.',
   },
+  twoFactor: {
+    title: 'Two-factor sign-in',
+    what: 'Signing in asks for a six-digit code from an authenticator app on your phone after your password, GitHub, or Google, so a stolen password alone cannot get in.',
+    good: 'On, with your recovery codes saved somewhere safe away from your phone.',
+    bad: 'Few recovery codes left: make new ones.',
+    note: 'Devices already signed in, and script keys, keep working. A recovery code signs in once if you lose your phone.',
+  },
   requestsPerMinute: {
     title: 'Requests per minute',
     what: 'How many requests your account may make to PyQxel each minute, which keeps the server responsive for everyone.',
