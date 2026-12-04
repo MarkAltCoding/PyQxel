@@ -297,6 +297,80 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/auth/two-factor/recovery': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Ask to turn two-factor off by email
+     * @description For someone who lost both the phone and the recovery codes: email the account a
+     *     link that turns two-factor sign-in off a day from now, and a link that cancels it.
+     *     Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
+     *
+     *     Returns 400 for a token that is unknown or expired, 404 when this server cannot send
+     *     email, 429 beyond five requests an hour from one client, three emails a day to one
+     *     account, or the server's daily emails, and 503 when accounts are unavailable.
+     */
+    post: operations['ask_recovery_api_v1_auth_two_factor_recovery_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/two-factor/recovery/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel turning two-factor off
+     * @description Cancel a recovery by email with the cancel link in its email.
+     *
+     *     Returns 429 beyond the codes one client may send a minute, and 503 when accounts are
+     *     unavailable. A link already used or expired answers the same, so it says nothing.
+     */
+    post: operations['cancel_recovery_by_link_api_v1_auth_two_factor_recovery_cancel_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/auth/two-factor/recovery/finish': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Turn two-factor off by email
+     * @description Turn two-factor sign-in off with the emailed recovery link, once its day has
+     *     passed, and sign out every device signed in to the account.
+     *
+     *     Returns 400 for a link that is unknown, used, canceled, or expired, 409 before it
+     *     works (the detail says when), 429 beyond the codes one client may send a minute, and
+     *     503 when accounts are unavailable.
+     */
+    post: operations['finish_recovery_api_v1_auth_two_factor_recovery_finish_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/backtests': {
     parameters: {
       query?: never
@@ -1184,6 +1258,28 @@ export interface paths {
      *     database or the encryption key is unavailable.
      */
     post: operations['new_recovery_codes_api_v1_me_two_factor_recovery_codes_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/two-factor/recovery/cancel': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Cancel turning two-factor off
+     * @description Cancel a recovery by email in progress on your account, from a signed-in device.
+     *
+     *     Returns 503 when the database is unavailable.
+     */
+    post: operations['cancel_recovery_api_v1_me_two_factor_recovery_cancel_post']
     delete?: never
     options?: never
     head?: never
@@ -8767,6 +8863,8 @@ export interface components {
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
        */
       forward_pe?: number | null
+      /** Forward Pe Sector Pct */
+      forward_pe_sector_pct?: number | null
       /**
        * Fundamentals Period End
        * @description End of the latest period its financial ratios use.
@@ -8815,6 +8913,8 @@ export interface components {
        * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
        */
       net_debt_to_ebitda?: number | null
+      /** Net Debt To Ebitda Sector Pct */
+      net_debt_to_ebitda_sector_pct?: number | null
       /** Net Margin */
       net_margin?: number | null
       /**
@@ -8848,6 +8948,8 @@ export interface components {
        * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
        */
       piotroski_f_score?: number | null
+      /** Piotroski F Score Sector Pct */
+      piotroski_f_score_sector_pct?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -8881,6 +8983,8 @@ export interface components {
        * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
        */
       roic?: number | null
+      /** Roic Sector Pct */
+      roic_sector_pct?: number | null
       /** Sector */
       sector?: string | null
       /**
@@ -11091,6 +11195,34 @@ export interface components {
       strong_sell: number
     }
     /**
+     * RecoveryAsk
+     * @description A sign-in waiting for its code, whose owner lost both the phone and the codes.
+     */
+    RecoveryAsk: {
+      /**
+       * Token
+       * @description The token the first step gave.
+       */
+      token: string
+    }
+    /**
+     * RecoveryAsked
+     * @description A recovery by email asked for.
+     */
+    RecoveryAsked: {
+      /**
+       * Message
+       * @description What happens next.
+       */
+      message: string
+      /**
+       * Ready At
+       * Format: date-time
+       * @description When the emailed link starts working.
+       */
+      ready_at: string
+    }
+    /**
      * RecoveryCodes
      * @description New recovery codes, shown this once.
      */
@@ -11106,6 +11238,28 @@ export interface components {
        * @default 0
        */
       signed_out?: number
+    }
+    /**
+     * RecoveryLink
+     * @description The token of an emailed recovery link, to finish or to cancel.
+     */
+    RecoveryLink: {
+      /**
+       * Token
+       * @description The link's token.
+       */
+      token: string
+    }
+    /**
+     * RecoveryResult
+     * @description What using a recovery link did.
+     */
+    RecoveryResult: {
+      /**
+       * Message
+       * @description What happened, and what to do next.
+       */
+      message: string
     }
     /**
      * RefreshSchedule
@@ -12267,6 +12421,8 @@ export interface components {
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
        */
       forward_pe?: number | null
+      /** Forward Pe Sector Pct */
+      forward_pe_sector_pct?: number | null
       /**
        * Fundamentals Period End
        * @description End of the latest period its financial ratios use.
@@ -12310,6 +12466,8 @@ export interface components {
        * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
        */
       net_debt_to_ebitda?: number | null
+      /** Net Debt To Ebitda Sector Pct */
+      net_debt_to_ebitda_sector_pct?: number | null
       /** Net Margin */
       net_margin?: number | null
       /**
@@ -12343,6 +12501,8 @@ export interface components {
        * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
        */
       piotroski_f_score?: number | null
+      /** Piotroski F Score Sector Pct */
+      piotroski_f_score_sector_pct?: number | null
       /**
        * Price
        * @description Latest adjusted close.
@@ -12376,6 +12536,8 @@ export interface components {
        * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
        */
       roic?: number | null
+      /** Roic Sector Pct */
+      roic_sector_pct?: number | null
       /** Sector */
       sector?: string | null
       /**
@@ -13255,6 +13417,11 @@ export interface components {
        */
       next?: string
       /**
+       * Recovery Codes
+       * @description A new set of recovery codes, shown this once, when the last one was just used; null otherwise.
+       */
+      recovery_codes?: string[] | null
+      /**
        * Recovery Codes Left
        * @description Recovery codes left, when a recovery code signed in; null otherwise.
        */
@@ -13286,6 +13453,11 @@ export interface components {
        * @default 0
        */
       recovery_codes_left?: number
+      /**
+       * Recovery Ready At
+       * @description When a recovery by email, asked for to turn it off, starts working; null when none is in progress.
+       */
+      recovery_ready_at?: string | null
     }
     /**
      * UniverseStatus
@@ -14213,6 +14385,105 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['TwoFactorSignedIn']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  ask_recovery_api_v1_auth_two_factor_recovery_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecoveryAsk']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecoveryAsked']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  cancel_recovery_by_link_api_v1_auth_two_factor_recovery_cancel_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecoveryLink']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecoveryResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  finish_recovery_api_v1_auth_two_factor_recovery_finish_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecoveryLink']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['RecoveryResult']
         }
       }
       /** @description Validation Error */
@@ -15398,6 +15669,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  cancel_recovery_api_v1_me_two_factor_recovery_cancel_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['TwoFactorStatus']
         }
       }
     }

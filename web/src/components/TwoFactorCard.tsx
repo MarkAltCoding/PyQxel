@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  cancelTwoFactorRecovery,
   disableTwoFactor,
   enableTwoFactor,
   getTwoFactor,
@@ -8,10 +9,11 @@ import {
   startTwoFactor,
 } from '../api/endpoints'
 import type { TwoFactorSetup } from '../api/types'
-import { shortDate } from '../lib/format'
+import { dateTime, shortDate } from '../lib/format'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { QrCode } from './QrCode'
+import { RecoveryCodeList } from './RecoveryCodeList'
 
 const STATUS_QUERY = ['two-factor'] as const
 
@@ -34,6 +36,11 @@ export function TwoFactorCard() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: STATUS_QUERY })
 
   const start = useMutation({ mutationFn: startTwoFactor, onSuccess: setSetup })
+  const cancelRecovery = useMutation({
+    mutationFn: cancelTwoFactorRecovery,
+    onSuccess: () => refresh(),
+  })
+  const recoveryAt = status.data?.recovery_ready_at ?? null
 
   return (
     <section id="two-factor" className="card stack" style={{ gap: 14 }}>
@@ -65,6 +72,22 @@ export function TwoFactorCard() {
             <span className="badge good">On</span> since {shortDate(status.data.enabled_at)}.{' '}
             {left === 1 ? '1 recovery code left.' : `${left} recovery codes left.`}
           </p>
+          {recoveryAt && (
+            <Notice tone="warning">
+              Someone asked to turn two-factor sign-in off by email, saying the phone and codes are
+              lost; it happens at {dateTime(recoveryAt)} unless canceled. If that was not you,
+              cancel it and choose a new password.{' '}
+              <button
+                type="button"
+                className="link-button"
+                disabled={cancelRecovery.isPending}
+                onClick={() => cancelRecovery.mutate()}
+              >
+                Cancel it
+              </button>
+            </Notice>
+          )}
+          {cancelRecovery.error !== null && <ErrorNotice error={cancelRecovery.error} />}
           {left <= 3 && (
             <Notice tone="warning">
               You are running low on recovery codes. Make new ones and save them.
@@ -258,59 +281,5 @@ function CodeCheck({
         </button>
       </div>
     </form>
-  )
-}
-
-/** The recovery codes, shown this once, with ways to keep them. */
-function RecoveryCodeList({
-  codes,
-  signedOut,
-  onDone,
-}: {
-  codes: string[]
-  signedOut: number
-  onDone: () => void
-}) {
-  const [copied, setCopied] = useState(false)
-  const text = `PyQxel recovery codes. Each signs in once in place of an authenticator code.\n\n${codes.join('\n')}\n`
-  const download = `data:text/plain;charset=utf-8,${encodeURIComponent(text)}`
-  return (
-    <div className="stack" style={{ gap: 12 }}>
-      <Notice tone="warning">
-        Save these recovery codes now, somewhere other than your phone, such as a password manager.
-        Each signs in once if you lose your phone. They are not shown again.
-      </Notice>
-      {signedOut > 0 && (
-        <Notice>
-          {signedOut === 1
-            ? 'One other device was signed out.'
-            : `${signedOut} other devices were signed out.`}
-        </Notice>
-      )}
-      <ul className="recovery-codes" aria-label="Recovery codes">
-        {codes.map((code) => (
-          <li key={code}>
-            <code>{code}</code>
-          </li>
-        ))}
-      </ul>
-      <div className="two-factor-actions">
-        <button
-          type="button"
-          className="button"
-          onClick={() => {
-            void navigator.clipboard?.writeText(text).then(() => setCopied(true))
-          }}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-        <a className="button" href={download} download="pyqxel-recovery-codes.txt">
-          Download
-        </a>
-        <button type="button" className="button primary" onClick={onDone}>
-          I saved them
-        </button>
-      </div>
-    </div>
   )
 }

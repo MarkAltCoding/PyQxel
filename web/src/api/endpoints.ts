@@ -17,7 +17,9 @@ import type {
   RenewedKey,
   LinkSent,
   PasswordSignedIn,
+  RecoveryAsked,
   RecoveryCodes,
+  RecoveryResult,
   TwoFactorSetup,
   TwoFactorSignedIn,
   TwoFactorStatus,
@@ -144,6 +146,19 @@ export const enableTwoFactor = (code: string, signOutOtherDevices: boolean) =>
 /** New recovery codes in place of the old ones, with a current code. */
 export const replaceRecoveryCodes = (code: string) =>
   api<RecoveryCodes>(`${V1}/me/two-factor/recovery-codes`, { method: 'POST', body: { code } })
+/** Emails a link that turns two-factor sign-in off a day later, for a lost phone and codes;
+ * `token` is the waiting sign-in's, which proves its first step passed. */
+export const askTwoFactorRecovery = (token: string) =>
+  api<RecoveryAsked>(`${V1}/auth/two-factor/recovery`, { method: 'POST', body: { token } })
+/** Turns two-factor sign-in off with the emailed recovery link, once its day has passed. */
+export const finishTwoFactorRecovery = (token: string) =>
+  api<RecoveryResult>(`${V1}/auth/two-factor/recovery/finish`, { method: 'POST', body: { token } })
+/** Cancels a recovery by email with the cancel link from its email. */
+export const cancelTwoFactorRecoveryByLink = (token: string) =>
+  api<RecoveryResult>(`${V1}/auth/two-factor/recovery/cancel`, { method: 'POST', body: { token } })
+/** Cancels the account's recovery by email in progress, from a signed-in device. */
+export const cancelTwoFactorRecovery = () =>
+  api<TwoFactorStatus>(`${V1}/me/two-factor/recovery/cancel`, { method: 'POST' })
 /** Turns two-factor sign-in off, with a current code or a recovery code. */
 export const disableTwoFactor = (code: string) =>
   api<TwoFactorStatus>(`${V1}/me/two-factor/disable`, { method: 'POST', body: { code } })

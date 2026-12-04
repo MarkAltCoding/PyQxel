@@ -23,6 +23,11 @@ class TwoFactorStatus(BaseModel):
     recovery_codes_left: int = Field(
         default=0, description="Unused recovery codes; 0 while it is off."
     )
+    recovery_ready_at: datetime | None = Field(
+        default=None,
+        description="When a recovery by email, asked for to turn it off, starts working; "
+        "null when none is in progress.",
+    )
 
 
 class TwoFactorSetup(BaseModel):
@@ -100,3 +105,33 @@ class TwoFactorSignedIn(BaseModel):
         default=None,
         description="Recovery codes left, when a recovery code signed in; null otherwise.",
     )
+    recovery_codes: list[str] | None = Field(
+        default=None,
+        description="A new set of recovery codes, shown this once, when the last one was "
+        "just used; null otherwise.",
+    )
+
+
+class RecoveryAsk(BaseModel):
+    """A sign-in waiting for its code, whose owner lost both the phone and the codes."""
+
+    token: str = Field(min_length=20, max_length=128, description="The token the first step gave.")
+
+
+class RecoveryAsked(BaseModel):
+    """A recovery by email asked for."""
+
+    message: str = Field(description="What happens next.")
+    ready_at: datetime = Field(description="When the emailed link starts working.")
+
+
+class RecoveryLink(BaseModel):
+    """The token of an emailed recovery link, to finish or to cancel."""
+
+    token: str = Field(min_length=20, max_length=128, description="The link's token.")
+
+
+class RecoveryResult(BaseModel):
+    """What using a recovery link did."""
+
+    message: str = Field(description="What happened, and what to do next.")

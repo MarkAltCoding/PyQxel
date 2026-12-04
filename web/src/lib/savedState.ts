@@ -24,6 +24,7 @@ const LOCAL_ONLY = [
   'pyqxel.appSignIn',
   'pyqxel.signInStarted',
   'pyqxel.updateDismissed',
+  'pyqxel.offerTwoFactor',
   'pyqxel.exportedPrompt.',
   'pyqxel.saved.',
 ]

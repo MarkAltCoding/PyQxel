@@ -2744,6 +2744,30 @@ li code {
   font-size: 15px;
 }
 
+.recovery-codes-box {
+  position: relative;
+}
+
+.two-factor-prompt {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--accent);
+}
+
+/* Blurred until revealed, so they are not read over a shoulder or caught in a screenshot. */
+.recovery-codes.hidden-codes {
+  filter: blur(6px);
+  user-select: none;
+}
+
+.recovery-reveal {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
 .signin-divider {
   display: flex;
   align-items: center;

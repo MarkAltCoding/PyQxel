@@ -191,6 +191,29 @@ class TwoFactorChallengeRecord(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class TwoFactorRecoveryRecord(Base):
+    """A request to turn two-factor sign-in off by email, for someone who lost both their
+    phone and their recovery codes.
+
+    It is started only after the first step of signing in (a password, or GitHub, Google,
+    or Apple), and its emailed link works only from ``ready_at``, a day later, so someone
+    who has the password and the mailbox cannot turn two-factor sign-in off at once. The
+    same email carries a link that cancels it, as does any accepted two-factor code. Only
+    the two links' hashes are stored; one request at a time per account.
+    """
+
+    __tablename__ = "two_factor_recoveries"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    cancel_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ready_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class TwoFactorFailureRecord(Base):
     """A wrong two-factor code tried on an account, kept a day, so codes are limited per
     account across every server instance and however many client addresses send them."""

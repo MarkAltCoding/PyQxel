@@ -27,6 +27,7 @@ from app.db.tables import (
     TwoFactorChallengeRecord,
     TwoFactorFailureRecord,
     TwoFactorRecoveryCodeRecord,
+    TwoFactorRecoveryRecord,
     UserRecord,
     as_utc,
 )
@@ -69,6 +70,7 @@ class TwoFactorState:
     enabled_at: datetime | None
     recovery_codes_left: int
     setup_pending: bool
+    recovery_ready_at: datetime | None = None
 
 
 async def _account(session: AsyncSession, user_id: str) -> UserRecord:
@@ -98,6 +100,7 @@ async def state(session: AsyncSession, user_id: str) -> TwoFactorState:
         ),
         recovery_codes_left=int(left or 0) if record.totp_secret is not None else 0,
         setup_pending=record.totp_pending_secret is not None,
+        recovery_ready_at=await pending_recovery(session, user_id),
     )
 
 
@@ -179,6 +182,11 @@ async def check_code(
     if kind is not None:
         await session.execute(
             delete(TwoFactorFailureRecord).where(TwoFactorFailureRecord.id == attempt)
+        )
+        # Whoever has a working code still has the phone or the codes, so a recovery by
+        # email in progress was not theirs to need, or no longer is.
+        await session.execute(
+            delete(TwoFactorRecoveryRecord).where(TwoFactorRecoveryRecord.user_id == user_id)
         )
         await session.commit()
     return kind
@@ -310,9 +318,127 @@ async def turn_off(session: AsyncSession, user_id: str) -> None:
     record.totp_pending_secret = None
     record.two_factor_enabled_at = None
     record.totp_last_step = None
-    for table in (TwoFactorRecoveryCodeRecord, TwoFactorChallengeRecord):
+    for table in (TwoFactorRecoveryCodeRecord, TwoFactorChallengeRecord, TwoFactorRecoveryRecord):
         await session.execute(delete(table).where(table.user_id == user_id))
     await session.commit()
+
+
+RECOVERY_WAIT: timedelta = timedelta(hours=24)
+"""How long after it is asked for an emailed recovery link starts working."""
+RECOVERY_LINK_DAYS: int = 7
+"""How long after it starts working a recovery link keeps working."""
+
+
+@dataclass(frozen=True)
+class RecoveryStarted:
+    """A recovery by email just asked for: its two links' tokens and when it works."""
+
+    token: str
+    cancel_token: str
+    ready_at: datetime
+
+
+async def start_recovery(session: AsyncSession, user_id: str) -> RecoveryStarted:
+    """Start turning the account's two-factor sign-in off by email, replacing any earlier
+    request, which keeps its time: asking again never makes the wait longer, nor shorter.
+    Expired requests, anyone's, are deleted on the way."""
+    now = datetime.now(timezone.utc)
+    await session.execute(
+        delete(TwoFactorRecoveryRecord).where(TwoFactorRecoveryRecord.expires_at <= now)
+    )
+    earlier = await session.scalar(
+        select(TwoFactorRecoveryRecord.ready_at).where(TwoFactorRecoveryRecord.user_id == user_id)
+    )
+    ready_at = now + RECOVERY_WAIT if earlier is None else as_utc(earlier)
+    await session.execute(
+        delete(TwoFactorRecoveryRecord).where(TwoFactorRecoveryRecord.user_id == user_id)
+    )
+    token, cancel = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    session.add(
+        TwoFactorRecoveryRecord(
+            token_hash=hash_api_key(token),
+            cancel_hash=hash_api_key(cancel),
+            user_id=user_id,
+            created_at=now,
+            ready_at=ready_at,
+            expires_at=ready_at + timedelta(days=RECOVERY_LINK_DAYS),
+        )
+    )
+    await session.commit()
+    return RecoveryStarted(token=token, cancel_token=cancel, ready_at=ready_at)
+
+
+async def pending_recovery(session: AsyncSession, user_id: str) -> datetime | None:
+    """When the account's recovery by email in progress starts working, if one is."""
+    ready = await session.scalar(
+        select(TwoFactorRecoveryRecord.ready_at).where(
+            TwoFactorRecoveryRecord.user_id == user_id,
+            TwoFactorRecoveryRecord.expires_at > datetime.now(timezone.utc),
+        )
+    )
+    return None if ready is None else as_utc(ready)
+
+
+@dataclass(frozen=True)
+class RecoveryOutcome:
+    """What using a recovery link did: ``done``, ``early`` (with when it works), or
+    ``unknown`` (used, canceled, expired, or never made)."""
+
+    result: Literal["done", "early", "unknown"]
+    user_id: str | None = None
+    ready_at: datetime | None = None
+    signed_out: int = 0
+
+
+async def finish_recovery(session: AsyncSession, token: str) -> RecoveryOutcome:
+    """Turn two-factor sign-in off with a recovery link whose day has passed, and sign
+    out every device signed in to the account (keys made for scripts keep working)."""
+    record = await session.get(TwoFactorRecoveryRecord, hash_api_key(token))
+    now = datetime.now(timezone.utc)
+    if record is None or as_utc(record.expires_at) <= now:
+        return RecoveryOutcome("unknown")
+    if as_utc(record.ready_at) > now:
+        return RecoveryOutcome("early", ready_at=as_utc(record.ready_at))
+    user_id = record.user_id
+    taken = await session.execute(
+        delete(TwoFactorRecoveryRecord).where(
+            TwoFactorRecoveryRecord.token_hash == record.token_hash
+        )
+    )
+    if not taken.rowcount:  # type: ignore[attr-defined]
+        await session.rollback()
+        return RecoveryOutcome("unknown")
+    signed_out = await _sign_out_others(session, user_id, None)
+    await session.commit()
+    await turn_off(session, user_id)
+    return RecoveryOutcome("done", user_id=user_id, signed_out=signed_out)
+
+
+async def cancel_recovery(
+    session: AsyncSession, *, cancel_token: str | None = None, user_id: str | None = None
+) -> str | None:
+    """Cancel a recovery by email, by its emailed cancel link or for a signed-in account;
+    returns the account's id when one was canceled."""
+    condition = (
+        TwoFactorRecoveryRecord.cancel_hash == hash_api_key(cancel_token)
+        if cancel_token is not None
+        else TwoFactorRecoveryRecord.user_id == user_id
+    )
+    owner = await session.scalar(select(TwoFactorRecoveryRecord.user_id).where(condition))
+    if owner is None:
+        return None
+    await session.execute(delete(TwoFactorRecoveryRecord).where(condition))
+    await session.commit()
+    return owner
+
+
+async def peek_challenge(session: AsyncSession, token: str) -> str | None:
+    """The account a waiting sign-in belongs to, without counting a try; ``None`` when
+    it is unknown or expired."""
+    record = await session.get(TwoFactorChallengeRecord, hash_api_key(token))
+    if record is None or as_utc(record.expires_at) <= datetime.now(timezone.utc):
+        return None
+    return record.user_id
 
 
 async def new_challenge(

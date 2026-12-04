@@ -39,6 +39,7 @@ from app.db.tables import (
     TwoFactorChallengeRecord,
     TwoFactorFailureRecord,
     TwoFactorRecoveryCodeRecord,
+    TwoFactorRecoveryRecord,
     UserRecord,
     UserScreenerRunRecord,
     UserScreenerStockRecord,
@@ -430,8 +431,8 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
     simulations, what it entered in the app (its saved state), its
     count of assistant answers, and its nightly screener refresh, with the encrypted keys
     it stored, its runs, and its own screened universe, the price history kept for it, its
-    billing records, and its two-factor recovery codes, waiting sign-ins, and wrong
-    codes tried go with it. Rows are deleted
+    billing records, and its two-factor recovery codes, waiting sign-ins, recoveries
+    by email, and wrong codes tried go with it. Rows are deleted
     explicitly rather than left to the foreign keys' cascades, which SQLite does not
     enforce by default.
     """
@@ -461,6 +462,7 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
         TwoFactorChallengeRecord,
         TwoFactorFailureRecord,
         TwoFactorRecoveryCodeRecord,
+        TwoFactorRecoveryRecord,
     ):
         await session.execute(delete(table).where(table.user_id == user_id))
     await session.execute(delete(EmailLinkRecord).where(EmailLinkRecord.email == record.email))

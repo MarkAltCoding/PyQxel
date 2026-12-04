@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { offerTwoFactor } from '../lib/twoFactorPrompt'
 import { useQueryClient } from '@tanstack/react-query'
 import { configureClient } from '../api/client'
 import { getAccount, renewSignIn, revokeSignIn } from '../api/endpoints'
@@ -86,6 +87,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const trimmed = key.trim()
     const account = await getAccount(trimmed)
     writeStored(STORAGE_KEY, remember ? trimmed : null)
+    // Each sign-in asks once about two-factor sign-in, unless the account has it.
+    offerTwoFactor()
     configureClient(trimmed)
     setApiKey(trimmed)
     return account

@@ -9,6 +9,7 @@ import { NotFoundPage } from './pages/NotFoundPage'
 import { PrivacyPage } from './pages/PrivacyPage'
 import { RefundPage } from './pages/RefundPage'
 import { TermsPage } from './pages/TermsPage'
+import { RecoverPage } from './pages/RecoverPage'
 import { SetPasswordPage } from './pages/SetPasswordPage'
 import { SignInPage } from './pages/SignInPage'
 
@@ -28,6 +29,7 @@ export const routes = [
       { path: '/signin', element: <SignInPage /> },
       // Where an emailed link leads, before there is a key.
       { path: '/signin/password', element: <SetPasswordPage /> },
+      { path: '/signin/recover', element: <RecoverPage /> },
       // Public, so it can be read before signing in; inside the app's own layout once
       // signed in, so every tab is a tap away.
       {

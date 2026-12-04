@@ -44,14 +44,16 @@ export function PrivacyPage() {
             a password is your account made, or the password added to the account already using that
             address. PyQxel keeps a hash of the link’s code until it is used, replaced, or an hour
             has passed. The emails come from PyQxel’s Gmail account, pyqxel.app@gmail.com, so Google
-            handles them. PyQxel also emails you when two-factor sign-in is turned on or off, or a
-            recovery code signs in, and sends no other email and no newsletters.
+            handles them. PyQxel also emails you when two-factor sign-in is turned on or off, a
+            recovery code signs in, or you ask to turn it off by email (and when that finishes), and
+            sends no other email and no newsletters.
           </p>
           <p>
             If you turn on two-factor sign-in, PyQxel keeps the secret your authenticator app shares
             with it, encrypted, until you turn it off; one-way hashes of your unused recovery codes;
             and, to stop guessing, the times of wrong codes tried on your account for a day. A
-            sign-in waiting for its code is kept, as a hash, for up to ten minutes.
+            sign-in waiting for its code is kept, as a hash, for up to ten minutes, and a request to
+            turn two-factor sign-in off by email, as hashes of its links, for up to eight days.
           </p>
           <p>
             Signing in gives your browser a PyQxel API key that works for 30 days, and PyQxel stores

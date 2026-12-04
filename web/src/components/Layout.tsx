@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from 'react-router'
+import { TwoFactorPrompt } from './TwoFactorPrompt'
 import { PolicyLinks } from './LegalSection'
 import { useAuth } from '../auth/useAuth'
 import { useScrollToHash } from '../lib/scrollToHash'
@@ -63,6 +64,7 @@ export function Layout() {
         </div>
       </header>
       <main>
+        <TwoFactorPrompt />
         <Outlet />
       </main>
       <AdviceNotice />

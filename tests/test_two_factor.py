@@ -9,6 +9,7 @@ The clock the codes are computed from is the test's own, so a test can move to t
 import asyncio
 import base64
 import hashlib
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -16,7 +17,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from app.api.v1.endpoints import password_signin, signin, two_factor
 from app.core import totp
@@ -25,7 +26,7 @@ from app.core.email import Email
 from app.core.passwords import hash_password
 from app.core.security import generate_encryption_key
 from app.db.session import get_sessionmaker
-from app.db.tables import TwoFactorRecoveryCodeRecord, UserRecord
+from app.db.tables import TwoFactorRecoveryCodeRecord, TwoFactorRecoveryRecord, UserRecord
 from app.db.users import User, authenticate, create_api_key, list_api_keys
 from app.main import app
 
@@ -484,3 +485,129 @@ def test_keys_issued_before_it_was_turned_on_keep_working(
             )
 
     assert asyncio.run(working()) == 2
+
+
+def test_using_the_last_recovery_code_shows_a_new_set(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    _, codes = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+
+    async def keep_one() -> None:
+        async with get_sessionmaker()() as session:
+            kept = totp.hash_recovery_code(totp.recovery_code(codes[0]) or "")
+            await session.execute(
+                delete(TwoFactorRecoveryCodeRecord).where(
+                    TwoFactorRecoveryCodeRecord.code_hash != kept
+                )
+            )
+            await session.commit()
+
+    asyncio.run(keep_one())
+    token = _password_sign_in(client).json()["two_factor_token"]
+    done = _finish(client, token, codes[0]).json()
+    assert len(done["recovery_codes"]) == 10 and done["recovery_codes_left"] == 10
+    assert client.get("/api/v1/me/two-factor").json()["recovery_codes_left"] == 10
+
+
+# Recovery by email
+
+
+def _links(mailbox: Mailbox) -> dict[str, str]:
+    """The finish and cancel tokens in the last recovery email."""
+    words = mailbox.sent[-1].text.split()
+    return {
+        name: word.split(f"#{name}=", 1)[1]
+        for word in words
+        for name in ("token", "cancel")
+        if f"/signin/recover#{name}=" in word
+    }
+
+
+async def _make_ready(user: User) -> None:
+    async with get_sessionmaker()() as session:
+        await session.execute(
+            update(TwoFactorRecoveryRecord)
+            .where(TwoFactorRecoveryRecord.user_id == user.id)
+            .values(ready_at=datetime.now(timezone.utc) - timedelta(minutes=1))
+        )
+        await session.commit()
+
+
+def _ask_recovery(client: TestClient) -> Any:
+    token = _password_sign_in(client).json()["two_factor_token"]
+    return client.post("/api/v1/auth/two-factor/recovery", json={"token": token})
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_recovery_by_email_waits_a_day_then_turns_it_off_and_signs_everyone_out(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    async def key() -> str:
+        async with get_sessionmaker()() as session:
+            return (await create_api_key(session, user.id, "phone", signed_in_with="email")).key
+
+    phone = asyncio.run(key())
+    _turn_on(client, clock, Authorization=f"Bearer {phone}")
+    asyncio.run(_set_password("tester@example.com"))
+
+    asked = _ask_recovery(client)
+    assert asked.status_code == 202
+    links = _links(mailbox)
+    assert set(links) == {"token", "cancel"}
+    status = client.get("/api/v1/me/two-factor", headers={"Authorization": f"Bearer {phone}"})
+    assert status.json()["recovery_ready_at"] is not None
+
+    early = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": links["token"]})
+    assert early.status_code == 409 and "works from" in early.json()["detail"]
+
+    asyncio.run(_make_ready(user))
+    done = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": links["token"]})
+    assert done.status_code == 200
+    assert asyncio.run(_email_for(phone)) is None
+    assert _password_sign_in(client).json()["key"]
+    again = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": links["token"]})
+    assert again.status_code == 400
+
+
+def test_recovery_is_canceled_by_its_link_or_by_any_working_code(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    secret, _ = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+
+    _ask_recovery(client)
+    links = _links(mailbox)
+    canceled = client.post(
+        "/api/v1/auth/two-factor/recovery/cancel", json={"token": links["cancel"]}
+    )
+    assert canceled.status_code == 200
+    asyncio.run(_make_ready(user))
+    gone = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": links["token"]})
+    assert gone.status_code == 400
+
+    _ask_recovery(client)
+    links = _links(mailbox)
+    token = _password_sign_in(client).json()["two_factor_token"]
+    assert _finish(client, token, _code(secret, clock)).status_code == 200
+    asyncio.run(_make_ready(user))
+    gone = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": links["token"]})
+    assert gone.status_code == 400
+    assert client.get("/api/v1/me/two-factor").json()["enabled"] is True
+
+
+def test_recovery_needs_a_sign_in_past_its_first_step(client: TestClient, mailbox: Mailbox) -> None:
+    refused = client.post("/api/v1/auth/two-factor/recovery", json={"token": "x" * 40})
+    assert refused.status_code == 400 and not mailbox.sent
+
+
+def test_asking_again_never_restarts_the_wait(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    first = _ask_recovery(client).json()["ready_at"]
+    second = _ask_recovery(client).json()["ready_at"]
+    assert first == second
+    assert _ask_recovery(client).status_code == 202
+    assert _ask_recovery(client).status_code == 429

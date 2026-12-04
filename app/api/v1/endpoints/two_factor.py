@@ -20,7 +20,8 @@ database, :mod:`app.db.two_factor`), and each one works once.
 
 import html
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from typing import Annotated
 from urllib.parse import urlencode
 
@@ -31,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import CurrentUser, presented_key
 from app.core.config import get_settings
 from app.core.devices import device_label
-from app.core.email import Email, EmailError, EmailSender, email_sender
+from app.core.email import Email, EmailError, EmailSender, email_sender, site_url
 from app.core.identity import client_address
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.security import CredentialsUnavailableError, encryption_available
@@ -40,8 +41,13 @@ from app.db import two_factor
 from app.db.session import get_session
 from app.db.two_factor import NoSetupError, TooManyCodesError, TwoFactorAlreadyOnError
 from app.db.users import create_api_key, get_user, hold_app_sign_in
+from app.api.v1.endpoints.password_signin import LINKS_PER_DAY
 from app.models.two_factor import (
+    RecoveryAsk,
+    RecoveryAsked,
     RecoveryCodes,
+    RecoveryLink,
+    RecoveryResult,
     TwoFactorCode,
     TwoFactorEnable,
     TwoFactorSetup,
@@ -61,8 +67,14 @@ Session = Annotated[AsyncSession, Depends(get_session)]
 
 APP_LINK = "pyqxel://signin"
 """The link that opens the native app's sign-in page (as ``signin.APP_LINK``)."""
-CODES_PER_ADDRESS: int = 10
-"""Two-factor codes one client address may send a minute, across every account."""
+CODES_PER_ADDRESS: int = 5
+"""Two-factor codes one client address may send a minute, across every account. The
+limits per account, kept in the database, are what stop guessing one person's code."""
+RECOVERIES_PER_ADDRESS: int = 5
+"""Recoveries by email one client address may ask for an hour."""
+RECOVERIES_PER_ACCOUNT: int = 3
+"""Recovery emails one account may be sent a day, so nobody can flood its inbox."""
+DAY = 24 * 60 * 60.0
 WRONG_CODE = (
     "That code is not right, or was already used. Enter the six digits your authenticator "
     "app shows for PyQxel now, or one of your recovery codes."
@@ -105,7 +117,8 @@ async def _checked(session: AsyncSession, user_id: str, code: str) -> two_factor
         raise _too_many(
             exc.retry_after,
             "Too many wrong codes were tried on this account lately, so codes are paused "
-            "for a while.",
+            "for a while. If you lost your phone and your recovery codes, choose Lost your "
+            "phone to turn two-factor sign-in off by email.",
         ) from exc
     if kind is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_CODE)
@@ -148,6 +161,7 @@ async def _status(session: AsyncSession, user_id: str) -> TwoFactorStatus:
         enabled=found.enabled,
         enabled_at=found.enabled_at,
         recovery_codes_left=found.recovery_codes_left,
+        recovery_ready_at=found.recovery_ready_at,
     )
 
 
@@ -294,6 +308,22 @@ async def disable_two_factor(
     return answer
 
 
+@router.post(
+    "/recovery/cancel", response_model=TwoFactorStatus, summary="Cancel turning two-factor off"
+)
+async def cancel_recovery(user: CurrentUser, session: Session) -> TwoFactorStatus:
+    """Cancel a recovery by email in progress on your account, from a signed-in device.
+
+    Returns 503 when the database is unavailable.
+    """
+    try:
+        await two_factor.cancel_recovery(session, user_id=user.id)
+        return await _status(session, user.id)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise _unavailable(exc) from exc
+
+
 @auth_router.post("", response_model=TwoFactorSignedIn, summary="Finish signing in with a code")
 async def finish_two_factor_sign_in(
     body: TwoFactorSignIn, request: Request, session: Session, tasks: BackgroundTasks
@@ -323,14 +353,23 @@ async def finish_two_factor_sign_in(
                 detail="This sign-in was already finished. Please sign in again.",
             )
         left = None
+        fresh: list[str] | None = None
         if kind == "recovery":
             left = (await two_factor.state(session, user.id)).recovery_codes_left
+            if left == 0:
+                # The last one: a new set, so the account is never left without any.
+                fresh = await two_factor.replace_recovery_codes(session, user.id)
+                left = len(fresh)
             _notify(
                 tasks,
                 user.email,
                 "A recovery code signed in to your PyQxel account",
-                f"A recovery code was used to sign in to your PyQxel account; {left} "
-                "remain. Make new ones in Settings if you are running low.",
+                "A recovery code was used to sign in to your PyQxel account; "
+                + (
+                    "it was the last, so a new set was made and shown at sign-in."
+                    if fresh
+                    else f"{left} remain. Make new ones in Settings if you are running low."
+                ),
             )
         if challenge.app_challenge is not None:
             handoff = await hold_app_sign_in(
@@ -346,6 +385,7 @@ async def finish_two_factor_sign_in(
                 next=challenge.destination,
                 app_link=link,
                 recovery_codes_left=left,
+                recovery_codes=fresh,
             )
         issued = await create_api_key(
             session,
@@ -359,5 +399,183 @@ async def finish_two_factor_sign_in(
         await session.rollback()
         raise _unavailable(exc) from exc
     return TwoFactorSignedIn(
-        key=issued.key, email=user.email, next=challenge.destination, recovery_codes_left=left
+        key=issued.key,
+        email=user.email,
+        next=challenge.destination,
+        recovery_codes_left=left,
+        recovery_codes=fresh,
+    )
+
+
+def _recovery_sender() -> tuple[EmailSender, str]:
+    """How recovery emails are sent and the site their links open, or a 404 without them."""
+    settings = get_settings()
+    sender, site = email_sender(settings), site_url(settings)
+    if sender is None or site is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recovery by email is not set up on this server.",
+        )
+    return sender, site
+
+
+def _moment(moment: datetime) -> str:
+    """A moment as people read it, in Eastern Time, as the app shows every time."""
+    eastern = moment.astimezone(ZoneInfo("America/New_York"))
+    return f"{eastern:%B} {eastern.day}, {eastern:%Y}, at {eastern:%I:%M %p} ET".replace(" 0", " ")
+
+
+def recovery_email(to: str, site: str, started: two_factor.RecoveryStarted) -> Email:
+    """The email that turns two-factor sign-in off a day later, or cancels that."""
+    finish = f"{site}/signin/recover#token={started.token}"
+    cancel = f"{site}/signin/recover#cancel={started.cancel_token}"
+    when = _moment(started.ready_at)
+    lead = (
+        "Someone who signed in to your PyQxel account asked to turn off its two-factor "
+        "sign-in, saying the phone and the recovery codes are lost."
+    )
+    wait = (
+        f"For your safety, the link below works from {when}. Opening it then turns "
+        "two-factor sign-in off and signs out every device, and you sign in again with "
+        "your password, GitHub, or Google."
+    )
+    stop = (
+        "If this was not you, cancel it now, then choose a new password: whoever asked "
+        "knows your current one, or has your GitHub or Google account."
+    )
+    text = "\n\n".join(
+        [lead, wait, f"Turn off two-factor sign-in: {finish}", stop, f"Cancel: {cancel}", "PyQxel"]
+    )
+    body = (
+        f"<p>{html.escape(lead)}</p><p>{html.escape(wait)}</p>"
+        f'<p><a href="{html.escape(finish, quote=True)}">Turn off two-factor sign-in</a></p>'
+        f"<p><strong>{html.escape(stop)}</strong></p>"
+        f'<p><a href="{html.escape(cancel, quote=True)}" style="display:inline-block;'
+        "padding:10px 16px;border-radius:8px;background:#b3261e;color:#ffffff;"
+        'font-weight:600;text-decoration:none">This was not me: cancel</a></p><p>PyQxel</p>'
+    )
+    return Email(
+        to=to, subject="Turning off two-factor sign-in on your PyQxel account", text=text, html=body
+    )
+
+
+@auth_router.post(
+    "/recovery",
+    response_model=RecoveryAsked,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Ask to turn two-factor off by email",
+)
+async def ask_recovery(
+    body: RecoveryAsk, request: Request, session: Session, tasks: BackgroundTasks
+) -> RecoveryAsked:
+    """For someone who lost both the phone and the recovery codes: email the account a
+    link that turns two-factor sign-in off a day from now, and a link that cancels it.
+    Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
+
+    Returns 400 for a token that is unknown or expired, 404 when this server cannot send
+    email, 429 beyond five requests an hour from one client, three emails a day to one
+    account, or the server's daily emails, and 503 when accounts are unavailable.
+    """
+    sender, site = _recovery_sender()
+    try:
+        await check_rate_limit(
+            f"two-factor-recovery:{client_address(request)}", RECOVERIES_PER_ADDRESS, None, 3600.0
+        )
+    except RateLimitExceeded as exc:
+        raise _too_many(exc.retry_after, "Too many requests; please try again later.") from exc
+    try:
+        user_id = await two_factor.peek_challenge(session, body.token)
+        user = None if user_id is None else await get_user(session, user_id)
+        if user is None or not await two_factor.is_on(session, user.id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This sign-in expired. Please sign in again, then ask again.",
+            )
+        try:
+            await check_rate_limit(
+                f"two-factor-recovery:{user.id}", RECOVERIES_PER_ACCOUNT, None, DAY
+            )
+            # The same daily count as every other email PyQxel sends to sign people in.
+            await check_rate_limit("password-link:all", LINKS_PER_DAY, None, DAY)
+        except RateLimitExceeded as exc:
+            raise _too_many(
+                exc.retry_after, "A recovery email was already sent; please check your inbox."
+            ) from exc
+        started = await two_factor.start_recovery(session, user.id)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise _unavailable(exc) from exc
+    tasks.add_task(_send, sender, recovery_email(user.email, site, started))
+    return RecoveryAsked(
+        message=f"We emailed {user.email}. The link in it works from "
+        f"{_moment(started.ready_at)}, and turns two-factor sign-in off then. If you find "
+        "your phone or a recovery code before that, just sign in with it, which cancels this.",
+        ready_at=started.ready_at,
+    )
+
+
+@auth_router.post(
+    "/recovery/finish", response_model=RecoveryResult, summary="Turn two-factor off by email"
+)
+async def finish_recovery(
+    body: RecoveryLink, request: Request, session: Session, tasks: BackgroundTasks
+) -> RecoveryResult:
+    """Turn two-factor sign-in off with the emailed recovery link, once its day has
+    passed, and sign out every device signed in to the account.
+
+    Returns 400 for a link that is unknown, used, canceled, or expired, 409 before it
+    works (the detail says when), 429 beyond the codes one client may send a minute, and
+    503 when accounts are unavailable.
+    """
+    await _limit_address(request)
+    try:
+        outcome = await two_factor.finish_recovery(session, body.token)
+        user = None if outcome.user_id is None else await get_user(session, outcome.user_id)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise _unavailable(exc) from exc
+    if outcome.result == "early" and outcome.ready_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"This link works from {_moment(outcome.ready_at)}. Open it again then.",
+        )
+    if outcome.result != "done" or user is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This link was used, canceled, or has expired. Sign in and ask again if "
+            "you still need to.",
+        )
+    _notify(
+        tasks,
+        user.email,
+        "Two-factor sign-in was turned off on your PyQxel account",
+        "A recovery link turned off two-factor sign-in for your PyQxel account and signed "
+        "out every device.",
+    )
+    return RecoveryResult(
+        message="Two-factor sign-in is off, and every device was signed out. Sign in again, "
+        "then turn it on again in Settings with your new phone."
+    )
+
+
+@auth_router.post(
+    "/recovery/cancel", response_model=RecoveryResult, summary="Cancel turning two-factor off"
+)
+async def cancel_recovery_by_link(
+    body: RecoveryLink, request: Request, session: Session
+) -> RecoveryResult:
+    """Cancel a recovery by email with the cancel link in its email.
+
+    Returns 429 beyond the codes one client may send a minute, and 503 when accounts are
+    unavailable. A link already used or expired answers the same, so it says nothing.
+    """
+    await _limit_address(request)
+    try:
+        await two_factor.cancel_recovery(session, cancel_token=body.token)
+    except SQLAlchemyError as exc:
+        await session.rollback()
+        raise _unavailable(exc) from exc
+    return RecoveryResult(
+        message="Canceled: two-factor sign-in stays on. If you did not ask for it, choose a "
+        "new password now, since whoever asked got past it."
     )

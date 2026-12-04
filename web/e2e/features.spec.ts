@@ -782,7 +782,10 @@ test('two-factor sign-in turns on with a scanned code and off with a recovery co
   await card.getByLabel(/Sign out every other browser/).uncheck()
   await card.getByRole('button', { name: 'Turn on', exact: true }).click()
 
+  // The codes stay blurred, out of the accessibility tree, until revealed.
   const codes = card.getByRole('list', { name: 'Recovery codes' }).locator('code')
+  await expect(codes).toHaveCount(0)
+  await card.getByRole('button', { name: 'Reveal codes' }).click()
   await expect(codes).toHaveCount(10)
   const recovery = (await codes.first().textContent()) ?? ''
   await card.getByRole('button', { name: 'I saved them' }).click()
