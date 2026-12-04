@@ -309,17 +309,27 @@ if [[ -n "$nightly_secret_flags" ]]; then
     # Each user's refresh takes hours, paced by their own Finnhub plan; a run left
     # unfinished after eight hours is taken to have stopped, so the timeout matches it.
     # It mostly waits on Finnhub, using about 3% of a CPU and 350 MiB for one user, so it
-    # gets 1 GiB, with three users' refreshes at once to fit in it. A job cannot have less
-    # than a whole CPU.
-    gc run jobs deploy "$NIGHTLY_JOB" \
-        --region "$REGION" \
-        --image "$IMAGE" \
-        --service-account "$RUN_ACCOUNT" \
-        --cpu 1 --memory 1Gi \
-        --task-timeout 28800 --max-retries 0 \
-        --command python --args=-m,app.jobs.nightly \
-        --set-env-vars "$env_vars|NIGHTLY_REFRESH_CONCURRENCY=3$nightly_billed" \
-        --set-secrets "$nightly_secret_flags"
+    # gets 1 GiB, with three users' refreshes at once to fit in it, and half a CPU, the
+    # least that allows 1 GiB. A job is billed for its CPU by the second, busy or not, so
+    # half a CPU nearly halves what each refresh costs. Cloud Run's documentation is
+    # unclear on whether a job may have less than a whole CPU, so if it refuses half of
+    # one, the job is deployed with a whole CPU instead. NIGHTLY_JOB_CPUS tells the job
+    # which, so it bills each refresh for the CPU it really has.
+    deploy_nightly_job() {
+        gc run jobs deploy "$NIGHTLY_JOB" \
+            --region "$REGION" \
+            --image "$IMAGE" \
+            --service-account "$RUN_ACCOUNT" \
+            --cpu "$1" --memory 1Gi \
+            --task-timeout 28800 --max-retries 0 \
+            --command python --args=-m,app.jobs.nightly \
+            --set-env-vars "$env_vars|NIGHTLY_REFRESH_CONCURRENCY=3|NIGHTLY_JOB_CPUS=$1$nightly_billed" \
+            --set-secrets "$nightly_secret_flags"
+    }
+    if ! deploy_nightly_job 0.5; then
+        echo "Cloud Run refused half a CPU for $NIGHTLY_JOB; deploying it with a whole CPU."
+        deploy_nightly_job 1
+    fi
     # The service starts it, when a refresh is due.
     gc run jobs add-iam-policy-binding "$NIGHTLY_JOB" --region "$REGION" \
         --member "serviceAccount:$RUN_ACCOUNT" --role roles/run.invoker >/dev/null
