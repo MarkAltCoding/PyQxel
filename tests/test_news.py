@@ -337,6 +337,12 @@ def test_context_gives_the_newest_articles_briefly() -> None:
     assert len(context.articles) == CONTEXT_ARTICLES
     assert context.articles[0].headline == "AAPL story 0"
     assert context.articles[0].summary is not None and len(context.articles[0].summary) <= 301
+    # The Stock page's overview comes too: the days, the busiest, who wrote, and the tone.
+    assert sum(context.daily_articles) == context.total_articles
+    assert context.busiest_day is not None and context.daily_average
+    assert context.top_sources and len(context.top_sources) <= 5
+    assert context.last_day_articles is not None
+    assert context.good_news is not None and context.bad_news is not None
 
 
 # The route.

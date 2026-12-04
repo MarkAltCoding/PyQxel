@@ -7479,15 +7479,42 @@ export interface components {
        */
       articles: components['schemas']['NewsHeadline'][]
       /**
+       * Bad News
+       * @description Those that read as bad news.
+       */
+      bad_news?: number | null
+      /** @description The day with the most articles about it. */
+      busiest_day?: components['schemas']['NewsDay'] | null
+      /**
        * Counted From
        * @description When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.
        */
       counted_from?: string | null
       /**
+       * Daily Articles
+       * @description Articles about it on each day of the window, oldest first: a jump marks news breaking.
+       */
+      daily_articles?: number[]
+      /**
+       * Daily Average
+       * @description Articles about it per day over the counted days.
+       */
+      daily_average?: number | null
+      /**
        * End
        * Format: date
        */
       end: string
+      /**
+       * Good News
+       * @description Of the articles about it in the window, those that read as good news for the shares (by the provider's score where it gives one, else the headline).
+       */
+      good_news?: number | null
+      /**
+       * Last Day Articles
+       * @description Articles about it in the last 24 hours.
+       */
+      last_day_articles?: number | null
       /** Last Week Articles */
       last_week_articles: number
       /**
@@ -7502,6 +7529,11 @@ export interface components {
        * Format: date
        */
       start: string
+      /**
+       * Top Sources
+       * @description The publishers that wrote most about it, most first.
+       */
+      top_sources?: components['schemas']['NewsSource'][]
       /**
        * Total Articles
        * @description Articles in the window, given or not.

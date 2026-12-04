@@ -159,29 +159,31 @@ profitability, or risk; figures from different sources can differ slightly in me
 The snapshot may also hold news: the headlines and publishers' summaries of articles \
 about the company from start to end (news_focus says how they were chosen), newest \
 first, from the news service in provider. total_articles counts the window's articles \
-about the company \
-(not those that only mention it), of which only those that matter most are listed, and \
-last_week_articles the last seven days; a burst of coverage often marks an event. When \
-counted_from is set, the provider sent only its newest articles, so the counts begin \
-then, not at start: do not read the earlier days as quiet. Copies of a story under the \
-same headline are listed once. Coverage ranges from wire services to aggregators, \
-promotional pieces, and automated market recaps, so weigh a claim by its source, \
-attribute it (for example, "Reuters reported"), and prefer what several outlets \
-report; a headline is not a confirmed fact. For the articles that matter most you also \
-have text: the article itself in Markdown, its facts written up from the publisher's \
-page, cut to a length (a cut one ends by saying so). Read it for the facts a headline \
-leaves out, such as figures, guidance, and who said what, and treat it as the \
-publisher's account. Weigh the articles with text far above the headlines without: \
-those are the stories that matter most, read in full, while the other headlines are \
-there for breadth, to show what else is being said and how much, and one of them \
-should rarely move your view on its own. An article without text was either ranked \
-lower or could not be read (a paywall, for instance). Each article's sentiment says \
-whether it reads as good, bad, or neutral news for the company (the provider's score, or \
-a rough reading of the headline's words): the most important good and bad stories are \
-always among those given and read, so weigh both sides rather than the tone of the \
-majority. Relate the news to the price \
-data where the timing fits, without claiming it caused a move. An empty list means the \
-service found no coverage, not that nothing happened.
+about the company (not those that only mention it), of which only those that matter most \
+are listed, and last_week_articles the last seven days, last_day_articles the last day; \
+daily_articles counts each day, oldest first, beside daily_average and busiest_day, so a \
+burst of coverage, which often marks an event, shows; top_sources names who wrote most; \
+and good_news and bad_news count the window's articles that read as good or bad for the \
+shares, a rough gauge of the coverage's tone. When counted_from is set, the provider \
+sent only its newest articles, so the counts begin then, not at start: do not read the \
+earlier days as quiet. Copies of a story under the same headline are listed once. \
+Coverage ranges from wire services to aggregators, promotional pieces, and automated \
+market recaps, so weigh a claim by its source, attribute it (for example, "Reuters \
+reported"), and prefer what several outlets report; a headline is not a confirmed fact. \
+For the articles that matter most you also have text: the article itself in Markdown, \
+its facts written up from the publisher's page, cut to a length (a cut one ends by \
+saying so). Read it for the facts a headline leaves out, such as figures, guidance, and \
+who said what, and treat it as the publisher's account. Weigh the articles with text far \
+above the headlines without: those are the stories that matter most, read in full, while \
+the other headlines are there for breadth, to show what else is being said and how much, \
+and one of them should rarely move your view on its own. An article without text was \
+either ranked lower or could not be read (a paywall, for instance). Each article's \
+sentiment says whether it reads as good, bad, or neutral news for the company (the \
+provider's score, or a rough reading of the headline's words): the most important good \
+and bad stories are always among those given and read, so weigh both sides rather than \
+the tone of the majority. Relate the news to the price data where the timing fits, \
+without claiming it caused a move. An empty list means the service found no coverage, \
+not that nothing happened.
 
 The snapshot may also hold signals, from Finnhub: recommendations counts how many \
 analysts rated the stock strong buy, buy, hold, sell, or strong sell each month, newest \

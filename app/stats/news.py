@@ -74,6 +74,10 @@ def _shorten(text: str | None) -> str | None:
     return text[:CONTEXT_SUMMARY_CHARS].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
 
 
+CONTEXT_SOURCES: int = 5
+"""Publishers named in a report's news overview."""
+
+
 def news_context(
     news: CompanyNews,
     now: datetime,
@@ -86,7 +90,9 @@ def news_context(
     newest alone could be a single day's chatter. ``names`` are the company's names, as
     the SEC or a profile writes them, which tell articles about it from passing mentions.
     ``focus`` weighs them for a holding period, as :func:`company_headline_importance` does."""
-    overview = summarize_news(own_news(news, names), now)
+    mine = own_news(news, names)
+    overview = summarize_news(mine, now)
+    labels = [article_label(article) for article in mine.articles]
     company = company_names(news.symbol, *names)
     ranked = sorted(
         enumerate(news.articles),
@@ -104,6 +110,13 @@ def news_context(
         last_week_articles=overview.last_week_articles,
         counted_from=overview.counted_from,
         provider=news.provider,
+        last_day_articles=overview.last_day_articles,
+        daily_average=round(overview.daily_average, 2),
+        busiest_day=overview.busiest_day,
+        daily_articles=[day.articles for day in overview.daily],
+        top_sources=overview.sources[:CONTEXT_SOURCES],
+        good_news=labels.count("positive"),
+        bad_news=labels.count("negative"),
         articles=[
             NewsHeadline(
                 published_at=article.published_at,

@@ -9302,6 +9302,30 @@
             "title": "Articles",
             "type": "array"
           },
+          "bad_news": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those that read as bad news.",
+            "title": "Bad News"
+          },
+          "busiest_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewsDay"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day with the most articles about it."
+          },
           "counted_from": {
             "anyOf": [
               {
@@ -9315,10 +9339,57 @@
             "description": "When the counts begin, if later than the window's start: the provider sent only its newest articles (Finnhub's newest 500, or Alpha Vantage's latest 1,000 across the market), so earlier days are not counted; null when the whole window is.",
             "title": "Counted From"
           },
+          "daily_articles": {
+            "description": "Articles about it on each day of the window, oldest first: a jump marks news breaking.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Daily Articles",
+            "type": "array"
+          },
+          "daily_average": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Articles about it per day over the counted days.",
+            "title": "Daily Average"
+          },
           "end": {
             "format": "date",
             "title": "End",
             "type": "string"
+          },
+          "good_news": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the articles about it in the window, those that read as good news for the shares (by the provider's score where it gives one, else the headline).",
+            "title": "Good News"
+          },
+          "last_day_articles": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Articles about it in the last 24 hours.",
+            "title": "Last Day Articles"
           },
           "last_week_articles": {
             "minimum": 0.0,
@@ -9339,6 +9410,14 @@
             "format": "date",
             "title": "Start",
             "type": "string"
+          },
+          "top_sources": {
+            "description": "The publishers that wrote most about it, most first.",
+            "items": {
+              "$ref": "#/components/schemas/NewsSource"
+            },
+            "title": "Top Sources",
+            "type": "array"
           },
           "total_articles": {
             "description": "Articles in the window, given or not.",

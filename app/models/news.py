@@ -212,3 +212,27 @@ class NewsContext(BaseModel):
     articles: list[NewsHeadline] = Field(
         description="The newest articles, newest first; empty when Finnhub has none."
     )
+    last_day_articles: int | None = Field(
+        default=None, ge=0, description="Articles about it in the last 24 hours."
+    )
+    daily_average: float | None = Field(
+        default=None, ge=0, description="Articles about it per day over the counted days."
+    )
+    busiest_day: NewsDay | None = Field(
+        default=None, description="The day with the most articles about it."
+    )
+    daily_articles: list[int] = Field(
+        default_factory=list,
+        description="Articles about it on each day of the window, oldest first: a jump "
+        "marks news breaking.",
+    )
+    top_sources: list[NewsSource] = Field(
+        default_factory=list, description="The publishers that wrote most about it, most first."
+    )
+    good_news: int | None = Field(
+        default=None,
+        ge=0,
+        description="Of the articles about it in the window, those that read as good news "
+        "for the shares (by the provider's score where it gives one, else the headline).",
+    )
+    bad_news: int | None = Field(default=None, ge=0, description="Those that read as bad news.")
