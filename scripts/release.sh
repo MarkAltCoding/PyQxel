@@ -74,7 +74,12 @@ for path, pattern, replacement, times in [
     open(path, "w").write(updated)
 PY
 
-git add web/package.json web/package-lock.json web/src-tauri/Cargo.toml web/src-tauri/Cargo.lock
+# The API schema states the version too, and a test fails when the committed one differs.
+venv/bin/python -m app.jobs.openapi >/dev/null
+(cd web && npm run --silent gen:api >/dev/null)
+
+git add web/package.json web/package-lock.json web/src-tauri/Cargo.toml web/src-tauri/Cargo.lock \
+    web/openapi.json web/src/api/schema.d.ts
 git commit --quiet -m "Release $version"
 git tag "v$version"
 git push --quiet origin main "v$version"
