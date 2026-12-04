@@ -548,6 +548,20 @@ async def fetch_company_metrics(
     return CompanyMetrics(symbol=symbol, metrics=metrics, peers=names)
 
 
+async def fetch_finnhub_peers(symbol: str, client: httpx2.AsyncClient | None = None) -> list[str]:
+    """The companies Finnhub lists as ``symbol``'s peers, in its order, the stock itself
+    left out: one request, sharing :func:`fetch_company_metrics`' cache. They name rivals
+    an industry match in the screener can miss.
+
+    Raises:
+        ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
+        DataFetchError: If Finnhub fails or the plan does not cover the company.
+    """
+    params = {"symbol": finnhub_symbol(symbol.strip().upper())}
+    peers = await cached_get("stock/peers", params, client)
+    return [peer for peer in _strings(peers) if peer != params["symbol"]]
+
+
 async def fetch_key_metrics(symbol: str, client: httpx2.AsyncClient | None = None) -> KeyMetrics:
     """``symbol``'s key metrics alone, one request: for a peer of the stock a report is
     on. It shares :func:`fetch_company_metrics`' cache, so a stock already looked up costs

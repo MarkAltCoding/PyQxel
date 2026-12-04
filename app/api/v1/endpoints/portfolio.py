@@ -44,6 +44,7 @@ from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
 from app.api.v1.endpoints.picks import (
+    COMPETITOR_STOCKS,
     NO_FIRST_PASS,
     FirstPassPlan,
     first_pass_estimate,
@@ -2601,10 +2602,18 @@ async def read_review_wait_plans(
         ("Screener candidates", len(stocks)),
         ("First pass's shortlist", shortlist),
     ]
+    # Finnhub's lists of competitors: every held stock's, then the candidates'.
+    offered_stocks = len([c for c in offered if c.asset_type == "stock"])
+    peers_wanted = (
+        len(held)
+        + (offered_stocks if whole else min(offered_stocks, COMPETITOR_STOCKS))
+        + shortlist
+    )
     return await wait_plans(
         [(name, count) for name, count in groups if count],
         DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
         most=WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
+        peers_wanted=peers_wanted,
     )
 
 

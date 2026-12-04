@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 
 from app.ai.picks import COMPETITOR_COLUMNS, competitors_section, picks_messages
+from app.data.fetcher import DataFetchError
 from app.db.session import get_sessionmaker
 from app.db.users import User
 from app.models.first_pass import FirstPassPick, FirstPassResult
@@ -137,3 +138,35 @@ def test_a_whole_screener_run_names_every_candidates_rivals(
 
     assert asyncio.run(facts(False)) == 1
     assert asyncio.run(facts(True)) > 1
+
+
+def test_finnhubs_list_names_a_rival_the_industry_match_misses() -> None:
+    """A long wait's peer list from Finnhub comes first, as on the Stock page: here a bank
+    Finnhub lists as a chipmaker's rival, which no industry match would name."""
+    rows, rivals = with_competitors(
+        _rows("AMD"), [*CHIPS, NVDA_B], {"AMD"}, listed={"AMD": ["JPM", "AMD"]}
+    )
+
+    assert rows[0].competitors[0] == "JPM" and len(rows[0].competitors) == 3
+    assert "JPM" in {stock.symbol for stock in rivals}, "its figures come too"
+
+
+def test_a_long_wait_asks_finnhub_for_peer_lists_in_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    async def peers(symbol: str) -> list[str]:
+        asked.append(symbol)
+        if symbol == "BAD":
+            raise DataFetchError("down")
+        return [] if symbol == "NONE" else ["RIVAL"]
+
+    monkeypatch.setattr(picks_route, "fetch_finnhub_peers", peers)
+    monkeypatch.setattr(picks_route, "finnhub_key", lambda: "f")
+
+    found = asyncio.run(picks_route._peer_lists(["AMD", "BAD", "NONE"]))
+
+    assert found == {"AMD": ["RIVAL"]}, "a failure or an empty list is left to the screener"
+    assert sorted(asked) == ["AMD", "BAD", "NONE"]
+    assert asyncio.run(picks_route._peer_lists([])) == {}

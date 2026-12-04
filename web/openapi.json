@@ -20894,6 +20894,13 @@
             "description": "What a longer wait would add.",
             "title": "More"
           },
+          "peer_lists": {
+            "default": 0,
+            "description": "Stocks, the likeliest first, that get Finnhub's own list of their competitors, beside those the screener's industry match names.",
+            "minimum": 0.0,
+            "title": "Peer Lists",
+            "type": "integer"
+          },
           "wait_seconds": {
             "minimum": 0.0,
             "title": "Wait Seconds",

@@ -207,6 +207,13 @@ def test_every_wait_gets_the_requests_that_add_the_most(
     assert longer.more is not None and "318 more stocks" in longer.more
     assert (longest.news, longest.signals, longest.more) == (60, 400, None)
 
+    # Last, Finnhub's lists of competitors, once everything else is in.
+    peered = asyncio.run(picks_route.plan_requests(60, 365, 1800, 400, peers_wanted=40))
+    assert (peered.signals, peered.peers, peered.more) == (400, 40, None)
+    short = asyncio.run(picks_route.plan_requests(60, 365, 300, 400, peers_wanted=40))
+    assert short.peers == 0
+    assert short.more is not None and "lists of competitors for 40 more stocks" in short.more
+
 
 def test_waiting_requests_take_the_next_minute(monkeypatch: pytest.MonkeyPatch) -> None:
     """Within the time allowed, a request beyond the minute's limit waits for the next

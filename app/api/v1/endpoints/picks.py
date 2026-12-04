@@ -14,7 +14,7 @@ import math
 import re
 import time
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Collection, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
@@ -83,7 +83,12 @@ from app.data.fetcher import (
     finnhub_requests_per_minute,
     finnhub_sent_this_minute,
 )
-from app.data.finnhub import fetch_earnings_surprises, fetch_insider_trades, fetch_recommendations
+from app.data.finnhub import (
+    fetch_earnings_surprises,
+    fetch_finnhub_peers,
+    fetch_insider_trades,
+    fetch_recommendations,
+)
 from app.data.markets import uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
@@ -268,6 +273,8 @@ class FetchPlan:
     """What waiting longer would add, for the context's notice; ``None`` when nothing."""
     requests: int = 0
     """Finnhub requests the plan sends."""
+    peers: int = 0
+    """Stocks, the likeliest first, that get Finnhub's own list of their peers."""
 
 
 PATIENCE_SLACK_SECONDS: float = 30.0
@@ -305,6 +312,7 @@ async def plan_requests(
     horizon_days: float | None,
     wait_seconds: float = 0,
     signals_wanted: int | None = None,
+    peers_wanted: int = 0,
 ) -> FetchPlan:
     """How much a report gathers from Finnhub when the person waits up to ``wait_seconds``
     beyond the key's first minute of requests.
@@ -316,7 +324,9 @@ async def plan_requests(
     the calendar, up to the holding period or a quarter, when every company reports once;
     the other stocks' news; then their signals, and those of up to ``signals_wanted``
     stocks in all (by default the stocks with news), which only long waits reach, since
-    each costs three requests. Calendar weeks already cached cost nothing.
+    each costs three requests; last, Finnhub's peer lists for up to ``peers_wanted``
+    stocks, one request each, which name rivals the screener's industry match can miss.
+    Calendar weeks already cached cost nothing.
     So no wait gets news alone: a free plan's minute gives 25 stocks' news, five stocks'
     signals, and six weeks of calendar, and a minute's wait more gives every stock's news
     and a quarter's calendar. FOMC meetings, from the Federal Reserve with no key, cover the
@@ -351,6 +361,7 @@ async def plan_requests(
     signals += take(news - signals, SIGNAL_REQUESTS)
     if news == news_wanted:
         signals += take(signals_wanted - signals, SIGNAL_REQUESTS)
+    peers = take(peers_wanted, 1) if signals == signals_wanted and later == later_weeks else 0
     calendar_days = days if later == later_weeks else min(days, fewest + later * 7)
 
     whole = (
@@ -358,10 +369,16 @@ async def plan_requests(
         + all_weeks
         + news_wanted
         + signals_wanted * SIGNAL_REQUESTS
+        + peers_wanted
         + NEWS_MARGIN
     )
     more = None
-    if news < news_wanted or calendar_days < days or signals < signals_wanted:
+    if (
+        news < news_wanted
+        or calendar_days < days
+        or signals < signals_wanted
+        or peers < peers_wanted
+    ):
         extra = max(1, _minutes_for(whole, per_minute) - minutes)
         parts = []
         if news < news_wanted:
@@ -373,13 +390,15 @@ async def plan_requests(
             )
         if calendar_days < days:
             parts.append(f"{days - calendar_days} more days of calendar")
+        if peers < peers_wanted:
+            parts.append(f"Finnhub's lists of competitors for {peers_wanted - peers} more stocks")
         more = (
             f"Your Finnhub plan's {per_minute} requests a minute left out {listed(parts)}; "
             f"waiting about {extra} {'minute' if extra == 1 else 'minutes'} more would "
             "add them all."
         )
     spent = per_minute * minutes - NEWS_MARGIN - left
-    return FetchPlan(news, calendar_days, signals, minutes, more, spent)
+    return FetchPlan(news, calendar_days, signals, minutes, more, spent, peers)
 
 
 async def wait_plans(
@@ -388,6 +407,7 @@ async def wait_plans(
     signals_wanted: int | None = None,
     signals_skip: Collection[str] = (),
     most: int = MAX_CANDIDATE_EVENTS,
+    peers_wanted: int = 0,
 ) -> WaitPlans:
     """What each wait in :data:`~app.models.picks.WAIT_CHOICES` would gather, by
     :func:`plan_requests`, the same plan the request itself makes: the stocks of
@@ -395,7 +415,7 @@ async def wait_plans(
     their analysts' ratings, earnings, and insiders as far as each wait allows. The groups
     named in ``signals_skip`` get no signals (a list of picks asks them for candidates
     alone), and ``signals_wanted`` counts those wanted beyond the news. At most ``most``
-    stocks get their news."""
+    stocks get their news, and up to ``peers_wanted`` Finnhub's lists of competitors."""
     total = min(sum(count for _, count in groups), most)
     api_key = finnhub_key()
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
@@ -407,13 +427,13 @@ async def wait_plans(
     choices: list[WaitPlan] = []
     gathered: tuple[int, ...] | None = None
     for wait in WAIT_CHOICES:
-        plan = await plan_requests(total, horizon_days, wait, signals_wanted)
+        plan = await plan_requests(total, horizon_days, wait, signals_wanted, peers_wanted)
         headlines = headlines_each(plan.news)
         budget = article_budget(wait)
         each = articles_each(plan.news, budget)
         read = min(budget, each * plan.news)
         # A wait is worth offering only if it gathers more than every shorter one.
-        amount = (plan.news, plan.signals, plan.calendar_days, read)
+        amount = (plan.news, plan.signals, plan.calendar_days, read, plan.peers)
         adds = gathered is None or any(a > b for a, b in zip(amount, gathered, strict=True))
         gathered = (
             amount
@@ -451,6 +471,7 @@ async def wait_plans(
                 + PICKS_CRYPTO_HEADLINES,
                 calendar_days=plan.calendar_days,
                 full_calendar_days=backdrop_days(horizon_days),
+                peer_lists=plan.peers,
                 complete=plan.more is None,
                 more=plan.more,
                 adds=adds,
@@ -531,12 +552,19 @@ async def read_picks_wait_plans(
             else [shortlist, *kept]
         )
         signals_wanted = max(signals_wanted, sum(count for _, count in groups))
+    _, peers_order = rival_symbols(
+        candidates, request.added_symbols, held_figures, every=request.whole_screener
+    )
+    peers_wanted = len(peers_order)
+    if request.whole_screener and first is None:
+        peers_wanted += request.shortlist_size
     return await wait_plans(
         groups,
         request.profile.horizon.total_weeks * 7,
         signals_wanted,
         signals_skip={"Your holdings"},
         most=most,
+        peers_wanted=peers_wanted,
     )
 
 
@@ -677,6 +705,50 @@ async def _signals(symbols: list[str]) -> dict[str, dict[str, float | int | None
     today = market_today()
     found = await asyncio.gather(*(_stock_signals(symbol, today, slots) for symbol in symbols))
     return {symbol: facts for symbol, facts in zip(symbols, found, strict=True) if facts}
+
+
+async def _peer_lists(symbols: Sequence[str]) -> dict[str, list[str]]:
+    """Finnhub's list of competitors for each of ``symbols`` it could give; one that
+    fails is left to the screener's industry match."""
+    if not symbols or finnhub_key() is None:
+        return {}
+    slots = asyncio.Semaphore(SIGNALS_AT_ONCE)
+
+    async def one(symbol: str) -> list[str]:
+        async with slots:
+            try:
+                return await fetch_finnhub_peers(symbol)
+            except DataFetchError as exc:
+                logger.info("No Finnhub peers for %s: %s", symbol, exc)
+                return []
+
+    found = await asyncio.gather(*(one(symbol) for symbol in symbols))
+    return {symbol: names for symbol, names in zip(symbols, found, strict=True) if names}
+
+
+def rival_symbols(
+    candidates: Sequence[PickCandidate],
+    added: Sequence[str],
+    held: Sequence[ScreenerFacts],
+    every: bool = False,
+) -> tuple[list[str], list[str]]:
+    """The candidates whose closest competitors are named (``added`` and the
+    :data:`COMPETITOR_STOCKS` likeliest stocks, or every one when ``every``), and the
+    order Finnhub's peer lists are asked for: those, then the held stocks."""
+    named = list(
+        dict.fromkeys(
+            [
+                *added,
+                *(
+                    c.symbol
+                    for c in likeliest_stocks(candidates)[: None if every else COMPETITOR_STOCKS]
+                ),
+            ]
+        )
+    )
+    stocks = {c.symbol for c in candidates if c.asset_type == "stock"}
+    owned = [f.symbol for f in held if f.asset_type == "stock"]
+    return named, list(dict.fromkeys([*(s for s in named if s in stocks), *owned]))
 
 
 @dataclass(frozen=True)
@@ -837,13 +909,22 @@ async def holding_facts(
         )
         if symbol not in known_funds
     ]
-    plan = await plan_requests(min(len(shortlist), most), horizon_days, wait_seconds)
+    named = [c.symbol for c in candidates if c.asset_type == "stock"][
+        : None if every_competitor else COMPETITOR_STOCKS
+    ]
+    # A review is of the holdings, so their peer lists come first.
+    owned = [figure.symbol for figure in figures if figure.asset_type == "stock"]
+    peers_order = list(dict.fromkeys([*owned, *named]))
+    plan = await plan_requests(
+        min(len(shortlist), most), horizon_days, wait_seconds, peers_wanted=len(peers_order)
+    )
     shortlist = shortlist[: plan.news]
     with finnhub_patience(_patience(wait_seconds)):
-        (backdrop, market_notice), events, signals = await asyncio.gather(
+        (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
             _market(horizon_days, plan.calendar_days),
             _candidate_events(shortlist, ciks, wait_seconds, horizon_days),
             _signals([c.symbol for c in shortlist[: plan.signals]]),
+            _peer_lists(peers_order[: plan.peers]),
         )
     earnings = None if backdrop is None else backdrop.earnings
     figures = with_signal_facts(with_listing_facts(figures, earnings, sp500), signals)
@@ -851,12 +932,7 @@ async def holding_facts(
     rivals: list[ScreenerFacts] = []
     if companies:
         offered, figures, rivals = named_competitors(
-            offered,
-            figures,
-            companies,
-            [c.symbol for c in offered if c.asset_type == "stock"][
-                : None if every_competitor else COMPETITOR_STOCKS
-            ],
+            offered, figures, companies, named, listed_peers
         )
     notices = [
         notice
@@ -1650,13 +1726,19 @@ async def picks_context(
         wildcards=[pick.symbol for pick in first.shortlist if pick.wildcard] if first else (),
         most=WHOLE_SCREENER_EVENTS if first else MAX_CANDIDATE_EVENTS,
     )
-    plan = await plan_requests(len(shortlist), horizon_days, wait, len(likeliest))
+    named, peers_order = rival_symbols(
+        candidates, request.added_symbols, held_figures, every=first is not None
+    )
+    plan = await plan_requests(
+        len(shortlist), horizon_days, wait, len(likeliest), peers_wanted=len(peers_order)
+    )
     shortlist = shortlist[: plan.news]
     with finnhub_patience(_patience(wait)):
-        (backdrop, market_notice), events, signals = await asyncio.gather(
+        (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
             _market(horizon_days, plan.calendar_days),
             _candidate_events(shortlist, ciks, wait, horizon_days),
             _signals([c.symbol for c in likeliest[: plan.signals]]),
+            _peer_lists(peers_order[: plan.peers]),
         )
     candidates = with_listing_facts(
         candidates, None if backdrop is None else backdrop.earnings, sp500
@@ -1690,16 +1772,7 @@ async def picks_context(
         ),
     ]
     candidates, held_figures, rivals = named_competitors(
-        candidates,
-        held_figures,
-        companies,
-        [
-            *request.added_symbols,
-            *(
-                c.symbol
-                for c in likeliest_stocks(candidates)[: None if first else COMPETITOR_STOCKS]
-            ),
-        ],
+        candidates, held_figures, companies, named, listed_peers
     )
     if request.rebuild:
         # The portfolio's value is what a rebuild invests, not a separate amount.
@@ -1744,14 +1817,18 @@ def named_competitors(
     held: list[ScreenerFacts],
     companies: Sequence[ScreenedStock],
     symbols: Sequence[str],
+    listed: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[list[PickCandidate], list[ScreenerFacts], list[ScreenerFacts]]:
     """``candidates`` with the closest competitors of those among ``symbols`` named, and
     ``held`` with every held stock's, and the figures of the competitors in neither table,
-    with their sector ranks, for a table of their own."""
+    with their sector ranks, for a table of their own. ``listed`` holds Finnhub's lists of
+    competitors where a long wait fetched them, which come first."""
     held_symbols_ = {figure.symbol for figure in held}
-    candidates, rivals = with_competitors(candidates, companies, set(symbols), held_symbols_)
+    candidates, rivals = with_competitors(
+        candidates, companies, set(symbols), held_symbols_, listed=listed
+    )
     shown = {c.symbol for c in candidates} | {stock.symbol for stock in rivals}
-    held, more = with_competitors(held, companies, held_symbols_, shown)
+    held, more = with_competitors(held, companies, held_symbols_, shown, listed=listed)
     figures = [screener_facts(stock) for stock in [*rivals, *more]][:MAX_COMPETITOR_FIGURES]
     return candidates, held, with_sector_percentiles(figures, companies)
 

@@ -87,7 +87,10 @@ function WaitPlanTable({ plans, chosen }: { plans: WaitPlans; chosen: number }) 
               {plan.articles} full company articles and {plan.headlines} company headlines, plus{' '}
               {plan.market_articles} market and deal stories in full and {plan.market_headlines}{' '}
               market headlines; {plan.calendar_days} of {plan.full_calendar_days} days of earnings
-              calendar.
+              calendar
+              {(plan.peer_lists ?? 0) > 0 &&
+                `; and Finnhub’s lists of competitors for ${plan.peer_lists} ${plan.peer_lists === 1 ? 'stock' : 'stocks'}, beside those the screener names`}
+              .
             </li>
           ))}
       </ul>

@@ -13209,6 +13209,12 @@ export interface components {
        * @description What a longer wait would add.
        */
       more?: string | null
+      /**
+       * Peer Lists
+       * @description Stocks, the likeliest first, that get Finnhub's own list of their competitors, beside those the screener's industry match names.
+       * @default 0
+       */
+      peer_lists?: number
       /** Wait Seconds */
       wait_seconds: number
     }

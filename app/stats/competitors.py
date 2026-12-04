@@ -4,7 +4,7 @@ lists any. Claude's Picks and portfolio reviews name them beside the stocks they
 and give the figures of those not already shown, so a stock is judged against its rivals
 and not only against its sector's medians."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import TypeVar
 
 from app.models.screener import ScreenedStock
@@ -20,6 +20,7 @@ def with_competitors(
     symbols: Collection[str],
     shown: Collection[str] = (),
     limit: int = COMPETITORS,
+    listed: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[list[Row], list[ScreenedStock]]:
     """``rows`` with the ``limit`` closest competitors of each stock among ``symbols``
     named, and those competitors that are neither in ``rows`` nor in ``shown`` (another
@@ -27,7 +28,8 @@ def with_competitors(
 
     A competitor is a company of the same industry in ``companies``, nearest in size,
     never another share class of the same company; a stock with no industry, or an ETF,
-    has none."""
+    has none. Where ``listed`` holds Finnhub's list of a stock's competitors, those it
+    lists come first, nearest in size, as on the Stock page's peer table."""
     found = {stock.symbol: stock for stock in companies}
     by_industry: dict[str, list[ScreenedStock]] = {}
     for company in companies:
@@ -46,7 +48,16 @@ def with_competitors(
             for other in by_industry.get(stock.industry, [])
             if other.symbol != stock.symbol and (stock.cik is None or other.cik != stock.cik)
         ]
-        peers = choose_peers(stock.symbol, stock.market_cap, industry, [], [], {}, stock.cik, limit)
+        peers = choose_peers(
+            stock.symbol,
+            stock.market_cap,
+            industry,
+            (listed or {}).get(stock.symbol, []),
+            [],
+            found,
+            stock.cik,
+            limit,
+        )
         names = [peer.symbol for peer in peers]
         out.append(row.model_copy(update={"competitors": names}))
         for name in names:

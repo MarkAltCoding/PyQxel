@@ -940,6 +940,12 @@ class WaitPlan(BaseModel):
     )
     calendar_days: int = Field(ge=0, description="Days of earnings calendar it covers.")
     full_calendar_days: int = Field(ge=0, description="Days the whole calendar would cover.")
+    peer_lists: int = Field(
+        default=0,
+        ge=0,
+        description="Stocks, the likeliest first, that get Finnhub's own list of their "
+        "competitors, beside those the screener's industry match names.",
+    )
     complete: bool = Field(description="Whether nothing would be left out for lack of time.")
     more: str | None = Field(default=None, description="What a longer wait would add.")
     adds: bool = Field(
