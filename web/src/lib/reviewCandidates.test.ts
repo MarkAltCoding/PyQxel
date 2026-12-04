@@ -32,13 +32,24 @@ describe('review candidates', () => {
       sizes: [],
       count: 10,
       added_symbols: ['NVDA'],
+      whole_screener: false,
+      shortlist_size: 300,
     })
   })
 
   it('remembers the choices, dropping ones it does not know', () => {
     storeReviewCandidates({ ...DEFAULT_REVIEW_CANDIDATES, on: true, sizes: ['mid'], count: 40 })
     expect(storedReviewCandidates()).toMatchObject({ on: true, sizes: ['mid'], count: 40 })
-    localStorage.setItem('pyqxel.reviewCandidates', '{"on":true,"sizes":["huge"],"count":7}')
-    expect(storedReviewCandidates()).toMatchObject({ on: true, sizes: [], count: 20 })
+    localStorage.setItem(
+      'pyqxel.reviewCandidates',
+      '{"on":true,"sizes":["huge"],"count":7,"wholeScreener":true,"shortlist":999}',
+    )
+    expect(storedReviewCandidates()).toMatchObject({
+      on: true,
+      sizes: [],
+      count: 20,
+      wholeScreener: true,
+      shortlist: 300,
+    })
   })
 })

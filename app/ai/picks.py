@@ -60,6 +60,15 @@ FACT_COLUMNS: tuple[str, ...] = tuple(column for column in COLUMNS if column != 
 portfolio's holdings."""
 
 
+def ranked_columns(candidates: Sequence[PickCandidate]) -> tuple[str, ...]:
+    """:data:`COLUMNS`, with ``first_pass_rank`` after ``lenses`` when a first pass
+    shortlisted any of ``candidates``."""
+    if not any(candidate.first_pass_rank is not None for candidate in candidates):
+        return COLUMNS
+    at = COLUMNS.index("lenses") + 1
+    return (*COLUMNS[:at], "first_pass_rank", *COLUMNS[at:])
+
+
 def candidates_table(
     candidates: Sequence[ScreenerFacts], columns: tuple[str, ...] = COLUMNS
 ) -> str:
@@ -80,7 +89,8 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     content = (
         f"{task}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
-        f"<candidates>\n{candidates_table(context.candidates)}\n</candidates>"
+        f"<candidates>\n{candidates_table(context.candidates, ranked_columns(context.candidates))}"
+        "\n</candidates>"
     )
     if context.holding_figures:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)

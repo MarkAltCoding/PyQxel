@@ -5,12 +5,15 @@ import { NO_PROGRESS, readAiStream, type AiProgress } from '../api/aiStream'
 import { ApiError } from '../api/client'
 import {
   deletePicks,
+  estimateFirstPass,
+  exportFirstPassPrompts,
   exportPicksPrompt,
   getLatestPicks,
   getPicksWaitPlans,
   getPicks,
   getPortfolios,
   getUniverseStatus,
+  importFirstPass,
   importPicks,
   streamPicks,
 } from '../api/endpoints'
@@ -580,7 +583,8 @@ export function ClaudesPicks() {
           onChange={(wholeScreener) => change({ wholeScreener })}
           shortlist={form.shortlist}
           onShortlist={(shortlist) => change({ shortlist })}
-          request={full}
+          estimate={() => estimateFirstPass(planned)}
+          estimateKey={planned}
           disabled={writing}
         />
         {form.added.length > 0 && (
@@ -633,7 +637,10 @@ export function ClaudesPicks() {
           firstStep={
             form.wholeScreener ? (
               <FirstPassOutside
-                request={() => request(false)}
+                exportPrompts={() => exportFirstPassPrompts(request(false))}
+                importAnswers={(responses, effort) =>
+                  importFirstPass({ request: request(false), responses, effort_used: effort })
+                }
                 made={keptFirstPass}
                 onMade={keepFirstPass}
                 disabled={writing || problem !== null}

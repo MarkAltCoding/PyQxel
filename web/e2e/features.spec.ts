@@ -588,6 +588,58 @@ test('a review can be offered screener candidates, narrowed, with the wait in vi
   await offer.uncheck()
 })
 
+test('a review can weigh the whole screener for its candidates, in two steps outside', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  // The seeded screener is small, so a large one's answers are stood in for.
+  let estimated: unknown = null
+  await page.route('**/api/v1/portfolio/analysis/first-pass/estimate', (route) => {
+    estimated = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        securities: 6200,
+        eligible: 2400,
+        parts: 2,
+        shortlist: 150,
+        first_pass_model: 'claude-sonnet-5-5',
+        first_pass_tokens: 180000,
+        first_pass_cost: 0.5,
+        first_pass_seconds: 90,
+        main_pass_model: 'claude-opus-5-5',
+        main_pass_added_candidates: 150,
+        main_pass_added_tokens: 30000,
+        main_pass_added_cost: 0.12,
+        needed: true,
+      },
+    })
+  })
+  await signIn(page)
+  await page.goto('/portfolio')
+  await openPortfolio(page, 1)
+  const review = page.locator('#ai-review')
+  const offer = review.getByRole('checkbox', { name: 'Suggest buys from the screener' })
+  await offer.check()
+  const whole = review.getByRole('checkbox', { name: 'Weigh the whole screener' })
+  await whole.check()
+  await review.getByRole('button', { name: '150 securities' }).click()
+  await expect(review.getByText(/reads 2,400 of the screener’s 6,200 securities/)).toBeVisible()
+  expect(estimated).toMatchObject({ candidates: { whole_screener: true, shortlist_size: 150 } })
+
+  // Outside the app the first pass is step 1. (The seeded holdings have no prices, so
+  // the review itself, and so its prompts, cannot be made here.)
+  await review.locator('.external-claude summary').click()
+  await expect(
+    review.getByText('Step 1 of 2: the first pass over the whole screener'),
+  ).toBeVisible()
+  await expect(review.getByText('Step 2 of 2: the main prompt')).toBeVisible()
+
+  // Left off, as the other tests expect.
+  await review.getByRole('button', { name: '300 securities' }).click()
+  await whole.uncheck()
+  await offer.uncheck()
+})
+
 test('the refresh lists every ticker it covers, and Claude’s Picks adds one in a click', async ({
   page,
 }, info) => {

@@ -443,22 +443,26 @@ the statistics' end date), and say so where it matters. A pick the portfolio alr
 holds is evidence for keeping it, weighed against its weight and risk contribution here.
 
 When the person asked for them, the request also holds <screener_candidates>: securities \
-from the app's screener that the portfolio does not hold, narrowed to the kinds, sectors, \
-and sizes the person chose, as a table like holding_figures plus lenses, the measures \
-each led the screener on. Their news and filings are in holding_events, and their \
-analysts' ratings, earnings surprises, and insiders' trades in the table, for as many \
-as the wait allowed after the holdings. Use them to make the plan specific: where \
-a holding is weak, or a sector or factor is missing, name the candidate that would do \
-better (a swap: sell or trim which holding, buy which candidate) or fill the gap (a new \
-position), and give each its target weight in target_allocation, so the app sizes the \
-order in shares and dollars. Compare each with what it replaces on the figures (valuation \
-against growth, margins, momentum, risk, its sector ranks) and its news, and say why it \
-fits this profile. Weigh the cost of a swap: in an account whose sales are taxed \
-(accounts' tax_treatment, or a taxable account when none is said), make it only when \
-the extra return you expect over the horizon exceeds the tax on the gain sold (about 15% \
-held over a year, about 24% within one, estimated from the price history shown); where \
-sales are not taxed, switch to any candidate you expect to do better. Add none just \
-because it is offered, and prefer claude_picks where both fit.
+from the app's screener that the portfolio does not hold, narrowed to the kinds, \
+sectors, and sizes the person chose, as a table like holding_figures plus lenses, the \
+measures each led the screener on. When the person had the whole screener weighed, a \
+first pass read every security that fits and shortlisted the most promising: those rows \
+have first_pass_rank (1 its first choice; empty for the leaders it did not name), and \
+the snapshot's screener_first_pass holds each one's reason and whether it is a wildcard, \
+whose case may rest on its news more than its figures. Their news and filings are in \
+holding_events, and their analysts' ratings, earnings surprises, and insiders' trades in \
+the table, for as many as the wait allowed after the holdings. Use them to make the plan \
+specific: where a holding is weak, or a sector or factor is missing, name the candidate \
+that would do better (a swap: sell or trim which holding, buy which candidate) or fill \
+the gap (a new position), and give each its target weight in target_allocation, so the \
+app sizes the order in shares and dollars. Compare each with what it replaces on the \
+figures (valuation against growth, margins, momentum, risk, its sector ranks) and its \
+news, and say why it fits this profile. Weigh the cost of a swap: in an account whose \
+sales are taxed (accounts' tax_treatment, or a taxable account when none is said), make \
+it only when the extra return you expect over the horizon exceeds the tax on the gain \
+sold (about 15% held over a year, about 24% within one, estimated from the price history \
+shown); where sales are not taxed, switch to any candidate you expect to do better. Add \
+none just because it is offered, and prefer claude_picks where both fit.
 
 accounts describes the account or accounts reviewed, where the person said: each one's \
 value, account_type (such as roth_ira or taxable) and its tax_treatment, and \
@@ -933,6 +937,12 @@ volume, or a valuation far from its sector's with sound fundamentals. Wildcards 
 toward the quota, and the second pass always gets their news and full articles, so \
 their real case reaches it. Choose them for a plausible story behind the oddity, not \
 for being cheap or beaten down alone.
+
+When the snapshot's purpose is review, the shortlist is for a review of the portfolio \
+the person holds (held), which may suggest buying some of your names, as swaps for weak \
+holdings or to fill a sector, factor, or kind of security the portfolio lacks. Judge each \
+security by what it would add to that portfolio: favor those that would diversify it or \
+do better than a similar holding, and do not name a ticker it already holds.
 
 Answer only with the JSON the response format asks for.\
 """

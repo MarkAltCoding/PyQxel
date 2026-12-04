@@ -982,3 +982,8 @@ class FirstPassContext(BaseModel):
     part_securities: int = Field(ge=0, description="Securities in this part.")
     eligible: int = Field(ge=0, description="Securities the whole first pass reads.")
     quota: int = Field(ge=1, description="Securities to name from this part.")
+    purpose: Literal["picks", "review"] = Field(
+        default="picks",
+        description="What the shortlist is for: new picks, or securities a review of the "
+        "person's portfolio may suggest buying, to improve what they hold.",
+    )

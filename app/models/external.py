@@ -99,3 +99,16 @@ class FirstPassImport(OutsideSettings):
     responses: list[
         Annotated[str, StringConstraints(min_length=1, max_length=MAX_RESPONSE_LENGTH)]
     ] = Field(min_length=1, max_length=MAX_FIRST_PASS_PARTS)
+
+
+class ReviewFirstPassImport(OutsideSettings):
+    """The answers Claude wrote outside the app to the first-pass prompts of a review that
+    weighs the whole screener, one per part, in order."""
+
+    request: PortfolioAnalysisRequest = Field(
+        default_factory=PortfolioAnalysisRequest,
+        description="The review's options the prompts were made with.",
+    )
+    responses: list[
+        Annotated[str, StringConstraints(min_length=1, max_length=MAX_RESPONSE_LENGTH)]
+    ] = Field(min_length=1, max_length=MAX_FIRST_PASS_PARTS)

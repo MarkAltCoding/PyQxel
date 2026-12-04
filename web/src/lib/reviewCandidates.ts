@@ -2,6 +2,7 @@
 // and how to narrow them, remembered for the account like the picks' profile.
 
 import type { PortfolioAnalysisRequest } from '../api/types'
+import { DEFAULT_SHORTLIST, SHORTLIST_CHOICES } from './picks'
 import { readStored, writeStored } from './storage'
 
 const KEY = 'pyqxel.reviewCandidates'
@@ -20,6 +21,10 @@ export interface ReviewCandidatesForm {
   count: number
   /** Tickers offered first, upper case. */
   added: string[]
+  /** Whether a first pass reads every security that fits and shortlists the best. */
+  wholeScreener: boolean
+  /** How many the first pass shortlists. */
+  shortlist: number
 }
 
 export const DEFAULT_REVIEW_CANDIDATES: ReviewCandidatesForm = {
@@ -29,6 +34,8 @@ export const DEFAULT_REVIEW_CANDIDATES: ReviewCandidatesForm = {
   sizes: [],
   count: 20,
   added: [],
+  wholeScreener: false,
+  shortlist: DEFAULT_SHORTLIST,
 }
 
 export const SIZE_CHOICES: { value: CompanySize; label: string }[] = [
@@ -59,6 +66,10 @@ export function storedReviewCandidates(): ReviewCandidatesForm {
       added: strings(kept.added)
         .map((symbol) => symbol.toUpperCase())
         .slice(0, 25),
+      wholeScreener: kept.wholeScreener === true,
+      shortlist: SHORTLIST_CHOICES.includes(kept.shortlist as (typeof SHORTLIST_CHOICES)[number])
+        ? (kept.shortlist as number)
+        : DEFAULT_SHORTLIST,
     }
   } catch {
     return DEFAULT_REVIEW_CANDIDATES
@@ -83,5 +94,7 @@ export function candidatesRequest(
     sizes: form.sizes.length === SIZE_CHOICES.length ? [] : form.sizes,
     count: form.count,
     added_symbols: form.added,
+    whole_screener: form.wholeScreener,
+    shortlist_size: form.shortlist,
   }
 }

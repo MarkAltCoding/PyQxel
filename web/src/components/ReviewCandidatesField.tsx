@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { getUniverseStatus } from '../api/endpoints'
+import type { FirstPassEstimate } from '../api/types'
 import {
   COUNT_CHOICES,
   SIZE_CHOICES,
@@ -11,6 +12,7 @@ import { InfoTip } from './InfoTip'
 import { MultiToggle } from './MultiToggle'
 import { PicksCandidates } from './PicksCandidates'
 import { Segmented } from './Segmented'
+import { WholeScreenerOption } from './WholeScreenerOption'
 
 const KINDS: { value: CandidateKinds; label: string }[] = [
   { value: '', label: 'Stocks and ETFs' },
@@ -25,10 +27,15 @@ const COUNTS = COUNT_CHOICES.map((count) => ({ value: String(count), label: Stri
 export function ReviewCandidatesField({
   form,
   onChange,
+  estimate,
+  estimateKey,
   disabled = false,
 }: {
   form: ReviewCandidatesForm
   onChange: (next: ReviewCandidatesForm) => void
+  /** What weighing the whole screener would read and cost for this review. */
+  estimate: () => Promise<FirstPassEstimate>
+  estimateKey: unknown
   disabled?: boolean
 }) {
   const status = useQuery({
@@ -105,6 +112,15 @@ export function ReviewCandidatesField({
             request={() => ({ profile: { asset_types: form.kinds ? [form.kinds] : [] } })}
             disabled={disabled}
             showList={false}
+          />
+          <WholeScreenerOption
+            checked={form.wholeScreener}
+            onChange={(wholeScreener) => change({ wholeScreener })}
+            shortlist={form.shortlist}
+            onShortlist={(shortlist) => change({ shortlist })}
+            estimate={estimate}
+            estimateKey={estimateKey}
+            disabled={disabled}
           />
         </>
       )}

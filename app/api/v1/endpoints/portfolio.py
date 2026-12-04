@@ -43,7 +43,19 @@ from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
-from app.api.v1.endpoints.picks import holding_facts, screener_candidates, wait_plans
+from app.api.v1.endpoints.picks import (
+    NO_FIRST_PASS,
+    FirstPassPlan,
+    first_pass_estimate,
+    first_pass_prompts,
+    holding_facts,
+    pasted_first_pass,
+    read_first_pass,
+    review_first_pass_plan,
+    review_picks_request,
+    screener_candidates,
+    wait_plans,
+)
 from app.stats.picks import taking_turns
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
@@ -120,9 +132,16 @@ from app.models.backtest import (
     PortfolioBacktestRequest,
     PortfolioBacktestResponse,
 )
-from app.models.external import PortfolioPromptExport, PortfolioReviewImport
+from app.models.external import (
+    PortfolioPromptExport,
+    PortfolioReviewImport,
+    ReviewFirstPassImport,
+)
+from app.models.first_pass import FirstPassEstimate, FirstPassPromptExport, FirstPassResult
 from app.models.factors import RISK_FREE
 from app.models.picks import (
+    MAX_CANDIDATE_EVENTS,
+    WHOLE_SCREENER_EVENTS,
     PickCandidate,
     PicksForReview,
     PicksResponse,
@@ -1740,6 +1759,7 @@ async def with_holding_facts(
         ]
         symbols = list(dict.fromkeys([*taking_turns(ranked), *symbols]))
     funds = {fund.symbol for fund in context.funds}
+    whole = candidates is not None and candidates.whole_screener
     horizon = context.profile.horizon_years
     review_days = DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25
     try:
@@ -1753,6 +1773,7 @@ async def with_holding_facts(
             wait_seconds,
             picked_stocks(context.claude_picks, symbols),
             offered,
+            WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
         )
     except SQLAlchemyError as exc:
         logger.error("Could not read the holdings' screener figures: %s", exc)
@@ -1769,6 +1790,7 @@ async def with_holding_facts(
             "forex_headlines": [] if facts.backdrop is None else facts.backdrop.forex,
             "crypto_headlines": [] if facts.backdrop is None else facts.backdrop.crypto,
             "screener_candidates": facts.candidates,
+            "screener_first_pass": candidates.first_pass if candidates and whole else None,
             "notice": notice,
         }
     )
@@ -1789,6 +1811,37 @@ async def _offered(
         candidates.count,
         candidates.added_symbols,
         held,
+        candidates.first_pass if candidates.whole_screener else None,
+    )
+
+
+async def _with_first_pass(
+    session: AsyncSession,
+    user_id: str,
+    request: PortfolioAnalysisRequest,
+    api_key: SecretStr | None,
+) -> PortfolioAnalysisRequest:
+    """``request`` with its candidates' first pass over the whole screener made on
+    ``api_key`` when it asks for one and none was pasted, and as it was otherwise.
+
+    Raises:
+        HTTPException: 409 when a first pass is needed and there is no ``api_key`` (a
+            prompt for outside the app), or as :func:`ai_error` when it fails.
+    """
+    candidates = request.candidates
+    if candidates is None or not candidates.whole_screener or candidates.first_pass is not None:
+        return request
+    plan = await review_first_pass_plan(session, user_id, request)
+    if plan is None or not plan.needed:
+        return request
+    if api_key is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_FIRST_PASS)
+    try:
+        first = await read_first_pass(plan, api_key)
+    except AnalysisError as exc:
+        raise ai_error(exc) from exc
+    return request.model_copy(
+        update={"candidates": candidates.model_copy(update={"first_pass": first})}
     )
 
 
@@ -1956,8 +2009,9 @@ async def prepare_portfolio_review(
     )
     try:
         async with get_sessionmaker()() as session:
+            asked = await _with_first_pass(session, user.id, request, api_key)
             context = await with_holding_facts(
-                session, user.id, context, request.wait_seconds, request.candidates
+                session, user.id, context, request.wait_seconds, asked.candidates
             )
     except SQLAlchemyError as exc:
         logger.error("Could not open the database for the holdings' figures: %s", exc)
@@ -2509,16 +2563,111 @@ async def read_review_wait_plans(
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     stocks = [c.symbol for c in offered if c.asset_type != "etf" and c.symbol not in picked]
+    candidates = request.candidates
+    whole = candidates is not None and candidates.whole_screener
+    shortlist = 0
+    if candidates is not None and whole and candidates.first_pass is None:
+        # Before the first pass, its shortlist is counted at the size asked for.
+        shortlist = candidates.shortlist_size
     horizon = request.profile.horizon_years
     groups = [
         ("Your holdings", len(held)),
         ("Claude's Picks not held", len(picked)),
         ("Screener candidates", len(stocks)),
+        ("First pass's shortlist", shortlist),
     ]
     return await wait_plans(
         [(name, count) for name, count in groups if count],
         DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25,
+        most=WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
     )
+
+
+async def _review_plan(
+    session: AsyncSession, user_id: str, request: PortfolioAnalysisRequest
+) -> FirstPassPlan:
+    """The first pass ``request``'s candidates would take; 422 without candidates, 503
+    without a screener or a database."""
+    if request.candidates is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Ask for screener candidates first: the first pass chooses among them.",
+        )
+    try:
+        plan = await review_first_pass_plan(session, user_id, request)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if plan is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Your account has no screener yet to choose candidates from.",
+        )
+    return plan
+
+
+@router.post(
+    "/analysis/first-pass/estimate",
+    response_model=FirstPassEstimate,
+    summary="What weighing the whole screener for a review's candidates would read and cost",
+)
+async def estimate_review_first_pass(
+    session: Session,
+    user: CurrentUser,
+    request: Annotated[PortfolioAnalysisRequest, Body()] = PortfolioAnalysisRequest(),
+) -> FirstPassEstimate:
+    """Say what ``candidates.whole_screener`` would do for this review before it is
+    started: the screener's securities that fit the candidates' filters and are not held,
+    the parts the first pass reads them in, about how many tokens it reads and what that
+    costs on your Anthropic key, about how long it takes, and what its shortlist adds to
+    the review. Built from the stored screener, so it costs nothing.
+
+    Returns 422 without ``candidates``, and 503 when you have no screener yet or the
+    database is unavailable.
+    """
+    plan = await _review_plan(session, user.id, request)
+    return first_pass_estimate(plan, review_picks_request(request))
+
+
+@router.post(
+    "/analysis/first-pass/prompt",
+    response_model=FirstPassPromptExport,
+    summary="A review's first-pass prompts over the whole screener, for Claude outside the app",
+)
+async def export_review_first_pass_prompts(
+    session: Session,
+    user: CurrentUser,
+    request: Annotated[PortfolioAnalysisRequest, Body()] = PortfolioAnalysisRequest(),
+) -> FirstPassPromptExport:
+    """Return the first pass over the whole screener for this review's candidates as one
+    prompt per part, each to paste into its own chat with Claude, and the answers to send,
+    in order, to ``/analysis/first-pass/import``. When the candidates asked for already
+    cover every security that fits, ``needed`` is false and there is nothing to paste.
+
+    Returns 422 without ``candidates``, and 503 when you have no screener yet or the
+    database is unavailable.
+    """
+    plan = await _review_plan(session, user.id, request)
+    return first_pass_prompts(plan, "review-first-pass")
+
+
+@router.post(
+    "/analysis/first-pass/import",
+    response_model=FirstPassResult,
+    summary="Bring back a review's first pass Claude made outside the app",
+)
+async def import_review_first_pass(
+    session: Session, user: CurrentUser, body: Annotated[ReviewFirstPassImport, Body()]
+) -> FirstPassResult:
+    """Check Claude's answers to a review's first-pass prompts, one per part in order, and
+    return the shortlist they make. Send it as ``candidates.first_pass`` to
+    ``/analysis/prompt`` for the review's prompt. Nothing is stored.
+
+    Returns 422 without ``candidates``, when an answer does not match the format, or when
+    the count of answers is not the count of parts; 503 when you have no screener yet or
+    the database is unavailable.
+    """
+    plan = await _review_plan(session, user.id, body.request)
+    return pasted_first_pass(plan, body.responses, body.effort_used)
 
 
 @router.post(
@@ -2537,6 +2686,10 @@ async def export_portfolio_prompt(
     ``web_search``, the prompt tells Claude to search the web itself and name its sources;
     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
     answer to ``/analysis/import`` with the ``context`` returned here.
+
+    Returns 409 when the candidates are to weigh the whole screener and its first pass
+    is needed but not given: make it with ``/analysis/first-pass/prompt`` and
+    ``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.
     """
     covered = await _saved_holdings(session, user.id, request)
     try:
@@ -2559,8 +2712,9 @@ async def export_portfolio_prompt(
             "additional_context": (request.extra_context or "").strip() or None,
         }
     )
+    asked = await _with_first_pass(session, user.id, request, None)
     context = await with_holding_facts(
-        session, user.id, context, request.wait_seconds, request.candidates
+        session, user.id, context, request.wait_seconds, asked.candidates
     )
     return PortfolioPromptExport(
         prompt=render_prompt(

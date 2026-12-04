@@ -1535,6 +1535,85 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/portfolio/analysis/first-pass/estimate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * What weighing the whole screener for a review's candidates would read and cost
+     * @description Say what ``candidates.whole_screener`` would do for this review before it is
+     *     started: the screener's securities that fit the candidates' filters and are not held,
+     *     the parts the first pass reads them in, about how many tokens it reads and what that
+     *     costs on your Anthropic key, about how long it takes, and what its shortlist adds to
+     *     the review. Built from the stored screener, so it costs nothing.
+     *
+     *     Returns 422 without ``candidates``, and 503 when you have no screener yet or the
+     *     database is unavailable.
+     */
+    post: operations['estimate_review_first_pass_api_v1_portfolio_analysis_first_pass_estimate_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/portfolio/analysis/first-pass/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Bring back a review's first pass Claude made outside the app
+     * @description Check Claude's answers to a review's first-pass prompts, one per part in order, and
+     *     return the shortlist they make. Send it as ``candidates.first_pass`` to
+     *     ``/analysis/prompt`` for the review's prompt. Nothing is stored.
+     *
+     *     Returns 422 without ``candidates``, when an answer does not match the format, or when
+     *     the count of answers is not the count of parts; 503 when you have no screener yet or
+     *     the database is unavailable.
+     */
+    post: operations['import_review_first_pass_api_v1_portfolio_analysis_first_pass_import_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/portfolio/analysis/first-pass/prompt': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * A review's first-pass prompts over the whole screener, for Claude outside the app
+     * @description Return the first pass over the whole screener for this review's candidates as one
+     *     prompt per part, each to paste into its own chat with Claude, and the answers to send,
+     *     in order, to ``/analysis/first-pass/import``. When the candidates asked for already
+     *     cover every security that fits, ``needed`` is false and there is nothing to paste.
+     *
+     *     Returns 422 without ``candidates``, and 503 when you have no screener yet or the
+     *     database is unavailable.
+     */
+    post: operations['export_review_first_pass_prompts_api_v1_portfolio_analysis_first_pass_prompt_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/portfolio/analysis/import': {
     parameters: {
       query?: never
@@ -1576,6 +1655,10 @@ export interface paths {
      *     ``web_search``, the prompt tells Claude to search the web itself and name its sources;
      *     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
      *     answer to ``/analysis/import`` with the ``context`` returned here.
+     *
+     *     Returns 409 when the candidates are to weigh the whole screener and its first pass
+     *     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
+     *     ``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.
      */
     post: operations['export_portfolio_prompt_api_v1_portfolio_analysis_prompt_post']
     delete?: never
@@ -9821,9 +9904,11 @@ export interface components {
       profile?: components['schemas']['InvestorProfile']
       /**
        * Screener Candidates
-       * @description Securities from the screener the person asked the review to weigh buying, none of them held, strongest first, sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.
+       * @description Securities from the screener the person asked the review to weigh buying, none of them held, strongest first (with ``whole_screener``, the first pass's shortlist after the tickers added, each with its ``first_pass_rank``), sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.
        */
       screener_candidates?: components['schemas']['PickCandidate'][]
+      /** @description With the whole screener weighed: the first pass's shortlist, each security's reason and whether it is a wildcard, and what made it. */
+      screener_first_pass?: components['schemas']['FirstPassResult'] | null
       /**
        * Sector Medians
        * @description The whole screener's stocks, then each of the holdings' sectors, as medians, to compare the holdings with.
@@ -10774,16 +10859,30 @@ export interface components {
        * @default 20
        */
       count?: number
+      /** @description A first pass already made, as ``/portfolio/analysis/first-pass/import`` returns one for answers pasted from outside the app. Used only with ``whole_screener``. */
+      first_pass?: components['schemas']['FirstPassResult'] | null
       /**
        * Sectors
        * @description Offer stocks of these sectors only, as the screener names them; empty for every sector. ETFs have no sector and are kept.
        */
       sectors?: string[]
       /**
+       * Shortlist Size
+       * @description Securities the first pass names, with ``whole_screener``.
+       * @default 300
+       */
+      shortlist_size?: number
+      /**
        * Sizes
        * @description Offer stocks of these sizes only; empty for every size. ETFs are kept.
        */
       sizes?: ('mega' | 'large' | 'mid' | 'small')[]
+      /**
+       * Whole Screener
+       * @description Weigh every security in the screener that fits the filters, not only its leaders: a cheaper model first reads each one's figures, a part at a time, and names ``shortlist_size`` worth a closer look, offered after the tickers added and before the ``count`` leaders. ``/portfolio/analysis/first-pass/estimate`` says what it reads and costs.
+       * @default false
+       */
+      whole_screener?: boolean
     }
     /**
      * ReviewDependence
@@ -10846,6 +10945,22 @@ export interface components {
       tail_dependence: number[][]
       /** Warnings */
       warnings?: string[]
+    }
+    /**
+     * ReviewFirstPassImport
+     * @description The answers Claude wrote outside the app to the first-pass prompts of a review that
+     *     weighs the whole screener, one per part, in order.
+     */
+    ReviewFirstPassImport: {
+      /**
+       * Effort Used
+       * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
+       */
+      effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /** @description The review's options the prompts were made with. */
+      request?: components['schemas']['PortfolioAnalysisRequest']
+      /** Responses */
+      responses: string[]
     }
     /**
      * ReviewSimulation
@@ -15166,6 +15281,105 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PortfolioAnalysisResponse']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  estimate_review_first_pass_api_v1_portfolio_analysis_first_pass_estimate_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PortfolioAnalysisRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassEstimate']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  import_review_first_pass_api_v1_portfolio_analysis_first_pass_import_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewFirstPassImport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassResult']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  export_review_first_pass_prompts_api_v1_portfolio_analysis_first_pass_prompt_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PortfolioAnalysisRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FirstPassPromptExport']
         }
       }
       /** @description Validation Error */

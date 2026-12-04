@@ -27,6 +27,7 @@ import type {
   RefreshTickerList,
   FirstPassEstimate,
   FirstPassImport,
+  ReviewFirstPassImport,
   FirstPassPromptExport,
   FirstPassResult,
   TickerCoverageList,
@@ -416,6 +417,18 @@ export const exportFirstPassPrompts = (body: PicksRequest) =>
 /** The shortlist the pasted first-pass answers make; nothing is stored. */
 export const importFirstPass = (body: FirstPassImport) =>
   api<FirstPassResult>(`${V1}/picks/first-pass/import`, { method: 'POST', body })
+/** What weighing the whole screener would read and cost for a review's candidates. */
+export const estimateReviewFirstPass = (body: PortfolioAnalysisRequest) =>
+  api<FirstPassEstimate>(`${V1}/portfolio/analysis/first-pass/estimate`, { method: 'POST', body })
+/** A review's first-pass prompts over the whole screener, for Claude outside the app. */
+export const exportReviewFirstPassPrompts = (body: PortfolioAnalysisRequest) =>
+  api<FirstPassPromptExport>(`${V1}/portfolio/analysis/first-pass/prompt`, {
+    method: 'POST',
+    body,
+  })
+/** The shortlist a review's pasted first-pass answers make; nothing is stored. */
+export const importReviewFirstPass = (body: ReviewFirstPassImport) =>
+  api<FirstPassResult>(`${V1}/portfolio/analysis/first-pass/import`, { method: 'POST', body })
 
 /** Everything the app has saved to the account: drafts, screens, answers, and choices. */
 export const getSavedState = () => api<SavedState>(`${V1}/me/saved`)

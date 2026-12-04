@@ -1,6 +1,5 @@
 import { useId, useState } from 'react'
-import { exportFirstPassPrompts, importFirstPass } from '../api/endpoints'
-import type { FirstPassPromptExport, FirstPassResult, PicksRequest } from '../api/types'
+import type { FirstPassPromptExport, FirstPassResult } from '../api/types'
 import { listed } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import {
@@ -20,13 +19,16 @@ import { ErrorNotice, Notice } from './Notice'
  * shortlist they make is handed to `onMade`, for the main prompt in step two.
  */
 export function FirstPassOutside({
-  request,
+  exportPrompts,
+  importAnswers,
   made,
   onMade,
   disabled = false,
 }: {
-  /** What the next picks would be asked for, the whole screener on. */
-  request: () => PicksRequest
+  /** The first pass's prompts, one per part, for the options chosen now. */
+  exportPrompts: () => Promise<FirstPassPromptExport>
+  /** The shortlist the pasted answers make, one per part, with the effort noted. */
+  importAnswers: (responses: string[], effort: OutsideEffort | null) => Promise<FirstPassResult>
   /** The shortlist made from pasted answers, if one is kept. */
   made: FirstPassResult | null
   onMade: (result: FirstPassResult | null) => void
@@ -44,7 +46,7 @@ export function FirstPassOutside({
     setBusy(true)
     setError(null)
     try {
-      const found = await exportFirstPassPrompts(request())
+      const found = await exportPrompts()
       setExported(found)
       setAnswers(found.parts.map(() => ''))
     } catch (failure) {
@@ -76,7 +78,7 @@ export function FirstPassOutside({
     setBusy(true)
     setError(null)
     try {
-      onMade(await importFirstPass({ request: request(), responses: answers, effort_used: effort }))
+      onMade(await importAnswers(answers, effort))
     } catch (failure) {
       setError(failure)
     } finally {

@@ -8,12 +8,18 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 
 from app.models.accounts import AccountType, ContributionLimits
 
+from app.models.first_pass import (
+    DEFAULT_SHORTLIST,
+    MAX_SHORTLIST,
+    MIN_SHORTLIST,
+    FirstPassResult,
+)
 from app.models.markets import MarketContext
 from app.models.news import NewsHeadline
 from app.models.nightly import CUSTOM_SYMBOL_PATTERN
 from app.models.picks import (
     MAX_ADDED_SYMBOLS,
-    MAX_CANDIDATE_EVENTS,
+    WHOLE_SCREENER_EVENTS,
     CandidateEvents,
     PickCandidate,
     PicksForReview,
@@ -154,6 +160,26 @@ class ReviewCandidates(BaseModel):
         max_length=MAX_ADDED_SYMBOLS,
         description="Tickers to offer first, whatever the filters, when the screener holds "
         "them.",
+    )
+    whole_screener: bool = Field(
+        default=False,
+        description="Weigh every security in the screener that fits the filters, not only "
+        "its leaders: a cheaper model first reads each one's figures, a part at a time, and "
+        "names ``shortlist_size`` worth a closer look, offered after the tickers added and "
+        "before the ``count`` leaders. ``/portfolio/analysis/first-pass/estimate`` says what "
+        "it reads and costs.",
+    )
+    shortlist_size: int = Field(
+        default=DEFAULT_SHORTLIST,
+        ge=MIN_SHORTLIST,
+        le=MAX_SHORTLIST,
+        description="Securities the first pass names, with ``whole_screener``.",
+    )
+    first_pass: FirstPassResult | None = Field(
+        default=None,
+        description="A first pass already made, as ``/portfolio/analysis/first-pass/import`` "
+        "returns one for answers pasted from outside the app. Used only with "
+        "``whole_screener``.",
     )
 
     @field_validator("added_symbols", mode="before")
@@ -551,12 +577,19 @@ class PortfolioContext(BaseModel):
         description="What a web search made for this review found, each fact with its "
         "sources; null when the web was not searched.",
     )
+    screener_first_pass: FirstPassResult | None = Field(
+        default=None,
+        description="With the whole screener weighed: the first pass's shortlist, each "
+        "security's reason and whether it is a wildcard, and what made it.",
+    )
     screener_candidates: list[PickCandidate] = Field(
         default_factory=list,
-        max_length=MAX_REVIEW_CANDIDATES + MAX_ADDED_SYMBOLS,
+        max_length=MAX_REVIEW_CANDIDATES + MAX_ADDED_SYMBOLS + MAX_SHORTLIST + 50,
         description="Securities from the screener the person asked the review to weigh "
-        "buying, none of them held, strongest first, sent to Claude as a table: the "
-        "measures each led on, its figures, sector ranks, next earnings date, and signals.",
+        "buying, none of them held, strongest first (with ``whole_screener``, the first "
+        "pass's shortlist after the tickers added, each with its ``first_pass_rank``), "
+        "sent to Claude as a table: the measures each led on, its figures, sector ranks, "
+        "next earnings date, and signals.",
     )
     holding_figures: list[ScreenerFacts] = Field(
         default_factory=list,
@@ -587,7 +620,7 @@ class PortfolioContext(BaseModel):
     )
     holding_events: list[CandidateEvents] = Field(
         default_factory=list,
-        max_length=MAX_CANDIDATE_EVENTS,
+        max_length=WHOLE_SCREENER_EVENTS,
         description="Recent news and SEC filings of the largest holdings that are not funds.",
     )
     market: MarketContext | None = Field(

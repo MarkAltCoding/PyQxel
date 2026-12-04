@@ -10,15 +10,19 @@ from fastapi.testclient import TestClient
 
 from app.ai.claude import Written
 from app.api.v1.endpoints import picks as picks_route
+from app.api.v1.endpoints import portfolio as portfolio_route
+from app.api.v1.endpoints.picks import HoldingFacts
 from app.main import app
 from app.models.first_pass import FirstPassAnswer, FirstPassPick
 from app.models.picks import FirstPassContext, PickCandidate, PicksContext, PicksHolding
+from app.models.portfolio_analysis import PortfolioContext
 from app.models.screener import ScreenedStock
 from app.stats import first_pass as first_pass_stats
 from app.stats.first_pass import eligible, merge_answers, quotas, split_parts
 from app.stats.picks import screener_facts
 from tests.test_picks import PICKS, REPORT, STOCKS, _store
 from tests.test_picks import screener  # noqa: F401
+from tests.test_portfolio_review import _save, market  # noqa: F401
 from tests.test_screener_api import _stock
 
 client = TestClient(app)
@@ -185,7 +189,8 @@ def test_outside_the_app_the_first_pass_comes_first_then_the_main_prompt(
     assert context["first_pass"]["effort"] == "low"
     ranks = {c["symbol"]: c["first_pass_rank"] for c in context["candidates"]}
     assert ranks["OIL"] is not None and ranks["BIG"] is None, "a leader is kept, unranked"
-    assert "first_pass_rank" in main.json()["prompt"]
+    table = main.json()["prompt"].split("<candidates>")[1]
+    assert "lenses,first_pass_rank," in table.split("\n")[1], "the table ranks the shortlist"
 
     saved = client.post(
         f"{PICKS}/import",
@@ -272,3 +277,105 @@ def test_screened_stock_round_trip_for_tables() -> None:
     stock: ScreenedStock = EXTRA[0]
     candidate = PickCandidate(**screener_facts(stock).model_dump(), lenses=[])
     assert candidate.first_pass_rank is None
+
+
+# Reviews that weigh the whole screener for their candidates.
+
+REVIEW = "/api/v1/portfolio/analysis"
+
+
+def _named(part: dict[str, Any], wild: Sequence[str] = ()) -> str:
+    """An answer naming every ticker in ``part``'s table, and one it does not hold."""
+    names = [line.split(",")[0] for line in part["prompt"].split("\n") if "," in line]
+    mine = [n for n in names if n in {"BANKA", "BANKB", "CHEAP", "OIL", "STEADY", "GROW"}]
+    return _answer(*mine, "ZZZ", wild=wild).model_dump_json()
+
+
+@pytest.fixture
+def offered(market: list[PortfolioContext], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """The review's faked facts, keeping the screener candidates it is given."""
+
+    async def facts(*args: Any, **kwargs: Any) -> HoldingFacts:
+        given = args[7] if len(args) > 7 else kwargs.get("candidates", [])
+        return HoldingFacts(
+            figures=[], sectors=[], events=[], backdrop=None, notices=[], candidates=list(given)
+        )
+
+    monkeypatch.setattr(portfolio_route, "holding_facts", facts)
+
+
+def test_a_review_weighs_the_whole_screener_in_two_passes_outside_the_app(
+    whole: list[PicksContext], market: list[PortfolioContext], offered: None  # noqa: F811
+) -> None:
+    _save({"AAPL": 10, "XOM": 20})
+    request = {"candidates": {"whole_screener": True, "shortlist_size": 50, "count": 5}}
+
+    assert client.post(f"{REVIEW}/first-pass/estimate", json={}).status_code == 422
+    estimate = client.post(f"{REVIEW}/first-pass/estimate", json=request).json()
+    assert estimate["needed"] and estimate["eligible"] == 8 and estimate["parts"] == 3
+    assert client.post(f"{REVIEW}/prompt", json=request).status_code == 409
+
+    exported = client.post(f"{REVIEW}/first-pass/prompt", json=request).json()
+    first = exported["parts"][0]
+    assert first["filename"] == "pyqxel-review-first-pass-part-1-of-3-prompt.md"
+    assert '"purpose":"review"' in first["prompt"]
+    made = client.post(
+        f"{REVIEW}/first-pass/import",
+        json={
+            "request": request,
+            "effort_used": "low",
+            "responses": [_named(part, wild=["OIL"]) for part in exported["parts"]],
+        },
+    )
+    assert made.status_code == 200, made.text
+    result = made.json()
+    assert result["dropped"] == ["ZZZ"] and result["effort"] == "low"
+
+    asked = {"candidates": {**request["candidates"], "first_pass": result}}
+    main = client.post(f"{REVIEW}/prompt", json=asked)
+    assert main.status_code == 200, main.text
+    context = main.json()["context"]
+    assert context["screener_first_pass"]["effort"] == "low"
+    ranks = {c["symbol"]: c["first_pass_rank"] for c in context["screener_candidates"]}
+    assert ranks["OIL"] is not None and {"BANKA", "BANKB"} <= set(ranks)
+    assert list(ranks)[0] == "OIL", "a wildcard first, so its news is fetched"
+    table = main.json()["prompt"].split("<screener_candidates>\n")[-1]
+    assert "lenses,first_pass_rank," in table.split("\n")[0]
+    assert len(market) == 0, "nothing was sent to Claude"
+
+
+def test_a_review_makes_its_first_pass_in_the_app(
+    whole: list[PicksContext],
+    market: list[PortfolioContext],  # noqa: F811
+    offered: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def read_parts(
+        parts: Sequence[tuple[FirstPassContext, Sequence[PickCandidate]]],
+        *,
+        client: Any,
+        model: str,
+        effort: str,
+    ) -> list[Written[FirstPassAnswer]]:
+        assert all(context.purpose == "review" for context, _ in parts)
+        return [
+            Written(output=_answer(*[row.symbol for row in rows]), model="claude-sonnet-5-5")
+            for _, rows in parts
+        ]
+
+    monkeypatch.setattr(picks_route, "read_parts", read_parts)
+    _save({"AAPL": 10, "XOM": 20})
+
+    made = client.post(
+        REVIEW, json={"candidates": {"whole_screener": True, "shortlist_size": 50, "count": 5}}
+    )
+
+    assert made.status_code == 200, made.text
+    first = market[-1].screener_first_pass
+    assert first is not None and not first.outside and first.weighed == 8
+    assert {"BANKA", "OIL"} <= {c.symbol for c in market[-1].screener_candidates}
+    plans = client.post(
+        f"{REVIEW}/wait-plans",
+        json={"candidates": {"whole_screener": True, "shortlist_size": 50}},
+    ).json()
+    assert "First pass's shortlist" in [g["name"] for g in plans["choices"][0]["groups"]]

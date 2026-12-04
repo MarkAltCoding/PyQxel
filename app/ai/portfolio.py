@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
-from app.ai.picks import COLUMNS, FACT_COLUMNS, candidates_table
+from app.ai.picks import FACT_COLUMNS, candidates_table, ranked_columns
 from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT, PORTFOLIO_TASK
 from app.core.text import listed
 from app.models.portfolio_analysis import PortfolioContext, PortfolioReview
@@ -24,7 +24,9 @@ def review_messages(context: PortfolioContext) -> list[BetaMessageParam]:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
     if context.screener_candidates:
-        table = candidates_table(context.screener_candidates, COLUMNS)
+        table = candidates_table(
+            context.screener_candidates, ranked_columns(context.screener_candidates)
+        )
         content += f"\n\n<screener_candidates>\n{table}\n</screener_candidates>"
     return [{"role": "user", "content": content}]
 

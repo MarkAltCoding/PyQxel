@@ -14255,7 +14255,7 @@
             "items": {
               "$ref": "#/components/schemas/CandidateEvents"
             },
-            "maxItems": 100,
+            "maxItems": 250,
             "title": "Holding Events",
             "type": "array"
           },
@@ -14351,13 +14351,24 @@
             "$ref": "#/components/schemas/InvestorProfile"
           },
           "screener_candidates": {
-            "description": "Securities from the screener the person asked the review to weigh buying, none of them held, strongest first, sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.",
+            "description": "Securities from the screener the person asked the review to weigh buying, none of them held, strongest first (with ``whole_screener``, the first pass's shortlist after the tickers added, each with its ``first_pass_rank``), sent to Claude as a table: the measures each led on, its figures, sector ranks, next earnings date, and signals.",
             "items": {
               "$ref": "#/components/schemas/PickCandidate"
             },
-            "maxItems": 65,
+            "maxItems": 515,
             "title": "Screener Candidates",
             "type": "array"
+          },
+          "screener_first_pass": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstPassResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the whole screener weighed: the first pass's shortlist, each security's reason and whether it is a wildcard, and what made it."
           },
           "sector_medians": {
             "description": "The whole screener's stocks, then each of the holdings' sectors, as medians, to compare the holdings with.",
@@ -16212,6 +16223,17 @@
             "title": "Count",
             "type": "integer"
           },
+          "first_pass": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstPassResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A first pass already made, as ``/portfolio/analysis/first-pass/import`` returns one for answers pasted from outside the app. Used only with ``whole_screener``."
+          },
           "sectors": {
             "description": "Offer stocks of these sectors only, as the screener names them; empty for every sector. ETFs have no sector and are kept.",
             "items": {
@@ -16221,6 +16243,14 @@
             "maxItems": 20,
             "title": "Sectors",
             "type": "array"
+          },
+          "shortlist_size": {
+            "default": 300,
+            "description": "Securities the first pass names, with ``whole_screener``.",
+            "maximum": 400.0,
+            "minimum": 50.0,
+            "title": "Shortlist Size",
+            "type": "integer"
           },
           "sizes": {
             "description": "Offer stocks of these sizes only; empty for every size. ETFs are kept.",
@@ -16235,6 +16265,12 @@
             },
             "title": "Sizes",
             "type": "array"
+          },
+          "whole_screener": {
+            "default": false,
+            "description": "Weigh every security in the screener that fits the filters, not only its leaders: a cheaper model first reads each one's figures, a part at a time, and names ``shortlist_size`` worth a closer look, offered after the tickers added and before the ``count`` leaders. ``/portfolio/analysis/first-pass/estimate`` says what it reads and costs.",
+            "title": "Whole Screener",
+            "type": "boolean"
           }
         },
         "title": "ReviewCandidates",
@@ -16341,6 +16377,50 @@
           "strongest_tails"
         ],
         "title": "ReviewDependence",
+        "type": "object"
+      },
+      "ReviewFirstPassImport": {
+        "description": "The answers Claude wrote outside the app to the first-pass prompts of a review that\nweighs the whole screener, one per part, in order.",
+        "properties": {
+          "effort_used": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
+            "title": "Effort Used"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PortfolioAnalysisRequest",
+            "description": "The review's options the prompts were made with."
+          },
+          "responses": {
+            "items": {
+              "maxLength": 200000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Responses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "responses"
+        ],
+        "title": "ReviewFirstPassImport",
         "type": "object"
       },
       "ReviewSimulation": {
@@ -23940,6 +24020,162 @@
         ]
       }
     },
+    "/api/v1/portfolio/analysis/first-pass/estimate": {
+      "post": {
+        "description": "Say what ``candidates.whole_screener`` would do for this review before it is\nstarted: the screener's securities that fit the candidates' filters and are not held,\nthe parts the first pass reads them in, about how many tokens it reads and what that\ncosts on your Anthropic key, about how long it takes, and what its shortlist adds to\nthe review. Built from the stored screener, so it costs nothing.\n\nReturns 422 without ``candidates``, and 503 when you have no screener yet or the\ndatabase is unavailable.",
+        "operationId": "estimate_review_first_pass_api_v1_portfolio_analysis_first_pass_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioAnalysisRequest",
+                "default": {
+                  "accounts": [],
+                  "group_mode": "combined",
+                  "include_picks": true,
+                  "period": "1y",
+                  "portfolio": 1,
+                  "portfolios": [],
+                  "profile": {
+                    "cash_to_invest": 0.0,
+                    "fractional_shares": true,
+                    "round_shares": true
+                  },
+                  "refresh": false,
+                  "wait_seconds": 0,
+                  "web_search": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassEstimate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What weighing the whole screener for a review's candidates would read and cost",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/api/v1/portfolio/analysis/first-pass/import": {
+      "post": {
+        "description": "Check Claude's answers to a review's first-pass prompts, one per part in order, and\nreturn the shortlist they make. Send it as ``candidates.first_pass`` to\n``/analysis/prompt`` for the review's prompt. Nothing is stored.\n\nReturns 422 without ``candidates``, when an answer does not match the format, or when\nthe count of answers is not the count of parts; 503 when you have no screener yet or\nthe database is unavailable.",
+        "operationId": "import_review_first_pass_api_v1_portfolio_analysis_first_pass_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewFirstPassImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bring back a review's first pass Claude made outside the app",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/api/v1/portfolio/analysis/first-pass/prompt": {
+      "post": {
+        "description": "Return the first pass over the whole screener for this review's candidates as one\nprompt per part, each to paste into its own chat with Claude, and the answers to send,\nin order, to ``/analysis/first-pass/import``. When the candidates asked for already\ncover every security that fits, ``needed`` is false and there is nothing to paste.\n\nReturns 422 without ``candidates``, and 503 when you have no screener yet or the\ndatabase is unavailable.",
+        "operationId": "export_review_first_pass_prompts_api_v1_portfolio_analysis_first_pass_prompt_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortfolioAnalysisRequest",
+                "default": {
+                  "accounts": [],
+                  "group_mode": "combined",
+                  "include_picks": true,
+                  "period": "1y",
+                  "portfolio": 1,
+                  "portfolios": [],
+                  "profile": {
+                    "cash_to_invest": 0.0,
+                    "fractional_shares": true,
+                    "round_shares": true
+                  },
+                  "refresh": false,
+                  "wait_seconds": 0,
+                  "web_search": false
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPassPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A review's first-pass prompts over the whole screener, for Claude outside the app",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
     "/api/v1/portfolio/analysis/import": {
       "post": {
         "description": "Check Claude's answer to an exported prompt and store it as your latest review.\n\nIts target allocation is turned into orders at the latest prices, as for reviews the\napp writes. It is marked as pasted and never reused in place of a new review.\nReturns 422 when the answer does not match the review's format.",
@@ -23984,7 +24220,7 @@
     },
     "/api/v1/portfolio/analysis/prompt": {
       "post": {
-        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here.",
+        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here.\n\nReturns 409 when the candidates are to weigh the whole screener and its first pass\nis needed but not given: make it with ``/analysis/first-pass/prompt`` and\n``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.",
         "operationId": "export_portfolio_prompt_api_v1_portfolio_analysis_prompt_post",
         "requestBody": {
           "content": {

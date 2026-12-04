@@ -2,7 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NO_PROGRESS, readAiStream, type AiProgress } from '../api/aiStream'
 import {
+  estimateReviewFirstPass,
   exportPortfolioPrompt,
+  exportReviewFirstPassPrompts,
+  importReviewFirstPass,
   deletePortfolioReview,
   getPortfolioReview,
   getReviewWaitPlans,
@@ -11,9 +14,11 @@ import {
   importPortfolioReview,
   streamPortfolioReview,
 } from '../api/endpoints'
+import { ApiError } from '../api/client'
 import type {
   AccountGoals,
   AccountPlan,
+  FirstPassResult,
   GroupMode,
   InvestorProfile,
   PortfolioSummary,
@@ -45,6 +50,7 @@ import { ContributionLimitsNote } from './AccountSettings'
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
 import { ExternalClaude } from './ExternalClaude'
+import { FirstPassOutside } from './FirstPassOutside'
 import { accountTypeLabel, CAPPED_ACCOUNT_TYPES } from '../lib/accounts'
 import { NoAnthropicKey } from './NoAnthropicKey'
 import { providerKeys } from '../lib/providerKeys'
@@ -437,6 +443,38 @@ export function PortfolioReviewCard({
     staleTime: 60_000,
   })
 
+  // Outside the app, weighing the whole screener for the candidates takes a first pass
+  // first; its shortlist is kept in this browser, with what it was made for.
+  const firstPassName = `${exportKey}-first-pass`
+  const firstPassRequest = (): PortfolioAnalysisRequest => ({
+    ...scopeRequest(),
+    profile: profile(),
+    candidates,
+    extra_context: contextForRequest(extra),
+  })
+  const firstPassKey = JSON.stringify({
+    scope: scopeRequest(),
+    risk: profile().risk_tolerance,
+    horizon: profile().horizon_years,
+    notes: profile().notes,
+    candidates,
+    extra: contextForRequest(extra),
+  })
+  const [firstPass, setFirstPass] = useState<FirstPassResult | null>(
+    () => keptExport<{ key: string; result: FirstPassResult }>(firstPassName)?.result ?? null,
+  )
+  const keptFirstPass =
+    firstPass && keptExport<{ key: string }>(firstPassName)?.key === firstPassKey ? firstPass : null
+  const keepFirstPass = (result: FirstPassResult | null) => {
+    keepExport(firstPassName, result ? { key: firstPassKey, result } : null)
+    setFirstPass(result)
+  }
+  const plannedFirstPass: PortfolioAnalysisRequest = {
+    ...(grouped ? { portfolios: members, group_mode: mode } : { portfolio }),
+    profile: { horizon_years: profile().horizon_years, risk_tolerance: profile().risk_tolerance },
+    candidates,
+  }
+
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
     const request: PortfolioAnalysisRequest = {
@@ -446,12 +484,19 @@ export function PortfolioReviewCard({
       web_search: webSearch,
       wait_seconds: wait,
       include_picks: withPicks,
-      candidates,
+      candidates: candidates && { ...candidates, first_pass: keptFirstPass },
       extra_context: contextForRequest(extra),
     }
-    const exported = await exportPortfolioPrompt(request)
-    keepExport(exportKey, { request, context: exported.context })
-    return exported
+    try {
+      const exported = await exportPortfolioPrompt(request)
+      keepExport(exportKey, { request, context: exported.context })
+      return exported
+    } catch (failure) {
+      // The whole screener needs its first pass first, unless the candidates cover it.
+      if (failure instanceof ApiError && failure.status === 409)
+        throw new Error('Make the first pass in step 1 first.')
+      throw failure
+    }
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
     const kept = keptExport<{ request: PortfolioAnalysisRequest; context: PortfolioContext }>(
@@ -622,7 +667,13 @@ export function PortfolioReviewCard({
           disabled={writing}
         />
       </div>
-      <ReviewCandidatesField form={offer} onChange={keepOffer} disabled={writing} />
+      <ReviewCandidatesField
+        form={offer}
+        onChange={keepOffer}
+        estimate={() => estimateReviewFirstPass(plannedFirstPass)}
+        estimateKey={plannedFirstPass}
+        disabled={writing}
+      />
       <details style={{ marginBottom: 12 }}>
         <summary>Tailor the plan to your goals (optional)</summary>
         <div className="filter-row" style={{ marginTop: 10, alignItems: 'flex-end' }}>
@@ -820,6 +871,23 @@ export function PortfolioReviewCard({
         askEffort
         disabled={writing || blocked}
         webSearch={webSearch}
+        firstStep={
+          candidates?.whole_screener ? (
+            <FirstPassOutside
+              exportPrompts={() => exportReviewFirstPassPrompts(firstPassRequest())}
+              importAnswers={(responses, effort) =>
+                importReviewFirstPass({
+                  request: firstPassRequest(),
+                  responses,
+                  effort_used: effort,
+                })
+              }
+              made={keptFirstPass}
+              onMade={keepFirstPass}
+              disabled={writing || blocked}
+            />
+          ) : undefined
+        }
       />
     </section>
   )

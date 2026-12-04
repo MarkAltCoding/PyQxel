@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { estimateFirstPass } from '../api/endpoints'
-import type { PicksRequest } from '../api/types'
+import type { FirstPassEstimate } from '../api/types'
 import { money } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { SHORTLIST_CHOICES } from '../lib/picks'
@@ -20,27 +19,23 @@ export function WholeScreenerOption({
   onChange,
   shortlist,
   onShortlist,
-  request,
+  estimate: estimateIt,
+  estimateKey,
   disabled = false,
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
   shortlist: number
   onShortlist: (size: number) => void
-  /** What the next picks would be asked for, the whole screener on. */
-  request: PicksRequest
+  /** What the first pass would read and cost, for the options chosen now. */
+  estimate: () => Promise<FirstPassEstimate>
+  /** What the estimate turns on, so it is asked for again only when that changes. */
+  estimateKey: unknown
   disabled?: boolean
 }) {
-  const planned: PicksRequest = {
-    profile: { horizon: request.profile?.horizon, asset_types: request.profile?.asset_types },
-    added_symbols: request.added_symbols,
-    holdings_portfolios: request.holdings_portfolios,
-    whole_screener: true,
-    shortlist_size: shortlist,
-  }
   const estimate = useQuery({
-    queryKey: ['first-pass-estimate', planned],
-    queryFn: () => estimateFirstPass(planned),
+    queryKey: ['first-pass-estimate', estimateKey],
+    queryFn: estimateIt,
     enabled: checked,
     staleTime: 5 * 60_000,
   })
