@@ -132,6 +132,9 @@ def test_revoked_keys_stop_working(alice: tuple[User, str]) -> None:
     response = client.delete(f"/api/v1/me/api-keys/{listed[0]['id']}", headers=_headers(key))
 
     assert response.status_code == 204
+    # Typed, so Google's front end does not label it text/html, which the apps would take
+    # for a Wi-Fi sign-in page.
+    assert response.headers["content-type"].startswith("text/plain")
     assert client.get("/api/v1/me", headers=_headers(key)).status_code == 401
 
 

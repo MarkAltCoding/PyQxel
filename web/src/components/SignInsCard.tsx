@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '../api/client'
 import { getApiKeys, revokeApiKey } from '../api/endpoints'
 import type { ApiKeyInfo } from '../api/types'
 import { useAuth } from '../auth/useAuth'
@@ -28,12 +29,27 @@ export function SignInsCard() {
   const queryClient = useQueryClient()
   const keys = useQuery({ queryKey: KEYS_QUERY, queryFn: getApiKeys })
   const [asking, setAsking] = useState<ApiKeyInfo | null>(null)
+  // Keys revoked here, left out of the list at once, before it is read again.
+  const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set())
   const revoke = useMutation({
-    mutationFn: (key: ApiKeyInfo) => revokeApiKey(key.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEYS_QUERY }),
+    mutationFn: async (key: ApiKeyInfo) => {
+      try {
+        await revokeApiKey(key.id)
+      } catch (error) {
+        // Already revoked, from another device or an earlier click: it is gone either way.
+        if (!(error instanceof ApiError && error.status === 404)) throw error
+      }
+    },
+    onSuccess: (_, key) => {
+      setRevoked((before) => new Set(before).add(key.id))
+      queryClient.setQueryData<ApiKeyInfo[]>(KEYS_QUERY, (list) =>
+        list?.filter((item) => item.id !== key.id),
+      )
+      void queryClient.invalidateQueries({ queryKey: KEYS_QUERY })
+    },
     onSettled: () => setAsking(null),
   })
-  const shown = activeKeys(keys.data ?? [], apiKey)
+  const shown = activeKeys(keys.data ?? [], apiKey).filter((key) => !revoked.has(key.id))
 
   return (
     <section id="sign-ins" className="card stack" style={{ gap: 14 }}>
@@ -122,7 +138,9 @@ export function SignInsCard() {
           confirmLabel="Revoke"
           busy={revoke.isPending}
           onCancel={() => setAsking(null)}
-          onConfirm={() => revoke.mutate(asking)}
+          onConfirm={() => {
+            if (!revoke.isPending) revoke.mutate(asking)
+          }}
         >
           <p>
             <strong>

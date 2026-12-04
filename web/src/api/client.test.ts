@@ -97,6 +97,15 @@ describe('api client', () => {
     await expect(api('/api/v1/screener')).rejects.toEqual(new NetworkError(CAPTIVE_MESSAGE))
   })
 
+  it('takes an empty answer labeled as a web page for PyQxel’s own success', async () => {
+    // Google's front end labels a 204 that states no type text/html.
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 204, headers: { 'Content-Type': 'text/html' } }),
+    )
+
+    await expect(api('/api/v1/me/api-keys/1', { method: 'DELETE' })).resolves.toBeUndefined()
+  })
+
   it('says the server is not answering when an error page stands in front of it', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('<html>502</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),

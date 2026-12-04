@@ -216,8 +216,17 @@ HSTS: tuple[bytes, bytes] = (b"strict-transport-security", b"max-age=31536000")
 network it joins later cannot serve it a plain-HTTP copy. Sent only over HTTPS."""
 
 
+EMPTY_CONTENT_TYPE: tuple[bytes, bytes] = (b"content-type", b"text/plain; charset=utf-8")
+"""The type given an empty answer (204 No Content) that states none. Google's front end,
+in front of Cloud Run, labels a response without a type ``text/html``, and the apps take
+an HTML answer for a Wi-Fi sign-in page rather than PyQxel's, so a revoked sign-in or a
+deleted report looked like a failure. A 304 is left alone: its headers would replace the
+cached file's."""
+
+
 class SecurityHeaders:
-    """Adds :data:`BASELINE_HEADERS`, and :data:`HSTS` over HTTPS, to every response."""
+    """Adds :data:`BASELINE_HEADERS`, and :data:`HSTS` over HTTPS, to every response, and
+    :data:`EMPTY_CONTENT_TYPE` to an empty one without a type."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -233,6 +242,8 @@ class SecurityHeaders:
                 headers = list(message.get("headers", []))
                 present = {name.lower() for name, _ in headers}
                 headers += [(name, value) for name, value in extra if name not in present]
+                if message.get("status") in (204, 205) and b"content-type" not in present:
+                    headers.append(EMPTY_CONTENT_TYPE)
                 message = {**message, "headers": headers}
             await send(message)
 

@@ -148,8 +148,11 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
     throw new NetworkError(OFFLINE_MESSAGE)
   }
   // PyQxel's API never answers with a web page. A Wi-Fi sign-in page does, as a success or
-  // 511; an error page in front of the server (a 502 or 503) means it is not answering.
-  if ((response.headers.get('Content-Type') ?? '').includes('text/html')) {
+  // 511; an error page in front of the server (a 502 or 503) means it is not answering. An
+  // empty answer (204) is PyQxel's own, even labeled text/html: Google's front end gives
+  // that type to a response that states none, as older servers' 204s did not.
+  const empty = response.status === 204 || response.status === 205
+  if (!empty && (response.headers.get('Content-Type') ?? '').includes('text/html')) {
     if (response.ok || response.status === 511) throw new NetworkError(CAPTIVE_MESSAGE)
     throw new ApiError(
       response.status,
@@ -175,6 +178,6 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await send(path, options)
-  if (response.status === 204) return undefined as T
+  if (response.status === 204 || response.status === 205) return undefined as T
   return (await response.json()) as T
 }

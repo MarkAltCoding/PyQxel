@@ -174,13 +174,23 @@ test('Settings lists the signed-in devices, and revokes one', async ({ page, req
   expect(made.ok()).toBe(true)
   const { key } = (await made.json()) as { key: string }
 
+  // Google's front end labels an empty answer text/html, as it did an older server's.
+  await page.route('**/api/v1/me/api-keys/*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'content-type': 'text/html' },
+    })
+  })
   await page.goto('/settings#sign-ins')
   const card = page.locator('#sign-ins')
   await expect(card.getByText('This device')).toBeVisible()
   await expect(card.getByRole('button', { name: 'Sign out' })).toBeVisible()
   await card.getByRole('button', { name: new RegExp(`Revoke ${name}`) }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke' }).click()
+  // Gone at once, with no error, and so not revocable again.
   await expect(card.getByText(name)).toHaveCount(0)
+  await expect(card).not.toContainText('Something other than PyQxel')
 
   // The revoked key is refused from now on.
   const refused = await request.get('/api/v1/me', { headers: { Authorization: `Bearer ${key}` } })
