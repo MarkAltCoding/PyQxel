@@ -22,6 +22,12 @@ PyQxel runs in any browser, and as an app for [Mac](docs/install.md#mac-download
 
 Every figure and chart has an "i" explaining it for a beginner, with its formula. PyQxel is not investment advice.
 
+## Signing in
+
+* Sign in with GitHub, Google, or an email and password; the website and the apps share one account.
+* Two-factor sign-in with an authenticator app is optional, in Settings, with one-time recovery codes and a recovery by email that waits a day.
+* The apps need version 0.3.0 or later; older ones are asked to update. Details are in [Accounts and billing](docs/accounts-and-billing.md).
+
 ## Documentation
 
 | | |

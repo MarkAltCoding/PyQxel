@@ -29,6 +29,7 @@ from app.db.session import get_sessionmaker
 from app.db.tables import ApiKeyRecord, EmailLinkRecord, UserRecord
 from app.db.users import authenticate, create_api_key, delete_user, user_for_identity
 from app.main import app
+from app.version import __version__
 
 GOOD_PASSWORD = "correct horse battery staple"
 SITE = "https://pyqxel.example"
@@ -428,7 +429,7 @@ def test_the_app_signs_in_without_a_browser_and_its_key_is_named_so(
     response = client.post(
         "/api/v1/auth/password/sign-in",
         json={"email": "app@example.com", "password": GOOD_PASSWORD, "app": True},
-        headers={"Origin": "tauri://localhost"},
+        headers={"Origin": "tauri://localhost", "X-PyQxel-Version": __version__},
     )
 
     assert response.status_code == 200

@@ -176,6 +176,13 @@ class Settings(BaseSettings):
         description="Days an API key issued by signing in on the website stays valid; keys "
         "created for scripts do not expire.",
     )
+    min_app_version: str = Field(
+        default="0.3.0",
+        pattern=r"^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$",
+        description="The oldest native app version served; older apps, and the v0.1.0 and "
+        "v0.2.0 apps, which send no version, are asked to update. Never applied above the "
+        "server's own version.",
+    )
     rate_limit_per_minute: int = Field(
         default=120,
         ge=1,

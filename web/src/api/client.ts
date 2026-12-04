@@ -1,7 +1,9 @@
 // A small fetch wrapper: sends the API key and this browser's provider keys, encodes
 // JSON, and turns error responses into ApiError with the server's message.
 
+import { APP_VERSION } from '../lib/appVersion'
 import { featureOf, heldBackNote, keysOff, limitsHeader } from '../lib/keyFeatures'
+import { isNativeApp } from '../lib/native'
 import {
   PROVIDER_HEADERS,
   providerKeyHeaders,
@@ -121,6 +123,9 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
   const limits = limitsHeader(feature)
   if (feature !== null) headers['X-PyQxel-Feature'] = feature
   if (limits !== null) headers['X-PyQxel-Key-Limits'] = limits
+  // The apps say which version they are, so the server can ask one too old to update; the
+  // website is always the server's own.
+  if (isNativeApp()) headers['X-PyQxel-Version'] = APP_VERSION
   const key = options.key ?? apiKey
   if (key) headers.Authorization = `Bearer ${key}`
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'

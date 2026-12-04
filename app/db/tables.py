@@ -103,6 +103,9 @@ class ApiKeyRecord(Base):
     """The kind of device the sign-in came from, such as ``Safari on iPhone``, so the
     account's owner can tell sign-ins apart; null when unknown, and for keys made before
     it was recorded."""
+    app_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    """The version of the native app that last used the key, from ``X-PyQxel-Version``;
+    null for the website, scripts, and apps before v0.3.0."""
 
 
 class IdentityRecord(Base):
@@ -225,6 +228,19 @@ class TwoFactorFailureRecord(Base):
         String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     failed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SentEmailRecord(Base):
+    """One email PyQxel sent, or tried to: when, and what kind, never to whom. Kept two
+    days, so the emails of the last 24 hours, from every server instance, are counted
+    against the mail provider's daily limit."""
+
+    __tablename__ = "sent_emails"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    """What it was, such as ``password_link`` or ``two_factor_notice``."""
 
 
 class EmailLinkRecord(Base):

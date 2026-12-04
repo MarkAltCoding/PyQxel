@@ -95,6 +95,7 @@ def _key_info(record: ApiKeyRecord) -> ApiKeyInfo:
         revoked_at=None if record.revoked_at is None else as_utc(record.revoked_at),
         expires_at=None if record.expires_at is None else as_utc(record.expires_at),
         device=record.device,
+        app_version=record.app_version,
     )
 
 
@@ -328,8 +329,13 @@ async def renew_signed_in_key(
     )
 
 
-async def authenticate(session: AsyncSession, key: str) -> User | None:
-    """The account an API key belongs to, or ``None`` for unknown, revoked, and expired keys."""
+async def authenticate(
+    session: AsyncSession, key: str, app_version: str | None = None
+) -> User | None:
+    """The account an API key belongs to, or ``None`` for unknown, revoked, and expired keys.
+
+    ``app_version``, the native app's version when the request came from one, is recorded
+    on the key when it changes, so Settings can show which version each device runs."""
     record = await session.scalar(
         select(ApiKeyRecord).where(
             ApiKeyRecord.key_hash == hash_api_key(key), ApiKeyRecord.revoked_at.is_(None)
@@ -338,8 +344,14 @@ async def authenticate(session: AsyncSession, key: str) -> User | None:
     now = datetime.now(timezone.utc)
     if record is None or _expired(record, now):
         return None
+    changed = False
     if record.last_used_at is None or now - as_utc(record.last_used_at) > LAST_USED_RESOLUTION:
         record.last_used_at = now
+        changed = True
+    if app_version is not None and record.app_version != app_version:
+        record.app_version = app_version
+        changed = True
+    if changed:
         await session.commit()
     return await get_user(session, record.user_id)
 

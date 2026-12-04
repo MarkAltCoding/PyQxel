@@ -137,9 +137,14 @@ export interface paths {
      * @description Email ``email`` a link to choose a password, which makes the account if the
      *     address has none. The answer is the same either way.
      *
+     *     The email is sent before the answer, so a link that could not be sent is never
+     *     reported as sent. That says nothing about whether the address has an account, since
+     *     either way an email is sent.
+     *
      *     Returns 404 when this server cannot send email, 422 for something that is not an
-     *     email address, 429 beyond 20 links an hour from one client, three to one address,
-     *     or the server's daily number, and 503 when accounts are unavailable.
+     *     email address, 429 beyond 20 links an hour from one client or three to one address,
+     *     and 503 when accounts are unavailable or the email could not be sent (while email is
+     *     stopped, after the server's daily number, or when it fails).
      */
     post: operations['send_password_link_api_v1_auth_password_link_post']
     delete?: never
@@ -313,8 +318,8 @@ export interface paths {
      *     Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
      *
      *     Returns 400 for a token that is unknown or expired, 404 when this server cannot send
-     *     email, 429 beyond five requests an hour from one client, three emails a day to one
-     *     account, or the server's daily emails, and 503 when accounts are unavailable.
+     *     email, 429 beyond five requests an hour from one client or three emails a day to one
+     *     account, and 503 when accounts are unavailable or the email could not be sent.
      */
     post: operations['ask_recovery_api_v1_auth_two_factor_recovery_post']
     delete?: never
@@ -3783,6 +3788,11 @@ export interface components {
      * @description A PyQxel API key, without the key itself.
      */
     ApiKeyInfo: {
+      /**
+       * App Version
+       * @description The version of the PyQxel app that last used the key, such as '0.3.0'; null for the website, scripts, and apps before 0.3.0.
+       */
+      app_version?: string | null
       /**
        * Created At
        * Format: date-time
@@ -7679,6 +7689,11 @@ export interface components {
      * @description A newly created API key. ``key`` is shown this once and cannot be retrieved later.
      */
     NewApiKey: {
+      /**
+       * App Version
+       * @description The version of the PyQxel app that last used the key, such as '0.3.0'; null for the website, scripts, and apps before 0.3.0.
+       */
+      app_version?: string | null
       /**
        * Created At
        * Format: date-time

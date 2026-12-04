@@ -64,8 +64,14 @@ export function PrivacyPage() {
           </p>
           <p>
             To slow down abuse, sign-in attempts and emailed links are counted by IP address and by
-            email address for up to a day, then forgotten. Google Cloud, which hosts PyQxel, records
-            the IP address and page of each request in its access logs.
+            email address for up to a day, then forgotten. To stay within Gmail’s daily limit,
+            PyQxel also records the time and kind of each email it sends, without the address, for
+            two days. Google Cloud, which hosts PyQxel, records the IP address and page of each
+            request in its access logs.
+          </p>
+          <p>
+            The PyQxel app sends its version number with each request, so PyQxel can ask an app too
+            old to work to update. Settings shows the version each signed-in app last used.
           </p>
         </Section>
 

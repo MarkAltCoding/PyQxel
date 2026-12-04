@@ -211,6 +211,7 @@ test('each signed-in device is named by the kind of device it came from', async 
         key('00000000-0000-4000-8000-00000000aa02', {
           name: 'Google sign-in (app)',
           device: 'PyQxel app on Mac',
+          app_version: '0.3.0',
         }),
         key('00000000-0000-4000-8000-00000000aa03', {}),
       ],
@@ -220,6 +221,8 @@ test('each signed-in device is named by the kind of device it came from', async 
   const card = page.locator('#sign-ins')
   await expect(card.getByText('Safari on iPhone')).toBeVisible()
   await expect(card.getByText('PyQxel app on Mac')).toBeVisible()
+  // The version the app last used, so an app that needs updating stands out.
+  await expect(card.getByText(/version 0\.3\.0/)).toBeVisible()
   await expect(card.getByText('Device not recorded')).toBeVisible()
   await expect(card.getByText('Not yet').first()).toBeVisible()
   await card.screenshot({ path: info.outputPath('sign-ins.png') })

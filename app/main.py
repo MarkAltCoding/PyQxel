@@ -19,6 +19,7 @@ from app.api import docs, health, internal, webhooks
 from app.api.auth import authenticate
 from app.api.v1.api import api_router
 from app.api.v1.endpoints import account, password_signin, signin, two_factor
+from app.core.app_versions import MinimumAppVersion
 from app.core.cache import close_cache
 from app.data.articles import use_remote_reader
 from app.core.config import get_settings
@@ -143,6 +144,7 @@ def create_app() -> FastAPI:
     application.add_middleware(SecurityHeaders)
     application.add_middleware(BodySizeLimit)
     application.add_middleware(HeldBackHeader)
+    application.add_middleware(MinimumAppVersion, prefix=settings.api_v1_prefix)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

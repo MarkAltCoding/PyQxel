@@ -19,9 +19,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import CurrentUser
+from app.api.mail import MailUnavailableError, deliver
 from app.billing import stripe_api
 from app.core.config import Settings, get_settings
-from app.core.email import Email, EmailError, email_sender
+from app.core.email import Email, email_sender
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.db import billing
 from app.db.session import get_session
@@ -407,11 +408,13 @@ async def request_refund(user: CurrentUser, session: Session) -> RefundRequestSe
         ) from exc
     credit = _dollars(account.credit_micros)
     try:
-        await sender.send(_refund_email(to, user.email, user.id, credit))
-    except EmailError as exc:
-        logger.error("A refund request for user %s was not sent: %s", user.id, exc)
+        await deliver(session, sender, _refund_email(to, user.email, user.id, credit), "refund")
+    except MailUnavailableError as exc:
+        logger.error("A refund request for user %s was not sent: %s", user.id, exc.detail)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "The request could not be sent; try again later."
         ) from exc
+    except SQLAlchemyError as exc:
+        raise _unavailable("The database is unavailable.") from exc
     logger.info("User %s asked for a refund of $%.2f.", user.id, credit)
     return RefundRequestSent(credit_usd=credit)

@@ -55,7 +55,15 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
 - **Versions:** `web/package.json`'s version is the one place it is set (`app/version.py`
   reads it; `/health` and `/me`'s `server_version` report it). Everything saved records it
   in `app_version` (migration 0036); `jobs/versions.py backfill` marks one account's older
-  work. Release notes are `docs/releases/vX.Y.Z.md`.
+  work. Release notes are `docs/releases/vX.Y.Z.md`. The apps send `X-PyQxel-Version`;
+  `core/app_versions.py: MinimumAppVersion` answers apps below `MIN_APP_VERSION` (never
+  above the server's own), and headerless requests from the apps' origin (v0.1.0, v0.2.0),
+  with 426, and `api_keys.app_version` records the version each sign-in last used.
+- **Email:** every email goes through `api/mail.py: deliver` (or `deliver_later` for
+  notices): `db/sent_emails.py` counts the last 24 hours across instances (asked-for
+  emails stop at 350, all at 450, under Gmail's 500) and stops email for an hour after a
+  failure on PyQxel's side (`EmailError.ours`); routes someone waits on send before
+  answering and say why when they cannot.
 - **Dates:** every "today" and every day a moment falls on is New York's (`core/clock.py`:
   `market_today`, `market_day`), since the server runs in UTC; moments are stored in UTC.
 - **Errors:** providers raise `DataFetchError` subclasses. Endpoints turn them into HTTP

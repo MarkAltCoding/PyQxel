@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import CurrentUser, presented_key
 from app.core.config import get_settings
 from app.core.devices import device_label
-from app.core.email import Email, EmailError, EmailSender, email_sender, site_url
+from app.core.email import Email, EmailSender, email_sender, site_url
 from app.core.identity import client_address
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.security import CredentialsUnavailableError, encryption_available
@@ -41,7 +41,8 @@ from app.db import two_factor
 from app.db.session import get_session
 from app.db.two_factor import NoSetupError, TooManyCodesError, TwoFactorAlreadyOnError
 from app.db.users import create_api_key, get_user, hold_app_sign_in
-from app.api.v1.endpoints.password_signin import LINKS_PER_DAY
+from app.api.mail import MailUnavailableError, deliver, deliver_later
+from app.api.v1.endpoints.password_signin import mail_refused
 from app.models.two_factor import (
     RecoveryAsk,
     RecoveryAsked,
@@ -140,18 +141,11 @@ def _notice(to: str, subject: str, lead: str) -> Email:
     )
 
 
-async def _send(sender: EmailSender, email: Email) -> None:
-    try:
-        await sender.send(email)
-    except EmailError as exc:
-        logger.error("Could not send a two-factor notice: %s", exc)
-
-
 def _notify(tasks: BackgroundTasks, to: str, subject: str, lead: str) -> None:
     """Email a notice after the answer goes, when this server can send email."""
     sender = email_sender(get_settings())
     if sender is not None:
-        tasks.add_task(_send, sender, _notice(to, subject, lead))
+        tasks.add_task(deliver_later, sender, _notice(to, subject, lead), "two_factor_notice")
 
 
 async def _status(session: AsyncSession, user_id: str) -> TwoFactorStatus:
@@ -465,16 +459,14 @@ def recovery_email(to: str, site: str, started: two_factor.RecoveryStarted) -> E
     status_code=status.HTTP_202_ACCEPTED,
     summary="Ask to turn two-factor off by email",
 )
-async def ask_recovery(
-    body: RecoveryAsk, request: Request, session: Session, tasks: BackgroundTasks
-) -> RecoveryAsked:
+async def ask_recovery(body: RecoveryAsk, request: Request, session: Session) -> RecoveryAsked:
     """For someone who lost both the phone and the recovery codes: email the account a
     link that turns two-factor sign-in off a day from now, and a link that cancels it.
     Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
 
     Returns 400 for a token that is unknown or expired, 404 when this server cannot send
-    email, 429 beyond five requests an hour from one client, three emails a day to one
-    account, or the server's daily emails, and 503 when accounts are unavailable.
+    email, 429 beyond five requests an hour from one client or three emails a day to one
+    account, and 503 when accounts are unavailable or the email could not be sent.
     """
     sender, site = _recovery_sender()
     try:
@@ -495,17 +487,19 @@ async def ask_recovery(
             await check_rate_limit(
                 f"two-factor-recovery:{user.id}", RECOVERIES_PER_ACCOUNT, None, DAY
             )
-            # The same daily count as every other email PyQxel sends to sign people in.
-            await check_rate_limit("password-link:all", LINKS_PER_DAY, None, DAY)
         except RateLimitExceeded as exc:
             raise _too_many(
                 exc.retry_after, "A recovery email was already sent; please check your inbox."
             ) from exc
         started = await two_factor.start_recovery(session, user.id)
+        # Sent before the answer, so a recovery email that could not go out is never
+        # reported as sent.
+        await deliver(session, sender, recovery_email(user.email, site, started), "recovery")
+    except MailUnavailableError as exc:
+        raise mail_refused(exc) from exc
     except SQLAlchemyError as exc:
         await session.rollback()
         raise _unavailable(exc) from exc
-    tasks.add_task(_send, sender, recovery_email(user.email, site, started))
     return RecoveryAsked(
         message=f"We emailed {user.email}. The link in it works from "
         f"{_moment(started.ready_at)}, and turns two-factor sign-in off then. If you find "

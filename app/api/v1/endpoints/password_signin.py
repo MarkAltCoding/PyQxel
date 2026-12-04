@@ -27,7 +27,7 @@ import re
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,7 +38,8 @@ from app.core.text import listed
 from app.db import two_factor
 from app.core.devices import device_label
 from app.core.identity import client_address
-from app.core.email import Email, EmailError, EmailSender, email_sender, site_url
+from app.api.mail import MailUnavailableError, deliver
+from app.core.email import Email, EmailSender, email_sender, site_url
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, password_problem
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.identity import normalize_email
@@ -81,9 +82,6 @@ LINKS_PER_ADDRESS: int = 20
 together from one shared address."""
 LINKS_PER_EMAIL: int = 3
 """Links one email address may be sent an hour, so nobody can flood someone's inbox."""
-LINKS_PER_DAY: int = 90
-"""Links the whole server sends a day, well under the roughly 500 a day Gmail allows an
-account (and the 100 a day of Resend's free plan, were it used)."""
 
 
 class PasswordSignInInfo(BaseModel):
@@ -249,13 +247,22 @@ def link_email(to: str, url: str, link: EmailLink) -> Email:
     return Email(to=to, subject=subject, text=text, html=body, idempotency_key=f"link-{key}")
 
 
-async def _send(sender: EmailSender, email: Email) -> None:
-    """Send ``email`` after the answer has gone, so how long sending takes, or whether
-    it fails, says nothing about the address to whoever asked."""
-    try:
-        await sender.send(email)
-    except EmailError as exc:
-        logger.error("Could not send a sign-in email: %s", exc)
+def other_ways(detail: str) -> str:
+    """``detail``, adding the providers that still sign people in without email."""
+    providers = [provider.label for provider in configured_providers(get_settings()).values()]
+    if not providers:
+        return detail
+    return f"{detail} Signing in with {listed(providers, 'or')} still works."
+
+
+def mail_refused(exc: MailUnavailableError) -> HTTPException:
+    """The answer for an email that was not sent: 503, with when to try again."""
+    headers = None if exc.retry_after is None else {"Retry-After": str(exc.retry_after)}
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=other_ways(exc.detail),
+        headers=headers,
+    )
 
 
 def offered(settings: Settings) -> bool:
@@ -276,33 +283,37 @@ async def password_sign_in_info() -> PasswordSignInInfo:
     status_code=status.HTTP_202_ACCEPTED,
     summary="Email a link to choose a password",
 )
-async def send_password_link(
-    body: EmailAddress, request: Request, session: Session, tasks: BackgroundTasks
-) -> LinkSent:
+async def send_password_link(body: EmailAddress, request: Request, session: Session) -> LinkSent:
     """Email ``email`` a link to choose a password, which makes the account if the
     address has none. The answer is the same either way.
 
+    The email is sent before the answer, so a link that could not be sent is never
+    reported as sent. That says nothing about whether the address has an account, since
+    either way an email is sent.
+
     Returns 404 when this server cannot send email, 422 for something that is not an
-    email address, 429 beyond 20 links an hour from one client, three to one address,
-    or the server's daily number, and 503 when accounts are unavailable.
+    email address, 429 beyond 20 links an hour from one client or three to one address,
+    and 503 when accounts are unavailable or the email could not be sent (while email is
+    stopped, after the server's daily number, or when it fails).
     """
     sender, site = _sender()
     email = _email(body.email)
     try:
         await check_rate_limit(f"password-link:{_address(request)}", LINKS_PER_ADDRESS, None, HOUR)
         await check_rate_limit(f"password-link:{email}", LINKS_PER_EMAIL, None, HOUR)
-        await check_rate_limit("password-link:all", LINKS_PER_DAY, None, 24 * HOUR)
     except RateLimitExceeded as exc:
         raise _too_many(exc, "Too many emails asked for; please try again later.") from exc
     try:
         link = await new_email_link(session, email)
+        # The token goes in the fragment, which browsers never send to a server, so it is
+        # not written to logs, and a mail scanner that opens the link cannot use it up.
+        url = f"{site}/signin/password#token={link.token}"
+        await deliver(session, sender, link_email(email, url, link), "password_link")
+    except MailUnavailableError as exc:
+        raise mail_refused(exc) from exc
     except SQLAlchemyError as exc:
         await session.rollback()
         raise _unavailable(exc) from exc
-    # The token goes in the fragment, which browsers never send to a server, so it is
-    # not written to logs, and a mail scanner that opens the link cannot use it up.
-    url = f"{site}/signin/password#token={link.token}"
-    tasks.add_task(_send, sender, link_email(email, url, link))
     return LinkSent(
         message=f"We sent a link to {email}. Open it within {EMAIL_LINK_MINUTES} minutes to "
         "choose your password. If it does not arrive, check your spam folder."

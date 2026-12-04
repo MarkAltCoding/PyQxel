@@ -75,6 +75,7 @@ export function SignInsCard() {
                       {here && <span className="badge sign-in-here">This device</span>}
                       <div className="sign-in-detail">
                         {key.expires_at ? `${key.name} · ` : 'Script key · '}
+                        {key.app_version ? `version ${key.app_version} · ` : ''}
                         <span className="sign-in-key">{key.prefix}…</span>
                         <span className="sign-in-narrow">
                           {' '}

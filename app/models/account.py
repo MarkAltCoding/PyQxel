@@ -131,6 +131,11 @@ class ApiKeyInfo(BaseModel):
         description="The kind of device the sign-in came from, such as 'Safari on iPhone' "
         "or 'PyQxel app on Mac', from what the browser says of itself; null when unknown.",
     )
+    app_version: str | None = Field(
+        default=None,
+        description="The version of the PyQxel app that last used the key, such as '0.3.0'; "
+        "null for the website, scripts, and apps before 0.3.0.",
+    )
 
 
 class NewApiKey(ApiKeyInfo):

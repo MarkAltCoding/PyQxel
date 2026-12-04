@@ -25,6 +25,8 @@ from app.core.config import Settings, get_settings
 from app.core.email import Email
 from app.core.passwords import hash_password
 from app.core.security import generate_encryption_key
+from app.db import sent_emails
+from app.db import tables as two_factor_tables
 from app.db.session import get_sessionmaker
 from app.db.tables import TwoFactorRecoveryCodeRecord, TwoFactorRecoveryRecord, UserRecord
 from app.db.users import User, authenticate, create_api_key, list_api_keys
@@ -425,6 +427,105 @@ def test_sign_ins_without_two_factor_are_unchanged(
     assert "key" in _github_callback(client)
 
 
+# Attempts to get around it
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_the_waiting_sign_in_token_is_not_an_api_key(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    async def key() -> str:
+        async with get_sessionmaker()() as session:
+            return (await create_api_key(session, user.id, "here", signed_in_with="email")).key
+
+    here = asyncio.run(key())
+    _turn_on(client, clock, Authorization=f"Bearer {here}")
+    asyncio.run(_set_password("tester@example.com"))
+    token = _password_sign_in(client).json()["two_factor_token"]
+    refused = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert refused.status_code == 401
+    refused = client.get("/api/v1/me", headers={"Authorization": f"Bearer pq_{token}"})
+    assert refused.status_code == 401
+
+
+def test_no_flag_or_app_version_skips_the_code(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    """What the client says of itself (that it cannot ask for a code, or that it is some
+    app version) never earns a key without the code."""
+    _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    for flag in (None, False):
+        for version in ({}, {"X-PyQxel-Version": "99.0.0"}):
+            answer = client.post(
+                "/api/v1/auth/password/sign-in",
+                json={"email": "tester@example.com", "password": PASSWORD}
+                | ({} if flag is None else {"two_factor": flag}),
+                headers=version,
+            )
+            assert answer.status_code == 401 and "key" not in answer.text.replace(
+                "API key", ""
+            ), answer.text
+    passed = _password_sign_in(client, two_factor=True, **{"X-PyQxel-Version": "99.0.0"}).json()
+    assert passed["key"] is None and passed["two_factor_token"]
+
+
+def test_a_forged_tampered_or_expired_token_is_refused(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    secret, _ = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    token = _password_sign_in(client).json()["two_factor_token"]
+    code = _code(secret, clock)
+    assert _finish(client, "f" * len(token), code).status_code == 400
+    assert _finish(client, token[:-1] + ("A" if token[-1] != "A" else "B"), code).status_code == 400
+
+    async def expire() -> None:
+        async with get_sessionmaker()() as session:
+            await session.execute(
+                update(two_factor_tables.TwoFactorChallengeRecord).values(
+                    expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)
+                )
+            )
+            await session.commit()
+
+    asyncio.run(expire())
+    assert _finish(client, token, code).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "code", ["", "12345", "1" * 200, "123456\n", "' OR 1=1 --", "１２３４５６"]
+)
+def test_malformed_codes_are_refused_without_a_key(
+    client: TestClient, clock: Clock, mailbox: Mailbox, code: str
+) -> None:
+    _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    token = _password_sign_in(client).json()["two_factor_token"]
+    answer = _finish(client, token, code)
+    assert answer.status_code in (400, 422) and "key" not in answer.json()
+
+
+def test_an_app_handoff_code_cannot_be_made_up(
+    client: TestClient, clock: Clock, mailbox: Mailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app sign-in with two-factor gets its one-time code only after the code step, so
+    collecting before it, or with a guessed code, gets nothing."""
+    _turn_on(client, clock)
+    _github(monkeypatch)
+    verifier = "v" * 43
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    )
+    fragment = _github_callback(client, next="/", app=challenge)
+    assert "two_factor" in fragment and "code" not in fragment
+    for guess in (fragment["two_factor"], "c" * 43):
+        collected = client.post(
+            "/api/v1/auth/app/collect", json={"code": guess, "verifier": verifier}
+        )
+        assert collected.status_code in (400, 422), collected.text
+
+
 # Limits
 
 
@@ -599,6 +700,24 @@ def test_recovery_is_canceled_by_its_link_or_by_any_working_code(
 def test_recovery_needs_a_sign_in_past_its_first_step(client: TestClient, mailbox: Mailbox) -> None:
     refused = client.post("/api/v1/auth/two-factor/recovery", json={"token": "x" * 40})
     assert refused.status_code == 400 and not mailbox.sent
+
+
+def test_a_recovery_email_that_cannot_go_out_is_not_reported_as_sent(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    token = _password_sign_in(client).json()["two_factor_token"]
+
+    async def stop() -> None:
+        async with get_sessionmaker()() as session:
+            await sent_emails.mark_down(session)
+
+    asyncio.run(stop())
+    before = len(mailbox.sent)
+    asked = client.post("/api/v1/auth/two-factor/recovery", json={"token": token})
+    assert asked.status_code == 503 and "cannot send email" in asked.json()["detail"]
+    assert len(mailbox.sent) == before
 
 
 def test_asking_again_never_restarts_the_wait(

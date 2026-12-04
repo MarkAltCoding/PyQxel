@@ -11,6 +11,7 @@ signing in with an email and password is not offered.
 
 import asyncio
 import logging
+import re
 import smtplib
 import ssl
 import sys
@@ -38,7 +39,25 @@ DEVELOPMENT_URL = "http://localhost:5173"
 
 
 class EmailError(Exception):
-    """Raised when an email could not be sent."""
+    """Raised when an email could not be sent.
+
+    ``ours`` says whether the fault is on PyQxel's side (the mail server refused its
+    sign-in or reached its daily limit, or could not be reached), which stops every email
+    for a while, rather than with the one address (it does not exist)."""
+
+    def __init__(self, message: str, *, ours: bool = True) -> None:
+        super().__init__(message)
+        self.ours = ours
+
+
+_ADDRESS_FAULT = re.compile(r"\b5\.1\.\d+\b")
+"""An SMTP enhanced status of class 5.1, a problem with the recipient's address (such as
+5.1.1, no such user), as opposed to the sender's (5.4.5, its daily limit, or 5.7.x)."""
+
+
+def _address_fault(text: str) -> bool:
+    """Whether a mail server's refusal is about the recipient's address."""
+    return _ADDRESS_FAULT.search(text) is not None
 
 
 @dataclass(frozen=True)
@@ -95,9 +114,22 @@ class SmtpSender:
                     f"{self.host} refused PyQxel's sign-in ({exc.smtp_code}): check "
                     "SMTP_USERNAME and SMTP_PASSWORD (for Gmail, an app password)."
                 ) from exc
+            except smtplib.SMTPRecipientsRefused as exc:
+                said = " ".join(str(reply) for reply in exc.recipients.values())
+                raise EmailError(
+                    f"{self.host} refused the recipient: {said}", ours=not _address_fault(said)
+                ) from exc
             except smtplib.SMTPResponseException as exc:
                 if not 400 <= exc.smtp_code < 500 or last:
-                    raise EmailError(f"{self.host} refused the email ({exc.smtp_code}).") from exc
+                    said = (
+                        exc.smtp_error.decode("utf-8", "replace")
+                        if isinstance(exc.smtp_error, bytes)
+                        else str(exc.smtp_error)
+                    )
+                    raise EmailError(
+                        f"{self.host} refused the email ({exc.smtp_code}).",
+                        ours=not _address_fault(said),
+                    ) from exc
             except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, OSError) as exc:
                 if last:
                     raise EmailError(f"{self.host} could not be reached: {exc}") from exc
@@ -168,7 +200,12 @@ class ResendSender:
                 continue
             # The body names the problem (an unverified domain, a reached limit), never
             # the message, so it is safe to log.
-            raise EmailError(f"Resend refused the email ({response.status_code}): {response.text}")
+            # 422 is a message Resend cannot take, such as an invalid address; the rest
+            # (an unverified domain, a bad key, a reached limit) stop every email.
+            raise EmailError(
+                f"Resend refused the email ({response.status_code}): {response.text}",
+                ours=response.status_code != 422,
+            )
 
 
 def _retry_after(response: httpx2.Response) -> float | None:

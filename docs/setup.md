@@ -20,6 +20,7 @@ Settings in `.env` (all optional for a first run):
 * `CREDENTIALS_ENCRYPTION_KEY`: encrypts the keys of users who turn on the nightly refresh or scheduled picks, and two-factor sign-in's secrets (`python -m app.jobs.users generate-encryption-key`); without it, none of them can be turned on.
 * `SCREENER_FMP_API_KEY`: a licensed FMP key for the shared screener every account sees.
 * `DATABASE_URL`: Postgres (`postgresql+asyncpg://localhost/pyqxel`); SQLite in `data_cache/` otherwise. Migrations run at startup.
+* `MIN_APP_VERSION`: the oldest app version served (0.3.0); older apps, and those before 0.3.0, which send no version, are asked to update. It never applies above the server's own version.
 * `REDIS_URL`: optional; it shares the in-memory caches, and each Finnhub key's count of requests a minute, among instances, so they fetch less between them.
 * Provider keys in `.env` (`ANTHROPIC_API_KEY`, `FINNHUB_API_KEY`, ...) are read only by tests marked `live` or `paid`: accounts always send their own.
 
@@ -93,3 +94,5 @@ SMTP_HOST=smtp.gmail.com SMTP_USERNAME=you@gmail.com EMAIL_FROM='PyQxel <you@gma
 ```
 
 Locally, `EMAIL_TO_CONSOLE=true` writes the emails to the server's log instead.
+
+Gmail sends about 500 emails over any 24 hours. PyQxel counts every email in the database, shared by all instances, and stops emails someone asks for (sign-in links, recovery emails, refund requests) at 350 and every email at 450, so security notices still go out. When Gmail refuses PyQxel itself (its daily limit, a revoked app password, or no connection), email stops for an hour on every instance and each request says so, suggesting GitHub or Google; the error is logged. Resend (`RESEND_API_KEY`) is built in as an alternative, but needs a domain of your own.

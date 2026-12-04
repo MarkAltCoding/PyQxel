@@ -31,6 +31,7 @@ from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.security import API_KEY_PREFIX
 from app.db.session import get_sessionmaker
 from app.db.users import User
+from app.core.app_versions import VERSION_HEADER, parse_version
 from app.db.users import authenticate as user_for_key
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,12 @@ def _refuse(
     return HTTPException(status_code=status_code, detail=detail, headers=headers)
 
 
+def _app_version(connection: HTTPConnection) -> str | None:
+    """The native app's version the request names, written out plainly, or ``None``."""
+    version = parse_version(connection.headers.get(VERSION_HEADER))
+    return None if version is None else ".".join(str(part) for part in version)
+
+
 async def authenticate(connection: HTTPConnection) -> User:
     """Identify the user by API key, count the request against their rate limit, and
     make the provider keys the request carries the ones it is served with.
@@ -78,7 +85,7 @@ async def authenticate(connection: HTTPConnection) -> User:
         )
     try:
         async with get_sessionmaker()() as session:
-            user = await user_for_key(session, key)
+            user = await user_for_key(session, key, _app_version(connection))
     except SQLAlchemyError as exc:
         logger.error("Could not check an API key: %s", exc)
         raise _refuse(
