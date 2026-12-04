@@ -97,6 +97,10 @@ class ApiKeyRecord(Base):
     signed_in_with: Mapped[str | None] = mapped_column(String(16), nullable=True)
     """The provider a sign-in issued the key through, such as ``github``; null for keys
     created for scripts, which signing out leaves alone."""
+    signed_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the person last signed in on this device with their first step (a password,
+    GitHub, or Google): set by a sign-in, kept by a renewal, so turning two-factor on can
+    ask for a recent sign-in that a stolen, renewed key cannot fake."""
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     """When a key issued by signing in stops working; null for keys created for scripts."""
     device: Mapped[str | None] = mapped_column(String(80), nullable=True)
@@ -189,6 +193,12 @@ class TwoFactorChallengeRecord(Base):
     app_challenge: Mapped[str | None] = mapped_column(String(64), nullable=True)
     destination: Mapped[str] = mapped_column(Text)
     """The page to open once signed in."""
+    from_email_link: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Whether the first step was an emailed link, which proves only the mailbox: such a
+    sign-in cannot ask for recovery by email, which would be the same proof again."""
+    pending_password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """A password chosen from an emailed link, hashed, applied only once the code is
+    accepted, so the mailbox alone can neither change it nor sign devices out."""
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -214,6 +224,20 @@ class TwoFactorRecoveryRecord(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ready_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class TwoFactorRecoveryCancelRecord(Base):
+    """A cancel link emailed for an account's recovery by email. Every one sent while a
+    recovery is pending cancels it, so asking again cannot quietly disable the link in an
+    earlier email. Only the hash is stored."""
+
+    __tablename__ = "two_factor_recovery_cancels"
+
+    cancel_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

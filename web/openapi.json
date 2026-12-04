@@ -1416,6 +1416,19 @@
       "ApiKeyCreate": {
         "description": "A new PyQxel API key for the account.",
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With two-factor sign-in on, a code from the authenticator app or a recovery code: a key for a script outlasts any sign-in, so it needs one.",
+            "title": "Code"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -22631,7 +22644,7 @@
     },
     "/api/v1/auth/two-factor/recovery/cancel": {
       "post": {
-        "description": "Cancel a recovery by email with the cancel link in its email.\n\nReturns 429 beyond the codes one client may send a minute, and 503 when accounts are\nunavailable. A link already used or expired answers the same, so it says nothing.",
+        "description": "Cancel a recovery by email with the cancel link in its email.\n\nEvery cancel link emailed for a request works, the first as well as the last. The\nanswer says when there was nothing left to cancel.\n\nReturns 429 beyond the codes one client may send a minute, and 503 when accounts are\nunavailable.",
         "operationId": "cancel_recovery_by_link_api_v1_auth_two_factor_recovery_cancel_post",
         "requestBody": {
           "content": {
@@ -23361,7 +23374,7 @@
         ]
       },
       "post": {
-        "description": "Create another PyQxel API key, e.g. one per device. The key is shown only now.",
+        "description": "Create another PyQxel API key, e.g. one per device. The key is shown only now.\nWith two-factor sign-in on, it needs ``code``, so a stolen sign-in cannot make itself\na key that outlasts it.\n\nReturns 400 for a missing or wrong code and 429 beyond the codes allowed.",
         "operationId": "add_api_key_api_v1_me_api_keys_post",
         "requestBody": {
           "content": {
@@ -24280,7 +24293,7 @@
     },
     "/api/v1/me/two-factor/enable": {
       "post": {
-        "description": "Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which\nproves the authenticator app has it, and get recovery codes, shown this once. With\n``sign_out_other_devices``, every other browser and app signed in is signed out;\nkeys made for scripts keep working.\n\nReturns 400 for a wrong code, 409 when no setup was started or it is already on, 429\nbeyond the codes one client may send a minute or an account may be tried with, and\n503 when the database or the encryption key is unavailable.",
+        "description": "Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which\nproves the authenticator app has it, and get recovery codes, shown this once. With\n``sign_out_other_devices``, every other browser and app signed in is signed out;\nkeys made for scripts keep working. Needs a browser or app that signed in within the\nhour.\n\nReturns 400 for a wrong code, 403 without a recent sign-in, 409 when no setup was\nstarted or it is already on, 429\nbeyond the codes one client may send a minute or an account may be tried with, and\n503 when the database or the encryption key is unavailable.",
         "operationId": "enable_two_factor_api_v1_me_two_factor_enable_post",
         "requestBody": {
           "content": {
@@ -24364,8 +24377,18 @@
     },
     "/api/v1/me/two-factor/recovery/cancel": {
       "post": {
-        "description": "Cancel a recovery by email in progress on your account, from a signed-in device.\n\nReturns 503 when the database is unavailable.",
+        "description": "Cancel a recovery by email in progress on your account, from a signed-in device,\nwith a current code or a recovery code, so a stolen sign-in alone cannot stop the\nowner from getting back in. (An accepted code cancels it in any case.)\n\nReturns 400 for a wrong code, 429 beyond the codes one client may send a minute or an\naccount may be tried with, and 503 when the database is unavailable.",
         "operationId": "cancel_recovery_api_v1_me_two_factor_recovery_cancel_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwoFactorCode"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -24376,6 +24399,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Cancel turning two-factor off",
@@ -24386,7 +24419,7 @@
     },
     "/api/v1/me/two-factor/setup": {
       "post": {
-        "description": "Make a new authenticator secret to scan. Nothing changes at sign-in until a code\nfrom it is confirmed with ``/enable``; starting again replaces it.\n\nReturns 409 when two-factor sign-in is already on, and 503 when this server cannot\nstore the secret or the database is unavailable.",
+        "description": "Make a new authenticator secret to scan. Nothing changes at sign-in until a code\nfrom it is confirmed with ``/enable``; starting again replaces it. Needs a browser or\napp that signed in within the hour.\n\nReturns 403 without a recent sign-in, 409 when two-factor sign-in is already on, and\n503 when this server cannot store the secret or the database is unavailable.",
         "operationId": "start_two_factor_api_v1_me_two_factor_setup_post",
         "responses": {
           "200": {

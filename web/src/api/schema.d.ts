@@ -341,8 +341,11 @@ export interface paths {
      * Cancel turning two-factor off
      * @description Cancel a recovery by email with the cancel link in its email.
      *
+     *     Every cancel link emailed for a request works, the first as well as the last. The
+     *     answer says when there was nothing left to cancel.
+     *
      *     Returns 429 beyond the codes one client may send a minute, and 503 when accounts are
-     *     unavailable. A link already used or expired answers the same, so it says nothing.
+     *     unavailable.
      */
     post: operations['cancel_recovery_by_link_api_v1_auth_two_factor_recovery_cancel_post']
     delete?: never
@@ -722,6 +725,10 @@ export interface paths {
     /**
      * Create an API key
      * @description Create another PyQxel API key, e.g. one per device. The key is shown only now.
+     *     With two-factor sign-in on, it needs ``code``, so a stolen sign-in cannot make itself
+     *     a key that outlasts it.
+     *
+     *     Returns 400 for a missing or wrong code and 429 beyond the codes allowed.
      */
     post: operations['add_api_key_api_v1_me_api_keys_post']
     delete?: never
@@ -1231,9 +1238,11 @@ export interface paths {
      * @description Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which
      *     proves the authenticator app has it, and get recovery codes, shown this once. With
      *     ``sign_out_other_devices``, every other browser and app signed in is signed out;
-     *     keys made for scripts keep working.
+     *     keys made for scripts keep working. Needs a browser or app that signed in within the
+     *     hour.
      *
-     *     Returns 400 for a wrong code, 409 when no setup was started or it is already on, 429
+     *     Returns 400 for a wrong code, 403 without a recent sign-in, 409 when no setup was
+     *     started or it is already on, 429
      *     beyond the codes one client may send a minute or an account may be tried with, and
      *     503 when the database or the encryption key is unavailable.
      */
@@ -1280,9 +1289,12 @@ export interface paths {
     put?: never
     /**
      * Cancel turning two-factor off
-     * @description Cancel a recovery by email in progress on your account, from a signed-in device.
+     * @description Cancel a recovery by email in progress on your account, from a signed-in device,
+     *     with a current code or a recovery code, so a stolen sign-in alone cannot stop the
+     *     owner from getting back in. (An accepted code cancels it in any case.)
      *
-     *     Returns 503 when the database is unavailable.
+     *     Returns 400 for a wrong code, 429 beyond the codes one client may send a minute or an
+     *     account may be tried with, and 503 when the database is unavailable.
      */
     post: operations['cancel_recovery_api_v1_me_two_factor_recovery_cancel_post']
     delete?: never
@@ -1303,10 +1315,11 @@ export interface paths {
     /**
      * Start setting up two-factor
      * @description Make a new authenticator secret to scan. Nothing changes at sign-in until a code
-     *     from it is confirmed with ``/enable``; starting again replaces it.
+     *     from it is confirmed with ``/enable``; starting again replaces it. Needs a browser or
+     *     app that signed in within the hour.
      *
-     *     Returns 409 when two-factor sign-in is already on, and 503 when this server cannot
-     *     store the secret or the database is unavailable.
+     *     Returns 403 without a recent sign-in, 409 when two-factor sign-in is already on, and
+     *     503 when this server cannot store the secret or the database is unavailable.
      */
     post: operations['start_two_factor_api_v1_me_two_factor_setup_post']
     delete?: never
@@ -3780,6 +3793,11 @@ export interface components {
      * @description A new PyQxel API key for the account.
      */
     ApiKeyCreate: {
+      /**
+       * Code
+       * @description With two-factor sign-in on, a code from the authenticator app or a recovery code: a key for a script outlasts any sign-in, so it needs one.
+       */
+      code?: string | null
       /** Name */
       name: string
     }
@@ -15695,7 +15713,11 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TwoFactorCode']
+      }
+    }
     responses: {
       /** @description Successful Response */
       200: {
@@ -15704,6 +15726,15 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['TwoFactorStatus']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
         }
       }
     }

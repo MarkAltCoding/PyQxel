@@ -28,7 +28,13 @@ from app.core.security import generate_encryption_key
 from app.db import sent_emails
 from app.db import tables as two_factor_tables
 from app.db.session import get_sessionmaker
-from app.db.tables import TwoFactorRecoveryCodeRecord, TwoFactorRecoveryRecord, UserRecord
+from app.db import users as user_storage
+from app.db.tables import (
+    ApiKeyRecord,
+    TwoFactorRecoveryCodeRecord,
+    TwoFactorRecoveryRecord,
+    UserRecord,
+)
 from app.db.users import User, authenticate, create_api_key, list_api_keys
 from app.main import app
 
@@ -68,6 +74,17 @@ def encryption(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         get_settings(), "credentials_encryption_key", SecretStr(generate_encryption_key())
     )
+
+
+@pytest.fixture(autouse=True)
+def recent_sign_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count the test account's requests, which send no key, as a recent sign-in;
+    ``test_turning_it_on_needs_a_recent_sign_in`` checks the real rule."""
+
+    async def recent(*args: object) -> bool:
+        return True
+
+    monkeypatch.setattr(two_factor, "signed_in_recently", recent)
 
 
 @pytest.fixture
@@ -732,3 +749,165 @@ def test_asking_again_never_restarts_the_wait(
     assert first == second
     assert _ask_recovery(client).status_code == 202
     assert _ask_recovery(client).status_code == 429
+
+
+# Hardening found in the v0.3.0 security review
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_turning_it_on_needs_a_recent_sign_in(
+    client: TestClient, clock: Clock, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(two_factor, "signed_in_recently", user_storage.signed_in_recently)
+
+    async def keys() -> tuple[str, str, str, str]:
+        async with get_sessionmaker()() as session:
+            fresh = await create_api_key(session, user.id, "fresh", signed_in_with="email")
+            old = await create_api_key(session, user.id, "old", signed_in_with="github")
+            script = await create_api_key(session, user.id, "script")
+            await session.execute(
+                update(ApiKeyRecord)
+                .where(ApiKeyRecord.id == str(old.id))
+                .values(
+                    signed_in_at=datetime.now(timezone.utc) - timedelta(hours=2),
+                    created_at=datetime.now(timezone.utc) - timedelta(days=2),
+                )
+            )
+            await session.commit()
+            renewed = await user_storage.renew_signed_in_key(session, old.key, timedelta(days=30))
+            assert renewed is not None
+            return fresh.key, old.key, script.key, renewed.key
+
+    fresh, old, script, renewed = asyncio.run(keys())
+    for key in (old, script, renewed):
+        refused = client.post(
+            "/api/v1/me/two-factor/setup", headers={"Authorization": f"Bearer {key}"}
+        )
+        assert refused.status_code == 403 and "recent sign-in" in refused.json()["detail"]
+    _turn_on(client, clock, Authorization=f"Bearer {fresh}")
+
+
+def test_an_emailed_password_link_changes_nothing_until_the_code(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    secret, _ = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+
+    async def password_key() -> str:
+        async with get_sessionmaker()() as session:
+            return (await create_api_key(session, user.id, "laptop", signed_in_with="email")).key
+
+    laptop = asyncio.run(password_key())
+    client.post("/api/v1/auth/password/link", json={"email": "tester@example.com"})
+    link = next(word for word in mailbox.sent[-1].text.split() if word.startswith(SITE))
+    new_password = "a quite different passphrase 42"
+    chosen = client.post(
+        "/api/v1/auth/password/set",
+        json={"token": link.split("#token=", 1)[1], "password": new_password},
+    )
+    waiting = chosen.json()["two_factor_token"]
+
+    # The mailbox alone neither changes the password, signs anyone out, nor starts a recovery.
+    assert _password_sign_in(client).json()["two_factor_token"]
+    assert asyncio.run(_email_for(laptop)) == "tester@example.com"
+    refused = client.post("/api/v1/auth/two-factor/recovery", json={"token": waiting})
+    assert refused.status_code == 400
+
+    assert _finish(client, waiting, _code(secret, clock)).status_code == 200
+    assert asyncio.run(_email_for(laptop)) is None
+    assert _password_sign_in(client).status_code == 401
+    renamed = client.post(
+        "/api/v1/auth/password/sign-in",
+        json={"email": "tester@example.com", "password": new_password, "two_factor": True},
+    )
+    assert renamed.json()["two_factor_token"]
+
+
+def test_every_cancel_link_works_and_says_when_nothing_was_left(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    _ask_recovery(client)
+    first = _links(mailbox)
+    _ask_recovery(client)
+    second = _links(mailbox)
+    assert first["cancel"] != second["cancel"]
+
+    canceled = client.post(
+        "/api/v1/auth/two-factor/recovery/cancel", json={"token": first["cancel"]}
+    )
+    assert canceled.json()["message"].startswith("Canceled")
+    asyncio.run(_make_ready(user))
+    gone = client.post("/api/v1/auth/two-factor/recovery/finish", json={"token": second["token"]})
+    assert gone.status_code == 400
+    again = client.post("/api/v1/auth/two-factor/recovery/cancel", json={"token": second["cancel"]})
+    assert again.json()["message"].startswith("There was nothing to cancel")
+
+
+def test_cancelling_from_settings_needs_a_code(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    secret, _ = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    _ask_recovery(client)
+    assert client.post("/api/v1/me/two-factor/recovery/cancel").status_code == 422
+    wrong = client.post("/api/v1/me/two-factor/recovery/cancel", json={"code": "000000"})
+    assert wrong.status_code == 400
+    assert client.get("/api/v1/me/two-factor").json()["recovery_ready_at"] is not None
+    right = client.post(
+        "/api/v1/me/two-factor/recovery/cancel", json={"code": _code(secret, clock)}
+    )
+    assert right.status_code == 200 and right.json()["recovery_ready_at"] is None
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_recovery_by_email_revokes_script_keys_too(
+    client: TestClient, clock: Clock, mailbox: Mailbox, user: User
+) -> None:
+    async def keys() -> tuple[str, str]:
+        async with get_sessionmaker()() as session:
+            phone = await create_api_key(session, user.id, "phone", signed_in_with="email")
+            script = await create_api_key(session, user.id, "script")
+            return phone.key, script.key
+
+    phone, script = asyncio.run(keys())
+    _turn_on(client, clock, Authorization=f"Bearer {phone}")
+    asyncio.run(_set_password("tester@example.com"))
+    _ask_recovery(client)
+    asyncio.run(_make_ready(user))
+    done = client.post(
+        "/api/v1/auth/two-factor/recovery/finish", json={"token": _links(mailbox)["token"]}
+    )
+    assert done.status_code == 200
+    assert asyncio.run(_email_for(script)) is None
+
+
+def test_a_script_key_needs_a_code_once_two_factor_is_on(client: TestClient, clock: Clock) -> None:
+    assert client.post("/api/v1/me/api-keys", json={"name": "before"}).status_code == 201
+    secret, _ = _turn_on(client, clock)
+    missing = client.post("/api/v1/me/api-keys", json={"name": "script"})
+    assert missing.status_code == 400 and "needs a code" in missing.json()["detail"]
+    wrong = client.post("/api/v1/me/api-keys", json={"name": "script", "code": "000000"})
+    assert wrong.status_code == 400
+    made = client.post("/api/v1/me/api-keys", json={"name": "script", "code": _code(secret, clock)})
+    assert made.status_code == 201 and made.json()["key"]
+
+
+def test_a_recovery_code_still_works_while_wrong_codes_have_paused_the_account(
+    client: TestClient, clock: Clock, mailbox: Mailbox
+) -> None:
+    secret, recovery = _turn_on(client, clock)
+    asyncio.run(_set_password("tester@example.com"))
+    for number in range(6):
+        token = _password_sign_in(client).json()["two_factor_token"]
+        _finish(client, token, "000000", **{"X-Forwarded-For": f"10.0.4.{number}"})
+    token = _password_sign_in(client).json()["two_factor_token"]
+    paused = _finish(client, token, _code(secret, clock), **{"X-Forwarded-For": "10.0.5.1"})
+    assert paused.status_code == 429
+    token = _password_sign_in(client).json()["two_factor_token"]
+    wrong = _finish(client, token, "aaaa-bbbb-cccc-dddd", **{"X-Forwarded-For": "10.0.5.2"})
+    assert wrong.status_code == 429
+    token = _password_sign_in(client).json()["two_factor_token"]
+    signed_in = _finish(client, token, recovery[0], **{"X-Forwarded-For": "10.0.5.3"})
+    assert signed_in.status_code == 200 and signed_in.json()["key"]

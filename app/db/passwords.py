@@ -85,6 +85,9 @@ class PasswordSet:
 
     user: User
     replaced: bool
+    held_hash: str | None = None
+    """For an account with two-factor sign-in, the new password's hash, not yet set:
+    :func:`set_password_hash` sets it once a code is accepted."""
 
 
 async def use_email_link(session: AsyncSession, token: str, password: str) -> PasswordSet | None:
@@ -93,7 +96,8 @@ async def use_email_link(session: AsyncSession, token: str, password: str) -> Pa
 
     Every link to the address goes with it. When an older password is replaced, as when
     someone forgot theirs or fears it is known, the keys signing in with it issued are
-    revoked, so a device signed in by whoever knew it is signed out.
+    revoked, so a device signed in by whoever knew it is signed out. An account with
+    two-factor sign-in keeps its password until a code is given (``held_hash``).
     """
     record = await _live_link(session, token)
     if record is None:
@@ -113,19 +117,32 @@ async def use_email_link(session: AsyncSession, token: str, password: str) -> Pa
     account = await session.get(UserRecord, user.id)
     assert account is not None
     replaced = account.password_hash is not None
-    account.password_hash = await asyncio.to_thread(hash_password, password)
+    password_hash = await asyncio.to_thread(hash_password, password)
+    if account.totp_secret is not None:
+        # The link proves the mailbox, not the phone: nothing changes until a code does.
+        return PasswordSet(user=user, replaced=replaced, held_hash=password_hash)
+    await set_password_hash(session, user.id, password_hash)
+    return PasswordSet(user=user, replaced=replaced)
+
+
+async def set_password_hash(session: AsyncSession, user_id: str, password_hash: str) -> None:
+    """Make ``password_hash`` the account's password and, if it replaces one, revoke the
+    keys signing in with the old one issued."""
+    account = await session.get(UserRecord, user_id)
+    assert account is not None
+    replaced = account.password_hash is not None
+    account.password_hash = password_hash
     if replaced:
         await session.execute(
             update(ApiKeyRecord)
             .where(
-                ApiKeyRecord.user_id == user.id,
+                ApiKeyRecord.user_id == user_id,
                 ApiKeyRecord.signed_in_with == PASSWORD_SIGN_IN,
                 ApiKeyRecord.revoked_at.is_(None),
             )
             .values(revoked_at=datetime.now(timezone.utc))
         )
     await session.commit()
-    return PasswordSet(user=user, replaced=replaced)
 
 
 async def user_for_password(session: AsyncSession, email: str, password: str) -> User | None:

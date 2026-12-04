@@ -110,6 +110,12 @@ class ApiKeyCreate(BaseModel):
     """A new PyQxel API key for the account."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    code: str | None = Field(
+        default=None,
+        max_length=32,
+        description="With two-factor sign-in on, a code from the authenticator app or a "
+        "recovery code: a key for a script outlasts any sign-in, so it needs one.",
+    )
 
 
 class ApiKeyInfo(BaseModel):

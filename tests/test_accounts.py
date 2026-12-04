@@ -34,6 +34,7 @@ from app.db.tables import (
     TwoFactorChallengeRecord,
     TwoFactorFailureRecord,
     TwoFactorRecoveryCodeRecord,
+    TwoFactorRecoveryCancelRecord,
     TwoFactorRecoveryRecord,
     Base,
     HoldingRecord,
@@ -683,6 +684,11 @@ def _give_data(user: User) -> None:
                     expires_at=now,
                 )
             )
+            session.add(
+                TwoFactorRecoveryCancelRecord(
+                    cancel_hash=f"recovery-cancel-{user.id}", user_id=user.id, expires_at=now
+                )
+            )
             await session.commit()
 
     asyncio.run(add())
@@ -752,6 +758,7 @@ def test_deleting_an_account_removes_everything_it_holds(
         "two_factor_failures": 1,
         "two_factor_recovery_codes": 1,
         "two_factor_recoveries": 1,
+        "two_factor_recovery_cancels": 1,
         "users": 1,
     }
 

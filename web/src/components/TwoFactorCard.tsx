@@ -32,14 +32,10 @@ export function TwoFactorCard() {
   const [codes, setCodes] = useState<string[] | null>(null)
   const [signedOut, setSignedOut] = useState(0)
   /** Which change asks for a current code. */
-  const [asking, setAsking] = useState<'codes' | 'off' | null>(null)
+  const [asking, setAsking] = useState<'codes' | 'off' | 'cancel' | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: STATUS_QUERY })
 
   const start = useMutation({ mutationFn: startTwoFactor, onSuccess: setSetup })
-  const cancelRecovery = useMutation({
-    mutationFn: cancelTwoFactorRecovery,
-    onSuccess: () => refresh(),
-  })
   const recoveryAt = status.data?.recovery_ready_at ?? null
 
   return (
@@ -76,18 +72,12 @@ export function TwoFactorCard() {
             <Notice tone="warning">
               Someone asked to turn two-factor sign-in off by email, saying the phone and codes are
               lost; it happens at {dateTime(recoveryAt)} unless canceled. If that was not you,
-              cancel it and choose a new password.{' '}
-              <button
-                type="button"
-                className="link-button"
-                disabled={cancelRecovery.isPending}
-                onClick={() => cancelRecovery.mutate()}
-              >
+              cancel it with a code and choose a new password.{' '}
+              <button type="button" className="link-button" onClick={() => setAsking('cancel')}>
                 Cancel it
               </button>
             </Notice>
           )}
-          {cancelRecovery.error !== null && <ErrorNotice error={cancelRecovery.error} />}
           {left <= 3 && (
             <Notice tone="warning">
               You are running low on recovery codes. Make new ones and save them.
@@ -228,7 +218,7 @@ function CodeCheck({
   onCancel,
   onDone,
 }: {
-  action: 'codes' | 'off'
+  action: 'codes' | 'off' | 'cancel'
   onCancel: () => void
   onDone: (codes: string[] | null) => void
 }) {
@@ -237,7 +227,9 @@ function CodeCheck({
     mutationFn: async () =>
       action === 'codes'
         ? (await replaceRecoveryCodes(code.trim())).recovery_codes
-        : (await disableTwoFactor(code.trim()), null),
+        : action === 'cancel'
+          ? (await cancelTwoFactorRecovery(code.trim()), null)
+          : (await disableTwoFactor(code.trim()), null),
     onSuccess: onDone,
   })
   const submit = (event: FormEvent) => {
@@ -249,13 +241,21 @@ function CodeCheck({
       className="stack"
       style={{ gap: 12 }}
       onSubmit={submit}
-      aria-label={action === 'codes' ? 'Make new recovery codes' : 'Turn off two-factor'}
+      aria-label={
+        action === 'codes'
+          ? 'Make new recovery codes'
+          : action === 'cancel'
+            ? 'Cancel turning two-factor off'
+            : 'Turn off two-factor'
+      }
     >
       <label className="field">
         <span>
           {action === 'codes'
             ? 'Enter a code from your authenticator app to make new recovery codes (the old ones stop working)'
-            : 'Enter a code from your authenticator app, or a recovery code, to turn two-factor sign-in off'}
+            : action === 'cancel'
+              ? 'Enter a code from your authenticator app, or a recovery code, to cancel turning two-factor sign-in off'
+              : 'Enter a code from your authenticator app, or a recovery code, to turn two-factor sign-in off'}
         </span>
         <input
           autoComplete="one-time-code"
@@ -274,7 +274,13 @@ function CodeCheck({
           className={action === 'off' ? 'button danger' : 'button primary'}
           disabled={run.isPending || !code.trim()}
         >
-          {run.isPending ? 'Checking…' : action === 'codes' ? 'Make new codes' : 'Turn off'}
+          {run.isPending
+            ? 'Checking…'
+            : action === 'codes'
+              ? 'Make new codes'
+              : action === 'cancel'
+                ? 'Cancel turning it off'
+                : 'Turn off'}
         </button>
         <button type="button" className="button" onClick={onCancel}>
           Cancel

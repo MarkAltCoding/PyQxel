@@ -129,7 +129,9 @@ async def seed(key_file: Path) -> None:
     await init_db()
     async with get_sessionmaker()() as session:
         user = await create_user(session, EMAIL)
-        issued = await create_api_key(session, user.id, "e2e")
+        # A sign-in key, signed in just now, as a browser's would be: turning two-factor
+        # sign-in on needs a recent sign-in, which a script's key never is.
+        issued = await create_api_key(session, user.id, "e2e", signed_in_with="email")
         await replace_holdings(
             session,
             user.id,

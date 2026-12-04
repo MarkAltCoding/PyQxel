@@ -38,6 +38,7 @@ from app.db.tables import (
     StoredHistoryRecord,
     TwoFactorChallengeRecord,
     TwoFactorFailureRecord,
+    TwoFactorRecoveryCancelRecord,
     TwoFactorRecoveryCodeRecord,
     TwoFactorRecoveryRecord,
     UserRecord,
@@ -140,6 +141,7 @@ async def create_api_key(
     signed_in_with: str | None = None,
     expires_after: timedelta | None = None,
     device: str | None = None,
+    signed_in_at: datetime | None = None,
 ) -> NewApiKey:
     """Issue an API key for the account; the key is returned this once and stored hashed.
 
@@ -147,7 +149,8 @@ async def create_api_key(
     it as one that signing out revokes; the account's earlier sign-in keys that have
     been revoked or have expired are deleted then, so signing in often does not pile
     them up. ``expires_after`` limits how long the key works. ``device`` names the kind
-    of device the sign-in came from (:func:`app.core.devices.device_label`).
+    of device the sign-in came from (:func:`app.core.devices.device_label`). A sign-in
+    key records ``signed_in_at``, now unless a renewal passes on the old key's.
     """
     now = datetime.now(timezone.utc)
     if signed_in_with is not None:
@@ -169,6 +172,7 @@ async def create_api_key(
         signed_in_with=signed_in_with,
         expires_at=None if expires_after is None else now + expires_after,
         device=None if device is None else device[:80],
+        signed_in_at=None if signed_in_with is None else (signed_in_at or now),
     )
     session.add(record)
     await session.commit()
@@ -324,9 +328,28 @@ async def renew_signed_in_key(
         record.name,
         signed_in_with=record.signed_in_with,
         expires_after=lifetime,
-        # A renewed key is the same device's sign-in.
+        # A renewed key is the same device's sign-in, made when that one was.
         device=record.device,
+        signed_in_at=as_utc(record.signed_in_at or record.created_at),
     )
+
+
+async def signed_in_recently(session: AsyncSession, key: str | None, within: timedelta) -> bool:
+    """Whether ``key`` is a sign-in key whose device signed in within ``within``, so a
+    sensitive change is made by someone who just proved who they are, not by whoever
+    holds an old key."""
+    if key is None:
+        return False
+    record = await session.scalar(
+        select(ApiKeyRecord).where(
+            ApiKeyRecord.key_hash == hash_api_key(key),
+            ApiKeyRecord.revoked_at.is_(None),
+            ApiKeyRecord.signed_in_with.is_not(None),
+        )
+    )
+    if record is None or record.signed_in_at is None:
+        return False
+    return datetime.now(timezone.utc) - as_utc(record.signed_in_at) <= within
 
 
 async def authenticate(
@@ -475,6 +498,7 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
         TwoFactorFailureRecord,
         TwoFactorRecoveryCodeRecord,
         TwoFactorRecoveryRecord,
+        TwoFactorRecoveryCancelRecord,
     ):
         await session.execute(delete(table).where(table.user_id == user_id))
     await session.execute(delete(EmailLinkRecord).where(EmailLinkRecord.email == record.email))

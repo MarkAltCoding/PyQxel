@@ -375,8 +375,15 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
             )
         # The link proves the address, not the phone: the code is still asked for.
         if await two_factor.is_on(session, result.user.id):
+            # The new password waits on the challenge and is set only once the code is
+            # accepted, so the mailbox alone changes nothing.
             token = await two_factor.new_challenge(
-                session, result.user.id, PASSWORD_SIGN_IN, "Email sign-in", "/"
+                session,
+                result.user.id,
+                PASSWORD_SIGN_IN,
+                "Email sign-in",
+                "/",
+                pending_password_hash=result.held_hash,
             )
             return PasswordSignedIn(key=None, email=result.user.email, two_factor_token=token)
         issued = await create_api_key(

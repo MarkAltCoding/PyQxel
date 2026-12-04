@@ -796,3 +796,26 @@ test('two-factor sign-in turns on with a scanned code and off with a recovery co
   await card.getByRole('button', { name: 'Turn off' }).click()
   await expect(card.getByRole('button', { name: 'Turn on two-factor sign-in' })).toBeVisible()
 })
+
+test('canceling a recovery by email from Settings asks for a code', async ({ page }, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  const status = {
+    available: true,
+    enabled: true,
+    enabled_at: '2026-12-01T12:00:00Z',
+    recovery_codes_left: 10,
+    recovery_ready_at: '2026-12-05T12:00:00Z',
+  }
+  await page.route('**/api/v1/me/two-factor', (route) => route.fulfill({ json: status }))
+  let sent: unknown = null
+  await page.route('**/api/v1/me/two-factor/recovery/cancel', (route) => {
+    sent = route.request().postDataJSON()
+    return route.fulfill({ json: { ...status, recovery_ready_at: null } })
+  })
+  await page.goto('/settings#two-factor')
+  const card = page.locator('#two-factor')
+  await card.getByRole('button', { name: 'Cancel it' }).click()
+  await card.getByLabel(/to cancel turning two-factor sign-in off/).fill('123456')
+  await card.getByRole('button', { name: 'Cancel turning it off' }).click()
+  await expect.poll(() => sent).toEqual({ code: '123456' })
+})

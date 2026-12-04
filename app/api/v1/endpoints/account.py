@@ -35,6 +35,7 @@ from starlette.routing import Match
 import stripe
 from app.version import __version__
 from app.api.auth import CurrentUser, authenticate, uses_restricted_sources
+from app.api.v1.endpoints.two_factor import require_code
 from app.billing import stripe_api
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, current_provider_keys
@@ -117,7 +118,7 @@ ALL_METHODS: list[str] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTI
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
-def _database_error(exc: SQLAlchemyError) -> HTTPException:
+def _database_error(exc: SQLAlchemyError | CredentialsUnavailableError) -> HTTPException:
     logger.error("Account database request failed: %s", exc)
     return HTTPException(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -215,12 +216,22 @@ async def read_api_keys(user: CurrentUser, session: Session) -> list[ApiKeyInfo]
     summary="Create an API key",
 )
 async def add_api_key(
-    user: CurrentUser, session: Session, request: Annotated[ApiKeyCreate, Body()]
+    user: CurrentUser,
+    session: Session,
+    request: Annotated[ApiKeyCreate, Body()],
+    http_request: Request,
 ) -> NewApiKey:
-    """Create another PyQxel API key, e.g. one per device. The key is shown only now."""
+    """Create another PyQxel API key, e.g. one per device. The key is shown only now.
+    With two-factor sign-in on, it needs ``code``, so a stolen sign-in cannot make itself
+    a key that outlasts it.
+
+    Returns 400 for a missing or wrong code and 429 beyond the codes allowed.
+    """
     try:
+        await require_code(session, user.id, request.code, http_request)
         return await create_api_key(session, user.id, request.name)
-    except SQLAlchemyError as exc:
+    except (SQLAlchemyError, CredentialsUnavailableError) as exc:
+        await session.rollback()
         raise _database_error(exc) from exc
 
 

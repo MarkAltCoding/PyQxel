@@ -40,7 +40,8 @@ from app.core.totp import setup_uri
 from app.db import two_factor
 from app.db.session import get_session
 from app.db.two_factor import NoSetupError, TooManyCodesError, TwoFactorAlreadyOnError
-from app.db.users import create_api_key, get_user, hold_app_sign_in
+from app.db.passwords import set_password_hash
+from app.db.users import create_api_key, get_user, hold_app_sign_in, signed_in_recently
 from app.api.mail import MailUnavailableError, deliver, deliver_later
 from app.api.v1.endpoints.password_signin import mail_refused
 from app.models.two_factor import (
@@ -98,6 +99,26 @@ def _unavailable(exc: Exception) -> HTTPException:
     )
 
 
+RECENT_SIGN_IN: timedelta = timedelta(hours=1)
+"""How recently this device must have signed in to turn two-factor sign-in on."""
+
+
+async def _require_recent_sign_in(session: AsyncSession, request: Request) -> None:
+    """Refuse unless this request's key is a browser's or app's sign-in from the last
+    hour, so a stolen or long-lived key cannot put its holder's authenticator on the
+    account and lock the owner out.
+
+    Raises:
+        HTTPException: 403 otherwise.
+    """
+    if not await signed_in_recently(session, presented_key(request), RECENT_SIGN_IN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="To keep your account safe, turning on two-factor sign-in needs a recent "
+            "sign-in. Sign out, sign in again, and turn it on within the hour.",
+        )
+
+
 async def _limit_address(request: Request) -> None:
     """Count a code from this client address.
 
@@ -124,6 +145,27 @@ async def _checked(session: AsyncSession, user_id: str, code: str) -> two_factor
     if kind is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=WRONG_CODE)
     return kind
+
+
+async def require_code(
+    session: AsyncSession, user_id: str, code: str | None, request: Request
+) -> None:
+    """For an account with two-factor sign-in, use up a current code (or a recovery code)
+    before a change that would outlast a stolen sign-in, such as a new script key.
+
+    Raises:
+        HTTPException: 400 for a missing or wrong code, 429 beyond the codes one client
+            may send a minute or the account may be tried with.
+    """
+    if not await two_factor.is_on(session, user_id):
+        return
+    if not code:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Two-factor sign-in is on, so this needs a code from your authenticator app.",
+        )
+    await _limit_address(request)
+    await _checked(session, user_id, code)
 
 
 def _notice(to: str, subject: str, lead: str) -> Email:
@@ -173,12 +215,13 @@ async def read_two_factor(user: CurrentUser, session: Session) -> TwoFactorStatu
 
 
 @router.post("/setup", response_model=TwoFactorSetup, summary="Start setting up two-factor")
-async def start_two_factor(user: CurrentUser, session: Session) -> TwoFactorSetup:
+async def start_two_factor(user: CurrentUser, session: Session, request: Request) -> TwoFactorSetup:
     """Make a new authenticator secret to scan. Nothing changes at sign-in until a code
-    from it is confirmed with ``/enable``; starting again replaces it.
+    from it is confirmed with ``/enable``; starting again replaces it. Needs a browser or
+    app that signed in within the hour.
 
-    Returns 409 when two-factor sign-in is already on, and 503 when this server cannot
-    store the secret or the database is unavailable.
+    Returns 403 without a recent sign-in, 409 when two-factor sign-in is already on, and
+    503 when this server cannot store the secret or the database is unavailable.
     """
     if not encryption_available():
         raise HTTPException(
@@ -186,6 +229,7 @@ async def start_two_factor(user: CurrentUser, session: Session) -> TwoFactorSetu
             detail="This server cannot store two-factor secrets: its encryption key is not set.",
         )
     try:
+        await _require_recent_sign_in(session, request)
         secret = await two_factor.begin_setup(session, user.id)
     except TwoFactorAlreadyOnError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
@@ -206,14 +250,17 @@ async def enable_two_factor(
     """Turn two-factor sign-in on with a code from the secret ``/setup`` gave, which
     proves the authenticator app has it, and get recovery codes, shown this once. With
     ``sign_out_other_devices``, every other browser and app signed in is signed out;
-    keys made for scripts keep working.
+    keys made for scripts keep working. Needs a browser or app that signed in within the
+    hour.
 
-    Returns 400 for a wrong code, 409 when no setup was started or it is already on, 429
+    Returns 400 for a wrong code, 403 without a recent sign-in, 409 when no setup was
+    started or it is already on, 429
     beyond the codes one client may send a minute or an account may be tried with, and
     503 when the database or the encryption key is unavailable.
     """
     await _limit_address(request)
     try:
+        await _require_recent_sign_in(session, request)
         turned_on = await two_factor.turn_on(
             session, user.id, body.code, body.sign_out_other_devices, presented_key(request)
         )
@@ -305,12 +352,20 @@ async def disable_two_factor(
 @router.post(
     "/recovery/cancel", response_model=TwoFactorStatus, summary="Cancel turning two-factor off"
 )
-async def cancel_recovery(user: CurrentUser, session: Session) -> TwoFactorStatus:
-    """Cancel a recovery by email in progress on your account, from a signed-in device.
+async def cancel_recovery(
+    body: TwoFactorCode, user: CurrentUser, session: Session, request: Request
+) -> TwoFactorStatus:
+    """Cancel a recovery by email in progress on your account, from a signed-in device,
+    with a current code or a recovery code, so a stolen sign-in alone cannot stop the
+    owner from getting back in. (An accepted code cancels it in any case.)
 
-    Returns 503 when the database is unavailable.
+    Returns 400 for a wrong code, 429 beyond the codes one client may send a minute or an
+    account may be tried with, and 503 when the database is unavailable.
     """
+    await _limit_address(request)
     try:
+        if await two_factor.is_on(session, user.id):
+            await _checked(session, user.id, body.code)
         await two_factor.cancel_recovery(session, user_id=user.id)
         return await _status(session, user.id)
     except SQLAlchemyError as exc:
@@ -346,6 +401,9 @@ async def finish_two_factor_sign_in(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="This sign-in was already finished. Please sign in again.",
             )
+        if challenge.pending_password_hash is not None:
+            # The password an emailed link chose takes effect only now, with the code.
+            await set_password_hash(session, user.id, challenge.pending_password_hash)
         left = None
         fresh: list[str] | None = None
         if kind == "recovery":
@@ -560,15 +618,24 @@ async def cancel_recovery_by_link(
 ) -> RecoveryResult:
     """Cancel a recovery by email with the cancel link in its email.
 
+    Every cancel link emailed for a request works, the first as well as the last. The
+    answer says when there was nothing left to cancel.
+
     Returns 429 beyond the codes one client may send a minute, and 503 when accounts are
-    unavailable. A link already used or expired answers the same, so it says nothing.
+    unavailable.
     """
     await _limit_address(request)
     try:
-        await two_factor.cancel_recovery(session, cancel_token=body.token)
+        canceled = await two_factor.cancel_recovery(session, cancel_token=body.token)
     except SQLAlchemyError as exc:
         await session.rollback()
         raise _unavailable(exc) from exc
+    if canceled is None:
+        return RecoveryResult(
+            message="There was nothing to cancel: this request was already canceled, finished, "
+            "or has expired. If two-factor sign-in is off and you did not turn it off, sign in, "
+            "choose a new password, and turn it on again."
+        )
     return RecoveryResult(
         message="Canceled: two-factor sign-in stays on. If you did not ask for it, choose a "
         "new password now, since whoever asked got past it."

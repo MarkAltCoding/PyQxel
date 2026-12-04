@@ -156,9 +156,10 @@ export const finishTwoFactorRecovery = (token: string) =>
 /** Cancels a recovery by email with the cancel link from its email. */
 export const cancelTwoFactorRecoveryByLink = (token: string) =>
   api<RecoveryResult>(`${V1}/auth/two-factor/recovery/cancel`, { method: 'POST', body: { token } })
-/** Cancels the account's recovery by email in progress, from a signed-in device. */
-export const cancelTwoFactorRecovery = () =>
-  api<TwoFactorStatus>(`${V1}/me/two-factor/recovery/cancel`, { method: 'POST' })
+/** Cancels the account's recovery by email in progress, from a signed-in device, with a
+ * current code or a recovery code. */
+export const cancelTwoFactorRecovery = (code: string) =>
+  api<TwoFactorStatus>(`${V1}/me/two-factor/recovery/cancel`, { method: 'POST', body: { code } })
 /** Turns two-factor sign-in off, with a current code or a recovery code. */
 export const disableTwoFactor = (code: string) =>
   api<TwoFactorStatus>(`${V1}/me/two-factor/disable`, { method: 'POST', body: { code } })
