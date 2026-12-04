@@ -555,7 +555,7 @@ const entries = {
     formula: 'Average yearly net income over the last five fiscal years ÷ shares outstanding today',
     good: 'Positive and well above zero for the price; compare with P/E, 5-year average.',
     bad: 'Negative: the company lost money on average.',
-    note: 'Uses today’s share count, so a stock split cannot distort old years. Needs three years at least.',
+    note: 'Uses today’s share count, so a stock split cannot distort old years. Needs at least three years.',
   },
   pe5yAvg: {
     title: 'P/E, 5-year average',

@@ -75,6 +75,9 @@ class PlanLimit:
     window: Window
     limit: int
     unit: Unit = "requests"
+    rolling_days: int | None = None
+    """For a limit over the last so many days (FMP's bandwidth), rather than a calendar
+    window; it is shown as a month, since it is about one."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,7 @@ class Plan:
 
 
 GB: int = 1024**3
+MB: int = 1024**2
 
 PLANS: dict[UsageProvider, tuple[Plan, ...]] = {
     "tiingo": (
@@ -99,7 +103,7 @@ PLANS: dict[UsageProvider, tuple[Plan, ...]] = {
                 PlanLimit("hour", 50),
                 PlanLimit("day", 1_000),
                 PlanLimit("month", 500, "symbols"),
-                PlanLimit("month", 1 * GB, "bytes"),
+                PlanLimit("month", 2 * GB, "bytes"),
             ),
         ),
         Plan(
@@ -113,7 +117,11 @@ PLANS: dict[UsageProvider, tuple[Plan, ...]] = {
         ),
     ),
     "fmp": (
-        Plan("free", "Basic (free)", (PlanLimit("day", 250),)),
+        Plan(
+            "free",
+            "Basic (free)",
+            (PlanLimit("day", 250), PlanLimit("month", 512 * MB, "bytes", rolling_days=30)),
+        ),
         Plan("starter", "Starter", (PlanLimit("minute", 300),), verified=False),
         Plan("premium", "Premium", (PlanLimit("minute", 750),), verified=False),
         Plan("ultimate", "Ultimate", (PlanLimit("minute", 3_000),), verified=False),
@@ -790,6 +798,19 @@ async def provider_report(
 
     plan = plan_for(provider, plan_id)
     detected = False
+    minute_reported = by_window.get(("minute", "requests"))
+    if provider != "eodhd" and minute_reported is not None and minute_reported.limit is not None:
+        # A provider that reports its minute limit (Finnhub) names the plan the key is on.
+        matching = [
+            choice
+            for choice in PLANS.get(provider, ())
+            if any(
+                item.window == "minute" and item.limit == minute_reported.limit
+                for item in choice.limits
+            )
+        ]
+        if len(matching) == 1:
+            plan, detected = matching[0], True
     account_day: tuple[int, int] | None = None
     extra: int | None = None
     if provider == "eodhd" and eodhd_account is not None:
@@ -845,8 +866,6 @@ async def provider_report(
                         resets_at=found.resets_at,
                     )
                 )
-                if found.limit is not None and found.limit != item.limit:
-                    detected = True
             elif item.window == "minute":
                 limits.append(
                     _limit(
@@ -876,6 +895,25 @@ async def provider_report(
                         else f"Plus {extra:,} extra calls, used once the day's are gone; "
                         "they do not expire."
                     ),
+                )
+            )
+            continue
+        if item.rolling_days is not None:
+            requests, size = await counted(
+                provider, api_key, now - timedelta(days=item.rolling_days)
+            )
+            used = size if item.unit == "bytes" else requests
+            limits.append(
+                UsageLimit(
+                    window=item.window,
+                    unit=item.unit,
+                    limit=item.limit,
+                    used=used,
+                    remaining=max(0, item.limit - used),
+                    resets_at=None,
+                    resets=f"Rolling: each day's use drops off {item.rolling_days} days later",
+                    source="pyqxel",
+                    note=f"Counted over the last {item.rolling_days} days, as {name} counts it.",
                 )
             )
             continue

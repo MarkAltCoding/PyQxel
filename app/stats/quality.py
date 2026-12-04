@@ -12,7 +12,7 @@ so it is public data needing no key:
   invested in the business, less its cash.
 * Net debt to EBITDA: how many years of operating earnings would pay off the debt
   beyond the cash on hand.
-* The Piotroski F-score: nine yes-or-no tests of profitability, debt and liquidity, and
+* The Piotroski F-score: nine yes-or-no tests of profitability, debt, liquidity, and
   efficiency, each improving on the year before scoring a point.
 """
 

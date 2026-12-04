@@ -189,6 +189,47 @@ async def test_eodhd_shows_no_calls_today_until_the_first_one() -> None:
     assert (day.used, day.remaining) == (0, 20)
 
 
+@pytest.mark.asyncio
+async def test_a_reported_minute_limit_names_the_plan() -> None:
+    """A paid Finnhub key left on "Free" is shown as the plan whose limit Finnhub reports,
+    and a limit no plan has keeps the plan menu instead of a wrong plan name."""
+    paid = "finnhub-paid-key-for-tests"
+    usage.record(
+        "finnhub", paid, headers={"X-Ratelimit-Limit": "300", "X-Ratelimit-Remaining": "290"}
+    )
+    report = await usage.provider_report("finnhub", paid)
+    assert (report.plan, report.plan_detected, report.plans) == ("standard", True, [])
+    minute = next(limit for limit in report.limits if limit.window == "minute")
+    assert (minute.limit, minute.used, minute.source) == (300, 10, "provider")
+
+    odd = "finnhub-odd-key-for-tests"
+    usage.record("finnhub", odd, headers={"X-Ratelimit-Limit": "77", "X-Ratelimit-Remaining": "70"})
+    report = await usage.provider_report("finnhub", odd)
+    assert (report.plan, report.plan_detected) == ("free", False)
+    assert len(report.plans) > 1
+    minute = next(limit for limit in report.limits if limit.window == "minute")
+    assert minute.limit == 77
+
+
+@pytest.mark.asyncio
+async def test_fmp_bandwidth_counts_the_last_30_days_and_tiingo_allows_2_gb() -> None:
+    """FMP's free plan allows 512 MB over a rolling 30 days, and Tiingo's 2 GB a month, as
+    their dashboards showed on December 4, 2026."""
+    key = "fmp-bandwidth-key-for-tests"
+    usage.record("fmp", key, size=3_000_000)
+    await usage.flush()
+    report = await usage.provider_report("fmp", key)
+    bandwidth = next(limit for limit in report.limits if limit.unit == "bytes")
+    assert (bandwidth.limit, bandwidth.used, bandwidth.resets_at) == (
+        512 * 1024**2,
+        3_000_000,
+        None,
+    )
+    assert "Rolling" in bandwidth.resets
+    tiingo = await usage.provider_report("tiingo", "tiingo-bandwidth-key-for-tests")
+    assert next(item.limit for item in tiingo.limits if item.unit == "bytes") == 2 * 1024**3
+
+
 def test_finnhub_and_anthropic_headers_are_read() -> None:
     now = datetime.now(UTC)
     reset = int(now.timestamp()) + 30
@@ -493,7 +534,7 @@ async def test_a_providers_limit_answer_counts_as_its_own_figure() -> None:
         "fmp", "fmp-user-key", limit_reached_until=now + timedelta(minutes=30)
     )
 
-    [day] = report.limits
+    [day] = [limit for limit in report.limits if limit.unit == "requests"]
     assert (day.used, day.remaining, day.source) == (250, 0, "provider")
     assert "counting the key's use from anywhere" in (day.note or "")
 

@@ -24,7 +24,7 @@ VERSION_HEADER: str = "X-PyQxel-Version"
 APP_ORIGINS: frozenset[str] = frozenset(
     {"tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"}
 )
-"""The origins the native apps' pages run at, on macOS and iOS and on Windows."""
+"""The origins the native apps' pages run at, on macOS, iOS, and Windows."""
 
 _VERSION = re.compile(r"([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})")
 

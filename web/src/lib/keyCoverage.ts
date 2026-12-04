@@ -170,9 +170,8 @@ export const DATA_FEATURES: DataFeature[] = [
     steps: [
       {
         provider: 'fmp',
-        free: 'all three for a sample of large companies, and ETFs',
-        freeIsFull: false,
-        paid: 'Starter (about $29 a month): every US stock',
+        free: 'all three for any US stock, ETF, or fund, 250 requests a day',
+        freeIsFull: true,
       },
       {
         provider: 'finnhub',

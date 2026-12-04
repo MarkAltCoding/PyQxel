@@ -134,11 +134,11 @@ The cells below record what happened when each free key requested that kind of d
 | Intraday bars | None | None | Premium | **5-minute bars from IEX** (IEX volume only) | None |
 | Quote, US | Large-cap sample | **Yes, real time** (ETFs and ADRs too: VOO, ASML) | End of day only | Yes (Tiingo's last price) | Yes, 15–20 min delayed |
 | Quote, international | Refused | Refused (SAP.DE) | Yes on its suffixes (SAP.DEX) | None | Delayed (VOD.LSE) |
-| Company info, US | Sector, industry, and market cap for the sample (ETFs included) | **Industry and market cap, any US stock**; for an ADR, the home listing's (ASML.AS, in euros); nothing for ETFs | Premium | Name for any US stock, ETF, or fund; **whether it is a stock, ETF, or mutual fund** (its search); sector, industry, and market cap only for the Dow 30 | Name, exchange, currency, and type from its search (1 call); fundamentals refused |
+| Company info, US | **Sector, industry, market cap, beta, 52-week range, and whether it is an ETF or fund, for any US listing** (`profile`: AEHR, IJR, QQQM, VFIAX, and SPAXX answered, December 4, 2026; it was the sample only before) | **Industry and market cap, any US stock**; for an ADR, the home listing's (ASML.AS, in euros); nothing for ETFs | Premium | Name for any US stock, ETF, or fund; **whether it is a stock, ETF, or mutual fund** (its search); sector, industry, and market cap only for the Dow 30 | Name, exchange, currency, and type from its search (1 call); fundamentals refused |
 | Company info, international | Refused | Refused (SAP.DE) | Name and currency from its search | None | **Name, exchange, currency, and type** from its search |
-| ETF and fund holdings and costs | Not tested | Refused (`etf/profile`, `mutual-fund/profile`) | **Yes for ETFs (`ETF_PROFILE`): net assets, expense ratio, yield, turnover, inception, leverage, sectors, and every holding**; nothing for mutual funds (an empty answer for VFIAX and FXAIX, November 11, 2026) | Refused (mutual fund add-on) | Refused (fundamentals) |
-| Quote, mutual fund | Not tested | Refused (VFIAX) | Not tested | **Yes (last NAV, e.g. VFIAX)** | Not tested |
-| List of every US ETF | Not tested | **Yes (`stock/symbol`): 6,626 exchange-traded products, 5,700 of them on US exchanges, in one request** | None | Its public ticker file | None |
+| ETF and fund holdings and costs | Refused (`etf/info`, `etf/holdings`, `etf/sector-weightings`, `etf/country-weightings`, `etf/asset-exposure`, December 4, 2026) | Refused (`etf/profile`, `mutual-fund/profile`) | **Yes for ETFs (`ETF_PROFILE`): net assets, expense ratio, yield, turnover, inception, leverage, sectors, and every holding**; nothing for mutual funds (an empty answer for VFIAX and FXAIX, November 11, 2026) | Refused (mutual fund add-on) | Refused (fundamentals) |
+| Quote, mutual fund | Latest NAV in its `profile` (VFIAX); `quote` not tested | Refused (VFIAX) | Not tested | **Yes (last NAV, e.g. VFIAX)** | Not tested |
+| List of every US ETF | Refused (`etf-list`, December 4, 2026) | **Yes (`stock/symbol`): 6,626 exchange-traded products, 5,700 of them on US exchanges, in one request** | None | Its public ticker file | None |
 | Exchange rates | Quote only | None | **Current rate**, plus 100 days of history | **Daily history, 5+ years** | Last 1 year |
 | Screener: bulk market caps or sectors | Refused | One call per stock (see below) | None | None | None |
 | Screener: per-stock metrics | None | **Yes: market cap, P/E, P/S, beta, 13/26/52-week returns, 3-month return volatility, average volume, 52-week high and low, margins, ROE**; for an ETF, the returns, volatility, beta, volume, and 52-week range | None | None | None |
@@ -149,10 +149,10 @@ The cells below record what happened when each free key requested that kind of d
 
 | Provider | Limit | When it resets |
 | --- | --- | --- |
-| FMP | 250 requests a day. The audit plus a day of use reached it. | Not published; PyQxel counts days from midnight UTC |
+| FMP | 250 requests a day, and 512 MB of data over a rolling 30 days (its dashboard, December 4, 2026). The audit plus a day of use reached the requests. | Not published; PyQxel counts days from midnight UTC, and the data over the last 30 days |
 | Finnhub | 60 requests a minute, no daily cap; at most 30 a second on every plan. Its US market data plans allow 150 (Basic, $49.99 a month), 300 (Standard, $129.99), or 900 (Professional, $199.99) a minute, and All-In-One 300 a minute for fundamentals, as search results quote its pricing page (the page itself needs a browser). | Every minute |
 | Alpha Vantage | 25 requests a day. | Not published; PyQxel counts days from midnight UTC |
-| Tiingo | 50 requests an hour, 1,000 a day, 500 different symbols a month, 1 GB of data a month. | Hourly; daily at midnight EST; monthly on the 1st at midnight EST. "We do not rate limit to minute or second." |
+| Tiingo | 50 requests an hour, 1,000 a day, 500 different symbols a month, 2 GB of data a month (its dashboard's allocation, December 4, 2026; its pricing page said 1 GB). | Hourly; daily at midnight EST; monthly on the 1st at midnight EST. "We do not rate limit to minute or second." |
 | EODHD | 20 calls a day (an intraday request costs 5 calls, fundamentals 10), plus a one-time bonus of 500 extra calls; 1,000 requests a minute. | Daily at midnight GMT, zeroed by the first request after it; every minute |
 
 ## Usage each provider reports
@@ -160,16 +160,17 @@ The cells below record what happened when each free key requested that kind of d
 Settings shows each key's use against its plan's limits. Where a provider reports usage,
 those figures count every use of the key, inside PyQxel or not; where it does not, PyQxel
 shows its own count of the requests it sent, labeled as such (`app/data/usage.py`).
-Checked against the providers' documentation on November 5, 2026:
+Checked against the providers' documentation on November 5, 2026, and against Tiingo's and
+FMP's dashboards on December 4, 2026 (FMP's calls matched exactly):
 
 | Provider | What it reports |
 | --- | --- |
 | EODHD | `GET /api/user` (costs no calls): `apiRequests` on `apiRequestsDate`, `dailyRateLimit`, `extraLimit`. Every answer carries `X-RateLimit-Limit` and `X-RateLimit-Remaining` for the current minute; a 429 carries `Retry-After`. |
 | Finnhub | `X-Ratelimit-Limit`, `X-Ratelimit-Remaining`, and `X-Ratelimit-Reset` headers for the minute, as seen on live answers; its rate-limit page could not be read. PyQxel paces each key by the limit these headers give (92% of it for pages, 85% for the nightly refresh), so a paid plan's key is used at its own pace and the nightly refresh finishes, and costs, that much less. Until a key's first answer, it is paced as a free one. |
 | Anthropic | `anthropic-ratelimit-requests-*`, `-input-tokens-*`, and `-output-tokens-*` headers (`limit`, `remaining`, and `reset` as an RFC 3339 time). They refill continuously. Monthly spend is shown only in its Console. |
-| Tiingo | Nothing: no usage endpoint or headers. Its account page shows usage. |
-| FMP | Not known: its documentation refuses automated reading. PyQxel counts its own requests. |
-| Alpha Vantage | Nothing: no usage endpoint or headers. |
+| Tiingo | Nothing: no usage endpoint or headers. Its account page (tiingo.com/account/api/usage) shows the hour, the day, and the month's bandwidth. |
+| FMP | No headers (checked December 4, 2026). Its dashboard (site.financialmodelingprep.com/developer/docs/dashboard) shows calls today and bandwidth over 30 days; PyQxel counts its own. |
+| Alpha Vantage | Nothing: no usage endpoint, headers, or dashboard for a free key. |
 
 ### Each part of the app's share of a key
 
@@ -350,12 +351,12 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Intraday bars | Tiingo IEX (free) → EODHD Active trader ($29.99) → Alpha Vantage premium | **5-minute bars from Tiingo**, and 15- to 90-minute bars built from them (IEX's volume only). One- and two-minute bars and full volume need a paid key |
 | Quotes, US | Finnhub (free, real time) → Tiingo (free) → FMP (free sample) → EODHD (free, delayed) → Alpha Vantage (free, end of day) | **Covered** |
 | Quotes, international | EODHD (free, delayed; Historian for volume) → FMP (paid) → Alpha Vantage (free, on its exchanges) → Finnhub (paid) | 20 requests a day, then 25 |
-| Kind of listing: stock, ETF, mutual, or money-market fund | FMP profile flags (free sample) → Tiingo search (free, any US listing; reused for a week) → EODHD search (free) | **Covered** |
+| Kind of listing: stock, ETF, mutual, or money-market fund | FMP profile flags (free, any US listing) → Tiingo search (free, any US listing; reused for a week) → EODHD search (free) | **Covered** |
 | ETF and fund holdings and costs | Alpha Vantage `ETF_PROFILE` (free; reused for a day) for costs and current holdings, beside the SEC's N-PORT filings (public, no key) for every holding, the asset mix and bond figures | **Covered:** holdings for any mutual fund or ETF that files N-PORT, with no key; costs at one of Alpha Vantage's 25 requests a day per fund |
 | Figures of a fund's companies (for holdings-weighted P/E, margins, growth, size, sectors) | The user's own screener (no request) → Finnhub basic financials (free, one request per company, the 25 largest) | **Covered** |
 | Screener: the US ETFs and their metrics | Each user's own Finnhub key (symbol list, then basic financials per ETF) | **Covered for that user** |
-| Company info, US: name, sector, industry | FMP profile (free sample) → Finnhub profile (free: industry, any US stock) → Tiingo meta (free: the Dow 30's sectors) → EODHD Fundamentals ($59.99) | **Name and industry covered**; a sector name for most stocks needs FMP's sample or a paid key |
-| Market cap, US | Finnhub (free) → FMP (free sample) | **Covered** |
+| Company info, US: name, sector, industry | FMP profile (free, any US listing, 250 requests a day) → Finnhub profile (free: industry, any US stock) → Tiingo meta (free: the Dow 30's sectors) → EODHD Fundamentals ($59.99) | **Covered**: a free FMP key gives sectors for any US stock |
+| Market cap, US | Finnhub (free) → FMP (free, any US listing) | **Covered** |
 | News, company and market | Finnhub (free; one request per company, cached ten minutes) → Alpha Vantage (paid; one market-wide feed of the latest 1,000 articles, kept fifteen minutes, serves every company and the market at once) | **Covered by Finnhub.** Alpha Vantage's feed reaches the most talked-about companies only; a free Alpha Vantage key has no news, is asked at most once a day to find out, and not at all once known to be free |
 | A stock's peers and their figures (the Stock page's peer table and stock reports) | Names: Finnhub `stock/peers` (free, fetched with the stock's key metrics) and FMP `stock-peers` (free, kept a day), then the screener's stocks of the same industry nearest in size. Figures: the user's own screener (no request) → Finnhub basic financials (free, one request a peer, at most six, kept six hours) | **Covered** with a Finnhub key; with FMP alone, peers' names and market caps |
 | Competitors in Claude's Picks and portfolio reviews | Names: the user's own screener, the same industry nearest in size (no request), and on longer waits Finnhub `stock/peers` (free, one request a stock, the likeliest picks or the holdings first, after every stock's news, signals, and calendar). Figures: the user's own screener alone | **Covered** with no key beyond the screener; Finnhub adds rivals the industry match misses |
