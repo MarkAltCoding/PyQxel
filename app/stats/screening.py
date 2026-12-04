@@ -216,6 +216,14 @@ flow mean nothing. Finnhub's figures for banks fill them anyway, giving JPMorgan
 yield of 18%."""
 
 
+def forward_metrics(forward_pe: float | None, price: float) -> dict[str, float | None]:
+    """The forward P/E and the forward EPS it implies at ``price``, both null without a
+    positive forward P/E (no estimate, or an expected loss)."""
+    if forward_pe is None or not math.isfinite(forward_pe) or forward_pe <= 0:
+        return {"forward_pe": None, "forward_eps": None}
+    return {"forward_pe": forward_pe, "forward_eps": price / forward_pe}
+
+
 def user_screen_metrics(
     provider: ProviderScreenMetrics,
     prices: pd.DataFrame | None,
@@ -282,6 +290,7 @@ def user_screen_metrics(
     for field, value in history.items():
         if value is not None or field not in metrics:
             metrics[field] = value
+    metrics |= forward_metrics(provider.forward_pe, price)
     return ScreenMetrics(
         price=price,
         market_cap=market_cap,

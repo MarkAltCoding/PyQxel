@@ -50,12 +50,14 @@ test('the screener narrows to Nasdaq and sorts by a column', async ({ page }, in
   // The quality filters are offered, each explained by its "i".
   const add = page.getByLabel('Add a filter')
   for (const name of [
-    'Average EPS (5 years)',
+    'EPS (5-year average)',
     'P/E (5-year average)',
     'Earnings swings',
     'ROIC',
     'Net debt / EBITDA',
     'F-score',
+    'Forward P/E',
+    'Forward EPS',
   ])
     await expect(add.locator('option', { hasText: name })).toHaveCount(1)
   await add.selectOption({ label: 'F-score' })

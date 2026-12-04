@@ -507,6 +507,8 @@ class ScreenedStockColumns:
     roic: Mapped[float | None] = mapped_column(Float, nullable=True)
     net_debt_to_ebitda: Mapped[float | None] = mapped_column(Float, nullable=True)
     piotroski_f_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forward_pe: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forward_eps: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_6m: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_12_1: Mapped[float | None] = mapped_column(Float, nullable=True)

@@ -87,6 +87,7 @@ PERCENT, MILLIONS, PLAIN = 0.01, 1e6, 1.0
 FIELDS: dict[str, tuple[str, float]] = {
     "market_cap": ("marketCapitalization", MILLIONS),
     "pe_ratio": ("peTTM", PLAIN),
+    "forward_pe": ("forwardPE", PLAIN),
     "price_to_sales": ("psTTM", PLAIN),
     "ev_to_ebitda": ("evEbitdaTTM", PLAIN),
     "gross_margin": ("grossMarginTTM", PERCENT),

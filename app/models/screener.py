@@ -62,6 +62,8 @@ ScreenField = Literal[
     "roic",
     "net_debt_to_ebitda",
     "piotroski_f_score",
+    "forward_pe",
+    "forward_eps",
     "return_1m",
     "return_6m",
     "momentum_12_1",
@@ -132,6 +134,19 @@ class ScreenMetrics(BaseModel):
         "return on assets, cash flow above profits, falling leverage, a rising current "
         "ratio, no new shares, a rising gross margin, and rising asset turnover.",
     )
+    forward_pe: float | None = Field(
+        default=None,
+        gt=0,
+        description="Price over analysts' estimate of the next fiscal year's earnings per "
+        "share, from Finnhub's basic financials; null without an estimate, after an "
+        "expected loss, and in a universe built without Finnhub.",
+    )
+    forward_eps: float | None = Field(
+        default=None,
+        gt=0,
+        description="Analysts' estimate of the next fiscal year's earnings per share, as the "
+        "price over the forward P/E, per share of this listing in US dollars.",
+    )
     return_1m: float | None = Field(default=None, description="Return over 21 trading days.")
     return_6m: float | None = Field(default=None, description="Return over 126 trading days.")
     momentum_12_1: float | None = Field(
@@ -160,6 +175,9 @@ class ProviderScreenMetrics(BaseModel):
 
     market_cap: float | None = Field(default=None, description="US dollars.")
     pe_ratio: float | None = None
+    forward_pe: float | None = Field(
+        default=None, description="Price over analysts' estimate of next year's EPS."
+    )
     price_to_sales: float | None = None
     ev_to_ebitda: float | None = None
     fcf_yield: float | None = Field(default=None, description="Inverse of price to FCF.")

@@ -609,6 +609,7 @@ def test_finnhub_basic_financials_are_converted() -> None:
             "26WeekPriceReturnDaily": -5.0,
             "3MonthAverageTradingVolume": 1.5,
             "pfcfShareTTM": 20.0,
+            "forwardPE": 15.0,
         }
     }
 
@@ -620,6 +621,7 @@ def test_finnhub_basic_financials_are_converted() -> None:
     assert metrics.return_6m == pytest.approx(-0.05)
     assert metrics.average_volume == pytest.approx(1.5e6)
     assert metrics.fcf_yield == pytest.approx(0.05)
+    assert metrics.forward_pe == 15.0
     assert parse_screen_metrics({"metric": {"peTTM": 10}}) is None
 
 
@@ -670,6 +672,23 @@ def test_price_history_fills_its_columns_and_the_provider_fills_gaps() -> None:
     assert with_history.momentum_12_1 is not None and with_history.volatility is not None
     assert with_history.pe_ratio == 25.0
     assert with_history.return_6m != provider.return_6m
+
+
+def test_forward_eps_is_the_price_over_the_forward_pe() -> None:
+    """Finnhub's forward P/E gives forward EPS at the stock's price; an expected loss,
+    which has no meaningful forward P/E, leaves both empty."""
+    today = date(2026, 12, 3)
+    expecting = ProviderScreenMetrics(
+        market_cap=1e10, forward_pe=20.0, price=100.0, average_volume=1e6
+    )
+    losing = expecting.model_copy(update={"forward_pe": -8.0})
+
+    growing = user_screen_metrics(expecting, None, None, None, None, today)
+    loss = user_screen_metrics(losing, None, None, None, None, today)
+
+    assert growing is not None and loss is not None
+    assert growing.forward_pe == 20.0 and growing.forward_eps == pytest.approx(5.0)
+    assert loss.forward_pe is None and loss.forward_eps is None
 
 
 def test_sec_financials_come_before_finnhubs_and_keep_a_banks_blanks() -> None:

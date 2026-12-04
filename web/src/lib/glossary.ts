@@ -465,6 +465,14 @@ const entries = {
     bad: 'Above about 30: priced for strong growth.',
     note: 'Below the trailing P/E means earnings are expected to grow. Estimates can be wrong.',
   },
+  forwardEps: {
+    title: 'Forward EPS',
+    what: 'Analysts’ estimate of next year’s earnings per share.',
+    formula: 'Forward EPS = price ÷ forward P/E',
+    good: 'Above this year’s EPS: earnings are expected to grow.',
+    bad: 'Below this year’s EPS, or missing because a loss is expected.',
+    note: 'From Finnhub, refreshed nightly. Estimates can be wrong, and small companies may have none.',
+  },
   peg: {
     title: 'PEG ratio',
     what: 'The P/E adjusted for growth, to judge whether a high P/E is earned.',
@@ -542,7 +550,7 @@ const entries = {
     bad: 'Negative: the company made a loss.',
   },
   eps5yAvg: {
-    title: 'Average EPS, 5 years',
+    title: 'EPS, 5-year average',
     what: 'Earnings per share averaged over five years, so one great or bad year counts less.',
     formula: 'Average yearly net income over the last five fiscal years ÷ shares outstanding today',
     good: 'Positive and well above zero for the price; compare with P/E, 5-year average.',

@@ -10769,6 +10769,8 @@
               "roic",
               "net_debt_to_ebitda",
               "piotroski_f_score",
+              "forward_pe",
+              "forward_eps",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -11646,6 +11648,32 @@
             ],
             "description": "Where the first pass over the whole screener ranked it (1 the most promising, parts taking turns); null when it named it not, or none was made.",
             "title": "First Pass Rank"
+          },
+          "forward_eps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.",
+            "title": "Forward Eps"
+          },
+          "forward_pe": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.",
+            "title": "Forward Pe"
           },
           "fundamentals_period_end": {
             "anyOf": [
@@ -15959,6 +15987,32 @@
             ],
             "title": "Fcf Yield"
           },
+          "forward_eps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.",
+            "title": "Forward Eps"
+          },
+          "forward_pe": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.",
+            "title": "Forward Pe"
+          },
           "fundamentals_period_end": {
             "anyOf": [
               {
@@ -17674,6 +17728,8 @@
               "roic",
               "net_debt_to_ebitda",
               "piotroski_f_score",
+              "forward_pe",
+              "forward_eps",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -17737,7 +17793,7 @@
             "items": {
               "$ref": "#/components/schemas/ScreenFilter"
             },
-            "maxItems": 29,
+            "maxItems": 31,
             "title": "Filters",
             "type": "array"
           },
@@ -17886,6 +17942,8 @@
               "roic",
               "net_debt_to_ebitda",
               "piotroski_f_score",
+              "forward_pe",
+              "forward_eps",
               "return_1m",
               "return_6m",
               "momentum_12_1",
@@ -18056,6 +18114,32 @@
               }
             ],
             "title": "Fcf Yield"
+          },
+          "forward_eps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.",
+            "title": "Forward Eps"
+          },
+          "forward_pe": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.",
+            "title": "Forward Pe"
           },
           "fundamentals_period_end": {
             "anyOf": [
@@ -18589,6 +18673,32 @@
               }
             ],
             "title": "Fcf Yield Sector Pct"
+          },
+          "forward_eps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.",
+            "title": "Forward Eps"
+          },
+          "forward_pe": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.",
+            "title": "Forward Pe"
           },
           "fundamentals_period_end": {
             "anyOf": [

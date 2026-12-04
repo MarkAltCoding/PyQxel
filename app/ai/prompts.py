@@ -409,7 +409,9 @@ years' average net income per share today, in dollars) and pe_5y_avg (the P/E on
 earnings_variability (how far yearly net income strays from its average, as a decimal; \
 under 0.2 is steady); roic (return on invested capital, a decimal); \
 net_debt_to_ebitda (years of earnings to repay debt beyond cash; over 3 is heavy); \
-piotroski_f_score (0 to 9, 7 or more strong, 3 or less weak); the Carhart betas; each \
+piotroski_f_score (0 to 9, 7 or more strong, 3 or less weak); forward_pe (the price \
+over analysts' estimate of next year's EPS, empty without one) and forward_eps (that \
+estimate, in dollars per share); the Carhart betas; each \
 *_sector_pct column, the percentile from 0 to 100 of that figure among its sector's \
 stocks in the whole screener; fundamentals_period_end, which says how old the ratios \
 are; and, where they could be fetched, analyst_buy, analyst_hold, and analyst_sell \
@@ -634,7 +636,10 @@ business uses, less cash: above 0.15 is a strong business, below 0.06 earns litt
 more than its capital costs); net_debt_to_ebitda (debt less cash in years of EBITDA: \
 under 1 is light, over 3 heavy, negative is net cash); piotroski_f_score (nine tests \
 of profits, debt, liquidity, and efficiency improving on the year before, 0 to 9: 7 or \
-more is strong, 3 or less weak); the Carhart betas to the market, size, value, and \
+more is strong, 3 or less weak); forward_pe (the price over analysts' estimate of next \
+fiscal year's EPS, empty without an estimate or with an expected loss: below \
+pe_ratio, earnings are expected to grow) and forward_eps (that estimate, in dollars per \
+share); the Carhart betas to the market, size, value, and \
 momentum, with factor_r_squared; then each *_sector_pct column, the percentile from 0 \
 to 100 of that figure among the stocks of its sector in the whole screener (a P/E \
 percentile of 20 is cheaper than 80% of its profitable peers; a higher percentile is a \

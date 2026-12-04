@@ -61,7 +61,7 @@ const FIELDS: Record<
     descending: true,
   },
   eps_5y_avg: {
-    label: 'Average EPS (5 years)',
+    label: 'EPS (5-year average)',
     info: 'eps5yAvg',
     kind: 'money',
     descending: true,
@@ -81,6 +81,8 @@ const FIELDS: Record<
     descending: false,
   },
   piotroski_f_score: { label: 'F-score', info: 'fScore', kind: 'score', descending: true },
+  forward_pe: { label: 'Forward P/E', info: 'forwardPe', kind: 'ratio', descending: false },
+  forward_eps: { label: 'Forward EPS', info: 'forwardEps', kind: 'money', descending: true },
   return_1m: { label: '1-month return', info: 'return1m', kind: 'percent', descending: true },
   return_6m: { label: '6-month return', info: 'return6m', kind: 'percent', descending: true },
   momentum_12_1: {

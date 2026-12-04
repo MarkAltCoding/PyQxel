@@ -8356,6 +8356,8 @@ export interface components {
         | 'roic'
         | 'net_debt_to_ebitda'
         | 'piotroski_f_score'
+        | 'forward_pe'
+        | 'forward_eps'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -8755,6 +8757,16 @@ export interface components {
        * @description Where the first pass over the whole screener ranked it (1 the most promising, parts taking turns); null when it named it not, or none was made.
        */
       first_pass_rank?: number | null
+      /**
+       * Forward Eps
+       * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
+       */
+      forward_eps?: number | null
+      /**
+       * Forward Pe
+       * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
+       */
+      forward_pe?: number | null
       /**
        * Fundamentals Period End
        * @description End of the latest period its financial ratios use.
@@ -10880,6 +10892,16 @@ export interface components {
       /** Fcf Yield */
       fcf_yield?: number | null
       /**
+       * Forward Eps
+       * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
+       */
+      forward_eps?: number | null
+      /**
+       * Forward Pe
+       * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
+       */
+      forward_pe?: number | null
+      /**
        * Fundamentals Period End
        * @description End of the latest period the financial ratios use.
        */
@@ -11811,6 +11833,8 @@ export interface components {
         | 'roic'
         | 'net_debt_to_ebitda'
         | 'piotroski_f_score'
+        | 'forward_pe'
+        | 'forward_eps'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -11937,6 +11961,8 @@ export interface components {
         | 'roic'
         | 'net_debt_to_ebitda'
         | 'piotroski_f_score'
+        | 'forward_pe'
+        | 'forward_eps'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
@@ -12016,6 +12042,16 @@ export interface components {
       factor_r_squared?: number | null
       /** Fcf Yield */
       fcf_yield?: number | null
+      /**
+       * Forward Eps
+       * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
+       */
+      forward_eps?: number | null
+      /**
+       * Forward Pe
+       * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
+       */
+      forward_pe?: number | null
       /**
        * Fundamentals Period End
        * @description End of the latest period the financial ratios use.
@@ -12221,6 +12257,16 @@ export interface components {
       fcf_yield?: number | null
       /** Fcf Yield Sector Pct */
       fcf_yield_sector_pct?: number | null
+      /**
+       * Forward Eps
+       * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
+       */
+      forward_eps?: number | null
+      /**
+       * Forward Pe
+       * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
+       */
+      forward_pe?: number | null
       /**
        * Fundamentals Period End
        * @description End of the latest period its financial ratios use.
