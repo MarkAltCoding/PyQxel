@@ -8430,6 +8430,11 @@ export interface components {
        */
       beta_value?: number | null
       /**
+       * Competitors
+       * @description Its closest competitors in the screener: companies of its industry nearest it in size, closest first, whose figures are in the table or in competitor_figures; empty when not looked up, or for an ETF.
+       */
+      competitors?: string[]
+      /**
        * Earnings Growth
        * @description TTM net income, year on year; null after a loss.
        */
@@ -8826,6 +8831,11 @@ export interface components {
        * @description When rebuilding: the money-market funds held plus the cash available to trade, in dollars.
        */
       cash?: number | null
+      /**
+       * Competitor Figures
+       * @description The screener's figures for the competitors named in ``competitors`` that are not already in another table, sent to Claude as a table.
+       */
+      competitor_figures?: components['schemas']['ScreenerFacts'][]
       /**
        * Crypto Headlines
        * @description The same of the cryptocurrency news.
@@ -9828,6 +9838,11 @@ export interface components {
       additional_context?: string | null
       /** @description The account's latest Claude's Picks, with the screener's figures for each when it was picked, as candidates for new investments; null when the account has none. */
       claude_picks?: components['schemas']['PicksForReview'] | null
+      /**
+       * Competitor Figures
+       * @description The screener's figures for the competitors named in ``competitors`` that are not already in another table, sent to Claude as a table.
+       */
+      competitor_figures?: components['schemas']['ScreenerFacts'][]
       /** @description The IRS's yearly contribution limits, given when an account reviewed is one they cap. */
       contribution_limits?: components['schemas']['ContributionLimits'] | null
       /**
@@ -11766,6 +11781,11 @@ export interface components {
        * @description Carhart HML beta.
        */
       beta_value?: number | null
+      /**
+       * Competitors
+       * @description Its closest competitors in the screener: companies of its industry nearest it in size, closest first, whose figures are in the table or in competitor_figures; empty when not looked up, or for an ETF.
+       */
+      competitors?: string[]
       /**
        * Earnings Growth
        * @description TTM net income, year on year; null after a loss.

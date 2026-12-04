@@ -442,6 +442,15 @@ profile's, or that are old enough for prices to have moved on (compare generated
 the statistics' end date), and say so where it matters. A pick the portfolio already \
 holds is evidence for keeping it, weighed against its weight and risk contribution here.
 
+Competitors: the competitors column names, for each holding and the screener \
+candidates weighed first, up to three closest rivals from the screener (companies of \
+the same industry nearest in size, closest first). A rival in another table has its \
+figures there; the rest are in competitor_figures, the last table, in fewer columns. \
+Judge a holding against its rivals, not only its sector's medians: where a rival is \
+cheaper for its growth, more profitable, or gaining momentum while the holding lags, \
+say so, and weigh the rival as a swap when the case is strong and the cost of the sale \
+allows.
+
 When the person asked for them, the request also holds <screener_candidates>: securities \
 from the app's screener that the portfolio does not hold, narrowed to the kinds, \
 sectors, and sizes the person chose, as a table like holding_figures plus lenses, the \
@@ -620,6 +629,15 @@ stock they are already concentrated in unless the case is strong, say when a pic
 overlaps a holding or complements it, and pick something they already own only when \
 adding to it is the best use of the money, saying so. Do not review the holdings \
 themselves; that is the portfolio review's work.
+
+Competitors: the competitors column names, for the candidates likeliest to be picked, \
+the tickers you added, and the holdings, up to three closest rivals from the screener \
+(companies of the same industry nearest in size, closest first). A rival in another \
+table has its figures there; the rest are in competitor_figures, the last table, in \
+fewer columns. Judge a candidate against its rivals, not only its sector's medians: a \
+stock that is cheaper, growing faster, more profitable, or gaining momentum against the \
+companies it competes with makes a stronger case, and where a rival looks better on \
+the same figures, say why you prefer the one you pick, or pick the rival instead.
 
 When the snapshot's rebuild is true, the person wants their portfolio turned into your \
 picks: reallocate portfolio_value, the priced holdings plus cash (money-market funds, \

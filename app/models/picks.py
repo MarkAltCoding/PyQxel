@@ -32,6 +32,7 @@ from app.models.schedule import TIME_PATTERN
 from app.models.screener import AssetType, ScreenedStock
 
 # Re-exported, since much of the app reads them from here.
+from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.security_facts import CandidateEvents as CandidateEvents
 from app.models.security_facts import CandidateFiling as CandidateFiling  # noqa: F401
 from app.models.security_facts import ScreenerFacts as ScreenerFacts
@@ -492,6 +493,12 @@ class PicksContext(BaseModel):
         default_factory=list,
         description="The screener's figures for those holdings it holds, sent to Claude "
         "as a table.",
+    )
+    competitor_figures: list[ScreenerFacts] = Field(
+        default_factory=list,
+        max_length=MAX_COMPETITOR_FIGURES,
+        description="The screener's figures for the competitors named in ``competitors`` "
+        "that are not already in another table, sent to Claude as a table.",
     )
     web_research: WebResearch | None = Field(
         default=None,

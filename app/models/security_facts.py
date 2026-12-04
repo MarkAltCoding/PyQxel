@@ -9,6 +9,12 @@ from pydantic import BaseModel, Field
 from app.models.news import NewsHeadline
 from app.models.screener import AssetType, ScreenMetrics
 
+COMPETITORS: int = 3
+"""Closest competitors named for each stock a report weighs."""
+
+MAX_COMPETITOR_FIGURES: int = 600
+"""Most competitors' figures one report is given."""
+
 
 class ScreenerFacts(ScreenMetrics):
     """What the screener knows of one security, as Claude is given it: its figures,
@@ -36,6 +42,12 @@ class ScreenerFacts(ScreenMetrics):
         default_factory=list,
         description="The company's other share classes in the screener, most traded first; "
         "this one stands for the company, being the most traded or the one held.",
+    )
+    competitors: list[str] = Field(
+        default_factory=list,
+        description="Its closest competitors in the screener: companies of its industry "
+        "nearest it in size, closest first, whose figures are in the table or in "
+        "competitor_figures; empty when not looked up, or for an ETF.",
     )
     fundamentals_period_end: date | None = Field(
         default=None, description="End of the latest period its financial ratios use."

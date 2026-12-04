@@ -124,6 +124,7 @@ from app.models.first_pass import (
 from app.models.accounts import sales_taxed
 from app.models.alternative import SecFiling
 from app.models.news import CompanyNews
+from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.picks import (
     MAX_HORIZON_YEARS,
     WEEKS_PER_YEAR,
@@ -180,6 +181,7 @@ from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window
 from app.stats.picks_performance import ends_on, history_period, start_day, track
+from app.stats.competitors import with_competitors
 from app.stats.picks import (
     signal_facts,
     with_signal_facts,
@@ -282,6 +284,10 @@ def _patience(wait_seconds: float) -> float:
 def _minutes_for(requests: int, per_minute: int) -> int:
     return max(1, math.ceil(requests / per_minute))
 
+
+COMPETITOR_STOCKS: int = 40
+"""Most of the likeliest picks, or of a review's screener candidates, whose closest
+competitors are named; every held stock's are."""
 
 CORE_NEWS: int = 25
 """Stocks, the likeliest picks or largest holdings first, whose news comes before the rest
@@ -686,6 +692,8 @@ class HoldingFacts:
     candidates: list[PickCandidate] = field(default_factory=list)
     """The screener candidates asked for, with their next earnings dates, index
     membership, and signals as far as the wait allowed."""
+    competitors: list[ScreenerFacts] = field(default_factory=list)
+    """The figures of the holdings' and candidates' closest competitors in neither table."""
 
 
 SIZE_BOUNDS: dict[str, tuple[float, float]] = {
@@ -803,6 +811,7 @@ async def holding_facts(
     universe = await _universe(session, user_id)
     figures: list[ScreenerFacts] = []
     sectors: list[SectorSnapshot] = []
+    companies: list[ScreenedStock] = []
     sp500: set[str] | None = None
     ciks: dict[str, int | None] = {}
     known_funds = set(funds)
@@ -835,6 +844,14 @@ async def holding_facts(
     earnings = None if backdrop is None else backdrop.earnings
     figures = with_signal_facts(with_listing_facts(figures, earnings, sp500), signals)
     offered = with_signal_facts(with_listing_facts(list(candidates), earnings, sp500), signals)
+    rivals: list[ScreenerFacts] = []
+    if companies:
+        offered, figures, rivals = named_competitors(
+            offered,
+            figures,
+            companies,
+            [c.symbol for c in offered if c.asset_type == "stock"][:COMPETITOR_STOCKS],
+        )
     notices = [
         notice
         for notice in (
@@ -862,6 +879,7 @@ async def holding_facts(
         backdrop=backdrop,
         notices=notices,
         candidates=offered,
+        competitors=rivals,
     )
 
 
@@ -1665,6 +1683,15 @@ async def picks_context(
             else None
         ),
     ]
+    candidates, held_figures, rivals = named_competitors(
+        candidates,
+        held_figures,
+        companies,
+        [
+            *request.added_symbols,
+            *(c.symbol for c in likeliest_stocks(candidates)[:COMPETITOR_STOCKS]),
+        ],
+    )
     if request.rebuild:
         # The portfolio's value is what a rebuild invests, not a separate amount.
         profile = profile.model_copy(update={"amount": None})
@@ -1697,9 +1724,27 @@ async def picks_context(
         portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
         untaxed_account=request.untaxed_account,
         holding_figures=held_figures,
+        competitor_figures=rivals,
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
     )
+
+
+def named_competitors(
+    candidates: list[PickCandidate],
+    held: list[ScreenerFacts],
+    companies: Sequence[ScreenedStock],
+    symbols: Sequence[str],
+) -> tuple[list[PickCandidate], list[ScreenerFacts], list[ScreenerFacts]]:
+    """``candidates`` with the closest competitors of those among ``symbols`` named, and
+    ``held`` with every held stock's, and the figures of the competitors in neither table,
+    with their sector ranks, for a table of their own."""
+    held_symbols_ = {figure.symbol for figure in held}
+    candidates, rivals = with_competitors(candidates, companies, set(symbols), held_symbols_)
+    shown = {c.symbol for c in candidates} | {stock.symbol for stock in rivals}
+    held, more = with_competitors(held, companies, held_symbols_, shown)
+    figures = [screener_facts(stock) for stock in [*rivals, *more]][:MAX_COMPETITOR_FIGURES]
+    return candidates, held, with_sector_percentiles(figures, companies)
 
 
 def _request_key(request: PicksRequest, universe: Universe | None, holdings: str = "") -> str:

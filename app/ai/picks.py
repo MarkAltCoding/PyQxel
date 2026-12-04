@@ -34,7 +34,7 @@ SECTOR_PERCENTILE_COLUMNS: tuple[str, ...] = tuple(
 
 COLUMNS: tuple[str, ...] = (
     "symbol", "name", "asset_type", "exchange", "sector", "industry", "market_cap_rank",
-    "sp500", "other_classes", "next_earnings", "lenses", *METRIC_COLUMNS,
+    "sp500", "other_classes", "competitors", "next_earnings", "lenses", *METRIC_COLUMNS,
     *SECTOR_PERCENTILE_COLUMNS, *SIGNAL_COLUMNS,
     "fundamentals_period_end",
 )  # fmt: skip
@@ -56,6 +56,25 @@ def _cell(value: object) -> str:
 
 
 FACT_COLUMNS: tuple[str, ...] = tuple(column for column in COLUMNS if column != "lenses")
+
+COMPETITOR_COLUMNS: tuple[str, ...] = (
+    "symbol", "name", "industry", "market_cap", "market_cap_rank", "pe_ratio",
+    "price_to_sales", "ev_to_ebitda", "fcf_yield", "gross_margin", "operating_margin",
+    "revenue_growth", "earnings_growth", "return_on_equity", "return_6m", "momentum_12_1",
+    "volatility", "max_drawdown",
+)  # fmt: skip
+"""The columns of the competitors' table: enough to compare a stock with its rivals on
+size, price, profitability, growth, momentum, and risk."""
+
+
+def competitors_section(figures: Sequence[ScreenerFacts]) -> str:
+    """The competitors' table, as a section of the request; empty when there are none."""
+    if not figures:
+        return ""
+    table = candidates_table(figures, COMPETITOR_COLUMNS)
+    return f"\n\n<competitor_figures>\n{table}\n</competitor_figures>"
+
+
 """The columns of a table of securities that were not found through a lens, such as a
 portfolio's holdings."""
 
@@ -85,7 +104,9 @@ def candidates_table(
 def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     """The request: the task, the snapshot without its candidates, then the candidates as
     a table."""
-    snapshot = context.model_dump_json(exclude={"candidates", "holding_figures"})
+    snapshot = context.model_dump_json(
+        exclude={"candidates", "holding_figures", "competitor_figures"}
+    )
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     content = (
         f"{task}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
@@ -95,6 +116,7 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     if context.holding_figures:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
+    content += competitors_section(context.competitor_figures)
     return [{"role": "user", "content": content}]
 
 

@@ -1790,6 +1790,7 @@ async def with_holding_facts(
             "forex_headlines": [] if facts.backdrop is None else facts.backdrop.forex,
             "crypto_headlines": [] if facts.backdrop is None else facts.backdrop.crypto,
             "screener_candidates": facts.candidates,
+            "competitor_figures": facts.competitors,
             "screener_first_pass": candidates.first_pass if candidates and whole else None,
             "notice": notice,
         }

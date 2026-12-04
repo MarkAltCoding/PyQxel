@@ -42,6 +42,7 @@ from app.models.research import (
     WRITTEN_BY_DESCRIPTION,
     RiskFactor,
 )
+from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.stock import FundProfile
 from app.models.web import WebResearch
 
@@ -597,6 +598,12 @@ class PortfolioContext(BaseModel):
         description="The screener's figures for each holding it holds, largest first: "
         "valuation, margins, growth, momentum, risk, factor betas, where each falls in its "
         "sector, its next earnings date, and whether the S&P 500 holds it.",
+    )
+    competitor_figures: list[ScreenerFacts] = Field(
+        default_factory=list,
+        max_length=MAX_COMPETITOR_FIGURES,
+        description="The screener's figures for the competitors named in ``competitors`` "
+        "that are not already in another table, sent to Claude as a table.",
     )
     sector_medians: list[SectorSnapshot] = Field(
         default_factory=list,
