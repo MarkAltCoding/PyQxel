@@ -1942,13 +1942,14 @@ async def _fill_from_tiingo(info: TickerInfo, client: httpx2.AsyncClient | None)
 
 SEC_INDUSTRY_TTL_SECONDS: float = 30 * 24 * 60 * 60
 """How long a company's SEC industry code is reused; companies rarely change it."""
-_sec_industries: dict[str, tuple[float, tuple[int | None, str | None]]] = {}
-"""Symbol -> (time read, (SIC code, its title)), for deployments without Redis."""
+_sec_industries: dict[str, tuple[float, tuple[int | None, str | None, int | None]]] = {}
+"""Symbol -> (time read, (SIC code, its title, the company's CIK)), for deployments without
+Redis."""
 
 
-async def _sec_industry(symbol: str) -> tuple[int | None, str | None]:
-    """The SIC code and title the SEC files ``symbol``'s company under, reused for a month;
-    public data, so one copy serves every account."""
+async def _sec_industry(symbol: str) -> tuple[int | None, str | None, int | None]:
+    """The SIC code and title the SEC files ``symbol``'s company under, and its CIK,
+    reused for a month; public data, so one copy serves every account."""
     from app.data.sec_edgar import cik_for, edgar_client, fetch_industry_code
 
     remembered = _sec_industries.get(symbol)
@@ -1958,13 +1959,17 @@ async def _sec_industry(symbol: str) -> tuple[int | None, str | None]:
     cached = await cache_get(key)
     if cached is not None:
         try:
-            code, title = json.loads(cached)
-            _sec_industries[symbol] = (time.monotonic(), (code, title))
-            return code, title
+            # Entries cached before the CIK was kept hold the code and title alone.
+            code, title, *rest = json.loads(cached)
+            found = (code, title, rest[0] if rest else None)
+            _sec_industries[symbol] = (time.monotonic(), found)
+            return found
         except ValueError, TypeError:
             logger.warning("Ignoring an unreadable cached SEC industry for %s.", symbol)
     async with edgar_client() as client:
-        found = await fetch_industry_code(client, await cik_for(symbol, client))
+        cik = await cik_for(symbol, client)
+        code, title = await fetch_industry_code(client, cik)
+    found = (code, title, cik)
     _sec_industries[symbol] = (time.monotonic(), found)
     await cache_set(key, json.dumps(found), SEC_INDUSTRY_TTL_SECONDS)
     return found
@@ -1976,14 +1981,14 @@ async def _fill_from_sec(info: TickerInfo) -> TickerInfo:
     asked only for what it leaves empty."""
     if symbol_kind(info.symbol) != "us" or (info.sector and info.industry):
         return info
-    from app.stats.sectors import industry_name, sector_for_sic
+    from app.stats.sectors import industry_name, sector_for_company
 
     try:
-        code, title = await _sec_industry(info.symbol)
+        code, title, cik = await _sec_industry(info.symbol)
     except Exception as exc:  # The SEC is a bonus here; the providers can still fill in.
         logger.info("The SEC has no industry for %s: %s", info.symbol, exc)
         return info
-    found = {"sector": sector_for_sic(code), "industry": industry_name(title)}
+    found = {"sector": sector_for_company(cik, code), "industry": industry_name(title)}
     filled = {f: value for f, value in found.items() if value and getattr(info, f) is None}
     if not filled:
         return info

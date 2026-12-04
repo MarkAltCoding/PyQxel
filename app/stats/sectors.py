@@ -6,6 +6,10 @@ the screener uses (Nasdaq's: Technology, Health Care, Finance, and so on). SIC i
 coarser than commercial classifications, so a company can land in a different sector than
 a data provider would put it in; the mapping follows where most companies of each code
 belong.
+
+Where a code's largest companies sit in another sector than the mapping gives, as the
+standard classifications (GICS, which is licensed, not public) place them, the narrower
+ranges and the companies in :data:`COMPANY_SECTORS` correct it.
 """
 
 SECTOR_RANGES: tuple[tuple[int, int, str], ...] = (
@@ -36,8 +40,14 @@ SECTOR_RANGES: tuple[tuple[int, int, str], ...] = (
     (3710, 3716, "Consumer Discretionary"),
     (3700, 3799, "Industrials"),
     (3840, 3851, "Health Care"),
+    # Laboratory instruments (Thermo Fisher, Agilent, Waters) serve life sciences.
+    (3826, 3826, "Health Care"),
     (3800, 3899, "Technology"),
     (3900, 3999, "Consumer Discretionary"),
+    # Travel booking (Expedia and Booking Holdings file under 4700, "transportation
+    # services") is a consumer business; freight arranging (4731) stays Industrials.
+    (4700, 4700, "Consumer Discretionary"),
+    (4720, 4729, "Consumer Discretionary"),
     (4000, 4799, "Industrials"),
     (4800, 4899, "Telecommunications"),
     (4950, 4959, "Industrials"),
@@ -52,6 +62,9 @@ SECTOR_RANGES: tuple[tuple[int, int, str], ...] = (
     # 2023.
     (5331, 5331, "Consumer Staples"),
     (5200, 5999, "Consumer Discretionary"),
+    # Health plans (UnitedHealth, Elevance, Cigna, Humana, Centene) are health care
+    # companies, not insurers among the banks.
+    (6324, 6324, "Health Care"),
     (6500, 6553, "Real Estate"),
     (6798, 6798, "Real Estate"),
     (6000, 6799, "Finance"),
@@ -63,6 +76,24 @@ SECTOR_RANGES: tuple[tuple[int, int, str], ...] = (
 )
 """SIC code ranges and their sectors. A narrower range listed before a wider one that
 contains it wins."""
+
+
+COMPANY_SECTORS: dict[int, str] = {
+    64803: "Health Care",  # CVS Health: pharmacy benefits and Aetna, under drug stores.
+    1403161: "Finance",  # Visa, under business services.
+    1141391: "Finance",  # Mastercard, under business services.
+    1633917: "Finance",  # PayPal, under business services.
+}
+"""Companies, by SEC Central Index Key, whose code's sector does not fit them, since the
+code is shared with companies of another kind (Walgreens is still a drug store)."""
+
+
+def sector_for_company(cik: int | None, sic: int | None) -> str | None:
+    """The sector of the company with ``cik`` filing under SIC code ``sic``: its own from
+    :data:`COMPANY_SECTORS`, else its code's."""
+    if cik is not None and cik in COMPANY_SECTORS:
+        return COMPANY_SECTORS[cik]
+    return sector_for_sic(sic)
 
 
 def sector_for_sic(sic: int | None) -> str | None:

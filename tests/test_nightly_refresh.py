@@ -47,7 +47,7 @@ from app.models.schedule import RefreshSchedule
 from app.models.nightly import NightlyRefreshSettings, NightlyUniverse
 from app.models.screener import ProviderScreenMetrics
 from app.stats.screening import user_screen_metrics
-from app.stats.sectors import industry_name, sector_for_sic
+from app.stats.sectors import industry_name, sector_for_company, sector_for_sic
 from tests.conftest import make_user
 from tests.financials import flow, sample_financials
 
@@ -711,6 +711,13 @@ def test_sic_codes_map_to_sectors_and_readable_industries() -> None:
     assert sector_for_sic(5331) == "Consumer Staples"  # Costco and Walmart
     assert sector_for_sic(5311) == "Consumer Discretionary"  # department stores
     assert sector_for_sic(None) is None and sector_for_sic(9995) is None
+    assert sector_for_sic(4700) == "Consumer Discretionary"  # Expedia, Booking
+    assert sector_for_sic(4731) == "Industrials"  # freight arranging
+    assert sector_for_sic(6324) == "Health Care"  # UnitedHealth
+    assert sector_for_sic(3826) == "Health Care"  # Thermo Fisher
+    assert sector_for_sic(5912) == "Consumer Staples"  # drug stores
+    assert sector_for_company(64803, 5912) == "Health Care"  # CVS Health
+    assert sector_for_company(None, 5912) == "Consumer Staples"
     assert industry_name("SERVICES-PREPACKAGED SOFTWARE") == "Services-Prepackaged Software"
 
 

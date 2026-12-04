@@ -139,9 +139,9 @@ def test_a_missing_sector_comes_from_the_sec_before_any_key(
     from app.data import fetcher
     from app.models.stock import TickerInfo
 
-    async def industry(symbol: str) -> tuple[int | None, str | None]:
+    async def industry(symbol: str) -> tuple[int | None, str | None, int | None]:
         assert symbol == "ACME"
-        return 7372, "SERVICES-PREPACKAGED SOFTWARE"
+        return 7372, "SERVICES-PREPACKAGED SOFTWARE", 1234
 
     monkeypatch.setattr(fetcher, "_sec_industry", industry)
     use_provider_keys(ProviderKeys())
@@ -152,6 +152,26 @@ def test_a_missing_sector_comes_from_the_sec_before_any_key(
 
     assert (info.sector, info.industry) == ("Technology", "Services-Prepackaged Software")
     assert info.filled_fields == ["industry", "sector"]
+
+
+def test_a_company_filed_under_another_kind_s_code_gets_its_own_sector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.data import fetcher
+    from app.models.stock import TickerInfo
+
+    async def industry(symbol: str) -> tuple[int | None, str | None, int | None]:
+        # CVS Health files under drug stores, a Consumer Staples code.
+        return 5912, "RETAIL-DRUG STORES AND PROPRIETARY STORES", 64803
+
+    monkeypatch.setattr(fetcher, "_sec_industry", industry)
+    use_provider_keys(ProviderKeys())
+
+    info = asyncio.run(
+        fetcher._fill_info(TickerInfo(symbol="CVS", name="CVS Health", source="test"), None)
+    )
+
+    assert info.sector == "Health Care"
 
 
 def test_with_the_factor_library_turned_off_cash_earns_from_2002(

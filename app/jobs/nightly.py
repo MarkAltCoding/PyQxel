@@ -139,7 +139,7 @@ from app.models.fundamentals import Financials
 from app.models.picks import PicksRequest
 from app.models.screener import ProviderScreenMetrics, ScreenedStock, ScreenMetrics
 from app.stats.screening import etf_screen_metrics, market_cap_ranks, user_screen_metrics
-from app.stats.sectors import industry_name, sector_for_sic
+from app.stats.sectors import industry_name, sector_for_company
 
 logger = logging.getLogger(__name__)
 
@@ -252,7 +252,7 @@ def _score(
                 symbol=listing.symbol,
                 name=listing.name,
                 exchange=listing.exchange,
-                sector=sector_for_sic(sic),
+                sector=sector_for_company(listing.cik, sic),
                 industry=industry_name(sic_title),
                 cik=listing.cik,
                 market_cap_source="provider",

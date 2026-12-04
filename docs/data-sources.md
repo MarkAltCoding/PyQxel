@@ -351,6 +351,16 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Exchange rates | ECB reference rates (public) → Federal Reserve H.10 rates (public) → FMP → Alpha Vantage | **Covered, with no key at all**, for every currency either publishes |
 | Risk-free rate (cash interest in backtests) | US Treasury daily bill rates (public, since 2002) → Ken French's one-month rate (before 2002) | **Covered, with no key** |
 | Sector and industry, US companies | SEC industry codes (public) → FMP → Finnhub → Tiingo → Alpha Vantage | **Covered, with no key**, for every SEC filer |
+
+Sectors come from each company's SEC industry (SIC) code, mapped where most companies of
+that code belong (`app/stats/sectors.py`). The standard classification investors know,
+GICS, is licensed by MSCI and S&P and published nowhere free, and the keyed providers name
+sectors their own ways (Finnhub's free plan gives an industry alone, one request a stock),
+so no better source can sort a whole screener for free. Where a code's largest companies
+belong elsewhere, narrower ranges correct it (travel booking is Consumer Discretionary,
+health plans and laboratory instruments Health Care), and a few companies whose code is
+shared with another kind of business are named one by one (CVS Health under drug stores;
+Visa, Mastercard, and PayPal under business services).
 | A company's SEC filings | SEC EDGAR (public) | **Covered, with no key** |
 | Screener: listings, sectors, financials | SEC EDGAR (public), shared by every account | **Covered** |
 | Screener: market cap, returns, beta, volatility, volume, and ratios the SEC financials lack | Each user's own Finnhub key (basic financials, 1 request per stock, about 70 minutes for 4,000 stocks); the SEC financials come first for valuation, margins, and growth, since Finnhub's are wrong for banks | **Covered for that user** |
