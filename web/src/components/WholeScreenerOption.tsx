@@ -56,6 +56,10 @@ export function WholeScreenerOption({
       </span>
       {checked && (
         <>
+          <span className="disclaimer">
+            Adds to the tickers Claude would weigh and drops none: its shortlist is weighed beside
+            the screener’s leaders and the tickers you added.
+          </span>
           <div className="field">
             <span className="heading-with-info">
               First pass’s shortlist

@@ -36,6 +36,7 @@ export function PicksCandidates({
   request,
   disabled = false,
   showList = true,
+  plusShortlist,
 }: {
   added: string[]
   onChange: (next: string[]) => void
@@ -45,6 +46,9 @@ export function PicksCandidates({
   /** Whether to offer the list of every ticker the picks would weigh; a review narrows
    * its own, so it shows only the tickers added. */
   showList?: boolean
+  /** The first pass's shortlist size when the whole screener is weighed: those securities
+   * join the list's, which the summary says, since they are named only once it runs. */
+  plusShortlist?: number
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
@@ -190,7 +194,11 @@ export function PicksCandidates({
         >
           <summary>
             See every ticker Claude would weigh
-            {candidates.data ? ` (${candidates.data.candidates.length})` : ''}
+            {candidates.data
+              ? plusShortlist
+                ? ` (${candidates.data.candidates.length}, plus the first pass’s shortlist of up to ${plusShortlist})`
+                : ` (${candidates.data.candidates.length})`
+              : ''}
           </summary>
           <div className="stack" style={{ gap: 8, marginTop: 8 }}>
             <label className="field" style={{ maxWidth: 360 }}>

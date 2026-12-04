@@ -1145,7 +1145,7 @@ const entries = {
   },
   picksWholeScreener: {
     title: 'Weigh the whole screener',
-    what: 'A cheaper model first reads every security that could be picked and shortlists the most promising. Claude then weighs that shortlist, beside the usual leaders, with full data.',
+    what: 'A cheaper model reads every security that could be picked and shortlists the best. Claude weighs that shortlist with full data, added to the usual leaders and your tickers, none dropped.',
     note: 'Costs more and takes longer; outside the app it costs nothing extra on your plan.',
     more: 'Without it, Claude weighs the screener’s leaders on single measures (momentum, value, quality, and so on), up to 640. The first pass reads the rest by sector and also flags wildcards: securities whose odd figures news could explain, such as a deep drawdown with healthy cash flow. Their news and articles are always gathered, so an unconventional case reaches Claude with its evidence.',
   },

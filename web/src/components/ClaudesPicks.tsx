@@ -584,6 +584,7 @@ export function ClaudesPicks() {
           onChange={(added) => change({ added })}
           request={() => request(false)}
           disabled={writing}
+          plusShortlist={form.wholeScreener ? form.shortlist : undefined}
         />
         <WholeScreenerOption
           checked={form.wholeScreener}
