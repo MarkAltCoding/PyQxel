@@ -15,7 +15,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from app.models.volatility import EwmaFit, VolatilityForecastStep, VolatilityPoint
+from app.models.volatility import EwmaContext, EwmaFit, VolatilityForecastStep, VolatilityPoint
 from app.stats.volatility import (
     annualization_scale,
     log_returns,
@@ -117,4 +117,23 @@ def fit_ewma(
             for step in range(1, horizon + 1)
         ],
         warnings=_warnings(len(returns), decay),
+    )
+
+
+def summarize_ewma(fit: EwmaFit) -> EwmaContext:
+    """``fit`` without its daily series: where today's volatility stands in it instead."""
+    history = [point.volatility for point in fit.conditional_volatility]
+    current = fit.current_volatility
+    below = sum(value < current for value in history)
+    ties = sum(value == current for value in history)
+    return EwmaContext(
+        start=fit.conditional_volatility[0].timestamp.date(),
+        end=fit.conditional_volatility[-1].timestamp.date(),
+        observations=fit.observations,
+        half_life_days=round(fit.half_life, 1),
+        current_volatility=current,
+        current_percentile=100 * (below + ties / 2) / len(history),
+        forecast_volatility=fit.forecast[0].volatility,
+        realized_volatility=fit.realized_volatility,
+        warnings=fit.warnings,
     )

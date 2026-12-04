@@ -22,7 +22,7 @@ from app.models.screener import PeerComparison
 from app.models.news import NewsHeadline
 from app.models.security_facts import CandidateFiling, ScreenerFacts, SectorSnapshot
 from app.models.stock import FundProfile, HistoryCoverage, TickerInfo
-from app.models.volatility import GarchContext, VolatilityPeriod
+from app.models.volatility import EwmaContext, GarchContext, VolatilityPeriod
 from app.models.web import WebResearch
 
 AnalysisKind = Literal["thesis", "risk"]
@@ -203,6 +203,12 @@ class AnalysisContext(BaseModel):
         description="Carhart four-factor exposures (market, size, value, momentum); null when "
         "they could not be estimated.",
     )
+    factors_five: FactorContext | None = Field(
+        default=None,
+        description="Fama-French five-factor exposures (market, size, value, profitability, "
+        "investment), as the Stock page offers them; null when Ken French's data is not "
+        "used or the fit failed.",
+    )
     fundamentals: Fundamentals | None = Field(
         default=None,
         description="Financial statement figures from SEC filings and the valuation built on "
@@ -212,6 +218,11 @@ class AnalysisContext(BaseModel):
         default=None,
         description="A GARCH(1,1) fit to the last five years of daily returns, whatever the "
         "analysis period, and its volatility forecast; null when it could not be fit.",
+    )
+    volatility_ewma: EwmaContext | None = Field(
+        default=None,
+        description="When GARCH could not be fit, an EWMA estimate of volatility from the "
+        "analysis period's prices, as the Stock page falls back to; null otherwise.",
     )
     fund: FundProfile | None = Field(
         default=None,

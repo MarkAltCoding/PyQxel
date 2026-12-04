@@ -102,7 +102,11 @@ positive SMB beta tilts toward small caps, a negative HML beta toward growth, a 
 positive Mom beta toward recent winners. Treat a coefficient with |t| below about 2 \
 as indistinguishable from zero, and alpha as a noisy record of past outperformance, \
 not a forecast. The regression ends at factor_data_end, which lags the price data, and \
-idiosyncratic_share is how much of the return variance the factors leave unexplained.
+idiosyncratic_share is how much of the return variance the factors leave unexplained. \
+factors_five, when present, is the same regression on the Fama-French five factors \
+(market, size, value, RMW profitability, and CMA investment): a positive RMW beta \
+behaves like a profitable company's stock, a positive CMA beta like one that invests \
+conservatively; read it beside the Carhart fit, as the Stock page offers both.
 
 The snapshot may also hold fundamentals: figures from the company's XBRL financial \
 statements filed with the SEC, under the accounting_standard (US GAAP or IFRS) and in \
@@ -133,7 +137,11 @@ long_run_volatility, faster when persistence is further below 1, and half_life_d
 is how long a shock takes to fade by half. A forecast is a statistical expectation \
 built on past returns, not a prediction of events, and it cannot see earnings dates \
 or news; weigh its warnings, and note an earnings report due within the forecast \
-horizon when the signals block gives one.
+horizon when the signals block gives one. When GARCH could not be fit, volatility_ewma \
+may stand in: an exponentially weighted estimate from the analysis period's prices, \
+whose forecast_volatility is today's estimate carried forward, since it does not \
+revert to a long-run level; it reacts quickly to recent moves and says nothing of how \
+fast a shock fades.
 
 The snapshot may also hold peers: the security's screening metrics ranked among the \
 other stocks of its industry (or of its sector, or the whole screened universe, when \

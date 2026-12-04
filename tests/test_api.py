@@ -3,6 +3,7 @@
 Market data fetchers are replaced with fakes so no test touches the network.
 """
 
+import asyncio
 import json
 import math
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -641,6 +642,19 @@ def _serve_analysis(
     monkeypatch.setattr(research, "fetch_price_history", fake_history)
     monkeypatch.setattr(research, "fetch_latest_filings", fake_filings)
     monkeypatch.setattr(research, "fetch_factors", fake_factors)
+
+    async def fake_library(model: str) -> pd.DataFrame:
+        assert model == "ff5"
+        if isinstance(factors, Exception):
+            raise factors
+        table = await fake_factors("carhart4")
+        rng = np.random.default_rng(1)
+        five = table.drop(columns=["Mom"])
+        five["RMW"] = rng.normal(0, 0.01, len(five))
+        five["CMA"] = rng.normal(0, 0.01, len(five))
+        return five[["Mkt-RF", "SMB", "HML", "RMW", "CMA", "RF"]]
+
+    monkeypatch.setattr(research, "library_factors", fake_library)
 
     async def fake_garch(closes: pd.Series, periods_per_year: int, horizon: int) -> GarchFit:
         assert (periods_per_year, horizon) == (252, 63)
@@ -2164,6 +2178,29 @@ def test_analysis_context_carries_factor_exposures(monkeypatch: pytest.MonkeyPat
     assert context.factors is not None
     assert context.factors.factor_data_end == _recent_frame().index[-1].date()
     assert context.notice is None
+    # The Stock page's other model comes too, from the same public library.
+    five = response.json()["context"]["factors_five"]
+    assert five["model"] == "ff5"
+    assert [e["factor"] for e in five["fit"]["exposures"]] == ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
+
+
+def test_the_five_factor_fit_never_spends_the_users_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When ETFs stood in for Ken French's data, the second model is left out: estimating
+    its extra factors would fetch prices on the user's keys."""
+    from app.data.etf_factors import ETF_SOURCE, FACTOR_SOURCE
+
+    async def never(model: str) -> pd.DataFrame:
+        raise AssertionError("not fetched")
+
+    monkeypatch.setattr(research, "library_factors", never)
+    estimated = _factor_table(pd.DatetimeIndex(_recent_frame().index))
+    estimated.attrs[FACTOR_SOURCE] = ETF_SOURCE
+    closes = _recent_frame()["Close"]
+
+    assert asyncio.run(research._five_factor_context(closes, estimated)) is None
+    assert asyncio.run(research._five_factor_context(closes, DataFetchError("down"))) is None
 
 
 def test_analysis_context_carries_fundamentals(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2260,6 +2297,7 @@ def test_analysis_context_carries_garch_forecast(monkeypatch: pytest.MonkeyPatch
     assert "conditional_volatility" not in forecast
     context, _, _ = calls[0]
     assert context.volatility_forecast is not None
+    assert context.volatility_ewma is None, "EWMA stands in only for a failed GARCH fit"
     assert context.notice is None
 
 
@@ -2477,7 +2515,8 @@ def test_analysis_passes_on_missing_signal_parts(monkeypatch: pytest.MonkeyPatch
 def test_analysis_without_garch_forecast_degrades_with_notice(
     monkeypatch: pytest.MonkeyPatch, garch: Exception, notice: str
 ) -> None:
-    """A GARCH fit that fails leaves the forecast out and says why."""
+    """A GARCH fit that fails leaves the forecast out and says why, and EWMA stands in
+    from the analysis period's prices, as on the Stock page."""
     calls = _serve_analysis(
         monkeypatch, TickerInfo(symbol="AAPL", source="t"), _recent_frame(), THESIS, garch=garch
     )
@@ -2488,6 +2527,9 @@ def test_analysis_without_garch_forecast_degrades_with_notice(
     context, _, _ = calls[0]
     assert context.volatility_forecast is None
     assert context.notice is not None and notice in context.notice
+    ewma = context.volatility_ewma
+    assert ewma is not None and ewma.current_volatility > 0 and 0 <= ewma.current_percentile <= 100
+    assert "EWMA estimate" in context.notice
 
 
 @pytest.mark.parametrize(

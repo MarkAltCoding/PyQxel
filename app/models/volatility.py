@@ -163,3 +163,25 @@ class GarchContext(BaseModel):
     warnings: list[str] = Field(
         default_factory=list, description="Reasons the estimates may be unreliable."
     )
+
+
+class EwmaContext(BaseModel):
+    """An EWMA volatility estimate, summarized for an AI-written analysis when GARCH could
+    not be fit, as the Stock page falls back to it. Volatilities are annualized decimals."""
+
+    model: Literal["ewma"] = "ewma"
+    start: date = Field(description="First close of the returns it was estimated from.")
+    end: date = Field(description="Last close.")
+    observations: int = Field(ge=1, description="Daily returns it was estimated from.")
+    half_life_days: float = Field(gt=0, description="Trading days for a return's weight to halve.")
+    current_volatility: float = Field(ge=0, description="Volatility at the last close.")
+    current_percentile: float = Field(
+        ge=0, le=100, description="Percent of the window's days whose volatility was below today's."
+    )
+    forecast_volatility: float = Field(
+        ge=0,
+        description="Its forecast for every day ahead: EWMA does not revert to a long-run "
+        "level, so it is today's estimate carried forward.",
+    )
+    realized_volatility: float = Field(ge=0, description="Sample volatility of the same returns.")
+    warnings: list[str] = Field(default_factory=list)

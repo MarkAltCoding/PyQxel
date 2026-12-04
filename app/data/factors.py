@@ -272,7 +272,7 @@ async def fetch_factors(
     from app.db.app_settings import style_factors_allowed  # Imports the database.
 
     try:
-        return await _library_factors(model, client)
+        return await library_factors(model, client)
     except (SourceTurnedOffError, FactorDataError) as exc:
         # Without the library, ETFs stand in: for every factor when the server offers
         # their rougher estimates of size, value, and momentum, else for the market alone,
@@ -289,8 +289,16 @@ async def fetch_factors(
         raise type(exc)(f"{exc} {reasons[-1]}") from exc
 
 
-async def _library_factors(model: FactorModel, client: httpx2.AsyncClient | None) -> pd.DataFrame:
-    """``model``'s factors from Ken French's library, if the server uses it."""
+async def library_factors(
+    model: FactorModel, client: httpx2.AsyncClient | None = None
+) -> pd.DataFrame:
+    """``model``'s factors from Ken French's library, if the server uses it, with no ETF
+    standing in: for a view that should cost the user no request.
+
+    Raises:
+        SourceTurnedOffError: If the server does not use the library.
+        FactorDataError: If a file cannot be downloaded and no stored copy exists.
+    """
     from app.db.app_settings import restricted_sources_allowed  # Imports the database.
 
     if not await restricted_sources_allowed():

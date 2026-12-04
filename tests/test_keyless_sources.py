@@ -206,7 +206,7 @@ def test_etfs_stand_in_for_the_factors_when_the_library_is_turned_off(
     async def bills(start: date) -> pd.Series:
         return pd.Series(0.0001, index=days.tz_localize(None))
 
-    monkeypatch.setattr(factors, "_library_factors", library)
+    monkeypatch.setattr(factors, "library_factors", library)
     monkeypatch.setattr(etf_factors, "fetch_price_history", history)
     monkeypatch.setattr(etf_factors, "fetch_bill_returns", bills)
 
@@ -249,7 +249,7 @@ def test_with_the_etf_estimates_turned_off_the_market_stands_in_alone(
     async def off() -> bool:
         return False
 
-    monkeypatch.setattr(factors, "_library_factors", library)
+    monkeypatch.setattr(factors, "library_factors", library)
     monkeypatch.setattr(etf_factors, "fetch_price_history", history)
     monkeypatch.setattr(etf_factors, "fetch_bill_returns", bills)
     monkeypatch.setattr(app_settings, "style_factors_allowed", off)

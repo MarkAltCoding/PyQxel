@@ -66,8 +66,8 @@ from app.api.v1.endpoints.stocks import (
     history_coverage,
     upstream_error,
 )
-from app.data.etf_factors import factor_notice
-from app.data.factors import fetch_factors
+from app.data.etf_factors import FACTOR_SOURCE, factor_notice
+from app.data.factors import fetch_factors, library_factors
 from app.data.funds import fetch_fund_profile
 from app.data.alpha_vantage import fetch_financials_filled
 from app.data.news import (
@@ -143,8 +143,9 @@ from app.models.screener import PeerComparison
 from app.models.web import WebSearchQuery
 from app.models.stock import SYMBOL_PATTERN, FundProfile, TickerInfo
 from app.models.factors import FactorContext, FactorModel
-from app.models.volatility import GarchContext
+from app.models.volatility import EwmaContext, GarchContext
 from app.stats.factors import fit_factor_model
+from app.stats.ewma import fit_ewma, summarize_ewma
 from app.stats.garch import CONTEXT_HORIZONS, ModelFitError, fit_garch, summarize_garch
 from app.stats.indicators import summarize_prices
 from app.stats.alternative import alternative_context, summarize_alternative
@@ -233,6 +234,38 @@ def _factor_context(
     end = pd.Timestamp(result.index[-1]).date()
     context = FactorContext(model=ANALYSIS_FACTOR_MODEL, factor_data_end=end, fit=fit)
     return context, factor_notice(result)
+
+
+FIVE_FACTOR_MODEL: FactorModel = "ff5"
+"""The Stock page's other factor model, given beside Carhart's where it costs nothing."""
+
+
+async def _five_factor_context(
+    closes: pd.Series, carhart: pd.DataFrame | BaseException
+) -> FactorContext | None:
+    """The Fama-French five-factor exposures, when the Carhart factors came from Ken
+    French's library, whose five-factor file is public too; ``None`` otherwise, and when
+    it cannot be fetched or fit, since estimating the extra factors from ETF prices would
+    spend the user's requests for a second view of the same risks."""
+    if isinstance(carhart, BaseException) or FACTOR_SOURCE in carhart.attrs:
+        return None
+    try:
+        table = await library_factors(FIVE_FACTOR_MODEL)
+        fit = fit_factor_model(closes, table, FIVE_FACTOR_MODEL)
+    except DataFetchError, InsufficientDataError:
+        return None
+    end = pd.Timestamp(table.index[-1]).date()
+    return FactorContext(model=FIVE_FACTOR_MODEL, factor_data_end=end, fit=fit)
+
+
+def _ewma_context(closes: pd.Series) -> EwmaContext | None:
+    """An EWMA estimate of volatility from ``closes``, which needs only a few weeks of
+    prices, to stand in for a GARCH fit that failed; ``None`` when even that cannot be
+    made."""
+    try:
+        return summarize_ewma(fit_ewma(closes, PERIODS_PER_YEAR["1d"]))
+    except InsufficientDataError:
+        return None
 
 
 async def _garch_forecast(symbol: str) -> GarchContext:
@@ -683,6 +716,7 @@ async def gather_analysis_data(
     factors, factor_notice = _factor_context(history_result["Close"], factors_result)
     if factor_notice:
         notices.append(factor_notice)
+    factors_five = await _five_factor_context(history_result["Close"], factors_result)
 
     fund: FundProfile | None = None
     if market_info is not None and market_info.quote_type in ("ETF", "MUTUALFUND"):
@@ -701,6 +735,11 @@ async def gather_analysis_data(
     notices.extend(fundamentals_notices)
 
     volatility_forecast, garch_notice = _garch_context(garch_result)
+    volatility_ewma = (
+        None if volatility_forecast is not None else _ewma_context(history_result["Close"])
+    )
+    if volatility_ewma is not None and garch_notice:
+        garch_notice += " An EWMA estimate from the analysis period's prices stands in."
     peers, peer_notice = _peer_context(symbol, peers_result)
     # The name tells the company's articles from passing mentions: the snapshot's, else the
     # one the SEC lists (keyless, read once a day).
@@ -744,8 +783,10 @@ async def gather_analysis_data(
         coverage=coverage,
         filings=[filing.reference() for filing in filings],
         factors=factors,
+        factors_five=factors_five,
         fundamentals=fundamentals,
         volatility_forecast=volatility_forecast,
+        volatility_ewma=volatility_ewma,
         fund=fund,
         peers=peers,
         peer_table=peer_table,

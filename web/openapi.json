@@ -793,6 +793,17 @@
             ],
             "description": "Carhart four-factor exposures (market, size, value, momentum); null when they could not be estimated."
           },
+          "factors_five": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactorContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fama-French five-factor exposures (market, size, value, profitability, investment), as the Stock page offers them; null when Ken French's data is not used or the fit failed."
+          },
           "filings": {
             "description": "SEC filings whose sections were given to the model.",
             "items": {
@@ -965,6 +976,17 @@
           },
           "ticker": {
             "$ref": "#/components/schemas/TickerInfo"
+          },
+          "volatility_ewma": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EwmaContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When GARCH could not be fit, an EWMA estimate of volatility from the analysis period's prices, as the Stock page falls back to; null otherwise."
           },
           "volatility_forecast": {
             "anyOf": [
@@ -4483,6 +4505,85 @@
           "benchmark"
         ],
         "title": "EquityPoint",
+        "type": "object"
+      },
+      "EwmaContext": {
+        "description": "An EWMA volatility estimate, summarized for an AI-written analysis when GARCH could\nnot be fit, as the Stock page falls back to it. Volatilities are annualized decimals.",
+        "properties": {
+          "current_percentile": {
+            "description": "Percent of the window's days whose volatility was below today's.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Current Percentile",
+            "type": "number"
+          },
+          "current_volatility": {
+            "description": "Volatility at the last close.",
+            "minimum": 0.0,
+            "title": "Current Volatility",
+            "type": "number"
+          },
+          "end": {
+            "description": "Last close.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "forecast_volatility": {
+            "description": "Its forecast for every day ahead: EWMA does not revert to a long-run level, so it is today's estimate carried forward.",
+            "minimum": 0.0,
+            "title": "Forecast Volatility",
+            "type": "number"
+          },
+          "half_life_days": {
+            "description": "Trading days for a return's weight to halve.",
+            "exclusiveMinimum": 0.0,
+            "title": "Half Life Days",
+            "type": "number"
+          },
+          "model": {
+            "const": "ewma",
+            "default": "ewma",
+            "title": "Model",
+            "type": "string"
+          },
+          "observations": {
+            "description": "Daily returns it was estimated from.",
+            "minimum": 1.0,
+            "title": "Observations",
+            "type": "integer"
+          },
+          "realized_volatility": {
+            "description": "Sample volatility of the same returns.",
+            "minimum": 0.0,
+            "title": "Realized Volatility",
+            "type": "number"
+          },
+          "start": {
+            "description": "First close of the returns it was estimated from.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "observations",
+          "half_life_days",
+          "current_volatility",
+          "current_percentile",
+          "forecast_volatility",
+          "realized_volatility"
+        ],
+        "title": "EwmaContext",
         "type": "object"
       },
       "EwmaFit": {

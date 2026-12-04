@@ -3238,6 +3238,8 @@ export interface components {
       deal_headlines?: components['schemas']['NewsHeadline'][]
       /** @description Carhart four-factor exposures (market, size, value, momentum); null when they could not be estimated. */
       factors?: components['schemas']['FactorContext'] | null
+      /** @description Fama-French five-factor exposures (market, size, value, profitability, investment), as the Stock page offers them; null when Ken French's data is not used or the fit failed. */
+      factors_five?: components['schemas']['FactorContext'] | null
       /**
        * Filings
        * @description SEC filings whose sections were given to the model.
@@ -3293,6 +3295,8 @@ export interface components {
       /** @description Analysts' rating counts, recent earnings surprises, the next earnings date and insiders' open-market trades and sentiment, from Finnhub; null without a Finnhub key. */
       signals?: components['schemas']['SignalsContext'] | null
       ticker: components['schemas']['TickerInfo']
+      /** @description When GARCH could not be fit, an EWMA estimate of volatility from the analysis period's prices, as the Stock page falls back to; null otherwise. */
+      volatility_ewma?: components['schemas']['EwmaContext'] | null
       /** @description A GARCH(1,1) fit to the last five years of daily returns, whatever the analysis period, and its volatility forecast; null when it could not be fit. */
       volatility_forecast?: components['schemas']['GarchContext'] | null
       /** @description What a web search made for this report found, each fact with its sources; null when the web was not searched. */
@@ -5111,6 +5115,63 @@ export interface components {
        * Format: date-time
        */
       timestamp: string
+    }
+    /**
+     * EwmaContext
+     * @description An EWMA volatility estimate, summarized for an AI-written analysis when GARCH could
+     *     not be fit, as the Stock page falls back to it. Volatilities are annualized decimals.
+     */
+    EwmaContext: {
+      /**
+       * Current Percentile
+       * @description Percent of the window's days whose volatility was below today's.
+       */
+      current_percentile: number
+      /**
+       * Current Volatility
+       * @description Volatility at the last close.
+       */
+      current_volatility: number
+      /**
+       * End
+       * Format: date
+       * @description Last close.
+       */
+      end: string
+      /**
+       * Forecast Volatility
+       * @description Its forecast for every day ahead: EWMA does not revert to a long-run level, so it is today's estimate carried forward.
+       */
+      forecast_volatility: number
+      /**
+       * Half Life Days
+       * @description Trading days for a return's weight to halve.
+       */
+      half_life_days: number
+      /**
+       * Model
+       * @default ewma
+       * @constant
+       */
+      model?: 'ewma'
+      /**
+       * Observations
+       * @description Daily returns it was estimated from.
+       */
+      observations: number
+      /**
+       * Realized Volatility
+       * @description Sample volatility of the same returns.
+       */
+      realized_volatility: number
+      /**
+       * Start
+       * Format: date
+       * @description First close of the returns it was estimated from.
+       */
+      start: string
+      /** Warnings */
+      warnings?: string[]
     }
     /**
      * EwmaFit
