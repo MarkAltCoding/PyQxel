@@ -1774,6 +1774,7 @@ async def with_holding_facts(
             picked_stocks(context.claude_picks, symbols),
             offered,
             WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
+            every_competitor=whole,
         )
     except SQLAlchemyError as exc:
         logger.error("Could not read the holdings' screener figures: %s", exc)

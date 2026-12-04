@@ -1,10 +1,18 @@
 """Tests for naming each stock's closest competitors in Claude's Picks and portfolio
 reviews (``app.stats.competitors``), and for the table that carries their figures."""
 
+import asyncio
+from datetime import datetime, timezone
 from typing import cast
 
+import pytest
+
 from app.ai.picks import COMPETITOR_COLUMNS, competitors_section, picks_messages
+from app.db.session import get_sessionmaker
+from app.db.users import User
+from app.models.first_pass import FirstPassPick, FirstPassResult
 from app.models.picks import PickCandidate, PicksContext
+from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.stats.competitors import with_competitors
 from app.api.v1.endpoints import picks as picks_route
 from app.stats.picks import screener_facts
@@ -78,3 +86,54 @@ def test_picks_name_the_likeliest_stocks_rivals_and_give_their_figures(
     message = cast(str, picks_messages(context)[0]["content"])
     assert ("<competitor_figures>" in message) == bool(context.competitor_figures)
     assert '"competitor_figures"' not in message, "the table, not the JSON"
+
+
+def test_a_whole_screener_run_names_every_candidates_rivals(
+    screener: list[PicksContext],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    user: User,
+) -> None:
+    """Past the likeliest few, only a run weighing the whole screener names rivals: its
+    shortlisted stocks have little else to set them against their competitors."""
+    from tests.test_picks import PICKS, client
+
+    chips = [_stock(f"CHIP{n}", 20 + n, industry="Semiconductors") for n in range(3)]
+    _store([*CHIPS, *chips])
+    picks_route.clear_leaders_memory()
+    monkeypatch.setattr(picks_route, "COMPETITOR_STOCKS", 1)
+
+    def named() -> int:
+        return sum(1 for c in screener[-1].candidates if c.competitors)
+
+    client.post(PICKS, json={"refresh": True})
+    assert named() == 1
+    first = FirstPassResult(
+        shortlist=[FirstPassPick(symbol="CHIP0", reason="Cheap.")],
+        weighed=8,
+        parts=1,
+        model="claude-sonnet-5-5",
+        made_at=datetime.now(timezone.utc),
+    )
+    request = {"refresh": True, "whole_screener": True, "first_pass": first.model_dump(mode="json")}
+    made = client.post(PICKS, json=request)
+    assert made.status_code == 200, made.text
+    assert named() > 1 and len(screener[-1].competitor_figures) <= MAX_COMPETITOR_FIGURES
+
+    # A review's candidates likewise.
+    async def shown(session: object) -> bool:
+        return True
+
+    monkeypatch.setattr(picks_route, "shows_universe", shown)
+
+    async def facts(every: bool) -> int:
+        async with get_sessionmaker()() as session:
+            offered = await picks_route.screener_candidates(
+                session, user.id, ["stock"], set(), set(), 10
+            )
+            found = await picks_route.holding_facts(
+                session, user.id, [], candidates=offered, every_competitor=every
+            )
+            return sum(1 for c in found.candidates if c.competitors)
+
+    assert asyncio.run(facts(False)) == 1
+    assert asyncio.run(facts(True)) > 1

@@ -287,7 +287,9 @@ def _minutes_for(requests: int, per_minute: int) -> int:
 
 COMPETITOR_STOCKS: int = 40
 """Most of the likeliest picks, or of a review's screener candidates, whose closest
-competitors are named; every held stock's are."""
+competitors are named; every held stock's are, and with the whole screener weighed, every
+candidate's, since the shortlisted stocks beyond those whose news is fetched have little
+else to set them against their rivals."""
 
 CORE_NEWS: int = 25
 """Stocks, the likeliest picks or largest holdings first, whose news comes before the rest
@@ -796,6 +798,7 @@ async def holding_facts(
     also_news: Sequence[str] = (),
     candidates: Sequence[PickCandidate] = (),
     most: int = MAX_CANDIDATE_EVENTS,
+    every_competitor: bool = False,
 ) -> HoldingFacts:
     """The screener's figures, sector ranks, next earnings dates, and index membership of
     ``symbols`` (most important first), the news and SEC filings of the first
@@ -806,8 +809,9 @@ async def holding_facts(
     :func:`plan_requests` allows within ``wait_seconds``; then the news and filings of
     ``also_news`` (a review's latest picks), which get no figures here, and of the stocks
     among ``candidates`` (screener candidates a review may suggest buying), which come back
-    with their listing facts and signals. A source that cannot be read is left out with a
-    notice."""
+    with their listing facts and signals. Every held stock's closest competitors are named,
+    and those of the first :data:`COMPETITOR_STOCKS` candidates, or of every one with
+    ``every_competitor``. A source that cannot be read is left out with a notice."""
     universe = await _universe(session, user_id)
     figures: list[ScreenerFacts] = []
     sectors: list[SectorSnapshot] = []
@@ -850,7 +854,9 @@ async def holding_facts(
             offered,
             figures,
             companies,
-            [c.symbol for c in offered if c.asset_type == "stock"][:COMPETITOR_STOCKS],
+            [c.symbol for c in offered if c.asset_type == "stock"][
+                : None if every_competitor else COMPETITOR_STOCKS
+            ],
         )
     notices = [
         notice
@@ -1689,7 +1695,10 @@ async def picks_context(
         companies,
         [
             *request.added_symbols,
-            *(c.symbol for c in likeliest_stocks(candidates)[:COMPETITOR_STOCKS]),
+            *(
+                c.symbol
+                for c in likeliest_stocks(candidates)[: None if first else COMPETITOR_STOCKS]
+            ),
         ],
     )
     if request.rebuild:
