@@ -43,7 +43,7 @@ from app.stats.news import (
     company_headline_importance,
     company_names,
 )
-from app.stats.peers import percentile_of
+from app.stats.peers import percentile_in_sorted
 from app.stats.sentiment import article_label, balance_sentiment
 
 MIN_MARKET_CAP: float = 300_000_000.0
@@ -356,9 +356,9 @@ def with_sector_percentiles(
     values: dict[tuple[str, ScreenField], list[float]] = {}
     for name, group in sectors.items():
         for field in SECTOR_PERCENTILE_FIELDS:
-            values[name, field] = [
+            values[name, field] = sorted(
                 value for stock in group if (value := _usable(stock, field)) is not None
-            ]
+            )
     ranked = []
     for candidate in candidates:
         update: dict[str, float] = {}
@@ -369,7 +369,7 @@ def with_sector_percentiles(
                     continue
                 peers = values[candidate.sector, field]
                 if len(peers) >= MIN_SECTOR_STOCKS:
-                    update[f"{field}_sector_pct"] = round(percentile_of(own, peers), 1)
+                    update[f"{field}_sector_pct"] = round(percentile_in_sorted(own, peers), 1)
         ranked.append(candidate.model_copy(update=update) if update else candidate)
     return ranked
 

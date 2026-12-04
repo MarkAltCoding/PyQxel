@@ -15,6 +15,7 @@ is swapped for the most important bad one, and the other way around
 """
 
 import re
+from functools import lru_cache
 from collections.abc import Sequence
 
 from app.models.news import NewsArticle, Sentiment
@@ -80,9 +81,13 @@ SATURATION: float = 2.0
 """Total weight read as wholly positive or negative."""
 
 
+@lru_cache(maxsize=50_000)
 def headline_sentiment(headline: str, summary: str | None = None) -> float:
     """How good the news in ``headline`` (and, weighed half as much, ``summary``) reads
-    for the company, from -1 (bad) to 1 (good); 0 when it has no tone."""
+    for the company, from -1 (bad) to 1 (good); 0 when it has no tone.
+
+    Remembered for the last 50,000 articles, since a run of picks or a review labels the
+    same articles several times and each takes dozens of pattern searches."""
     total = 0.0
     for text, weight in ((headline, 1.0), (summary or "", 0.5)):
         for pattern, tone in TONE_WORDS:

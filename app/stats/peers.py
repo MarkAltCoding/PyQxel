@@ -9,6 +9,7 @@ cheap price.
 
 import math
 import statistics
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -50,6 +51,16 @@ def _value(stock: ScreenMetrics, field: ScreenField) -> float | None:
     if field == "pe_ratio" and value is not None and value <= 0:
         return None
     return value
+
+
+def percentile_in_sorted(value: float, ordered: Sequence[float]) -> float:
+    """:func:`percentile_of` for ``ordered``, already sorted: two binary searches in
+    place of a pass over every value, for ranking many stocks among one sector."""
+    if not ordered:
+        raise ValueError("A percentile needs at least one other value.")
+    below = bisect_left(ordered, value)
+    ties = bisect_right(ordered, value) - below
+    return 100 * (below + ties / 2) / len(ordered)
 
 
 def percentile_of(value: float, others: Sequence[float]) -> float:

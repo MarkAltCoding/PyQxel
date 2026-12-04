@@ -685,18 +685,22 @@ async def _candidate_events(
     now = datetime.now(timezone.utc)
     # The budget of headlines is shared among the candidates whose news was fetched.
     each = headlines_each(sum(1 for found in news if found is not None))
-    events = [
-        candidate_events(
-            candidate.symbol,
-            None if found_news is None else found_news.articles,
-            found,
-            now,
-            each,
-            candidate.name,
-            focus,
-        )
-        for candidate, found_news, found in zip(shortlist, news, filings, strict=True)
-    ]
+    # Labeling and ranking thousands of articles takes seconds of pure computation, done
+    # off the event loop so other requests are not held up meanwhile.
+    events = await asyncio.to_thread(
+        lambda: [
+            candidate_events(
+                candidate.symbol,
+                None if found_news is None else found_news.articles,
+                found,
+                now,
+                each,
+                candidate.name,
+                focus,
+            )
+            for candidate, found_news, found in zip(shortlist, news, filings, strict=True)
+        ]
+    )
     budget = article_budget(wait_seconds)
     read = await with_article_texts(
         [event.headlines for event in events],
