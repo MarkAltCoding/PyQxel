@@ -959,12 +959,19 @@ which part of the screener this is (part, parts, the sectors it covers, and how 
 securities it and the whole screener hold), and quota, the number to name. Then comes \
 securities, a comma-separated table under a header row, one security per line, \
 grouped by sector and largest first: name, asset_type, exchange, sector, industry, \
-market_cap_rank (1 the largest company in the screener), lenses (the single measures, \
-such as 12-month momentum, on which it is among the screener's leaders; empty for most), \
-the screener's figures (valuation multiples, yields, margins, growth, returns, momentum, \
-volatility, drawdown, beta, and dollar volume, as fractions where a figure is a share or \
-a return: 0.25 is 25%), and *_sector_pct, where each figure falls in its sector from 0 \
-(lowest) to 1 (highest). An empty cell is a figure the screener does not have.
+market_cap_rank (1 the largest company in the screener), sp500 (whether the S&P 500 \
+holds it), other_classes (the company's other share classes in the screener, such as \
+GOOG beside GOOGL: name at most one class of a company), next_earnings (its next \
+earnings report within four weeks; empty when none is scheduled or the calendar is \
+missing), lenses (the single measures, such as 12-month momentum, on which it is among \
+the screener's leaders; empty for most), the screener's figures (valuation multiples, \
+forward P/E and EPS from analysts' estimates, yields, margins, growth, returns on \
+equity and invested capital, net debt to EBITDA, the Piotroski F-score from 0 to 9, \
+returns, momentum, volatility, drawdown, beta, and dollar volume, as fractions where a \
+figure is a share or a return: 0.25 is 25%), and *_sector_pct, the percentile from 0 to \
+100 of each figure among its sector's stocks (a higher percentile is a higher figure, \
+whether or not higher is better: a P/E percentile of 20 is cheap for its sector). An \
+empty cell is a figure the screener does not have.
 
 Name exactly quota securities from this part's table, the most promising first, unless \
 the table holds fewer. Judge each against the profile and the holding period: for a \

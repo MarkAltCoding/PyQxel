@@ -257,11 +257,15 @@ def merge_candidates(found: list[tuple[Lens, list[RankedStock]]]) -> list[PickCa
 
 SECTOR_PERCENTILE_FIELDS: tuple[ScreenField, ...] = (
     "pe_ratio",
+    "forward_pe",
     "ev_to_ebitda",
     "fcf_yield",
     "revenue_growth",
     "operating_margin",
     "return_on_equity",
+    "roic",
+    "net_debt_to_ebitda",
+    "piotroski_f_score",
     "momentum_12_1",
     "volatility",
 )

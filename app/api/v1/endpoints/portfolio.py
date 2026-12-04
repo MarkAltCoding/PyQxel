@@ -1848,7 +1848,9 @@ async def _with_first_pass(
     candidates = request.candidates
     if candidates is None or not candidates.whole_screener or candidates.first_pass is not None:
         return request
-    plan = await review_first_pass_plan(session, user_id, request)
+    plan = await review_first_pass_plan(
+        session, user_id, request, fetch_calendar=api_key is not None
+    )
     if plan is None or not plan.needed:
         return request
     if api_key is None:

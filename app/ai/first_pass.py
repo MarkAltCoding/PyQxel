@@ -45,10 +45,12 @@ def dollars(model: str, input_tokens: int, output_tokens: int = 0) -> float:
 
 FIRST_PASS_COLUMNS: tuple[str, ...] = (
     "symbol", "name", "asset_type", "exchange", "sector", "industry", "market_cap_rank",
-    "lenses", *METRIC_COLUMNS, *SECTOR_PERCENTILE_COLUMNS,
+    "sp500", "other_classes", "next_earnings", "lenses", *METRIC_COLUMNS,
+    *SECTOR_PERCENTILE_COLUMNS,
 )  # fmt: skip
-"""The first pass's table: every figure the screener holds and where it falls in its
-sector, without the per-stock data only the main pass fetches."""
+"""The first pass's table: every figure the screener holds, where it falls in its
+sector, and the company's next earnings report, S&P 500 membership, and other share
+classes, without the per-stock news and signals only the main pass fetches."""
 
 
 def first_pass_messages(

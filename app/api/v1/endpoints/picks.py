@@ -89,7 +89,7 @@ from app.data.finnhub import (
     fetch_insider_trades,
     fetch_recommendations,
 )
-from app.data.markets import uncached_earnings_weeks
+from app.data.markets import fetch_earnings_calendar, uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
@@ -140,6 +140,7 @@ from app.models.first_pass import (
 )
 from app.models.accounts import sales_taxed
 from app.models.alternative import SecFiling
+from app.models.markets import EarningsEvent
 from app.models.news import CompanyNews
 from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.picks import (
@@ -1451,6 +1452,23 @@ class FirstPassPlan:
     the leaders and the tickers added, which the main pass weighs anyway."""
 
 
+async def first_pass_earnings(fetch: bool) -> list[EarningsEvent] | None:
+    """The next four weeks of earnings reports for the first pass's table, or ``None``
+    when they cannot be had. With ``fetch``, the weeks not cached are fetched from Finnhub:
+    the main pass, which runs next, would fetch the same weeks, and finds them cached.
+    Without it, only a calendar already cached is used, so an estimate or a prompt for
+    outside the app sends no request."""
+    today = market_today()
+    end = today + timedelta(days=PICKS_EARNINGS_DAYS - 1)
+    try:
+        if not fetch and await uncached_earnings_weeks(today, end) > 0:
+            return None
+        return await fetch_earnings_calendar(today, end)
+    except DataFetchError as exc:
+        logger.info("No earnings calendar for the first pass: %s", exc)
+        return None
+
+
 async def first_pass_plan(
     session: AsyncSession,
     user_id: str,
@@ -1461,11 +1479,16 @@ async def first_pass_plan(
     sizes: Collection[str] = (),
     offered: int | None = None,
     purpose: Literal["picks", "review"] = "picks",
+    fetch_calendar: bool = False,
 ) -> FirstPassPlan:
     """The parts a first pass for ``request`` reads, from the stored screener alone: every
     eligible security of ``sectors`` and ``sizes`` (any, when empty). For a review
     (``purpose``), the securities held are left out, and a first pass is needed when more
-    fit than the ``offered`` leaders it would otherwise be given."""
+    fit than the ``offered`` leaders it would otherwise be given.
+
+    Each row also says when the company next reports earnings (from a cached calendar, or
+    a fetched one with ``fetch_calendar``), whether the S&P 500 holds it, and its other
+    share classes."""
     profile = request.profile
     kinds = tuple(profile.asset_types)
     securities = await universe_securities(session, universe)
@@ -1491,16 +1514,25 @@ async def first_pass_plan(
     split = split_parts(rows)
     counts = quotas([len(part.stocks) for part in split], request.shortlist_size)
     snapshots = sector_snapshots(companies)
+    earnings = await first_pass_earnings(fetch_calendar) if needed else None
+    sp500 = await _sp500(session, universe) if needed else None
+    classes = other_classes(companies)
     parts: list[tuple[FirstPassContext, list[PickCandidate]]] = []
     for number, (part, quota) in enumerate(zip(split, counts, strict=True), start=1):
-        table = with_sector_percentiles(
-            [
-                PickCandidate(
-                    **screener_facts(stock).model_dump(), lenses=list(lenses.get(stock.symbol, []))
-                )
-                for stock in part.stocks
-            ],
-            companies,
+        table = with_listing_facts(
+            with_sector_percentiles(
+                [
+                    PickCandidate(
+                        **screener_facts(stock).model_dump(exclude={"other_classes"}),
+                        lenses=list(lenses.get(stock.symbol, [])),
+                        other_classes=classes.get(stock.symbol, []),
+                    )
+                    for stock in part.stocks
+                ],
+                companies,
+            ),
+            earnings,
+            sp500,
         )
         context = FirstPassContext(
             profile=profile,
@@ -1554,10 +1586,15 @@ def review_picks_request(request: PortfolioAnalysisRequest) -> PicksRequest:
 
 
 async def review_first_pass_plan(
-    session: AsyncSession, user_id: str, request: PortfolioAnalysisRequest
+    session: AsyncSession,
+    user_id: str,
+    request: PortfolioAnalysisRequest,
+    *,
+    fetch_calendar: bool = False,
 ) -> FirstPassPlan | None:
     """The first pass a review weighing the whole screener for its candidates reads, or
-    ``None`` when it asks for no candidates or the account has no screener."""
+    ``None`` when it asks for no candidates or the account has no screener;
+    ``fetch_calendar`` as :func:`first_pass_plan` takes it."""
     candidates = request.candidates
     universe = await _universe(session, user_id)
     if candidates is None or universe is None or universe.refreshed_at is None:
@@ -1571,6 +1608,7 @@ async def review_first_pass_plan(
         sizes=set(candidates.sizes),
         offered=candidates.count,
         purpose="review",
+        fetch_calendar=fetch_calendar,
     )
 
 
@@ -1611,7 +1649,7 @@ async def run_first_pass(
         AnalysisError: As :func:`app.ai.first_pass.read_parts` does.
     """
     return await read_first_pass(
-        await first_pass_plan(session, user_id, universe, request), api_key
+        await first_pass_plan(session, user_id, universe, request, fetch_calendar=True), api_key
     )
 
 

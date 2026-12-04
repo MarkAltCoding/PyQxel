@@ -2,6 +2,7 @@
 and shortlist (``app.stats.first_pass``), its routes, and how the main pass uses it."""
 
 import json
+from datetime import date, timedelta
 from collections.abc import Sequence
 from typing import Any
 
@@ -13,6 +14,7 @@ from app.api.v1.endpoints import picks as picks_route
 from app.api.v1.endpoints import portfolio as portfolio_route
 from app.api.v1.endpoints.picks import HoldingFacts
 from app.main import app
+from app.models.markets import EarningsEvent
 from app.models.first_pass import FirstPassAnswer, FirstPassPick
 from app.models.picks import FirstPassContext, PickCandidate, PicksContext, PicksHolding
 from app.models.portfolio_analysis import PortfolioContext
@@ -210,6 +212,16 @@ def test_in_the_app_the_first_pass_runs_on_the_cheaper_model(
     whole: list[PicksContext], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[tuple[str, str, list[FirstPassContext]]] = []
+    tables: list[PickCandidate] = []
+
+    async def calendar(start: date, end: date) -> list[EarningsEvent]:
+        return [EarningsEvent(symbol="BANKA", date=start + timedelta(days=3))]
+
+    async def members(session: Any, universe: Any) -> set[str]:
+        return {"BANKB"}
+
+    monkeypatch.setattr(picks_route, "fetch_earnings_calendar", calendar)
+    monkeypatch.setattr(picks_route, "_sp500", members)
 
     async def read_parts(
         parts: Sequence[tuple[FirstPassContext, Sequence[PickCandidate]]],
@@ -219,6 +231,7 @@ def test_in_the_app_the_first_pass_runs_on_the_cheaper_model(
         effort: str,
     ) -> list[Written[FirstPassAnswer]]:
         asked.append((model, effort, [context for context, _ in parts]))
+        tables.extend(row for _, rows in parts for row in rows)
         return [
             Written(
                 output=_answer(*[row.symbol for row in rows], wild=["OIL"]),
@@ -235,6 +248,10 @@ def test_in_the_app_the_first_pass_runs_on_the_cheaper_model(
     model, effort, contexts = asked[0]
     assert model == "claude-sonnet-5-5" and effort == "medium"
     assert [c.part for c in contexts] == [1, 2, 3] and contexts[0].quota >= 1
+    # Each row says when the company reports next and whether the S&P 500 holds it.
+    rows = {row.symbol: row for row in tables}
+    assert rows["BANKA"].next_earnings is not None and rows["BANKB"].next_earnings is None
+    assert rows["BANKB"].sp500 is True and rows["OIL"].sp500 is False
     first = whole[-1].first_pass
     assert first is not None and not first.outside and first.weighed == 8
     assert any(pick.wildcard for pick in first.shortlist)

@@ -90,11 +90,15 @@ class ScreenerFacts(ScreenMetrics):
         "its sector in the whole screener, counting ties as half; null for an ETF or when "
         "the figure is missing.",
     )
+    forward_pe_sector_pct: float | None = None
     ev_to_ebitda_sector_pct: float | None = None
     fcf_yield_sector_pct: float | None = None
     revenue_growth_sector_pct: float | None = None
     operating_margin_sector_pct: float | None = None
     return_on_equity_sector_pct: float | None = None
+    roic_sector_pct: float | None = None
+    net_debt_to_ebitda_sector_pct: float | None = None
+    piotroski_f_score_sector_pct: float | None = None
     momentum_12_1_sector_pct: float | None = None
     volatility_sector_pct: float | None = None
 
