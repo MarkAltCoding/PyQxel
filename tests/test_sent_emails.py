@@ -17,7 +17,7 @@ from app.api import mail
 from app.api.v1.endpoints import password_signin
 from app.core import email as email_module
 from app.core.config import Settings
-from app.core.email import Email, EmailError, ResendSender, SmtpSender
+from app.core.email import Email, EmailError, SmtpSender
 from app.db import sent_emails
 from app.db.session import get_sessionmaker
 from app.db.tables import SentEmailRecord
@@ -45,7 +45,9 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> Iterator[Outbox]:
     box = Outbox()
     settings = Settings(
         public_url=SITE,
-        resend_api_key=SecretStr("re_test"),
+        smtp_host="smtp.example",
+        smtp_username="a@b.example",
+        smtp_password=SecretStr("p"),
         email_from="PyQxel <a@b.example>",
         github_client_id="gh",
         github_client_secret=SecretStr("gh-secret"),
@@ -180,22 +182,3 @@ def test_gmail_refusals_say_whose_fault_they_are(monkeypatch: pytest.MonkeyPatch
     assert not _gmail_refusal(monkeypatch, no_user).ours
     bad_address = smtplib.SMTPDataError(553, b"5.1.3 Invalid address")
     assert not _gmail_refusal(monkeypatch, bad_address).ours
-
-
-@pytest.mark.parametrize(("status", "ours"), [(422, False), (403, True), (401, True)])
-def test_resend_refusals_say_whose_fault_they_are(
-    monkeypatch: pytest.MonkeyPatch, status: int, ours: bool
-) -> None:
-    def reply(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(status, json={"message": "no"})
-
-    real = httpx2.AsyncClient
-    monkeypatch.setattr(
-        httpx2,
-        "AsyncClient",
-        lambda **kwargs: real(transport=httpx2.MockTransport(reply), **kwargs),
-    )
-    sender = ResendSender(SecretStr("re_x"), "a@b.example")
-    with pytest.raises(EmailError) as refused:
-        asyncio.run(sender.send(Email(to="x@example.com", subject="s", text="t", html="h")))
-    assert refused.value.ours is ours

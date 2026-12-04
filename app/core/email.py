@@ -3,10 +3,9 @@ the address is theirs.
 
 Emails go through a mail server with STARTTLS on port 587, which Cloud Run can reach (it
 blocks only port 25): in use, Gmail's, signed in to PyQxel's own Gmail account with an
-app password, which is free and sends up to about 500 emails a day. Resend's HTTP API is
-built in too but not in use, since it needs a domain of PyQxel's own, which costs money.
-In development, emails go to the server's output instead. With none of these set up,
-signing in with an email and password is not offered.
+app password, which is free and sends up to about 500 emails a day. In development,
+emails go to the server's output instead. With neither set up, signing in with an email
+and password is not offered.
 """
 
 import asyncio
@@ -20,20 +19,18 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Protocol
 
-import httpx2
 from pydantic import SecretStr
 
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
 
-RESEND_URL = "https://api.resend.com/emails"
 HTTP_TIMEOUT_SECONDS = 10.0
 SEND_ATTEMPTS = 3
-"""Tries at sending one email: the first, and two retries after a network error, a reached
-rate limit (429), or a fault on Resend's side (5xx). Other refusals are not retried."""
+"""Tries at sending one email: the first, and two retries after a network error or a
+temporary refusal. Other refusals are not retried."""
 RETRY_WAIT_SECONDS = 2.0
-"""Wait before the first retry, doubled for the next, unless Resend's ``Retry-After`` says."""
+"""Wait before the first retry, doubled for the next."""
 DEVELOPMENT_URL = "http://localhost:5173"
 """Where emailed links point in development, without ``PUBLIC_URL``: the Vite server."""
 
@@ -68,9 +65,6 @@ class Email:
     subject: str
     text: str
     html: str
-    idempotency_key: str | None = None
-    """Names this one email, so a retry of its send cannot deliver it twice. Resend keeps
-    keys for a day."""
 
 
 class EmailSender(Protocol):
@@ -160,63 +154,6 @@ def _message(email: Email, sender: str) -> EmailMessage:
 
 
 @dataclass(frozen=True)
-class ResendSender:
-    """Sends through Resend, from an address on a domain verified there. Built but not in
-    use: Resend needs a domain of PyQxel's own."""
-
-    api_key: SecretStr
-    sender: str
-
-    async def send(self, email: Email) -> None:
-        """Post ``email`` to Resend, retrying network errors, rate limits, and Resend's own
-        faults a couple of times; raise :class:`EmailError` if it is not accepted."""
-        headers = {"Authorization": f"Bearer {self.api_key.get_secret_value()}"}
-        if email.idempotency_key:
-            headers["Idempotency-Key"] = email.idempotency_key
-        body = {
-            "from": self.sender,
-            "to": [email.to],
-            "subject": email.subject,
-            "text": email.text,
-            "html": email.html,
-        }
-        wait = RETRY_WAIT_SECONDS
-        for attempt in range(1, SEND_ATTEMPTS + 1):
-            last = attempt == SEND_ATTEMPTS
-            try:
-                async with httpx2.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-                    response = await client.post(RESEND_URL, headers=headers, json=body)
-            except httpx2.HTTPError as exc:
-                if last:
-                    raise EmailError(f"Resend could not be reached: {exc}") from exc
-                await asyncio.sleep(wait)
-                wait *= 2
-                continue
-            if response.status_code < 400:
-                return
-            if (response.status_code == 429 or response.status_code >= 500) and not last:
-                await asyncio.sleep(_retry_after(response) or wait)
-                wait *= 2
-                continue
-            # The body names the problem (an unverified domain, a reached limit), never
-            # the message, so it is safe to log.
-            # 422 is a message Resend cannot take, such as an invalid address; the rest
-            # (an unverified domain, a bad key, a reached limit) stop every email.
-            raise EmailError(
-                f"Resend refused the email ({response.status_code}): {response.text}",
-                ours=response.status_code != 422,
-            )
-
-
-def _retry_after(response: httpx2.Response) -> float | None:
-    """The seconds Resend's ``Retry-After`` header asks for, if it gives a number."""
-    try:
-        return max(0.0, float(response.headers.get("retry-after", "")))
-    except ValueError:
-        return None
-
-
-@dataclass(frozen=True)
 class ConsoleSender:
     """Writes each email to the server's error output instead of sending it; for
     development only.
@@ -248,8 +185,6 @@ def email_sender(settings: Settings) -> EmailSender | None:
             settings.smtp_password,
             settings.email_from,
         )
-    if settings.resend_api_key and settings.email_from and settings.public_url:
-        return ResendSender(settings.resend_api_key, settings.email_from)
     return None
 
 

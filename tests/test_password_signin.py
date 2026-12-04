@@ -57,7 +57,11 @@ def mail(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSender]:
     """A server that sends sign-in emails, caught by a fake sender."""
     sender = FakeSender()
     settings = Settings(
-        public_url=SITE, resend_api_key=SecretStr("re_test"), email_from="PyQxel <a@b.example>"
+        public_url=SITE,
+        email_from="PyQxel <a@b.example>",
+        smtp_host="smtp.example",
+        smtp_username="a@b.example",
+        smtp_password=SecretStr("p"),
     )
     monkeypatch.setattr(password_signin, "get_settings", lambda: settings)
     monkeypatch.setattr(password_signin, "email_sender", lambda settings: sender)
@@ -115,7 +119,7 @@ async def _password_hash(email: str) -> str | None:
 def test_it_is_offered_only_when_email_can_be_sent(client: TestClient) -> None:
     """Without a sender, the website does not offer it and its routes answer 404."""
     assert email_sender(Settings()) is None and site_url(Settings()) is None
-    assert email_sender(Settings(resend_api_key=SecretStr("re_x"), email_from="a@b.c")) is None
+    assert email_sender(Settings(smtp_host="smtp.example", email_from="a@b.c")) is None
     assert client.get("/api/v1/auth/password").json() == {"available": False, "min_length": 12}
     assert _ask(client, "someone@example.com").status_code == 404
     assert _sign_in(client, "someone@example.com").status_code == 404
@@ -485,80 +489,9 @@ def test_a_refused_password_is_never_sent_back(client: TestClient, mail: FakeSen
     assert "my secret password" not in response.text
 
 
-def _resend(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> list[Any]:
-    """Answer Resend's API with ``answers`` in turn (a status, or an exception to raise),
-    without waiting between retries; return the requests it got."""
-    import httpx2
-
-    requests: list[Any] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        requests.append(request)
-        answer = answers[len(requests) - 1]
-        if isinstance(answer, Exception):
-            raise answer
-        return httpx2.Response(answer, json={"id": "email-1"}, headers={"retry-after": "0"})
-
-    transport = httpx2.MockTransport(handler)
-    real_client = httpx2.AsyncClient
-    monkeypatch.setattr(
-        "app.core.email.httpx2.AsyncClient", lambda **kwargs: real_client(transport=transport)
-    )
-
-    async def no_wait(seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr("app.core.email.asyncio.sleep", no_wait)
-    return requests
-
-
 def _message() -> Email:
     link = EmailLink(token="t", has_account=False, has_password=False)
     return password_signin.link_email("a@b.example", f"{SITE}/signin/password#token=abc", link)
-
-
-def test_resend_gets_an_idempotency_key_and_never_the_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.email import ResendSender
-
-    requests = _resend(monkeypatch, [200])
-    asyncio.run(ResendSender(SecretStr("re_x"), "PyQxel <a@b.example>").send(_message()))
-
-    key = requests[0].headers["Idempotency-Key"]
-    assert key.startswith("link-") and "abc" not in key
-    assert requests[0].headers["Authorization"] == "Bearer re_x"
-
-
-def test_resend_is_retried_on_limits_and_faults_with_the_same_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core.email import ResendSender
-
-    requests = _resend(monkeypatch, [429, 503, 200])
-    asyncio.run(ResendSender(SecretStr("re_x"), "PyQxel <a@b.example>").send(_message()))
-
-    assert len(requests) == 3
-    assert len({request.headers["Idempotency-Key"] for request in requests}) == 1
-
-
-def test_resend_refusals_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A refusal such as an unverified domain (403) will not change on a retry."""
-    from app.core.email import EmailError, ResendSender
-
-    requests = _resend(monkeypatch, [403])
-    with pytest.raises(EmailError, match="403"):
-        asyncio.run(ResendSender(SecretStr("re_x"), "PyQxel <a@b.example>").send(_message()))
-    assert len(requests) == 1
-
-
-def test_resend_retries_give_up_after_three_tries(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.core.email import EmailError, ResendSender
-
-    requests = _resend(monkeypatch, [500, 500, 500, 500])
-    with pytest.raises(EmailError, match="500"):
-        asyncio.run(ResendSender(SecretStr("re_x"), "PyQxel <a@b.example>").send(_message()))
-    assert len(requests) == 3
 
 
 class FakeMailServer:
@@ -666,8 +599,8 @@ def test_gmail_does_not_retry_a_refused_sign_in_or_a_permanent_refusal(
     assert len(FakeMailServer.sessions) == 1
 
 
-def test_gmail_is_used_when_set_up_and_resend_is_not_needed() -> None:
-    from app.core.email import ResendSender, SmtpSender, email_sender
+def test_gmail_is_used_when_set_up() -> None:
+    from app.core.email import SmtpSender, email_sender
 
     gmail = Settings(
         smtp_host="smtp.gmail.com",
@@ -679,5 +612,3 @@ def test_gmail_is_used_when_set_up_and_resend_is_not_needed() -> None:
     assert isinstance(email_sender(gmail), SmtpSender)
     assert email_sender(gmail.model_copy(update={"public_url": None})) is None
     assert email_sender(gmail.model_copy(update={"smtp_password": None})) is None
-    resend = Settings(resend_api_key=SecretStr("re_x"), email_from="a@b.example", public_url=SITE)
-    assert isinstance(email_sender(resend), ResendSender)

@@ -76,7 +76,9 @@ def mailbox(monkeypatch: pytest.MonkeyPatch) -> Mailbox:
     box = Mailbox()
     settings = Settings(
         public_url=SITE,
-        resend_api_key=SecretStr("re_test"),
+        smtp_host="smtp.example",
+        smtp_username="a@b.example",
+        smtp_password=SecretStr("p"),
         email_from="PyQxel <a@b.example>",
         github_client_id="gh-client",
         github_client_secret=SecretStr("gh-secret"),

@@ -41,9 +41,8 @@
 #                             as smtp.gmail.com and pyqxel.app@gmail.com, beside the
 #                             pyqxel-smtp-password secret (a Gmail app password); kept
 #                             when unset
-#   EMAIL_FROM                who sign-in emails come from: the Gmail account, or an
-#                             address on a domain verified with Resend (built, not in
-#                             use; the pyqxel-resend-api-key secret); kept when unset
+#   EMAIL_FROM                who sign-in emails come from: the Gmail account; kept
+#                             when unset
 #   PUBLIC_URL                the website's address, which emailed sign-in links point
 #                             to; kept when unset
 
@@ -81,10 +80,8 @@ IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$REPOSITORY/$SERVICE:$(git rev-parse -
 # nightly refresh's thousands of Finnhub requests cost about eight, more than the free
 # plan's monthly allowance in under two weeks.
 SECRET_NAMES=(pyqxel-database-url pyqxel-redis-url
-    pyqxel-github-client-secret pyqxel-google-client-secret pyqxel-smtp-password
-    pyqxel-resend-api-key)
-SECRET_VARIABLES=(DATABASE_URL REDIS_URL GITHUB_CLIENT_SECRET GOOGLE_CLIENT_SECRET SMTP_PASSWORD
-    RESEND_API_KEY)
+    pyqxel-github-client-secret pyqxel-google-client-secret pyqxel-smtp-password)
+SECRET_VARIABLES=(DATABASE_URL REDIS_URL GITHUB_CLIENT_SECRET GOOGLE_CLIENT_SECRET SMTP_PASSWORD)
 # The screener's licensed FMP key, given to the screener job only, never to the service.
 SCREENER_SECRET=pyqxel-screener-fmp-key
 # The key that encrypts the provider keys of users who opt in to the nightly refresh,
@@ -137,8 +134,6 @@ for i in "${!SECRET_NAMES[@]}"; do
         echo "No $name secret: running without Redis, so each instance keeps its own caches and Finnhub counts."
     elif [[ $name == *smtp* ]]; then
         echo "No $name secret: no sign-in emails are sent through Gmail, so signing in with an email and password is off; see README.md."
-    elif [[ $name == *resend* ]]; then
-        : # Resend is built but not in use; Gmail sends the emails.
     else
         provider="GitHub"
         if [[ $name == *google* ]]; then provider="Google"; fi
