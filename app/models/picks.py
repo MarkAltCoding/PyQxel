@@ -833,6 +833,56 @@ class PerformancePoint(BaseModel):
     benchmark: float | None = None
 
 
+class RiskStats(BaseModel):
+    """Risk and skill measures of daily returns: the drawdown always, and the rest once
+    there are about a month of trading days (``trading_days`` of 20 or more), since a
+    ratio taken from a week of returns is noise."""
+
+    trading_days: int = Field(ge=0, description="Daily returns the measures are taken from.")
+    max_drawdown: float | None = Field(
+        default=None,
+        description="The largest fall from a high, as a negative decimal; 0 when it never " "fell.",
+    )
+    volatility: float | None = Field(
+        default=None, description="The daily returns' standard deviation, yearly, a decimal."
+    )
+    sharpe_ratio: float | None = Field(
+        default=None,
+        description="Yearly return beyond 4-week Treasury bills, per unit of volatility.",
+    )
+    sortino_ratio: float | None = Field(
+        default=None, description="As the Sharpe ratio, counting only the days below cash."
+    )
+    beta: float | None = Field(
+        default=None, description="How much it moved with the benchmark: 1 moves alike."
+    )
+    alpha: float | None = Field(
+        default=None,
+        description="Yearly return beyond what its beta to the benchmark explains, a decimal.",
+    )
+    information_ratio: float | None = Field(
+        default=None,
+        description="Yearly return beyond the benchmark, per unit of how far it strayed "
+        "from it.",
+    )
+
+
+class PicksListStats(BaseModel):
+    """How well one list did beyond its return: its risk beside the benchmark's, and how
+    many of its picks beat the benchmark."""
+
+    picks: RiskStats
+    benchmark: RiskStats | None = None
+    priced: int = Field(ge=0, description="Picks with a gain to compare.")
+    beat_benchmark: int = Field(
+        ge=0, description="Of them, those whose gain beat the benchmark's over the period."
+    )
+    best_symbol: str | None = None
+    best_gain: float | None = Field(default=None, description="The best pick's gain.")
+    worst_symbol: str | None = None
+    worst_gain: float | None = Field(default=None, description="The worst pick's gain.")
+
+
 class PicksPerformance(BaseModel):
     """How a list of picks has done since it was made, held as Claude weighted it and
     never rebalanced, against a benchmark, until its holding period ends."""
@@ -866,6 +916,51 @@ class PicksPerformance(BaseModel):
         default_factory=list, description="Each trading day's gain since the start."
     )
     notice: str | None = Field(default=None, description="What could not be priced, if any.")
+    stats: PicksListStats | None = Field(
+        default=None, description="Its risk, and how many picks beat the benchmark."
+    )
+
+
+class PicksRecordRequest(BaseModel):
+    """Stored lists of picks to measure together as one record."""
+
+    ids: list[UUID] = Field(
+        min_length=1,
+        max_length=20,
+        description="The lists, up to 20, from ``/picks/performance``.",
+    )
+    benchmark: PicksBenchmark = Field(default="SPY", description="What to measure them against.")
+
+
+class PicksRecord(BaseModel):
+    """The chosen lists run side by side as one record: each an equal share on the days
+    it is held, so lists one after another chain and lists that overlap are blended."""
+
+    benchmark: PicksBenchmark
+    benchmark_name: str
+    lists: int = Field(ge=0, description="Lists chosen.")
+    measured: int = Field(ge=0, description="Of them, those with a return and the benchmark's.")
+    beat_benchmark: int = Field(ge=0, description="Of those measured, those that beat it.")
+    average_excess: float | None = Field(
+        default=None, description="The lists' average return beyond the benchmark, a decimal."
+    )
+    excess_spread: float | None = Field(
+        default=None,
+        description="How much that varied from list to list: the standard deviation of "
+        "their excess returns, with two lists or more.",
+    )
+    total_return: float | None = Field(
+        default=None, description="The record's compounded return, a decimal."
+    )
+    benchmark_return: float | None = Field(
+        default=None, description="The benchmark's over the same days."
+    )
+    picks: RiskStats | None = None
+    benchmark_stats: RiskStats | None = None
+    series: list[PerformancePoint] = Field(
+        default_factory=list, description="The record's and the benchmark's gain, by day."
+    )
+    notice: str | None = Field(default=None, description="What could not be measured, if any.")
 
 
 class SavedPicks(PicksSummary):

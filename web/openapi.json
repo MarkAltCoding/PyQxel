@@ -13046,6 +13046,89 @@
         "title": "PicksList",
         "type": "object"
       },
+      "PicksListStats": {
+        "description": "How well one list did beyond its return: its risk beside the benchmark's, and how\nmany of its picks beat the benchmark.",
+        "properties": {
+          "beat_benchmark": {
+            "description": "Of them, those whose gain beat the benchmark's over the period.",
+            "minimum": 0.0,
+            "title": "Beat Benchmark",
+            "type": "integer"
+          },
+          "benchmark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "best_gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The best pick's gain.",
+            "title": "Best Gain"
+          },
+          "best_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Symbol"
+          },
+          "picks": {
+            "$ref": "#/components/schemas/RiskStats"
+          },
+          "priced": {
+            "description": "Picks with a gain to compare.",
+            "minimum": 0.0,
+            "title": "Priced",
+            "type": "integer"
+          },
+          "worst_gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The worst pick's gain.",
+            "title": "Worst Gain"
+          },
+          "worst_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst Symbol"
+          }
+        },
+        "required": [
+          "picks",
+          "priced",
+          "beat_benchmark"
+        ],
+        "title": "PicksListStats",
+        "type": "object"
+      },
       "PicksPerformance": {
         "description": "How a list of picks has done since it was made, held as Claude weighted it and\nnever rebalanced, against a benchmark, until its holding period ends.",
         "properties": {
@@ -13155,6 +13238,17 @@
             ],
             "description": "The trading day whose close the list is measured from: the last close before the picks were made.",
             "title": "Start"
+          },
+          "stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksListStats"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its risk, and how many picks beat the benchmark."
           },
           "total_return": {
             "anyOf": [
@@ -13291,6 +13385,175 @@
           "context"
         ],
         "title": "PicksPromptExport",
+        "type": "object"
+      },
+      "PicksRecord": {
+        "description": "The chosen lists run side by side as one record: each an equal share on the days\nit is held, so lists one after another chain and lists that overlap are blended.",
+        "properties": {
+          "average_excess": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lists' average return beyond the benchmark, a decimal.",
+            "title": "Average Excess"
+          },
+          "beat_benchmark": {
+            "description": "Of those measured, those that beat it.",
+            "minimum": 0.0,
+            "title": "Beat Benchmark",
+            "type": "integer"
+          },
+          "benchmark": {
+            "enum": [
+              "SPY",
+              "QQQ",
+              "DIA",
+              "IWM",
+              "VTI"
+            ],
+            "title": "Benchmark",
+            "type": "string"
+          },
+          "benchmark_name": {
+            "title": "Benchmark Name",
+            "type": "string"
+          },
+          "benchmark_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The benchmark's over the same days.",
+            "title": "Benchmark Return"
+          },
+          "benchmark_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excess_spread": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much that varied from list to list: the standard deviation of their excess returns, with two lists or more.",
+            "title": "Excess Spread"
+          },
+          "lists": {
+            "description": "Lists chosen.",
+            "minimum": 0.0,
+            "title": "Lists",
+            "type": "integer"
+          },
+          "measured": {
+            "description": "Of them, those with a return and the benchmark's.",
+            "minimum": 0.0,
+            "title": "Measured",
+            "type": "integer"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What could not be measured, if any.",
+            "title": "Notice"
+          },
+          "picks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "series": {
+            "description": "The record's and the benchmark's gain, by day.",
+            "items": {
+              "$ref": "#/components/schemas/PerformancePoint"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "total_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record's compounded return, a decimal.",
+            "title": "Total Return"
+          }
+        },
+        "required": [
+          "benchmark",
+          "benchmark_name",
+          "lists",
+          "measured",
+          "beat_benchmark"
+        ],
+        "title": "PicksRecord",
+        "type": "object"
+      },
+      "PicksRecordRequest": {
+        "description": "Stored lists of picks to measure together as one record.",
+        "properties": {
+          "benchmark": {
+            "default": "SPY",
+            "description": "What to measure them against.",
+            "enum": [
+              "SPY",
+              "QQQ",
+              "DIA",
+              "IWM",
+              "VTI"
+            ],
+            "title": "Benchmark",
+            "type": "string"
+          },
+          "ids": {
+            "description": "The lists, up to 20, from ``/picks/performance``.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "PicksRecordRequest",
         "type": "object"
       },
       "PicksReport": {
@@ -17494,6 +17757,106 @@
           "conditional_value_at_risk_amount"
         ],
         "title": "RiskMeasure",
+        "type": "object"
+      },
+      "RiskStats": {
+        "description": "Risk and skill measures of daily returns: the drawdown always, and the rest once\nthere are about a month of trading days (``trading_days`` of 20 or more), since a\nratio taken from a week of returns is noise.",
+        "properties": {
+          "alpha": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Yearly return beyond what its beta to the benchmark explains, a decimal.",
+            "title": "Alpha"
+          },
+          "beta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much it moved with the benchmark: 1 moves alike.",
+            "title": "Beta"
+          },
+          "information_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Yearly return beyond the benchmark, per unit of how far it strayed from it.",
+            "title": "Information Ratio"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest fall from a high, as a negative decimal; 0 when it never fell.",
+            "title": "Max Drawdown"
+          },
+          "sharpe_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Yearly return beyond 4-week Treasury bills, per unit of volatility.",
+            "title": "Sharpe Ratio"
+          },
+          "sortino_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As the Sharpe ratio, counting only the days below cash.",
+            "title": "Sortino Ratio"
+          },
+          "trading_days": {
+            "description": "Daily returns the measures are taken from.",
+            "minimum": 0.0,
+            "title": "Trading Days",
+            "type": "integer"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The daily returns' standard deviation, yearly, a decimal.",
+            "title": "Volatility"
+          }
+        },
+        "required": [
+          "trading_days"
+        ],
+        "title": "RiskStats",
         "type": "object"
       },
       "RiskSummary": {
@@ -25011,6 +25374,48 @@
           }
         },
         "summary": "The picks prompt, to paste into Claude outside the app",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/record": {
+      "post": {
+        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it.\n\nReturns 404 when a list is unknown or another account's, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "operationId": "read_picks_record_api_v1_picks_record_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksRecordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Several stored lists of picks measured as one record",
         "tags": [
           "picks"
         ]

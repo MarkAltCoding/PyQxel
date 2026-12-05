@@ -1579,6 +1579,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/record': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Several stored lists of picks measured as one record
+     * @description Measure the chosen lists together: how many beat the benchmark, their average
+     *     return beyond it and how much that varied, and the risk of running them side by side
+     *     (each an equal share on the days it is held, so weekly lists chain into one record and
+     *     lists that overlap are blended): drawdown, and with about a month of trading days or
+     *     more, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the
+     *     information ratio. Each list is measured as ``/{id}/performance`` measures it.
+     *
+     *     Returns 404 when a list is unknown or another account's, 403 without a key that prices
+     *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
+     */
+    post: operations['read_picks_record_api_v1_picks_record_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/stream': {
     parameters: {
       query?: never
@@ -9487,6 +9515,39 @@ export interface components {
       items: components['schemas']['PicksSummary'][]
     }
     /**
+     * PicksListStats
+     * @description How well one list did beyond its return: its risk beside the benchmark's, and how
+     *     many of its picks beat the benchmark.
+     */
+    PicksListStats: {
+      /**
+       * Beat Benchmark
+       * @description Of them, those whose gain beat the benchmark's over the period.
+       */
+      beat_benchmark: number
+      benchmark?: components['schemas']['RiskStats'] | null
+      /**
+       * Best Gain
+       * @description The best pick's gain.
+       */
+      best_gain?: number | null
+      /** Best Symbol */
+      best_symbol?: string | null
+      picks: components['schemas']['RiskStats']
+      /**
+       * Priced
+       * @description Picks with a gain to compare.
+       */
+      priced: number
+      /**
+       * Worst Gain
+       * @description The worst pick's gain.
+       */
+      worst_gain?: number | null
+      /** Worst Symbol */
+      worst_symbol?: string | null
+    }
+    /**
      * PicksPerformance
      * @description How a list of picks has done since it was made, held as Claude weighted it and
      *     never rebalanced, against a benchmark, until its holding period ends.
@@ -9544,6 +9605,8 @@ export interface components {
        * @description The trading day whose close the list is measured from: the last close before the picks were made.
        */
       start?: string | null
+      /** @description Its risk, and how many picks beat the benchmark. */
+      stats?: components['schemas']['PicksListStats'] | null
       /**
        * Total Return
        * @description The list's gain or loss since the start, as a decimal: each pick's gain times its weight, among the picks that could be priced.
@@ -9610,6 +9673,85 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+    }
+    /**
+     * PicksRecord
+     * @description The chosen lists run side by side as one record: each an equal share on the days
+     *     it is held, so lists one after another chain and lists that overlap are blended.
+     */
+    PicksRecord: {
+      /**
+       * Average Excess
+       * @description The lists' average return beyond the benchmark, a decimal.
+       */
+      average_excess?: number | null
+      /**
+       * Beat Benchmark
+       * @description Of those measured, those that beat it.
+       */
+      beat_benchmark: number
+      /**
+       * Benchmark
+       * @enum {string}
+       */
+      benchmark: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
+      /** Benchmark Name */
+      benchmark_name: string
+      /**
+       * Benchmark Return
+       * @description The benchmark's over the same days.
+       */
+      benchmark_return?: number | null
+      benchmark_stats?: components['schemas']['RiskStats'] | null
+      /**
+       * Excess Spread
+       * @description How much that varied from list to list: the standard deviation of their excess returns, with two lists or more.
+       */
+      excess_spread?: number | null
+      /**
+       * Lists
+       * @description Lists chosen.
+       */
+      lists: number
+      /**
+       * Measured
+       * @description Of them, those with a return and the benchmark's.
+       */
+      measured: number
+      /**
+       * Notice
+       * @description What could not be measured, if any.
+       */
+      notice?: string | null
+      picks?: components['schemas']['RiskStats'] | null
+      /**
+       * Series
+       * @description The record's and the benchmark's gain, by day.
+       */
+      series?: components['schemas']['PerformancePoint'][]
+      /**
+       * Total Return
+       * @description The record's compounded return, a decimal.
+       */
+      total_return?: number | null
+    }
+    /**
+     * PicksRecordRequest
+     * @description Stored lists of picks to measure together as one record.
+     */
+    PicksRecordRequest: {
+      /**
+       * Benchmark
+       * @description What to measure them against.
+       * @default SPY
+       * @enum {string}
+       */
+      benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
+      /**
+       * Ids
+       * @description The lists, up to 20, from ``/picks/performance``.
+       */
+      ids: string[]
     }
     /**
      * PicksReport
@@ -11796,6 +11938,54 @@ export interface components {
        * @description Value at Risk in currency units.
        */
       value_at_risk_amount: number
+    }
+    /**
+     * RiskStats
+     * @description Risk and skill measures of daily returns: the drawdown always, and the rest once
+     *     there are about a month of trading days (``trading_days`` of 20 or more), since a
+     *     ratio taken from a week of returns is noise.
+     */
+    RiskStats: {
+      /**
+       * Alpha
+       * @description Yearly return beyond what its beta to the benchmark explains, a decimal.
+       */
+      alpha?: number | null
+      /**
+       * Beta
+       * @description How much it moved with the benchmark: 1 moves alike.
+       */
+      beta?: number | null
+      /**
+       * Information Ratio
+       * @description Yearly return beyond the benchmark, per unit of how far it strayed from it.
+       */
+      information_ratio?: number | null
+      /**
+       * Max Drawdown
+       * @description The largest fall from a high, as a negative decimal; 0 when it never fell.
+       */
+      max_drawdown?: number | null
+      /**
+       * Sharpe Ratio
+       * @description Yearly return beyond 4-week Treasury bills, per unit of volatility.
+       */
+      sharpe_ratio?: number | null
+      /**
+       * Sortino Ratio
+       * @description As the Sharpe ratio, counting only the days below cash.
+       */
+      sortino_ratio?: number | null
+      /**
+       * Trading Days
+       * @description Daily returns the measures are taken from.
+       */
+      trading_days: number
+      /**
+       * Volatility
+       * @description The daily returns' standard deviation, yearly, a decimal.
+       */
+      volatility?: number | null
     }
     /**
      * RiskSummary
@@ -16077,6 +16267,39 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksPromptExport']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_picks_record_api_v1_picks_record_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PicksRecordRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksRecord']
         }
       }
       /** @description Validation Error */

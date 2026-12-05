@@ -75,6 +75,7 @@ from app.data.articles import with_article_texts
 from app.core.text import listed
 from app.data.cash import MONEY_MARKET_PRICE, is_money_market
 from app.data.exchange_rates import dollars_per_unit
+from app.data.treasury import fetch_bill_returns
 from app.data.fetcher import (
     DataFetchError,
     fetch_quote,
@@ -169,6 +170,8 @@ from app.models.picks import (
     PicksContext,
     PicksHolding,
     PicksList,
+    PicksRecord,
+    PicksRecordRequest,
     PicksReport,
     PicksRequest,
     PicksResponse,
@@ -202,7 +205,14 @@ from app.stats.first_pass import Part, eligible, merge_answers, quotas, split_pa
 from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window, sessions_since
-from app.stats.picks_performance import ends_on, history_period, start_day, track
+from app.stats.picks_performance import (
+    ends_on,
+    history_period,
+    measure,
+    record,
+    start_day,
+    track,
+)
 from app.stats.competitors import with_competitors
 from app.stats.picks import (
     signal_facts,
@@ -2759,7 +2769,58 @@ async def read_picks_performance(
         closes, bars = await _closes([picks], benchmark)
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return track(picks, closes, benchmark, market_today(), bars)
+    return track(picks, closes, benchmark, market_today(), bars, await _cash([picks]))
+
+
+async def _cash(lists: list[PicksResponse]) -> pd.Series | None:
+    """Each day's return on 4-week Treasury bills since the oldest of ``lists`` was made,
+    from the Treasury with no key, for the Sharpe and Sortino ratios; ``None`` when it
+    cannot be had, when cash counts as earning nothing."""
+    oldest = min(start_day(picks.generated_at) for picks in lists)
+    try:
+        return await fetch_bill_returns(oldest)
+    except DataFetchError as exc:
+        logger.info("Treasury bill rates are unavailable for the picks' ratios: %s", exc)
+        return None
+
+
+@router.post(
+    "/record",
+    response_model=PicksRecord,
+    summary="Several stored lists of picks measured as one record",
+)
+async def read_picks_record(
+    session: Session, user: CurrentUser, body: Annotated[PicksRecordRequest, Body()]
+) -> PicksRecord:
+    """Measure the chosen lists together: how many beat the benchmark, their average
+    return beyond it and how much that varied, and the risk of running them side by side
+    (each an equal share on the days it is held, so weekly lists chain into one record and
+    lists that overlap are blended): drawdown, and with about a month of trading days or
+    more, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the
+    information ratio. Each list is measured as ``/{id}/performance`` measures it.
+
+    Returns 404 when a list is unknown or another account's, 403 without a key that prices
+    them, 502 when they cannot be priced, and 503 when the database is unavailable.
+    """
+    ids = list(dict.fromkeys(body.ids))
+    try:
+        found = [await get_picks(session, user.id, picks_id) for picks_id in ids]
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    missing = [str(picks_id) for picks_id, picks in zip(ids, found, strict=True) if picks is None]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {missing[0]}."
+        )
+    lists = [picks for picks in found if picks is not None]
+    try:
+        closes, bars = await _closes(lists, body.benchmark)
+    except DataFetchError as exc:
+        raise upstream_error(exc) from exc
+    cash = await _cash(lists)
+    today = market_today()
+    measured = [measure(picks, closes, body.benchmark, today, bars, cash) for picks in lists]
+    return record(measured, body.benchmark, cash)
 
 
 @router.post(

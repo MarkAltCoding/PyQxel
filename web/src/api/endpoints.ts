@@ -76,6 +76,7 @@ import type {
   PicksBenchmark,
   PicksList,
   PicksPerformance,
+  PicksRecord,
   SavedPicksList,
   PicksPromptExport,
   PicksCandidateList,
@@ -428,6 +429,9 @@ export const getSavedPicks = (benchmark: PicksBenchmark) =>
 /** How one stored list of picks has done, pick by pick and day by day. */
 export const getPicksPerformance = (id: string, benchmark: PicksBenchmark) =>
   api<PicksPerformance>(`${V1}/picks/${id}/performance`, { query: { benchmark } })
+/** Several stored lists of picks measured together as one record. */
+export const getPicksRecord = (ids: string[], benchmark: PicksBenchmark) =>
+  api<PicksRecord>(`${V1}/picks/record`, { method: 'POST', body: { ids, benchmark } })
 export const deletePicks = (id: string) => api<void>(`${V1}/picks/${id}`, { method: 'DELETE' })
 export const streamPicks = (body: PicksRequest, signal: AbortSignal) =>
   send(`${V1}/picks/stream`, { method: 'POST', body, signal })

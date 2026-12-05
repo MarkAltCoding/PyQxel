@@ -211,6 +211,47 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await expect(saved.getByText(/could not be priced/)).toBeVisible()
   await expect(page.locator('#picks-performance')).toBeVisible()
 
+  // The track record of the chosen lists, with a month of days for its ratios.
+  const stats = (sharpe: number) => ({
+    trading_days: 25,
+    max_drawdown: -0.04,
+    volatility: 0.18,
+    sharpe_ratio: sharpe,
+    sortino_ratio: 1.6,
+    beta: 1.1,
+    alpha: 0.03,
+    information_ratio: 0.4,
+  })
+  let asked: unknown = null
+  await page.route('**/api/v1/picks/record', (route) => {
+    asked = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        lists: 1,
+        measured: 1,
+        beat_benchmark: 1,
+        average_excess: 0.012,
+        excess_spread: null,
+        total_return: 0.05,
+        benchmark_return: 0.038,
+        picks: stats(1.2),
+        benchmark_stats: { ...stats(0.9), beta: null, alpha: null, information_ratio: null },
+        series: [],
+        notice: null,
+      },
+    })
+  })
+  const record = saved.locator('#picks-record')
+  await record.getByRole('button', { name: 'None' }).click()
+  await expect(record.getByText(/Tick lists above/)).toBeVisible()
+  await record.getByRole('button', { name: /^All/ }).click()
+  await expect(record.getByText('1 of 1')).toBeVisible()
+  await expect(record.getByText('Sharpe ratio')).toBeVisible()
+  await expect(record.getByText('1.20')).toBeVisible()
+  expect(asked).toMatchObject({ benchmark: 'SPY' })
+
   await expect(page.locator('#picks-form .ai-options-state')).toContainText('Web search on')
   await openOptions(page)
   const web = page.getByRole('checkbox', { name: /Let Claude search the web/ })

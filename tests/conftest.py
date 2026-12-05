@@ -174,11 +174,13 @@ def no_treasury(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Treasury's bill rates are unreachable, so no test reaches treasury.gov and cash
     interest comes from the faked factor data; tests of the bill rates serve them."""
     from app.api.v1.endpoints import backtest as backtest_route
+    from app.api.v1.endpoints import picks as picks_route
 
     async def unreachable(start: object) -> None:
         raise DataFetchError("The Treasury is not reached in tests.")
 
     monkeypatch.setattr(backtest_route, "fetch_bill_returns", unreachable)
+    monkeypatch.setattr(picks_route, "fetch_bill_returns", unreachable)
 
 
 @pytest.fixture(autouse=True)

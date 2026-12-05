@@ -148,3 +148,63 @@ def test_saved_picks_stay_listed_when_they_cannot_be_priced(
 
     assert len(listed["items"]) == 1 and listed["items"][0]["total_return"] is None
     assert "could not be priced" in listed["notice"]
+
+
+def test_a_list_counts_its_picks_that_beat_the_benchmark_and_its_drawdown() -> None:
+    picks = _picks(datetime(2026, 11, 17, 15, tzinfo=timezone.utc))
+
+    stats = track(picks, CLOSES, "SPY", date(2026, 11, 19)).stats
+
+    assert stats is not None
+    # BIG +30% and STEADY +10% beat SPY's +3%; CHEAP fell 20%.
+    assert (stats.beat_benchmark, stats.priced) == (2, 3)
+    assert (stats.best_symbol, stats.worst_symbol) == ("BIG", "CHEAP")
+    assert stats.picks.trading_days == 3 and stats.picks.max_drawdown is not None
+    assert stats.picks.sharpe_ratio is None, "three days are too few for a ratio"
+    assert stats.benchmark is not None and stats.benchmark.max_drawdown == 0
+
+
+def test_ratios_need_a_month_of_days_and_measure_against_cash_and_the_benchmark() -> None:
+    from app.stats.picks_stats import MIN_RATIO_DAYS, risk_stats
+
+    days = pd.bdate_range("2026-01-02", periods=60)
+    bench = pd.Series([0.01 if i % 2 else -0.005 for i in range(60)], index=days)
+    doubled = bench * 2
+
+    short = risk_stats(doubled.iloc[: MIN_RATIO_DAYS - 1])
+    stats = risk_stats(doubled, pd.Series(0.0001, index=days), bench)
+
+    assert short.sharpe_ratio is None and short.max_drawdown is not None
+    assert stats.beta == pytest.approx(2.0)
+    assert stats.volatility == pytest.approx(float(doubled.std(ddof=1)) * 252**0.5)
+    excess = doubled - 0.0001
+    assert stats.sharpe_ratio == pytest.approx(
+        float(excess.mean() / doubled.std(ddof=1)) * 252**0.5
+    )
+    assert stats.information_ratio is not None and stats.information_ratio > 0
+
+
+def test_lists_one_after_another_chain_and_overlapping_ones_are_blended() -> None:
+    from app.stats.picks_stats import blended_returns
+
+    first = pd.Series([0.01, 0.02], index=pd.to_datetime(["2026-11-16", "2026-11-17"]))
+    second = pd.Series([0.03, -0.01], index=pd.to_datetime(["2026-11-17", "2026-11-18"]))
+
+    blended = blended_returns([first, second])
+
+    assert list(blended) == pytest.approx([0.01, 0.025, -0.01])
+
+
+def test_chosen_lists_are_measured_as_one_record(
+    screener: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    made = client.post(PICKS, json={}).json()
+    _priced(monkeypatch)
+
+    found = client.post(f"{PICKS}/record", json={"ids": [made["id"]], "benchmark": "SPY"})
+    unknown = client.post(f"{PICKS}/record", json={"ids": ["00000000-0000-0000-0000-000000000009"]})
+
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert body["lists"] == 1 and body["benchmark_name"]
+    assert unknown.status_code == 404

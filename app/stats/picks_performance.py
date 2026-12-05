@@ -27,9 +27,12 @@ from app.models.picks import (
     PerformancePoint,
     PickPerformance,
     PicksBenchmark,
+    PicksListStats,
     PicksPerformance,
+    PicksRecord,
     PicksResponse,
 )
+from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
 
 MARKET_TIME = ZoneInfo("America/New_York")
 """Where US exchanges keep time."""
@@ -101,11 +104,27 @@ def track(
     benchmark: PicksBenchmark,
     today: date,
     bars: dict[str, pd.DataFrame] | None = None,
+    cash: pd.Series | None = None,
 ) -> PicksPerformance:
     """How ``picks`` have done, from ``closes`` (adjusted closes, a column per symbol and
     the benchmark's, indexed by date) and ``bars`` (each symbol's adjusted ``Open``,
     ``High``, ``Low``, and ``Close``, indexed by date, which the picks' orders are replayed
-    on), up to ``today`` or the end of the holding period."""
+    on), up to ``today`` or the end of the holding period, with its risk measured against
+    ``cash`` (each day's Treasury bill return), as :func:`measure` does."""
+    return measure(picks, closes, benchmark, today, bars, cash)[0]
+
+
+def measure(
+    picks: PicksResponse,
+    closes: pd.DataFrame,
+    benchmark: PicksBenchmark,
+    today: date,
+    bars: dict[str, pd.DataFrame] | None = None,
+    cash: pd.Series | None = None,
+) -> tuple[PicksPerformance, pd.DataFrame]:
+    """:func:`track`'s answer, and every trading day's gain since the start of the list
+    (``picks``) and the benchmark (``benchmark``), unthinned, for a record of several
+    lists; the frame is empty when nothing could be priced."""
     assert picks.id is not None
     start = start_day(picks.generated_at)
     finish = min(today, ends_on(picks))
@@ -192,6 +211,7 @@ def track(
     bench_return = None if bench_growth is None else _finite(bench_growth.dropna().iloc[-1] - 1)
 
     series_points: list[PerformancePoint] = []
+    joined = pd.DataFrame()
     if growth:
         frame = pd.DataFrame(growth).sort_index().ffill()
         weights = pd.Series(
@@ -231,7 +251,8 @@ def track(
         )
     if bench_return is None:
         notices.append(f"{BENCHMARK_NAMES[benchmark]} could not be priced.")
-    return PicksPerformance(
+    stats = list_stats(performances, joined, bench_return, cash)
+    result = PicksPerformance(
         id=picks.id,
         benchmark=benchmark,
         benchmark_name=BENCHMARK_NAMES[benchmark],
@@ -247,6 +268,112 @@ def track(
         picks=performances,
         series=series_points,
         notice=" ".join(notices) or None,
+        stats=stats,
+    )
+    return result, joined
+
+
+def list_stats(
+    performances: list[PickPerformance],
+    gains: pd.DataFrame,
+    benchmark_return: float | None,
+    cash: pd.Series | None,
+) -> PicksListStats | None:
+    """One list's measures beyond its return: the risk of its daily ``gains`` (columns
+    ``picks`` and ``benchmark``, each day's gain since the start) beside the benchmark's,
+    and how many of ``performances`` beat ``benchmark_return``; ``None`` when nothing was
+    priced."""
+    if gains.empty or "picks" not in gains:
+        return None
+    bench = daily_returns(gains["benchmark"]) if "benchmark" in gains else None
+    own = daily_returns(gains["picks"])
+    priced = [p for p in performances if p.gain is not None]
+    best = max(priced, key=lambda p: p.gain or 0.0, default=None)
+    worst = min(priced, key=lambda p: p.gain or 0.0, default=None)
+    return PicksListStats(
+        picks=risk_stats(own, cash, bench),
+        benchmark=None if bench is None else risk_stats(bench, cash),
+        priced=len(priced),
+        beat_benchmark=(
+            0
+            if benchmark_return is None
+            else sum(1 for p in priced if (p.gain or 0.0) > benchmark_return)
+        ),
+        best_symbol=None if best is None else best.symbol,
+        best_gain=None if best is None else best.gain,
+        worst_symbol=None if worst is None else worst.symbol,
+        worst_gain=None if worst is None else worst.gain,
+    )
+
+
+def record(
+    measured: list[tuple[PicksPerformance, pd.DataFrame]],
+    benchmark: PicksBenchmark,
+    cash: pd.Series | None = None,
+) -> PicksRecord:
+    """The lists in ``measured`` (each :func:`measure`'s answer) as one record: how many
+    beat the benchmark, their average excess return and its spread, and the risk of
+    running them side by side (:func:`app.stats.picks_stats.blended_returns`) beside the
+    benchmark's on the same days."""
+    compared = [p.excess_return for p, _ in measured if p.excess_return is not None]
+    curves = [daily_returns(g["picks"]) for _, g in measured if not g.empty and "picks" in g]
+    benches = [
+        daily_returns(g["benchmark"]) for _, g in measured if not g.empty and "benchmark" in g
+    ]
+    own = blended_returns(curves)
+    # The benchmark is the same on every list's days, so its return on each held day is
+    # taken from whichever list holds it.
+    bench = (
+        pd.concat(benches, axis=1).mean(axis=1, skipna=True).reindex(own.index)
+        if benches
+        else pd.Series(dtype=float)
+    )
+    series: list[PerformancePoint] = []
+    total = bench_total = None
+    if not own.empty:
+        growth = (1.0 + own).cumprod() - 1.0
+        bench_growth = (1.0 + bench.fillna(0.0)).cumprod() - 1.0 if not bench.empty else None
+        total = _finite(round(float(growth.iloc[-1]), 6))
+        if bench_growth is not None:
+            bench_total = _finite(round(float(bench_growth.iloc[-1]), 6))
+        step = max(1, math.ceil(len(growth) / MAX_POINTS))
+        days = list(growth.index[::step])
+        if days[-1] != growth.index[-1]:
+            days.append(growth.index[-1])
+        series = [
+            PerformancePoint(
+                date=cast(pd.Timestamp, day).date(),
+                picks=_finite(round(float(growth.loc[day]), 6)),
+                benchmark=(
+                    None
+                    if bench_growth is None
+                    else _finite(round(float(bench_growth.loc[day]), 6))
+                ),
+            )
+            for day in days
+        ]
+    unmeasured = len(measured) - len(compared)
+    return PicksRecord(
+        benchmark=benchmark,
+        benchmark_name=BENCHMARK_NAMES[benchmark],
+        lists=len(measured),
+        measured=len(compared),
+        beat_benchmark=sum(1 for excess in compared if excess > 0),
+        average_excess=(round(sum(compared) / len(compared), 6) if compared else None),
+        excess_spread=(
+            round(float(pd.Series(compared).std(ddof=1)), 6) if len(compared) >= 2 else None
+        ),
+        total_return=total,
+        benchmark_return=bench_total,
+        picks=None if own.empty else risk_stats(own, cash, None if bench.empty else bench),
+        benchmark_stats=None if bench.dropna().empty else risk_stats(bench.dropna(), cash),
+        series=series,
+        notice=(
+            f"{unmeasured} of the lists chosen could not be measured against the benchmark "
+            "yet, so the counts leave them out."
+            if unmeasured
+            else None
+        ),
     )
 
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksPerformance, getSavedPicks } from '../api/endpoints'
 import type { EquityPoint, PicksBenchmark, PicksPerformance } from '../api/types'
@@ -9,6 +10,8 @@ import { useChartTheme } from '../charts/theme'
 import { dateTime, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_BENCHMARKS, PICKS_LIST_KEY } from '../lib/picks'
+import { MAX_RECORD_LISTS, quickChoices, toggled } from '../lib/picksRecord'
+import { ListStats, PicksRecordPanel } from './PicksStats'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { Segmented } from './Segmented'
@@ -151,6 +154,7 @@ export function PicksPerformanceCard({
                 value={shortDate(data.ends_on)}
               />
             </div>
+            {data.stats && <ListStats stats={data.stats} short={short} />}
             {data.notice && <Notice tone="warning">{data.notice}</Notice>}
             <div className="table-wrap">
               <table className="data">
@@ -228,6 +232,13 @@ export function SavedPicksCard({
   })
   const items = saved.data?.items ?? []
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
+  // The lists the track record measures: every one until the person chooses.
+  const [chosen, setChosen] = useState<string[] | null>(null)
+  const known = new Set(items.map((item) => item.id))
+  const selected = (chosen ?? items.map((item) => item.id))
+    .filter((id) => known.has(id))
+    .slice(0, MAX_RECORD_LISTS)
+  const choices = quickChoices(items)
   return (
     <section id="saved-picks" className="card" aria-busy={saved.isFetching}>
       <div className="card-header">
@@ -256,6 +267,12 @@ export function SavedPicksCard({
           <table className="data">
             <thead>
               <tr>
+                <th>
+                  <span className="heading-with-info">
+                    <span className="visually-hidden">In the track record</span>
+                    <InfoTip topic="picksRecord" />
+                  </span>
+                </th>
                 <th>Made</th>
                 <th>Held for</th>
                 <th>Picks</th>
@@ -299,6 +316,14 @@ export function SavedPicksCard({
                   }
                   onClick={() => onOpen(item.id)}
                 >
+                  <td onClick={(event) => event.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Include the list of ${dateTime(item.generated_at)} in the track record`}
+                      checked={selected.includes(item.id)}
+                      onChange={() => setChosen(toggled(selected, item.id))}
+                    />
+                  </td>
                   <td>
                     <button
                       type="button"
@@ -344,6 +369,27 @@ export function SavedPicksCard({
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {items.length > 0 && (
+        <div id="picks-record" className="stack" style={{ gap: 10, marginTop: 16 }}>
+          <div className="heading-with-info">
+            <h3>Track Record of the Chosen Lists</h3>
+            <InfoTip topic="picksRecord" />
+          </div>
+          <div className="filter-row" role="group" aria-label="Choose lists quickly">
+            {choices.map((choice) => (
+              <button
+                key={choice.key}
+                type="button"
+                className="button ghost small"
+                onClick={() => setChosen(choice.ids)}
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+          <PicksRecordPanel ids={selected} benchmark={benchmark} />
         </div>
       )}
     </section>
