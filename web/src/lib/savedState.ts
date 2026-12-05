@@ -170,13 +170,19 @@ export async function startSavedState(): Promise<void> {
   setStatus('ready')
 }
 
+/** Whether this browser holds an account's saved values, left by a sign-in. */
+export function holdsAccountValues(): boolean {
+  return readStored(OWNER_KEY) !== null
+}
+
 /**
  * Stops saving, as on signing out. With `forget`, what this browser holds of the account
- * is sent one last time and then removed from it, so the next person to use the browser
- * neither sees it nor has it saved to their account.
+ * is removed from it, so the next person to use the browser neither sees it nor has it
+ * saved to their account; with `send` too, it is first sent one last time, which needs a
+ * sign-in that still works.
  */
-export async function stopSavedState(forget: boolean): Promise<void> {
-  if (forget) await flushSavedState().catch(() => {})
+export async function stopSavedState(forget: boolean, send = forget): Promise<void> {
+  if (forget && send) await flushSavedState().catch(() => {})
   if (timer !== null) clearTimeout(timer)
   timer = null
   onStoredWrite(null)

@@ -257,7 +257,7 @@ export function SettingsPage() {
             <section id="provider-keys" className="card stack" style={{ gap: 16 }}>
               <div>
                 <h2>Provider Keys</h2>
-                <ReadMore more="They go with each of your requests and are never stored on PyQxel’s server, so no one else, not even whoever runs PyQxel, can read them, unless you turn on the nightly screener refresh. Add them on each device you use; signing out removes them from this browser.">
+                <ReadMore more="They go with each of your requests and are never stored on PyQxel’s server, so no one else, not even whoever runs PyQxel, can read them, unless you turn on the nightly screener refresh. Add them on each device you use; signing out, or this sign-in being revoked or expiring, removes them from this browser.">
                   Each key pays its provider for your own use, and stays in this browser.
                 </ReadMore>
               </div>

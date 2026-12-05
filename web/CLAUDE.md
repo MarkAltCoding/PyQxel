@@ -110,7 +110,7 @@ Web Worker that goes off the network once loaded (`runners/lockdown.ts`).
 - **Browser storage** only through `lib/storage.ts` (`readStored`/`writeStored`, which
   never throw), under `pyqxel.*` keys. Every such key follows the account
   (`lib/savedState.ts`: loaded by `RequireKey` before any page renders, each write sent to
-  `/me/saved` a moment later, removed from the browser on signing out) unless it is in
+  `/me/saved` a moment later, removed from the browser, with the provider keys, whenever a sign-in ends: signing out, a 401 for a revoked or expired key, or a start with no sign-in kept; `AuthContext: clearSignedInData`) unless it is in
   `LOCAL_ONLY`: add a key there if it is a secret, a sign-in, or truly this device's own. In the native app, `pyqxel.apiKey` and
   `pyqxel.providerKeys` go to secure storage instead (`lib/secureStorage.ts`, loaded before
   the first render; the Keychain on iOS, a private file on macOS that outlives the app

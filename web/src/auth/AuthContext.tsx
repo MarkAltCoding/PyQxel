@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { configureClient } from '../api/client'
 import { getAccount, renewSignIn, revokeSignIn } from '../api/endpoints'
 import { clearProviderKeys } from '../lib/providerKeys'
-import { stopSavedState } from '../lib/savedState'
+import { holdsAccountValues, stopSavedState } from '../lib/savedState'
 import { readStored, writeStored } from '../lib/storage'
 import { AuthContext } from './useAuth'
 
@@ -13,18 +13,35 @@ const STORAGE_KEY = 'pyqxel.apiKey'
 /** How often a key in use is offered for renewal; the server renews it at most daily. */
 const RENEW_EVERY_MS = 6 * 60 * 60 * 1000
 
+/**
+ * Removes what a sign-in left in this browser: the provider keys and the account's saved
+ * values. Every way a sign-in ends does this, so each leaves the browser alike: signing
+ * out here, the sign-in being revoked from another device or expiring, and a sign-in not
+ * kept ("Keep me signed in" off) once its tab is closed. A lost or shared device then
+ * keeps no keys to spend once its sign-in is cut off; signing in again brings back the
+ * saved values from the account, and the keys are added again in Settings.
+ */
+function clearSignedInData(): void {
+  clearProviderKeys()
+  // A visitor's own choices made while signed out, such as the theme, belong to no
+  // account and stay.
+  if (holdsAccountValues()) void stopSavedState(true, false)
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [apiKey, setApiKey] = useState<string | null>(() => {
     const stored = readStored(STORAGE_KEY)
+    // No sign-in kept here: whatever an ended one left behind is not this visitor's.
+    if (stored === null) clearSignedInData()
     configureClient(stored)
     return stored
   })
 
-  /** Drops the key from this browser, as when the API no longer accepts it. What was
-   * entered here stays, for when the same person signs in again. */
+  /** Drops the key from this browser when the API no longer accepts it (revoked from
+   * another device, or expired), and with it what the sign-in left, as signing out does. */
   const forget = useCallback(() => {
-    void stopSavedState(false)
+    clearSignedInData()
     writeStored(STORAGE_KEY, null)
     configureClient(null)
     setApiKey(null)
@@ -38,7 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void stopSavedState(true).finally(() => {
       // Best effort: signing out of this browser does not wait on the server.
       if (apiKey) revokeSignIn(apiKey).catch(() => {})
-      clearProviderKeys()
+      clearSignedInData()
       writeStored(STORAGE_KEY, null)
       configureClient(null)
       setApiKey(null)

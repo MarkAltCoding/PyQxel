@@ -112,11 +112,12 @@ export function PrivacyPage() {
             nightly screener refresh. Each of your requests carries them over an encrypted
             connection, and the server uses them for that request only, keeps them out of its logs
             and error messages, and forgets them when it answers. Those services bill your usage to
-            you. Signing out removes them from your browser. The PyQxel app keeps them, and its
-            sign-in, in the iPhone’s Keychain, on that device only, or on a Mac in a file only your
-            account can read. On an iPhone, signing out or deleting the app removes them. On a Mac,
-            sign out before deleting the app: moving it to the Trash leaves that file behind, in
-            ~/Library/Application Support/com.markaltcoding.pyqxel (inside
+            you. Signing out removes them from your browser, as does a sign-in that ends otherwise:
+            revoked from another device, expired, or not kept once its tab is closed. The PyQxel app
+            keeps them, and its sign-in, in the iPhone’s Keychain, on that device only, or on a Mac
+            in a file only your account can read. On an iPhone, signing out or deleting the app
+            removes them. On a Mac, sign out before deleting the app: moving it to the Trash leaves
+            that file behind, in ~/Library/Application Support/com.markaltcoding.pyqxel (inside
             ~/Library/Containers/com.markaltcoding.pyqxel for the Mac App Store version), so delete
             that folder too if you already have. The app’s sign-in key expires 30 days after the app
             was last used, and you can revoke it sooner under Signed-In Devices in Settings, from
