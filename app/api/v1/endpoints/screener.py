@@ -7,12 +7,14 @@ built; everyone else screens the shared one.
 """
 
 import logging
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.stats.schedule import sessions_since
 from app.api.auth import CurrentUser
 from app.data.fetcher import DataFetchError
 from app.db.screener import (
@@ -107,7 +109,8 @@ async def screen_stocks(
 
 @router.get("/status", response_model=UniverseStatus, summary="State of the screened universe")
 async def read_status(user: CurrentUser, session: Session) -> UniverseStatus:
-    """Return how many stocks the universe holds, when it was refreshed, and any failure.
+    """Return how many stocks the universe holds, when it was refreshed, how many trading
+    sessions its prices are behind, and any failure.
 
     It describes the user's own universe when their nightly refresh has built one.
 
@@ -117,6 +120,10 @@ async def read_status(user: CurrentUser, session: Session) -> UniverseStatus:
         universe = await _universe(session, user.id)
         if universe is None and not await shows_universe(session):
             return UniverseStatus(stocks=0)
-        return await universe_status(session, universe)
+        found = await universe_status(session, universe)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    if found.prices_as_of is None:
+        return found
+    behind = sessions_since(found.prices_as_of, datetime.now(timezone.utc))
+    return found.model_copy(update={"sessions_behind": behind})

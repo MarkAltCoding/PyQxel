@@ -1388,3 +1388,69 @@ def test_a_run_in_the_app_waits_only_as_long_as_leaves_claude_time_to_write(
     assert fit(3600, False, True) == 3600 - 900 - 600 - margin
     assert fit(300, True, True) == 300
     assert fit(3600, True, False) == 3600 - 900 - margin
+
+
+def test_sessions_since_counts_the_closes_after_a_day() -> None:
+    from app.stats.schedule import sessions_since
+
+    friday = date(2026, 12, 4)
+    sunday_night = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)  # Sunday 9 p.m. ET
+    tuesday_night = datetime(2026, 12, 9, 2, 0, tzinfo=timezone.utc)  # Tuesday 9 p.m. ET
+
+    assert sessions_since(friday, sunday_night) == 0
+    assert sessions_since(friday, tuesday_night) == 2
+
+
+def test_old_prices_are_noticed_and_short_holds_are_told_to_refresh_more_often() -> None:
+    from app.api.v1.endpoints.picks import old_prices_notice
+
+    friday = date(2026, 12, 4)
+    sunday = datetime(2026, 12, 7, 2, 0, tzinfo=timezone.utc)
+    thursday = datetime(2026, 12, 11, 2, 0, tzinfo=timezone.utc)  # Thursday 9 p.m. ET
+
+    assert old_prices_notice(friday, 1, sunday) is None
+    week_old = old_prices_notice(friday, 1, thursday)
+    assert week_old is not None and "4 trading days" in week_old
+    assert "refresh your screener more often" in week_old
+    year = old_prices_notice(friday, 52, thursday)
+    assert year is not None and "more often" not in year
+
+
+def test_orders_are_moved_to_the_latest_quotes_keeping_their_distance() -> None:
+    from app.api.v1.endpoints.picks import with_orders
+    from app.models.picks import PickCandidate, PickOrder
+
+    order = PickOrder(
+        order_type="limit",
+        time_in_force="day",
+        if_unfilled="skip",
+        limit_price=98.0,
+        stop_loss=90.0,
+        take_profit=120.0,
+    )
+    report = REPORT.model_copy(
+        update={"picks": [p.model_copy(update={"order": order}) for p in REPORT.picks[:2]]}
+    )
+    context = PicksContext(
+        profile=PicksProfile(horizon=Horizon(weeks=4)),
+        horizon="4 weeks",
+        horizon_weeks=4,
+        today=date(2026, 12, 9),
+        universe=PicksUniverse(securities=2, own=True, has_etfs=False),
+        candidates=[
+            PickCandidate(
+                symbol=p.symbol, name=p.name, price=100.0, avg_dollar_volume=1e7, lenses=[]
+            )
+            for p in report.picks
+        ],
+    )
+
+    moved = with_orders(report, context, {report.picks[0].symbol: 110.0})
+
+    first, second = moved.picks
+    assert first.quoted_price == 110.0
+    assert first.order is not None and first.order.limit_price == pytest.approx(107.8)
+    assert first.order.stop_loss == pytest.approx(99.0)
+    assert first.order.take_profit == pytest.approx(132.0)
+    assert second.quoted_price is None
+    assert second.order is not None and second.order.limit_price == 98.0

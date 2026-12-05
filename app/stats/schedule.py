@@ -190,6 +190,29 @@ def holding_window(now: datetime, days: int) -> tuple[datetime, datetime]:
     return starts, session_close(last)
 
 
+def last_closed_session(now: datetime) -> date:
+    """The latest NYSE session that had closed by ``now``."""
+    local = now.astimezone(NYSE_ZONE)
+    day = local.date()
+    if is_trading_day(day) and local >= session_close(day):
+        return day
+    day -= timedelta(days=1)
+    while not is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
+
+
+def sessions_since(day: date, now: datetime) -> int:
+    """How many NYSE sessions have closed after ``day`` by ``now``: 0 when ``day``'s
+    prices are the latest closes there are."""
+    last = last_closed_session(now)
+    count, current = 0, day + timedelta(days=1)
+    while current <= last:
+        count += is_trading_day(current)
+        current += timedelta(days=1)
+    return count
+
+
 def session_ready(day: date) -> datetime:
     """When ``day``'s NYSE session's prices are ready, as UTC."""
     return datetime.combine(day, time(SESSION_READY_HOUR), tzinfo=NYSE_ZONE).astimezone(

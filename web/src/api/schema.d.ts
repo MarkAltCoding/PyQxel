@@ -2327,7 +2327,8 @@ export interface paths {
     }
     /**
      * State of the screened universe
-     * @description Return how many stocks the universe holds, when it was refreshed, and any failure.
+     * @description Return how many stocks the universe holds, when it was refreshed, how many trading
+     *     sessions its prices are behind, and any failure.
      *
      *     It describes the user's own universe when their nightly refresh has built one.
      *
@@ -8754,6 +8755,11 @@ export interface components {
       /** @description The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given. */
       order?: components['schemas']['PickOrder'] | null
       /**
+       * Quoted Price
+       * @description Set by the app; leave null. The latest quote its order's prices were moved to, when the screener's prices were older than the last close.
+       */
+      quoted_price?: number | null
+      /**
        * Risk
        * @description The main risk, and what would prove the pick wrong.
        */
@@ -11687,6 +11693,11 @@ export interface components {
       /** @description The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given. */
       order?: components['schemas']['PickOrder'] | null
       /**
+       * Quoted Price
+       * @description Set by the app; leave null. The latest quote its order's prices were moved to, when the screener's prices were older than the last close.
+       */
+      quoted_price?: number | null
+      /**
        * Risk
        * @description The main risk, and what would prove the pick wrong.
        */
@@ -13530,6 +13541,11 @@ export interface components {
        * @description Sectors in the universe, for the ``sectors`` filter.
        */
       sectors?: string[]
+      /**
+       * Sessions Behind
+       * @description Trading sessions that have closed since ``prices_as_of``: 0 when its prices are the latest closes; null without prices.
+       */
+      sessions_behind?: number | null
       /**
        * Stocks
        * @description Stocks in the universe.

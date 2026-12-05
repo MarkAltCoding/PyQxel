@@ -11381,6 +11381,18 @@
             ],
             "description": "The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given."
           },
+          "quoted_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the app; leave null. The latest quote its order's prices were moved to, when the screener's prices were older than the last close.",
+            "title": "Quoted Price"
+          },
           "risk": {
             "description": "The main risk, and what would prove the pick wrong.",
             "title": "Risk",
@@ -17329,6 +17341,18 @@
             ],
             "description": "The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given."
           },
+          "quoted_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the app; leave null. The latest quote its order's prices were moved to, when the screener's prices were older than the last close.",
+            "title": "Quoted Price"
+          },
           "risk": {
             "description": "The main risk, and what would prove the pick wrong.",
             "title": "Risk",
@@ -21098,6 +21122,19 @@
             },
             "title": "Sectors",
             "type": "array"
+          },
+          "sessions_behind": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trading sessions that have closed since ``prices_as_of``: 0 when its prices are the latest closes; null without prices.",
+            "title": "Sessions Behind"
           },
           "stocks": {
             "description": "Stocks in the universe.",
@@ -26609,7 +26646,7 @@
     },
     "/api/v1/screener/status": {
       "get": {
-        "description": "Return how many stocks the universe holds, when it was refreshed, and any failure.\n\nIt describes the user's own universe when their nightly refresh has built one.\n\nReturns 503 when the database is unavailable.",
+        "description": "Return how many stocks the universe holds, when it was refreshed, how many trading\nsessions its prices are behind, and any failure.\n\nIt describes the user's own universe when their nightly refresh has built one.\n\nReturns 503 when the database is unavailable.",
         "operationId": "read_status_api_v1_screener_status_get",
         "responses": {
           "200": {

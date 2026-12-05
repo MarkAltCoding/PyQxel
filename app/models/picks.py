@@ -636,6 +636,11 @@ class Pick(BaseModel):
         "the profile's sell_at_end is false and holding on is better; exit then says for "
         "how long, or until what.",
     )
+    quoted_price: float | None = Field(
+        default=None,
+        description="Set by the app; leave null. The latest quote its order's prices were "
+        "moved to, when the screener's prices were older than the last close.",
+    )
 
 
 class PicksReport(BaseModel):

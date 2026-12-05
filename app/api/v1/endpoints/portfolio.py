@@ -56,6 +56,7 @@ from app.api.v1.endpoints.picks import (
     read_first_pass,
     review_first_pass_plan,
     review_picks_request,
+    screener_prices_notice,
     screener_candidates,
     wait_plans,
 )
@@ -1788,10 +1789,13 @@ async def with_holding_facts(
             WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
             every_competitor=whole,
         )
+        old_prices = (
+            await screener_prices_notice(session, user_id, review_days / 7) if offered else None
+        )
     except SQLAlchemyError as exc:
         logger.error("Could not read the holdings' screener figures: %s", exc)
         return context
-    notice = " ".join(part for part in (context.notice, *facts.notices) if part) or None
+    notice = " ".join(part for part in (context.notice, *facts.notices, old_prices) if part) or None
     return context.model_copy(
         update={
             "holding_figures": facts.figures,

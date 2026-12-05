@@ -56,6 +56,8 @@ import type { InfoKey } from '../lib/glossary'
 import {
   horizonLabel,
   horizonOf,
+  horizonWeeks,
+  oldPricesAdvice,
   horizonProblem,
   LATEST_PICKS_KEY,
   PICKS_LIST_KEY,
@@ -302,8 +304,24 @@ export function ClaudesPicks() {
 
   const writing = progress !== null
   const noScreener = status.data?.stocks === 0
+  const oldPrices = oldPricesAdvice(
+    status.data?.prices_as_of,
+    status.data?.sessions_behind,
+    horizonWeeks(horizonOf(form)),
+  )
   return (
     <div className="stack">
+      {oldPrices && (
+        <Notice tone={oldPrices.refresh ? 'warning' : undefined}>
+          {oldPrices.text}
+          {oldPrices.refresh && (
+            <>
+              {' '}
+              <Link to="/screener/refresh">Change the refresh schedule</Link>.
+            </>
+          )}
+        </Notice>
+      )}
       {noScreener && (
         <Notice>
           Claude picks from the screener, which has no securities for your account yet. Turn on the{' '}
@@ -812,7 +830,9 @@ function PickCard({
   /** The largest weight among the picks, which fills the bar. */
   scale: number
 }) {
-  const steps = orderSteps(pick, amount, figures?.price, holdingUntil, { held, units })
+  // An order moved to the latest quote, when the screener's price was older, is sized there.
+  const price = pick.quoted_price ?? figures?.price
+  const steps = orderSteps(pick, amount, price, holdingUntil, { held, units })
   const known = FIGURES.filter(
     (figure) =>
       figures &&
@@ -883,6 +903,12 @@ function PickCard({
                   <li key={step}>{step}</li>
                 ))}
               </ol>
+              {pick.quoted_price != null && figures?.price != null && (
+                <p className="pick-order-note">
+                  Moved to the latest price, {money(pick.quoted_price)}, from the screener’s{' '}
+                  {money(figures.price)}, which was older.
+                </p>
+              )}
               <p className="pick-order-note">
                 Written for a Fidelity account, whose order rules most brokers share.
               </p>

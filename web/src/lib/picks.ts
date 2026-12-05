@@ -2,7 +2,7 @@
 // need not be entered again; and the shared names of the picks' queries.
 
 import type { PicksBenchmark, PicksProfile } from '../api/types'
-import { listed } from './format'
+import { listed, shortDate } from './format'
 import { readStored, writeStored } from './storage'
 
 /** The query holding the account's newest picks, which the screener's filter also reads. */
@@ -149,6 +149,39 @@ const count = (text: string): number => (text.trim() === '' ? 0 : Number(text))
 /** The holding period typed, in whole years, months, and weeks. */
 export function horizonOf(form: PicksForm): { years: number; months: number; weeks: number } {
   return { years: count(form.years), months: count(form.months), weeks: count(form.weeks) }
+}
+
+/** A holding period in weeks, a month taken as 52/12 of them. */
+export function horizonWeeks(horizon: { years: number; months: number; weeks: number }): number {
+  return horizon.years * 52 + (horizon.months * 52) / 12 + horizon.weeks
+}
+
+/** Holding periods up to a quarter, for which a screener a few sessions old is worth
+ * refreshing before picks are made, as the server's `SHORT_HORIZON_WEEKS` says. */
+const SHORT_HORIZON_WEEKS = 13
+/** Sessions behind before a short holding period is told to refresh more often. */
+const REFRESH_SOONER_SHORT = 3
+/** Sessions behind, about two weeks, before any holding period is. */
+const REFRESH_SOONER_ANY = 10
+
+/** What the form says when the screener's prices are older than the last close, and
+ * whether to suggest refreshing it more often for this holding period; null when they are
+ * the latest closes. */
+export function oldPricesAdvice(
+  asOf: string | null | undefined,
+  behind: number | null | undefined,
+  weeks: number,
+): { text: string; refresh: boolean } | null {
+  if (!asOf || !behind || behind <= 0) return null
+  const short = weeks > 0 && weeks <= SHORT_HORIZON_WEEKS
+  const refresh = (short && behind >= REFRESH_SOONER_SHORT) || behind >= REFRESH_SOONER_ANY
+  const days = behind === 1 ? 'trading day' : 'trading days'
+  let text = `Your screener’s prices are from ${shortDate(asOf)}, ${behind} ${days} before the last close. Claude would weigh its figures as of then; each pick’s order is moved to its latest price.`
+  if (refresh)
+    text += short
+      ? ' For a holding period this short, refresh your screener more often, ideally the evening before you make picks.'
+      : ' Refresh your screener more often, so picks weigh recent figures.'
+  return { text, refresh }
 }
 
 /** Why the holding period typed cannot be used, or null when it can: it is any mix of

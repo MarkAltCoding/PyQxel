@@ -3,6 +3,8 @@ import {
   DEFAULT_PICKS_FORM,
   horizonLabel,
   horizonOf,
+  horizonWeeks,
+  oldPricesAdvice,
   horizonProblem,
   profileOf,
   storedPicksForm,
@@ -80,5 +82,20 @@ describe('the profile', () => {
     expect(storedPicksForm()).toEqual(kept)
     window.localStorage.setItem('pyqxel.picksProfile', '{not json')
     expect(storedPicksForm()).toEqual(DEFAULT_PICKS_FORM)
+  })
+})
+
+describe('oldPricesAdvice', () => {
+  it('says nothing while the screener has the latest closes', () => {
+    expect(oldPricesAdvice('2026-12-04', 0, 1)).toBeNull()
+  })
+
+  it('names old prices, and tells a short hold to refresh more often', () => {
+    const short = oldPricesAdvice('2026-12-04', 4, horizonWeeks({ years: 0, months: 1, weeks: 0 }))
+    expect(short?.text).toMatch(/4 trading days before the last close/)
+    expect(short?.refresh).toBe(true)
+    const long = oldPricesAdvice('2026-12-04', 4, horizonWeeks({ years: 1, months: 0, weeks: 0 }))
+    expect(long?.refresh).toBe(false)
+    expect(oldPricesAdvice('2026-12-04', 10, 52)?.refresh).toBe(true)
   })
 })

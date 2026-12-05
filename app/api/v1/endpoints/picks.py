@@ -161,6 +161,7 @@ from app.models.picks import (
     CandidateFiling,
     FirstPassContext,
     Pick,
+    PickOrder,
     PickCandidate,
     PickSell,
     PicksCandidateList,
@@ -200,7 +201,7 @@ from app.stats.evidence import (
 from app.stats.first_pass import Part, eligible, merge_answers, quotas, split_parts
 from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
-from app.stats.schedule import holding_window
+from app.stats.schedule import holding_window, sessions_since
 from app.stats.picks_performance import ends_on, history_period, start_day, track
 from app.stats.competitors import with_competitors
 from app.stats.picks import (
@@ -1791,6 +1792,68 @@ async def first_pass_estimate(plan: FirstPassPlan, request: PicksRequest) -> Fir
     )
 
 
+SHORT_HORIZON_WEEKS: float = 13
+"""Holding periods up to a quarter, for which a screener a few sessions old is worth
+refreshing before picks are made: their prices move a larger share of the expected gain."""
+
+REFRESH_SOONER_SHORT: int = 3
+"""Sessions a screener's prices may be behind before a short holding period's picks
+suggest refreshing it more often."""
+
+REFRESH_SOONER_ANY: int = 10
+"""Sessions behind, about two weeks, after which any picks suggest refreshing more often."""
+
+
+def old_prices_notice(
+    prices_as_of: date | None,
+    horizon_weeks: float,
+    now: datetime | None = None,
+    review: bool = False,
+) -> str | None:
+    """What a screener whose prices are older than the last close means for picks, or for
+    a ``review``'s suggested buys: Claude weighs its figures as of then, the orders are
+    moved to the latest quotes (a review's trades are sized at them anyway), and, when they
+    are old for the holding period, a suggestion to refresh more often. ``None`` when its
+    prices are the latest closes."""
+    if prices_as_of is None:
+        return None
+    behind = sessions_since(prices_as_of, now or datetime.now(timezone.utc))
+    if behind <= 0:
+        return None
+    days = "trading day" if behind == 1 else "trading days"
+    notice = (
+        f"Your screener's prices are from {prices_as_of:%B %-d}, {behind} {days} before the "
+        "last close, so Claude weighed its figures as of then; "
+        + (
+            "the trades are sized at the latest prices."
+            if review
+            else "each pick's order is moved to its latest quote where one can be had."
+        )
+    )
+    when = "a review" if review else "picks"
+    short = horizon_weeks <= SHORT_HORIZON_WEEKS
+    if (short and behind >= REFRESH_SOONER_SHORT) or behind >= REFRESH_SOONER_ANY:
+        notice += (
+            " For a holding period this short, refresh your screener more often, ideally the "
+            f"evening before {when} (Screener, Refresh Schedule)."
+            if short
+            else " Refresh your screener more often (Screener, Refresh Schedule), so "
+            f"{when} weigh{'s' if review else ''} recent figures."
+        )
+    return notice
+
+
+async def screener_prices_notice(
+    session: AsyncSession, user_id: str, horizon_weeks: float
+) -> str | None:
+    """:func:`old_prices_notice` for a review's suggested buys from ``user_id``'s
+    screener."""
+    universe = await _universe(session, user_id)
+    if universe is None:
+        return None
+    return old_prices_notice(universe.prices_as_of, horizon_weeks, review=True)
+
+
 async def picks_context(
     session: AsyncSession,
     user_id: str,
@@ -1926,6 +1989,7 @@ async def picks_context(
             if etfs == 0 and "etf" in (profile.asset_types or ["etf"])
             else None
         ),
+        old_prices_notice(universe.prices_as_of, profile.horizon.total_weeks),
     ]
     candidates, held_figures, rivals = named_competitors(
         candidates, held_figures, companies, named, listed_peers
@@ -2090,12 +2154,46 @@ def settle_picks(report: PicksReport, clean: bool = False, most: int = MAX_PICKS
     return report.model_copy(update={"picks": settled})
 
 
-def with_orders(report: PicksReport, context: PicksContext) -> PicksReport:
+def moved_order(order: PickOrder | None, ratio: float) -> PickOrder | None:
+    """``order`` with every price in it multiplied by ``ratio``: set against a price that
+    has since moved, it keeps the same distance from the new one."""
+    if order is None or ratio == 1:
+        return order
+
+    def scaled(value: float | None) -> float | None:
+        return None if value is None else value * ratio
+
+    return order.model_copy(
+        update={
+            "limit_price": scaled(order.limit_price),
+            "stop_price": scaled(order.stop_price),
+            "stop_loss": scaled(order.stop_loss),
+            "take_profit": scaled(order.take_profit),
+        }
+    )
+
+
+def with_orders(
+    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
+) -> PicksReport:
     """``report`` with each pick's order settled (:func:`app.stats.picks_orders.settle_order`)
     against the prices Claude saw, from the holding period's first session to its last;
     every pick sold at the period's end when the profile says so; and a handoff kept only
-    for a recurring investment that holds past the period."""
+    for a recurring investment that holds past the period. A pick in ``quotes``, latest
+    prices taken because the screener's were older, has its order moved to its quote,
+    keeping the order's distance from the price Claude saw, and the quote recorded."""
     prices = {c.symbol: c.price for c in context.candidates if c.price}
+    moved: list[Pick] = []
+    for pick in report.picks:
+        quote = (quotes or {}).get(pick.symbol)
+        if quote is None or quote <= 0:
+            moved.append(pick)
+            continue
+        seen = prices.get(pick.symbol)
+        order = moved_order(pick.order, quote / seen) if seen else pick.order
+        prices[pick.symbol] = quote
+        moved.append(pick.model_copy(update={"order": order, "quoted_price": quote}))
+    report = report.model_copy(update={"picks": moved})
     begins = context.holding_from or holding_window(datetime.now(timezone.utc), 1)[0]
     first = market_day(begins)
     last = (
@@ -2116,7 +2214,9 @@ SELL_TOLERANCE: float = 0.005
 """Least change in a holding's weight, half a percent of the portfolio, worth an order."""
 
 
-def with_sells(report: PicksReport, context: PicksContext) -> PicksReport:
+def with_sells(
+    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
+) -> PicksReport:
     """``report`` with the sells a rebuild needs: every priced holding that is not a
     money-market fund and whose target (its pick's weight, else 0) is below its weight
     now is sold or trimmed, by Claude's order where it gave one for it, else at market;
@@ -2158,21 +2258,62 @@ def with_sells(report: PicksReport, context: PicksContext) -> PicksReport:
             time_in_force="day",
         )
         sell = sell.model_copy(update={"action": action, "target_weight": target})
-        sells.append(settle_sell(sell, holding.price, first, max(first, last)))
+        # A sell set against a screener price that has since moved keeps its distance.
+        price = holding.price
+        quote = (quotes or {}).get(symbol)
+        if quote and quote > 0:
+            if price and sell.limit_price is not None:
+                sell = sell.model_copy(update={"limit_price": sell.limit_price * quote / price})
+            price = quote
+        sells.append(settle_sell(sell, price, first, max(first, last)))
     value = {symbol: holding.value or 0.0 for symbol, holding in held.items()}
     sells.sort(key=lambda sell: (sell.action != "sell", -value[sell.symbol]))
     return report.model_copy(update={"sells": sells})
 
 
-def settle_report(report: PicksReport, context: PicksContext) -> PicksReport:
-    """An answer's picks tidied, their orders settled, and a rebuild's sells added.
+def settle_report(
+    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
+) -> PicksReport:
+    """An answer's picks tidied, their orders settled, and a rebuild's sells added, moved
+    to ``quotes`` where given (:func:`with_orders`).
 
     Raises:
         TooFewPicksError: If the answer holds too few usable picks.
     """
     most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
     clean = context.profile.weights == "clean"
-    return with_sells(with_orders(settle_picks(report, clean, most), context), context)
+    settled = with_orders(settle_picks(report, clean, most), context, quotes)
+    return with_sells(settled, context, quotes)
+
+
+async def latest_quotes(symbols: Collection[str]) -> dict[str, float]:
+    """The latest price of each of ``symbols`` on the user's keys, leaving out those that
+    cannot be quoted."""
+    wanted = list(dict.fromkeys(symbols))
+    found = await asyncio.gather(*(fetch_quote(s) for s in wanted), return_exceptions=True)
+    return {
+        symbol: quote.price
+        for symbol, quote in zip(wanted, found, strict=True)
+        if not isinstance(quote, BaseException) and quote.price > 0
+    }
+
+
+async def priced_report(report: PicksReport, context: PicksContext) -> PicksReport:
+    """:func:`settle_report`, with each pick's (and a rebuild's sells') orders moved to its
+    latest quote when the screener's prices are older than the last close, so an order set
+    against a price days or weeks old is placed near today's. With fresh prices, or when
+    nothing can be quoted, the orders stay as Claude set them.
+
+    Raises:
+        TooFewPicksError: If the answer holds too few usable picks.
+    """
+    settled = settle_report(report, context)
+    as_of = context.universe.prices_as_of
+    if as_of is None or sessions_since(as_of, datetime.now(timezone.utc)) <= 0:
+        return settled
+    symbols = [pick.symbol for pick in settled.picks] + [sell.symbol for sell in settled.sells]
+    quotes = await latest_quotes(symbols)
+    return settle_report(report, context, quotes) if quotes else settled
 
 
 @dataclass(frozen=True)
@@ -2297,7 +2438,7 @@ async def _finish(
         AnalysisError: If the answer holds too few usable picks.
     """
     try:
-        report = settle_report(written.output, context)
+        report = await priced_report(written.output, context)
     except TooFewPicksError as exc:
         raise AnalysisError(str(exc)) from exc
     settings = get_settings()
@@ -2668,7 +2809,7 @@ async def import_picks(
     the database is unavailable.
     """
     try:
-        report = settle_report(parse_response(body.response, PicksReport), body.context)
+        report = await priced_report(parse_response(body.response, PicksReport), body.context)
     except (ExternalResponseError, TooFewPicksError) as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)

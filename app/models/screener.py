@@ -343,6 +343,12 @@ class UniverseStatus(BaseModel):
         default=None, description="When the metrics were last computed; null if never."
     )
     prices_as_of: date | None = Field(default=None, description="Date of the latest closes.")
+    sessions_behind: int | None = Field(
+        default=None,
+        ge=0,
+        description="Trading sessions that have closed since ``prices_as_of``: 0 when its "
+        "prices are the latest closes; null without prices.",
+    )
     fundamentals_refreshed_at: datetime | None = None
     factor_data_end: date | None = Field(
         default=None, description="Last date of the factor data the betas are estimated on."
