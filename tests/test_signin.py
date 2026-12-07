@@ -790,3 +790,28 @@ def test_keys_for_scripts_and_dead_keys_are_never_renewed(client: TestClient, us
     assert _renew(client, script).json() == {"key": None}
     assert _renew(client, "pq_" + "x" * 43).status_code == 401
     assert client.post("/api/v1/auth/renew").status_code == 401
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_signing_out_ends_every_key_that_sign_in_was_renewed_into(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tabs renewing the same key at once each get a new one, and only one is kept: the
+    other is signed out with it, not left in Settings' list. Another sign-in of the same
+    browser is a different one, and stays."""
+    _providers(monkeypatch)
+    old = _sign_in(client, "github")["key"]
+    other_sign_in = _sign_in(client, "github")["key"]
+    asyncio.run(_age_keys(3))
+    kept = _renew(client, old).json()["key"]
+    forked = _renew(client, old).json()["key"]
+    assert kept and forked and kept != forked
+
+    assert (
+        client.post("/api/v1/auth/signout", headers={"Authorization": f"Bearer {kept}"}).status_code
+        == 204
+    )
+
+    assert asyncio.run(_email_for(kept)) is None
+    assert asyncio.run(_email_for(forked)) is None, "the other tab's renewal is signed out too"
+    assert asyncio.run(_email_for(other_sign_in)) == "octo@example.com"

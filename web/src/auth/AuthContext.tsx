@@ -74,6 +74,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const renew = () => {
       if (Date.now() - lastRenewal.current < RENEW_EVERY_MS) return
       lastRenewal.current = Date.now()
+      // Another tab of this browser renewed the key already: this one takes its new key
+      // rather than trading the old one again, which would leave a second sign-in.
+      const stored = readStored(STORAGE_KEY)
+      if (stored && stored !== apiKey) {
+        configureClient(stored)
+        setApiKey(stored)
+        return
+      }
       renewSignIn(apiKey)
         .then(({ key }) => {
           if (stopped || !key) return

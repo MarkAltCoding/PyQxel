@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -160,6 +160,9 @@ async def create_api_key(
                 ApiKeyRecord.signed_in_with.is_not(None),
                 or_(ApiKeyRecord.revoked_at.is_not(None), ApiKeyRecord.expires_at <= now),
             )
+            # A key a renewal loaded may be among them; SQLite's times would not compare in
+            # Python, and the database alone decides.
+            .execution_options(synchronize_session=False)
         )
     key = generate_api_key()
     record = ApiKeyRecord(
@@ -279,16 +282,44 @@ async def collect_app_sign_in(session: AsyncSession, code: str, verifier: str) -
 
 
 async def revoke_signed_in_key(session: AsyncSession, key: str) -> bool:
-    """Revoke ``key`` if a sign-in issued it, as signing out does; keys made for scripts
-    are left alone. Returns whether a key was revoked."""
+    """Revoke ``key`` if a sign-in issued it, as signing out does, with every other key
+    the same sign-in still holds: the keys renewals traded it for, which keep the device
+    and the time it signed in. Two tabs renewing the same key at once each get a new one,
+    and a renewal still on its way when the person signs out returns one the browser never
+    keeps, so those are signed out too, not left listed in Settings for 30 days. Keys made
+    for scripts are left alone. Returns whether a key was revoked."""
+    record = await session.scalar(
+        select(ApiKeyRecord).where(
+            ApiKeyRecord.key_hash == hash_api_key(key),
+            ApiKeyRecord.signed_in_with.is_not(None),
+        )
+    )
+    if record is None:
+        return False
+    same_sign_in = ApiKeyRecord.id == record.id
+    if record.signed_in_at is not None:
+        same_sign_in = or_(
+            same_sign_in,
+            and_(
+                ApiKeyRecord.signed_in_at == record.signed_in_at,
+                (
+                    ApiKeyRecord.device.is_(None)
+                    if record.device is None
+                    else ApiKeyRecord.device == record.device
+                ),
+            ),
+        )
     revoked = await session.execute(
         update(ApiKeyRecord)
         .where(
-            ApiKeyRecord.key_hash == hash_api_key(key),
+            ApiKeyRecord.user_id == record.user_id,
             ApiKeyRecord.signed_in_with.is_not(None),
             ApiKeyRecord.revoked_at.is_(None),
+            same_sign_in,
         )
         .values(revoked_at=datetime.now(timezone.utc))
+        # Nothing loaded needs updating, and SQLite's times would not compare in Python.
+        .execution_options(synchronize_session=False)
     )
     await session.commit()
     return bool(revoked.rowcount)  # type: ignore[attr-defined]
