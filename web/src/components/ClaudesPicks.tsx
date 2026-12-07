@@ -18,6 +18,7 @@ import {
   streamPicks,
 } from '../api/endpoints'
 import type {
+  AccountType,
   FirstPassResult,
   ClaudePick,
   PicksBenchmark,
@@ -72,12 +73,19 @@ import {
   type PicksSizing,
   type PicksUnits,
   type PicksWeights,
+  typedDollars,
 } from '../lib/picks'
 import { providerKeys } from '../lib/providerKeys'
 import { badgeTone } from '../lib/tones'
-import { accountTypeLabel, UNTAXED_SALES } from '../lib/accounts'
+import { accountTypeLabel, CAPPED_ACCOUNT_TYPES, UNTAXED_SALES } from '../lib/accounts'
 import { picksAskedFor } from '../lib/askedFor'
-import { orderSteps, sellSteps } from '../lib/pickOrders'
+import {
+  accountOrders,
+  orderSteps,
+  plannedByAccount,
+  sellSteps,
+  type AccountOrders,
+} from '../lib/pickOrders'
 import { modelName } from '../lib/modelName'
 import { useWaitChoice } from '../lib/waitForData'
 import { useWebSearchChoice } from '../lib/webSearch'
@@ -193,13 +201,23 @@ export function ClaudesPicks() {
     return type != null && UNTAXED_SALES.has(type)
   }
   const untaxedPortfolios = shownHoldings.filter((n) => savedUntaxed(n) || untaxedNow[n] === true)
+  // Two or more portfolios are planned for each account apart: rebuilt with each one's
+  // cash, or given each one's new money unless one combined amount is chosen.
+  const several = shownHoldings.length >= 2
+  const cashByAccount = rebuilding && several
+  const moneyByAccount = !rebuilding && several && form.sizing === 'amount' && form.splitAmount
+  const typedFor = (typed: Record<string, string>) =>
+    Object.fromEntries(shownHoldings.map((n) => [String(n), typedDollars(typed[String(n)])]))
+  const newMoney = shownHoldings.reduce((sum, n) => sum + typedDollars(form.amountBy[n]), 0)
   const request = (refresh: boolean): PicksRequest => ({
-    profile: profileOf(form),
+    profile: moneyByAccount ? { ...profileOf(form), amount: newMoney || null } : profileOf(form),
+    ...(cashByAccount ? { cash_by_portfolio: typedFor(form.cashBy) } : {}),
+    ...(moneyByAccount ? { amount_by_portfolio: typedFor(form.amountBy) } : {}),
     web_search: webSearch,
     wait_seconds: wait,
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
-    cash_available: rebuilding && Number.isFinite(cash) && cash > 0 ? cash : 0,
+    cash_available: rebuilding && !cashByAccount && Number.isFinite(cash) && cash > 0 ? cash : 0,
     // With portfolios shown, each says for itself; the one box is for new money alone.
     untaxed_account: shownHoldings.length === 0 && form.untaxed,
     untaxed_portfolios: untaxedPortfolios,
@@ -456,7 +474,24 @@ export function ClaudesPicks() {
               />
             </div>
           )}
-          {!rebuilding && form.sizing === 'amount' && (
+          {!rebuilding && several && form.sizing === 'amount' && (
+            <div className="field">
+              <span className="heading-with-info">
+                New money goes into
+                <InfoTip topic="picksNewMoneySplit" />
+              </span>
+              <Segmented
+                label="New money goes into"
+                value={form.splitAmount ? 'each' : 'one'}
+                options={[
+                  { value: 'each', label: 'Each account' },
+                  { value: 'one', label: 'One combined amount' },
+                ]}
+                onChange={(next) => change({ splitAmount: next === 'each' })}
+              />
+            </div>
+          )}
+          {!rebuilding && form.sizing === 'amount' && !moneyByAccount && (
             <label className="field" style={{ width: 160 }}>
               <span>Amount to invest</span>
               <span className="money-input">
@@ -618,7 +653,7 @@ export function ClaudesPicks() {
               </label>
               <InfoTip topic="picksRebuild" />
             </span>
-            {rebuilding && (
+            {rebuilding && !cashByAccount && (
               <label className="field" style={{ width: 170 }}>
                 <span className="heading-with-info">
                   Cash to trade
@@ -639,6 +674,66 @@ export function ClaudesPicks() {
               </label>
             )}
           </div>
+        )}
+        {(cashByAccount || moneyByAccount) && (
+          <fieldset className="picks-accounts" style={{ marginTop: 8 }}>
+            <legend className="heading-with-info">
+              <span className="disclaimer">
+                {cashByAccount ? 'Cash to trade in each account' : 'New money for each account'}
+              </span>
+              <InfoTip topic={cashByAccount ? 'picksCashByAccount' : 'picksMoneyByAccount'} />
+            </legend>
+            <div className="filter-row" style={{ alignItems: 'flex-start' }}>
+              {shownHoldings.map((n) => {
+                const portfolio = withHoldings.find((p) => p.portfolio === n)!
+                const typed = (cashByAccount ? form.cashBy : form.amountBy)[n] ?? ''
+                const room =
+                  moneyByAccount &&
+                  portfolio.account_type != null &&
+                  CAPPED_ACCOUNT_TYPES.has(portfolio.account_type)
+                    ? portfolio.contribution_room
+                    : null
+                return (
+                  <label key={n} className="field" style={{ width: 190 }}>
+                    <span>{portfolio.name}</span>
+                    <span className="money-input">
+                      <span aria-hidden="true">$</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        aria-label={
+                          cashByAccount
+                            ? `Cash to trade in ${portfolio.name}, besides money-market funds, in dollars`
+                            : `New money for ${portfolio.name}, in dollars`
+                        }
+                        value={typed}
+                        disabled={writing}
+                        onChange={(event) =>
+                          change(
+                            cashByAccount
+                              ? { cashBy: { ...form.cashBy, [n]: event.target.value } }
+                              : { amountBy: { ...form.amountBy, [n]: event.target.value } },
+                          )
+                        }
+                      />
+                    </span>
+                    {room != null && (
+                      <span className="heading-with-info muted">
+                        {money(room, 'USD', 0)} room left this year
+                        <InfoTip topic="contributionRoom" />
+                      </span>
+                    )}
+                    {room != null && typedDollars(typed) > room && (
+                      <span className="field-problem" role="status">
+                        More than this year’s room; fine for a rollover.
+                      </span>
+                    )}
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
         )}
         <PicksCandidates
           added={form.added}
@@ -859,10 +954,14 @@ function PickCard({
   holdingUntil,
   units,
   held,
+  placed,
 }: {
   pick: ClaudePick
   rank: number
   units: PicksUnits
+  /** The accounts it is bought in, by name, when the orders are shown for each account
+   * above the picks instead of in each card. */
+  placed?: { name: string; dollars: number | null; weight: number }[]
   /** What is held of it now, in dollars, when the portfolio is rebuilt. */
   held?: number
   /** When the holding period ends, which the last step names. */
@@ -875,7 +974,7 @@ function PickCard({
 }) {
   // An order moved to the latest quote, when the screener's price was older, is sized there.
   const price = pick.quoted_price ?? figures?.price
-  const steps = orderSteps(pick, amount, price, holdingUntil, { held, units })
+  const steps = placed ? [] : orderSteps(pick, amount, price, holdingUntil, { held, units })
   const known = FIGURES.filter(
     (figure) =>
       figures &&
@@ -934,6 +1033,23 @@ function PickCard({
           <dt>How to buy</dt>
           <dd>{pick.entry}</dd>
         </div>
+        {placed && (
+          <div>
+            <dt className="heading-with-info">
+              <span>Bought in</span>
+              <InfoTip topic="pickAccounts" />
+            </dt>
+            <dd>
+              {placed
+                .map((place) =>
+                  units === 'dollars' && place.dollars != null
+                    ? `${place.name}: about ${money(place.dollars, 'USD', 0)}`
+                    : `${place.name}: ${percent(place.weight, 1)} of all the money`,
+                )
+                .join(' · ')}
+            </dd>
+          </div>
+        )}
         {steps.length > 0 && (
           <div>
             <dt className="heading-with-info">
@@ -1029,6 +1145,101 @@ function Handoff({ text, onUse }: { text: string; onUse?: (text: string) => void
   )
 }
 
+/** Each account's orders, when the picks were planned for each account apart: the sells
+ * placed in it first, since their proceeds pay for its buys, then its buys. */
+function AccountOrdersList({
+  groups,
+  rebuilt,
+  units,
+}: {
+  groups: AccountOrders[]
+  rebuilt: boolean
+  units: PicksUnits
+}) {
+  return (
+    <div className="stack" style={{ gap: 14 }}>
+      {groups.map((group) => (
+        <section
+          key={group.portfolio}
+          className="pick-account pick-sells"
+          aria-label={`Orders in ${group.name}`}
+        >
+          <h3 className="heading-with-info">
+            <span>Orders in {group.name}</span>
+            <InfoTip topic="picksAccountOrders" />
+          </h3>
+          <p className="disclaimer" style={{ margin: '0 0 8px' }}>
+            {[
+              accountTypeLabel(group.accountType as AccountType | null),
+              group.money == null
+                ? null
+                : rebuilt
+                  ? `Rebuilds ${money(group.money, 'USD', 0)}: its holdings and ${money(group.cash ?? 0, 'USD', 0)} of cash.`
+                  : `${money(group.money, 'USD', 0)} of new money.`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            {units === 'percent' ? ' Percentages are of this account’s money.' : ''}
+          </p>
+          {group.sells.length === 0 && group.buys.length === 0 && (
+            <p className="muted">No orders in this account.</p>
+          )}
+          {group.sells.length > 0 && (
+            <>
+              <h4 className="heading-with-info">
+                <span>Sell first</span>
+                <InfoTip topic="pickSells" />
+              </h4>
+              <ol className="pick-order-steps">
+                {group.sells.map(({ sell, steps }) => (
+                  <li key={sell.symbol}>
+                    <strong>
+                      {sell.action === 'sell' ? 'Sell' : 'Trim'} {sell.symbol}
+                    </strong>{' '}
+                    <span className="muted">{sell.reason}</span>
+                    <ul>
+                      {steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          {group.buys.length > 0 && (
+            <>
+              <h4 className="heading-with-info">
+                <span>Then buy</span>
+                <InfoTip topic="pickOrders" />
+              </h4>
+              <ol className="pick-order-steps">
+                {group.buys.map(({ pick, steps }) => (
+                  <li key={pick.symbol}>
+                    <strong>
+                      {steps[0]?.startsWith('Keep') ? 'Keep' : 'Buy'} {pick.symbol} in {group.name}
+                    </strong>
+                    <ul>
+                      {steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+        </section>
+      ))}
+      <p className="pick-order-note">
+        Money cannot move between accounts: each account’s buys are paid for by its own cash
+        {rebuilt ? ' and sales, which settle the next business day' : ' and new money'}. Written for
+        a Fidelity account, whose order rules most brokers share.
+      </p>
+    </div>
+  )
+}
+
 function PicksReportView({
   response,
   onDelete,
@@ -1053,6 +1264,11 @@ function PicksReportView({
   const holdings = new Map((context.holdings ?? []).map((holding) => [holding.symbol, holding]))
   const sells = report.sells ?? []
   const shownUnits: PicksUnits = amount ? units : 'percent'
+  // Planned for each account: the orders are listed by account, above the picks.
+  const byAccount = plannedByAccount(report, context)
+  const prices = new Map(report.picks.map((pick) => [pick.symbol, figures.get(pick.symbol)?.price]))
+  const groups = byAccount ? accountOrders(report, context, prices, shownUnits) : []
+  const accountName = new Map((context.accounts ?? []).map((a) => [a.portfolio, a.name]))
   const tabs: Tab[] = [
     {
       id: 'picks',
@@ -1069,13 +1285,15 @@ function PicksReportView({
               <Segmented label="Show orders in" value={units} options={UNITS} onChange={onUnits} />
             </div>
           ) : null}
-          {rebuilt && (
+          {report.account_notice && <Notice>{report.account_notice}</Notice>}
+          {byAccount && <AccountOrdersList groups={groups} rebuilt={rebuilt} units={shownUnits} />}
+          {rebuilt && !byAccount && (
             <p className="disclaimer">
               Rebuilds {money(context.portfolio_value ?? 0, 'USD', 0)}: your holdings and{' '}
               {money(context.cash ?? 0, 'USD', 0)} of cash.
             </p>
           )}
-          {sells.length > 0 && (
+          {sells.length > 0 && !byAccount && (
             <div className="pick-sells">
               <h3 className="heading-with-info">
                 <span>Sell first</span>
@@ -1116,6 +1334,15 @@ function PicksReportView({
                 scale={scale}
                 holdingUntil={context.holding_until}
                 units={shownUnits}
+                placed={
+                  byAccount
+                    ? (pick.allocations ?? []).map((place) => ({
+                        name: accountName.get(place.portfolio) ?? `Portfolio ${place.portfolio}`,
+                        dollars: place.dollars ?? null,
+                        weight: place.weight,
+                      }))
+                    : undefined
+                }
                 held={
                   rebuilt
                     ? holdings.get(pick.symbol)?.money_market

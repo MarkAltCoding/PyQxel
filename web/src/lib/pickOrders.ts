@@ -15,7 +15,7 @@
 // at market, or with a day limit at the same price, entered again each morning until the
 // order's last day, which is what a good-'til-canceled order would do.
 
-import type { ClaudePick, PickSell, PicksHolding } from '../api/types'
+import type { ClaudePick, PickSell, PicksContext, PicksHolding, PicksReport } from '../api/types'
 import { money, percent, shortDate } from './format'
 
 type Order = NonNullable<ClaudePick['order']>
@@ -33,6 +33,8 @@ export interface OrderSizing {
   held?: number
   /** `percent` shows each order as a share of the money, even when dollars are known. */
   units?: 'dollars' | 'percent'
+  /** What a percentage is of, such as "this account’s value", when not the whole. */
+  of?: string
 }
 
 /** How a pick's money splits into whole shares and a fraction, at the order's price or
@@ -85,8 +87,8 @@ export function orderSteps(
       ? `${plural(sizes.shares)} of ${pick.symbol} (about ${money(sizes.shares * sizes.per, 'USD', 0)})`
       : null
     : rebuilding
-      ? `${percent(share, 1)} of the portfolio's value${held > 0 ? ' more' : ''} in ${pick.symbol}`
-      : `${Math.round(pick.weight * 100)}% of the money for the picks in ${pick.symbol}`
+      ? `${percent(share, 1)} of ${sizing.of ?? "the portfolio's value"}${held > 0 ? ' more' : ''} in ${pick.symbol}`
+      : `${Math.round(pick.weight * 100)}% of ${sizing.of ?? 'the money for the picks'} in ${pick.symbol}`
   const steps: string[] = []
   const lasts =
     order.time_in_force === 'day'
@@ -190,6 +192,7 @@ export function sellSteps(
   holding: PicksHolding | undefined,
   total: number | null | undefined,
   units: 'dollars' | 'percent' = 'dollars',
+  whole = 'the portfolio',
 ): string[] {
   const price = holding?.price
   const all = sell.action === 'sell'
@@ -202,7 +205,7 @@ export function sellSteps(
   } else if (all) {
     what = `all of your ${sell.symbol}`
   } else {
-    what = `${sell.symbol} down to ${percent(sell.target_weight, 1)} of the portfolio${
+    what = `${sell.symbol} down to ${percent(sell.target_weight, 1)} of ${whole}${
       holding?.weight != null ? `, from ${percent(holding.weight, 1)}` : ''
     }`
   }
@@ -220,4 +223,102 @@ export function sellSteps(
       `Fidelity sells a fractional share with a market or day limit order, in the regular session only, so the fraction may need its own order.`,
     )
   return steps
+}
+
+/** One account's orders, when the picks were planned for each account apart. */
+export interface AccountOrders {
+  portfolio: number
+  name: string
+  accountType: string | null
+  /** What the account's orders are sized from: its whole value when it is rebuilt, its
+   * new money otherwise; null when unknown. */
+  money: number | null
+  /** When rebuilt: its cash, money-market funds included. */
+  cash: number | null
+  sells: { sell: PickSell; steps: string[] }[]
+  buys: { pick: ClaudePick; steps: string[] }[]
+}
+
+/** Whether a list's orders are shown for each account: it was planned for each, and
+ * Claude's split could be used (otherwise the server sent one combined plan). */
+export function plannedByAccount(report: PicksReport, context: PicksContext): boolean {
+  return (
+    context.per_account === true &&
+    (context.accounts ?? []).length > 0 &&
+    report.picks.some((pick) => (pick.allocations ?? []).length > 0)
+  )
+}
+
+/** Each account's orders, sells first, then buys, sized in dollars from that account's
+ * value (rebuilt) or new money, and shown as percentages of it. `prices` gives each
+ * pick's price, for whole shares. */
+export function accountOrders(
+  report: PicksReport,
+  context: PicksContext,
+  prices: Map<string, number | null | undefined>,
+  units: 'dollars' | 'percent' = 'dollars',
+): AccountOrders[] {
+  const rebuilt = context.rebuild === true
+  const total = (rebuilt ? context.portfolio_value : context.profile.amount) ?? null
+  return (context.accounts ?? []).map((account) => {
+    const funds = (rebuilt ? account.value : account.new_money) ?? null
+    // A share of all the money, as the plan gives it, as a share of this account's.
+    const within = (weight: number) => (total && funds ? (weight * total) / funds : weight)
+    const held = (symbol: string) =>
+      (account.holdings ?? []).find((h) => h.symbol === symbol && !h.money_market)
+    const sells = (report.sells ?? [])
+      .filter((sell) => sell.portfolio === account.portfolio)
+      .map((sell) => {
+        const own = held(sell.symbol)
+        const holding: PicksHolding | undefined =
+          own && own.value != null
+            ? {
+                symbol: own.symbol,
+                shares: own.shares,
+                accounts: [account.name],
+                value: own.value,
+                price: own.value / own.shares,
+                weight: funds ? own.value / funds : null,
+              }
+            : undefined
+        const inAccount = { ...sell, target_weight: within(sell.target_weight) }
+        return { sell, steps: sellSteps(inAccount, holding, funds, units, 'the account') }
+      })
+    const buys = report.picks.flatMap((pick) => {
+      const placed = (pick.allocations ?? []).find((a) => a.portfolio === account.portfolio)
+      if (!placed) return []
+      const own = held(pick.symbol)
+      const steps = orderSteps(
+        { ...pick, weight: within(placed.weight) },
+        funds,
+        pick.quoted_price ?? prices.get(pick.symbol),
+        context.holding_until,
+        {
+          held: rebuilt ? (own?.value ?? 0) : undefined,
+          units,
+          of: rebuilt ? 'this account’s value' : 'this account’s new money',
+        },
+      )
+      if (steps.length === 0) {
+        // A list made before orders were given: say how much, and leave the order to "How
+        // to buy".
+        const share = within(placed.weight)
+        const size =
+          units === 'dollars' && funds
+            ? `About ${money(share * funds, 'USD', 0)}`
+            : `${percent(share, 1)} of this account’s money`
+        steps.push(`${size} in ${pick.symbol}, ordered as “How to buy” says.`)
+      }
+      return [{ pick, steps }]
+    })
+    return {
+      portfolio: account.portfolio,
+      name: account.name,
+      accountType: account.account_type ?? null,
+      money: funds,
+      cash: rebuilt ? (account.cash ?? null) : null,
+      sells,
+      buys,
+    }
+  })
 }

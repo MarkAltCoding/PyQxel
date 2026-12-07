@@ -632,6 +632,234 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
   await form.screenshot({ path: info.outputPath('rebuild-form.png') })
 })
 
+/** Serves `/picks/stream` as `answer` makes it from the seeded latest picks, keeping the
+ * request each time it is asked. */
+async function mockPicksStream(
+  page: Page,
+  answer: (latest: { context: object; report: object } & Record<string, unknown>) => object,
+): Promise<Record<string, unknown>[]> {
+  const asked: Record<string, unknown>[] = []
+  await page.route('**/api/v1/picks/stream', async (route) => {
+    asked.push(route.request().postDataJSON() as Record<string, unknown>)
+    const latest = await route.fetch({
+      url: route
+        .request()
+        .url()
+        .replace(/\/stream$/, '/latest'),
+      method: 'GET',
+    })
+    const result = answer(await latest.json())
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: `event: result\ndata: ${JSON.stringify(result)}\n\n`,
+    })
+  })
+  return asked
+}
+
+/** A pick of the seeded list placed in the accounts given, as [portfolio, weight]. */
+function placed(pick: Record<string, unknown>, money: number, ...split: [number, number][]) {
+  return {
+    ...pick,
+    weight: split.reduce((sum, [, weight]) => sum + weight, 0),
+    allocations: split.map(([portfolio, weight]) => ({
+      portfolio,
+      weight,
+      dollars: weight * money,
+    })),
+  }
+}
+
+/** Puts the picks' form back as the other tests expect it: no portfolio shown. */
+async function showNoPortfolios(page: Page): Promise<void> {
+  const form = page.locator('#picks-form')
+  for (const name of ['Portfolio 1', 'Retirement']) {
+    const button = form.getByRole('button', { name, exact: true })
+    if ((await button.getAttribute('aria-pressed')) === 'true') await button.click()
+  }
+}
+
+test('two portfolios are rebuilt each in its own account, one marked untaxed', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'The picks are checked at desktop width.')
+  await signIn(page)
+  await page.addInitScript(() =>
+    localStorage.setItem('pyqxel.providerKeys', JSON.stringify({ anthropic: 'sk-ant-test' })),
+  )
+  const asked = await mockPicksStream(page, (latest) => {
+    const [bravo, charl, bndx] = (latest.report as { picks: Record<string, unknown>[] }).picks
+    const sell = {
+      name: 'x',
+      reason: 'Claude’s reason.',
+      order_type: 'market',
+      limit_price: null,
+      time_in_force: 'day',
+      good_for_days: null,
+      cancel_after: '2026-12-08',
+    }
+    return {
+      ...latest,
+      id: null,
+      context: {
+        ...latest.context,
+        rebuild: true,
+        cash: 1_000,
+        portfolio_value: 10_000,
+        per_account: true,
+        untaxed_portfolios: [2],
+        accounts: [
+          {
+            portfolio: 1,
+            name: 'Portfolio 1',
+            account_type: null,
+            sales_taxed: null,
+            cash: 1_000,
+            value: 6_000,
+            holdings: [{ symbol: 'ALFA', shares: 50, value: 5_000, money_market: false }],
+          },
+          {
+            portfolio: 2,
+            name: 'Retirement',
+            account_type: null,
+            sales_taxed: false,
+            cash: 0,
+            value: 4_000,
+            holdings: [{ symbol: 'CHARL', shares: 40, value: 4_000, money_market: false }],
+          },
+        ],
+      },
+      report: {
+        ...latest.report,
+        picks: [
+          placed(bravo, 10_000, [1, 0.5]),
+          placed(charl, 10_000, [2, 0.3]),
+          placed(bndx, 10_000, [1, 0.1], [2, 0.1]),
+        ],
+        sells: [
+          { ...sell, symbol: 'ALFA', action: 'sell', target_weight: 0, portfolio: 1 },
+          { ...sell, symbol: 'CHARL', action: 'trim', target_weight: 0.3, portfolio: 2 },
+        ],
+      },
+    }
+  })
+  await page.goto('/picks')
+
+  const form = page.locator('#picks-form')
+  await form.getByRole('button', { name: 'Portfolio 1', exact: true }).click()
+  await form.getByRole('button', { name: 'Retirement', exact: true }).click()
+  await form.getByRole('checkbox', { name: /Rebuild these portfolios into the picks/ }).check()
+  await form.getByRole('checkbox', { name: 'Retirement (Account type not set)' }).check()
+  await expect(
+    form.getByLabel('Cash to trade, besides money-market funds, in dollars'),
+  ).toHaveCount(0)
+  await form
+    .getByLabel('Cash to trade in Portfolio 1, besides money-market funds, in dollars')
+    .fill('1000')
+  await form.getByRole('button', { name: 'Pick again' }).click()
+
+  const picks = page.locator('#picks')
+  const taxable = picks.getByRole('region', { name: 'Orders in Portfolio 1' })
+  const retirement = picks.getByRole('region', { name: 'Orders in Retirement' })
+  await expect(taxable).toBeVisible()
+  expect(asked[0]).toMatchObject({
+    rebuild: true,
+    untaxed_portfolios: [2],
+    cash_by_portfolio: { '1': 1000, '2': 0 },
+    cash_available: 0,
+  })
+  // Each account sells first, then buys, from its own money.
+  await expect(taxable).toContainText('Rebuilds $6,000: its holdings and $1,000 of cash.')
+  await expect(taxable).toContainText('Sell all 50 shares of ALFA (about $5,000)')
+  await expect(taxable).toContainText('Buy BRAVO in Portfolio 1')
+  await expect(taxable).not.toContainText('CHARL')
+  await expect(retirement).toContainText('Trim CHARL')
+  await expect(retirement).toContainText('Sell 10 shares of CHARL (about $1,000)')
+  await expect(retirement).toContainText('Buy BNDX in Retirement')
+  await expect(
+    picks.getByText('Portfolio 1: about $1,000 · Retirement: about $1,000'),
+  ).toBeVisible()
+  await picks.screenshot({ path: info.outputPath('rebuild-by-account.png') })
+  // Percentages are of each account's own money.
+  await picks.getByRole('button', { name: 'Percentages', exact: true }).click()
+  await expect(retirement).toContainText('CHARL down to 75.0% of the account, from 100.0%')
+
+  await page.getByRole('button', { name: 'Dollars', exact: true }).click()
+  await form.getByRole('checkbox', { name: /Rebuild these portfolios/ }).uncheck()
+  await showNoPortfolios(page)
+})
+
+test('new money is split between two portfolios, each buy in its account', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'The picks are checked at desktop width.')
+  await signIn(page)
+  await page.addInitScript(() =>
+    localStorage.setItem('pyqxel.providerKeys', JSON.stringify({ anthropic: 'sk-ant-test' })),
+  )
+  const asked = await mockPicksStream(page, (latest) => {
+    const [bravo, charl, bndx] = (latest.report as { picks: Record<string, unknown>[] }).picks
+    const context = latest.context as { profile: object }
+    return {
+      ...latest,
+      id: null,
+      context: {
+        ...context,
+        profile: { ...context.profile, amount: 10_000 },
+        per_account: true,
+        accounts: [
+          { portfolio: 1, name: 'Portfolio 1', new_money: 3_000, holdings: [] },
+          { portfolio: 2, name: 'Retirement', new_money: 7_000, holdings: [] },
+        ],
+      },
+      report: {
+        ...latest.report,
+        picks: [
+          placed(bravo, 10_000, [1, 0.3]),
+          placed(charl, 10_000, [2, 0.5]),
+          placed(bndx, 10_000, [2, 0.2]),
+        ],
+      },
+    }
+  })
+  await page.goto('/picks')
+
+  const form = page.locator('#picks-form')
+  await form.getByRole('button', { name: 'Portfolio 1', exact: true }).click()
+  await form.getByRole('button', { name: 'Retirement', exact: true }).click()
+  await form.getByRole('button', { name: 'An amount', exact: true }).click()
+  await form.getByRole('button', { name: 'Each account', exact: true }).click()
+  await expect(form.getByLabel('Amount to invest, in dollars')).toHaveCount(0)
+  await form.getByLabel('New money for Portfolio 1, in dollars').fill('3000')
+  await form.getByLabel('New money for Retirement, in dollars').fill('7000')
+  await form.getByRole('button', { name: 'Pick again' }).click()
+
+  const picks = page.locator('#picks')
+  await expect(picks.getByRole('region', { name: 'Orders in Retirement' })).toBeVisible()
+  expect(asked[0]).toMatchObject({
+    profile: { amount: 10_000 },
+    amount_by_portfolio: { '1': 3000, '2': 7000 },
+  })
+  expect(asked[0]).not.toHaveProperty('cash_by_portfolio')
+  const taxable = picks.getByRole('region', { name: 'Orders in Portfolio 1' })
+  await expect(taxable).toContainText('$3,000 of new money.')
+  await expect(taxable).toContainText('Buy BRAVO in Portfolio 1')
+  const retirement = picks.getByRole('region', { name: 'Orders in Retirement' })
+  await expect(retirement).toContainText('Buy CHARL in Retirement')
+  await expect(retirement).toContainText('Buy BNDX in Retirement')
+  // Each pick's card says where it is bought.
+  await expect(picks.getByText('Portfolio 1: about $3,000', { exact: true })).toBeVisible()
+  await expect(picks.getByText('Retirement: about $5,000', { exact: true })).toBeVisible()
+
+  // One combined amount instead keeps a single list, as before.
+  await form.getByRole('button', { name: 'One combined amount', exact: true }).click()
+  await expect(form.getByLabel('Amount to invest, in dollars')).toBeVisible()
+  await expect(form.getByLabel('New money for Retirement, in dollars')).toHaveCount(0)
+  await form.getByRole('button', { name: 'Each account', exact: true }).click()
+  await showNoPortfolios(page)
+})
+
 test('a review can be offered screener candidates, narrowed, with the wait in view', async ({
   page,
 }, info) => {

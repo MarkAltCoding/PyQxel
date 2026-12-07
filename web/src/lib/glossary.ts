@@ -1111,6 +1111,31 @@ const entries = {
     what: 'Cash in these accounts not in a holding or a money-market fund, which the picks may spend.',
     note: 'Money-market funds, such as SPAXX, count as cash on their own.',
   },
+  picksNewMoneySplit: {
+    title: 'New money goes into',
+    what: 'Each account: enter what goes into each, and Claude places every buy in one of them, within its money. One combined amount: one list for all the money, with no accounts named.',
+    note: 'Each account lets Claude put each kind of holding where it is taxed least.',
+  },
+  picksCashByAccount: {
+    title: 'Cash to trade in each account',
+    what: 'Cash in each account not in a holding or a money-market fund. Each account is rebuilt with its own holdings and cash, since money cannot move between accounts.',
+    note: 'Money-market funds, such as SPAXX, count as cash on their own.',
+  },
+  picksMoneyByAccount: {
+    title: 'New money for each account',
+    what: 'How much new money goes into each account. Claude buys within each one’s amount, and their sum is the amount invested.',
+    note: 'An amount over this year’s contribution room is allowed, as for a rollover, but check the limit.',
+  },
+  picksAccountOrders: {
+    title: 'Orders in each account',
+    what: 'The orders to place in this account: its sells first, then its buys, sized from this account’s own money.',
+    note: 'Each account pays for its buys from its own cash, sales, or new money.',
+  },
+  pickAccounts: {
+    title: 'Bought in',
+    what: 'The account or accounts this pick is bought in, and how much in each.',
+    note: 'Percentages are of all the money across the accounts.',
+  },
   pickSells: {
     title: 'Sell first',
     what: 'Holdings to sell or trim, with the order for each, before the buys they pay for.',

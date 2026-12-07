@@ -11337,6 +11337,14 @@
       "Pick": {
         "description": "One security Claude would buy and hold for the period.",
         "properties": {
+          "allocations": {
+            "description": "When the plan is made for each account: the account or accounts it is bought in, with its share in each. Empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/PickAllocation"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
           "conviction": {
             "description": "How firmly the evidence supports this pick for this period.",
             "enum": [
@@ -11434,6 +11442,41 @@
           "exit"
         ],
         "title": "Pick",
+        "type": "object"
+      },
+      "PickAllocation": {
+        "description": "How much of a pick goes into one account, when the plan is made for each account.",
+        "properties": {
+          "dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the app; leave null. The weight in dollars.",
+            "title": "Dollars"
+          },
+          "portfolio": {
+            "description": "The number of the portfolio (account) it is bought in.",
+            "title": "Portfolio",
+            "type": "integer"
+          },
+          "weight": {
+            "description": "Its share in this account, as a decimal of all the money planned (every account together); a pick's shares across its accounts sum to its weight.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "portfolio",
+          "weight"
+        ],
+        "title": "PickAllocation",
         "type": "object"
       },
       "PickCandidate": {
@@ -12473,6 +12516,18 @@
             "title": "Order Type",
             "type": "string"
           },
+          "portfolio": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the plan is made for each account: the number of the portfolio (account) that holds the shares to sell. Null otherwise.",
+            "title": "Portfolio"
+          },
           "reason": {
             "description": "Why sell it, citing the figures, in a sentence or two.",
             "title": "Reason",
@@ -12510,6 +12565,143 @@
           "time_in_force"
         ],
         "title": "PickSell",
+        "type": "object"
+      },
+      "PicksAccount": {
+        "description": "One portfolio (account) when the picks are planned for each account apart.",
+        "properties": {
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What kind of account it is, such as roth_ira; null when not said.",
+            "title": "Account Type"
+          },
+          "cash": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When rebuilding: its cash to trade plus its money-market funds, in dollars.",
+            "title": "Cash"
+          },
+          "contribution_room": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "New money that may still go into it this year, as the person said.",
+            "title": "Contribution Room"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/PicksAccountHolding"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "new_money": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When not rebuilding: the new money going into it, in dollars.",
+            "title": "New Money"
+          },
+          "portfolio": {
+            "description": "The portfolio's number, which the plan names it by.",
+            "title": "Portfolio",
+            "type": "integer"
+          },
+          "sales_taxed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether selling at a gain in it may owe tax for this list: false where sales are not taxed or the person marked it so, null when its type was never said.",
+            "title": "Sales Taxed"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When rebuilding: its priced holdings plus its cash, in dollars.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "portfolio",
+          "name"
+        ],
+        "title": "PicksAccount",
+        "type": "object"
+      },
+      "PicksAccountHolding": {
+        "description": "One security held in one account.",
+        "properties": {
+          "money_market": {
+            "default": false,
+            "description": "Whether it is a money-market fund, which counts as cash.",
+            "title": "Money Market",
+            "type": "boolean"
+          },
+          "shares": {
+            "exclusiveMinimum": 0.0,
+            "title": "Shares",
+            "type": "number"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its value in dollars; null when unpriced.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "symbol",
+          "shares"
+        ],
+        "title": "PicksAccountHolding",
         "type": "object"
       },
       "PicksCandidateList": {
@@ -12601,6 +12793,14 @@
       "PicksContext": {
         "description": "The data a list of picks is written from. All of it is sent to Claude, the\ncandidates as a table.",
         "properties": {
+          "accounts": {
+            "description": "With ``per_account``: each portfolio (account), its tax status, cash or new money, and holdings. The combined holdings stay in ``holdings``.",
+            "items": {
+              "$ref": "#/components/schemas/PicksAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
           "additional_context": {
             "anyOf": [
               {
@@ -12773,6 +12973,12 @@
             ],
             "description": "Anything missing from the data.",
             "title": "Notice"
+          },
+          "per_account": {
+            "default": false,
+            "description": "Whether the plan is made for each account apart: two or more portfolios rebuilt with each one's cash, or given each one's new money.",
+            "title": "Per Account",
+            "type": "boolean"
           },
           "portfolio_value": {
             "anyOf": [
@@ -13567,6 +13773,18 @@
       "PicksReport": {
         "description": "Claude's Picks for a holding period, ranked, with how they were chosen.",
         "properties": {
+          "account_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the app; leave null. What was changed in the plan for each account to make it fit, or why it is shown as one combined plan instead.",
+            "title": "Account Notice"
+          },
           "approach": {
             "description": "A paragraph on how the picks were chosen for this period and risk tolerance, the assumptions made, and what the picks have in common.",
             "title": "Approach",
@@ -13678,6 +13896,17 @@
             "title": "Added Symbols",
             "type": "array"
           },
+          "amount_by_portfolio": {
+            "additionalProperties": {
+              "maximum": 1000000000.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "description": "New money going into each portfolio's account, in dollars, keyed by portfolio number (each one in ``holdings_portfolios``), when not rebuilding. Given, the profile's amount is their sum, and with two or more portfolios each buy is placed in one of the accounts, within that account's new money. Without it, new money is one combined amount.",
+            "maxProperties": 5,
+            "title": "Amount By Portfolio",
+            "type": "object"
+          },
           "cash_available": {
             "default": 0.0,
             "description": "Cash in those portfolios' accounts that may be traded with, in dollars, besides any money-market fund they hold; used when ``rebuild`` is true.",
@@ -13685,6 +13914,17 @@
             "minimum": 0.0,
             "title": "Cash Available",
             "type": "number"
+          },
+          "cash_by_portfolio": {
+            "additionalProperties": {
+              "maximum": 1000000000.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "description": "Cash in each portfolio's account that may be traded with, in dollars, besides any money-market fund, keyed by portfolio number (each one in ``holdings_portfolios``). Given, it replaces ``cash_available``, and a rebuild of two or more portfolios is planned for each account apart: each account's holdings and cash are reshaped within it.",
+            "maxProperties": 5,
+            "title": "Cash By Portfolio",
+            "type": "object"
           },
           "extra_context": {
             "anyOf": [
@@ -17566,6 +17806,14 @@
       "ReviewedPick": {
         "description": "One of Claude's Picks as a portfolio review is given it, with the screener's\nfigures for it when it was picked.",
         "properties": {
+          "allocations": {
+            "description": "When the plan is made for each account: the account or accounts it is bought in, with its share in each. Empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/PickAllocation"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
           "conviction": {
             "description": "How firmly the evidence supports this pick for this period.",
             "enum": [
@@ -24912,7 +25160,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -24978,7 +25228,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -25044,7 +25296,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -25152,7 +25406,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -25347,7 +25603,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -25455,7 +25713,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -25536,7 +25796,9 @@
                 "default": {
                   "added_first": true,
                   "added_symbols": [],
+                  "amount_by_portfolio": {},
                   "cash_available": 0.0,
+                  "cash_by_portfolio": {},
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],

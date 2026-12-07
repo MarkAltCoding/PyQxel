@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { ClaudePick, PickSell, PicksHolding } from '../api/types'
-import { orderSteps, sellSteps } from './pickOrders'
+import type { ClaudePick, PickSell, PicksContext, PicksHolding, PicksReport } from '../api/types'
+import {
+  accountOrders,
+  orderSteps,
+  plannedByAccount,
+  sellSteps,
+  type AccountOrders,
+} from './pickOrders'
 
 const PICK: ClaudePick = {
   symbol: 'ACME',
@@ -112,5 +118,102 @@ describe('rebuilding a portfolio', () => {
     expect(sellSteps(SELL, HELD, 20_000, 'percent')[0]).toMatch(
       /Sell OLD down to 10\.0% of the portfolio, from 25\.0%/,
     )
+  })
+})
+
+describe('accountOrders', () => {
+  // A $10,000 rebuild: a taxable account worth $6,000 that sells OLD, and an IRA worth
+  // $4,000 that keeps $1,000 of ACME and buys $1,500 more.
+  const market = {
+    ...PICK,
+    order: { ...PICK.order!, order_type: 'market' as const, limit_price: null },
+  }
+  const context = {
+    profile: { horizon: { years: 1 } },
+    rebuild: true,
+    portfolio_value: 10_000,
+    per_account: true,
+    accounts: [
+      {
+        portfolio: 1,
+        name: 'Taxable',
+        account_type: 'taxable',
+        cash: 1_000,
+        value: 6_000,
+        holdings: [{ symbol: 'OLD', shares: 50, value: 5_000 }],
+      },
+      {
+        portfolio: 2,
+        name: 'IRA',
+        account_type: 'roth_ira',
+        cash: 3_000,
+        value: 4_000,
+        holdings: [{ symbol: 'ACME', shares: 10, value: 1_000 }],
+      },
+    ],
+  } as unknown as PicksContext
+  const sell: PickSell = {
+    symbol: 'OLD',
+    name: 'Old',
+    action: 'sell',
+    target_weight: 0,
+    reason: 'r',
+    order_type: 'market',
+    time_in_force: 'day',
+    portfolio: 1,
+  }
+  const report = {
+    picks: [
+      {
+        ...market,
+        weight: 0.65,
+        allocations: [
+          { portfolio: 1, weight: 0.6 },
+          { portfolio: 2, weight: 0.05 },
+        ],
+      },
+      { ...market, symbol: 'BOND', weight: 0.2, allocations: [{ portfolio: 2, weight: 0.2 }] },
+    ],
+    sells: [sell],
+  } as unknown as PicksReport
+  const prices = new Map([
+    ['ACME', 100],
+    ['BOND', 50],
+  ])
+
+  it('groups the sells and buys by account, sized from each account’s own money', () => {
+    expect(plannedByAccount(report, context)).toBe(true)
+    const [taxable, ira] = accountOrders(report, context, prices) as [AccountOrders, AccountOrders]
+
+    expect(taxable.name).toBe('Taxable')
+    expect(taxable.money).toBe(6_000)
+    expect(taxable.sells.map((s) => s.sell.symbol)).toEqual(['OLD'])
+    expect(taxable.sells[0]?.steps[0]).toMatch(/Sell all 50 shares of OLD/)
+    // 60% of $10,000 is $6,000 of ACME, all of the taxable account.
+    expect(taxable.buys.map((b) => b.pick.symbol)).toEqual(['ACME'])
+    expect(taxable.buys[0]?.steps[0]).toMatch(/Buy 60 shares of ACME/)
+
+    expect(ira.sells).toEqual([])
+    // 5% of $10,000 is $500 of ACME in the IRA, which holds $1,000: a trim, no buy.
+    expect(ira.buys[0]?.steps[0]).toMatch(/Keep the rest of your ACME/)
+    // 20% of $10,000 is $2,000 of BOND: 40 shares at $50.
+    expect(ira.buys[1]?.steps[0]).toMatch(/Buy 40 shares of BOND/)
+  })
+
+  it('shows percentages of each account’s money', () => {
+    const [taxable, ira] = accountOrders(report, context, prices, 'percent') as [
+      AccountOrders,
+      AccountOrders,
+    ]
+
+    expect(taxable.buys[0]?.steps[0]).toMatch(/100\.0% of this account’s value in ACME/)
+    expect(ira.buys[1]?.steps[0]).toMatch(/50\.0% of this account’s value in BOND/)
+    expect(taxable.sells[0]?.steps[0]).toMatch(/Sell all of your OLD/)
+  })
+
+  it('is not used for a combined plan', () => {
+    const combined = { ...report, picks: report.picks.map((p) => ({ ...p, allocations: [] })) }
+    expect(plannedByAccount(combined, context)).toBe(false)
+    expect(plannedByAccount(report, { ...context, per_account: false })).toBe(false)
   })
 })

@@ -701,6 +701,32 @@ untaxed_portfolios lists the portfolios the person marked, for this list, as acc
 whose sales owe no tax whatever their account type; each holding's sales_taxed already \
 says so.
 
+When the snapshot's per_account is true, the person holds several accounts and wants \
+the plan made for each: accounts lists each one by its portfolio number, with its name, \
+account_type, sales_taxed, contribution_room, its holdings (shares and value), and, \
+when rebuilding, its cash (cash to trade plus money-market funds) and value, else its \
+new_money. holdings still gives them all combined. Weights still describe the whole: \
+each pick's weight is its share of all the money planned (portfolio_value when \
+rebuilding, else the amount), summing to 1 across the picks. For each pick, give in \
+allocations the account or accounts it is bought in, by portfolio number, each with its \
+weight as a share of that same whole, the shares summing to the pick's weight. Money \
+cannot move between accounts, and an account cannot spend cash it does not have: when \
+rebuilding, an account's allocations must sum to no more than its value over \
+portfolio_value (its cash plus what it sells), and a holding kept is kept in the \
+account that holds it, at its allocation there; without a rebuild, to no more than its \
+new_money over the amount. The app scales an overspent account back. Place each kind \
+of holding in the account where it is taxed least, as a portfolio review would: \
+holdings that pay out a lot in taxable income (bonds, REITs, high-dividend funds) in a \
+tax-deferred or tax-free account, those expected to grow most in a Roth or HSA, and \
+steady, low-turnover holdings in a taxable one. Judge each sale's tax by the account it \
+is in, not by the stock: selling in an account whose sales_taxed is false owes nothing, \
+even when the same stock is held in a taxable account too. Each sell names in portfolio \
+the account that holds the shares; sell a holding held in two accounts with a sell for \
+each. Never sell a money-market fund. A new_money over an account's contribution_room \
+may be a rollover, so plan it as given, and mention the room in considerations. In the \
+structured fields, name accounts by portfolio number; in prose, by name. When \
+per_account is false, leave allocations empty and each sell's portfolio null.
+
 Fit the picks to the holding period, which changes what matters:
 - Weeks to about three months: what moves prices over such a stretch is momentum and \
 its recent direction (return_1m against return_6m and momentum_12_1), volatility, \

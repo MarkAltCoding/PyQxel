@@ -41,6 +41,12 @@ export interface PicksForm {
   rebuild: boolean
   /** Cash in those accounts to trade with, besides money-market funds, in dollars as typed. */
   cash: string
+  /** With two or more portfolios rebuilt: each one's cash to trade, by portfolio number. */
+  cashBy: Record<string, string>
+  /** With two or more portfolios and new money: each one's new money, by portfolio number. */
+  amountBy: Record<string, string>
+  /** Whether new money is entered for each account (`true`) or as one combined amount. */
+  splitAmount: boolean
   /** Whether the picks are bought in an account whose sales owe no tax, such as a Roth IRA. */
   untaxed: boolean
   /** Whether orders are shown in dollars, where the money is known, or percentages. */
@@ -75,6 +81,9 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   recurring: false,
   rebuild: false,
   cash: '',
+  cashBy: {},
+  amountBy: {},
+  splitAmount: true,
   untaxed: false,
   units: 'dollars',
   wholeScreener: false,
@@ -127,6 +136,9 @@ export function storedPicksForm(): PicksForm {
       recurring: kept.recurring === true,
       rebuild: kept.rebuild === true,
       cash: text(kept.cash, ''),
+      cashBy: typedByPortfolio(kept.cashBy),
+      amountBy: typedByPortfolio(kept.amountBy),
+      splitAmount: kept.splitAmount !== false,
       untaxed: kept.untaxed === true,
       units: kept.units === 'percent' ? 'percent' : 'dollars',
       wholeScreener: kept.wholeScreener === true,
@@ -137,6 +149,22 @@ export function storedPicksForm(): PicksForm {
   } catch {
     return DEFAULT_PICKS_FORM
   }
+}
+
+/** Dollars typed for each portfolio, as stored: only portfolio numbers and text are kept. */
+function typedByPortfolio(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {}
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(
+      ([key, typed]) => /^[1-5]$/.test(key) && typeof typed === 'string',
+    ),
+  ) as Record<string, string>
+}
+
+/** Typed dollars as a number, 0 when blank, negative, or not a number. */
+export function typedDollars(text: string | undefined): number {
+  const value = Number(text ?? '')
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 export function storePicksForm(form: PicksForm): void {

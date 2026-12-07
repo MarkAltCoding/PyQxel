@@ -248,12 +248,46 @@ class PicksRequest(BaseModel):
         "Every other one is taxed or not as its saved account type says.",
     )
 
+    cash_by_portfolio: dict[int, AccountDollars] = Field(
+        default_factory=dict,
+        max_length=5,
+        description="Cash in each portfolio's account that may be traded with, in dollars, "
+        "besides any money-market fund, keyed by portfolio number (each one in "
+        "``holdings_portfolios``). Given, it replaces ``cash_available``, and a rebuild of "
+        "two or more portfolios is planned for each account apart: each account's holdings "
+        "and cash are reshaped within it.",
+    )
+    amount_by_portfolio: dict[int, AccountDollars] = Field(
+        default_factory=dict,
+        max_length=5,
+        description="New money going into each portfolio's account, in dollars, keyed by "
+        "portfolio number (each one in ``holdings_portfolios``), when not rebuilding. "
+        "Given, the profile's amount is their sum, and with two or more portfolios each "
+        "buy is placed in one of the accounts, within that account's new money. Without "
+        "it, new money is one combined amount.",
+    )
+
     @model_validator(mode="after")
     def _within_holdings(self) -> Self:
         shown = set(self.holdings_portfolios)
-        if not set(self.untaxed_portfolios) <= shown:
-            raise ValueError("untaxed_portfolios may name only portfolios in holdings_portfolios.")
+        for field in ("untaxed_portfolios", "cash_by_portfolio", "amount_by_portfolio"):
+            if not set(getattr(self, field)) <= shown:
+                raise ValueError(f"{field} may name only portfolios in holdings_portfolios.")
         return self
+
+    def cash_total(self) -> float:
+        """The cash to trade across the accounts: ``cash_by_portfolio``'s sum when given,
+        else ``cash_available``."""
+        if self.cash_by_portfolio:
+            return sum(self.cash_by_portfolio.values())
+        return self.cash_available
+
+    def per_account(self) -> bool:
+        """Whether the plan is made for each account apart: two or more portfolios shown,
+        rebuilt with ``cash_by_portfolio`` or given new money by ``amount_by_portfolio``."""
+        if len(set(self.holdings_portfolios)) < 2:
+            return False
+        return bool(self.cash_by_portfolio if self.rebuild else self.amount_by_portfolio)
 
     def untaxed(self) -> set[int]:
         """The portfolios whose sales count as untaxed for this list, whatever their account
@@ -393,6 +427,54 @@ class PicksCandidateList(BaseModel):
     own: bool = Field(description="Whether the screener is your own, built by your refresh.")
 
 
+AccountDollars = Annotated[float, Field(ge=0, le=1e9, allow_inf_nan=False)]
+"""Dollars in one account: cash to trade, or new money to invest."""
+
+
+class PicksAccountHolding(BaseModel):
+    """One security held in one account."""
+
+    symbol: str
+    shares: float = Field(gt=0)
+    value: float | None = Field(
+        default=None, description="Its value in dollars; null when unpriced."
+    )
+    money_market: bool = Field(
+        default=False, description="Whether it is a money-market fund, which counts as cash."
+    )
+
+
+class PicksAccount(BaseModel):
+    """One portfolio (account) when the picks are planned for each account apart."""
+
+    portfolio: int = Field(description="The portfolio's number, which the plan names it by.")
+    name: str
+    account_type: str | None = Field(
+        default=None,
+        description="What kind of account it is, such as roth_ira; null when not said.",
+    )
+    sales_taxed: bool | None = Field(
+        default=None,
+        description="Whether selling at a gain in it may owe tax for this list: false where "
+        "sales are not taxed or the person marked it so, null when its type was never said.",
+    )
+    contribution_room: float | None = Field(
+        default=None,
+        description="New money that may still go into it this year, as the person said.",
+    )
+    cash: float | None = Field(
+        default=None,
+        description="When rebuilding: its cash to trade plus its money-market funds, in dollars.",
+    )
+    value: float | None = Field(
+        default=None, description="When rebuilding: its priced holdings plus its cash, in dollars."
+    )
+    new_money: float | None = Field(
+        default=None, description="When not rebuilding: the new money going into it, in dollars."
+    )
+    holdings: list[PicksAccountHolding] = Field(default_factory=list)
+
+
 class PicksHolding(BaseModel):
     """A security the person already holds, across the portfolios they chose to show."""
 
@@ -511,6 +593,16 @@ class PicksContext(BaseModel):
         description="Whether the person said the picks are bought in an account where "
         "selling at a gain owes no tax.",
     )
+    per_account: bool = Field(
+        default=False,
+        description="Whether the plan is made for each account apart: two or more portfolios "
+        "rebuilt with each one's cash, or given each one's new money.",
+    )
+    accounts: list[PicksAccount] = Field(
+        default_factory=list,
+        description="With ``per_account``: each portfolio (account), its tax status, cash or "
+        "new money, and holdings. The combined holdings stay in ``holdings``.",
+    )
     untaxed_portfolios: list[int] = Field(
         default_factory=list,
         description="The portfolios whose sales count as untaxed for this list whatever "
@@ -628,6 +720,26 @@ class PickSell(BaseModel):
         default=None,
         description="The last session the order stays open, New York date; set by the app.",
     )
+    portfolio: int | None = Field(
+        default=None,
+        description="When the plan is made for each account: the number of the portfolio "
+        "(account) that holds the shares to sell. Null otherwise.",
+    )
+
+
+class PickAllocation(BaseModel):
+    """How much of a pick goes into one account, when the plan is made for each account."""
+
+    portfolio: int = Field(description="The number of the portfolio (account) it is bought in.")
+    weight: float = Field(
+        ge=0,
+        le=1,
+        description="Its share in this account, as a decimal of all the money planned (every "
+        "account together); a pick's shares across its accounts sum to its weight.",
+    )
+    dollars: float | None = Field(
+        default=None, description="Set by the app; leave null. The weight in dollars."
+    )
 
 
 class Pick(BaseModel):
@@ -669,6 +781,11 @@ class Pick(BaseModel):
         description="Set by the app; leave null. The latest quote its order's prices were "
         "moved to, when the screener's prices were older than the last close.",
     )
+    allocations: list[PickAllocation] = Field(
+        default_factory=list,
+        description="When the plan is made for each account: the account or accounts it is "
+        "bought in, with its share in each. Empty otherwise.",
+    )
 
 
 class PicksReport(BaseModel):
@@ -704,6 +821,11 @@ class PicksReport(BaseModel):
         "otherwise.",
     )
     written_by: str | None = Field(default=None, description=WRITTEN_BY_DESCRIPTION)
+    account_notice: str | None = Field(
+        default=None,
+        description="Set by the app; leave null. What was changed in the plan for each "
+        "account to make it fit, or why it is shown as one combined plan instead.",
+    )
 
 
 class PicksResponse(BaseModel):

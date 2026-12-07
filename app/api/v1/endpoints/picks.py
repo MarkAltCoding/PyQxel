@@ -162,11 +162,14 @@ from app.models.picks import (
     CandidateFiling,
     FirstPassContext,
     Pick,
+    PickAllocation,
     PickOrder,
     PickCandidate,
     PickSell,
     PicksCandidateList,
     PicksCandidateRow,
+    PicksAccount,
+    PicksAccountHolding,
     PicksContext,
     PicksHolding,
     PicksList,
@@ -607,7 +610,7 @@ async def read_picks_wait_plans(
         candidates, _ = await gather_candidates(session, universe, request, first)
         # Only how many holdings there are matters here, not their sector ranks, so the
         # whole universe's companies are not read.
-        held, held_figures = await _holdings(
+        held, held_figures, _ = await _holdings(
             session, user.id, universe, request.holdings_portfolios, []
         )
     except SQLAlchemyError as exc:
@@ -1247,6 +1250,18 @@ async def _sp500(session: AsyncSession, universe: Universe) -> set[str] | None:
     return await index_symbols(session, universe, classes) if classes else None
 
 
+@dataclass(frozen=True)
+class HeldPortfolio:
+    """One portfolio shown to Claude: its account and the shares it holds of each security."""
+
+    number: int
+    name: str
+    account_type: str | None
+    contribution_room: float | None
+    sales_taxed: bool | None
+    shares: dict[str, float]
+
+
 async def _holdings(
     session: AsyncSession,
     user_id: str,
@@ -1254,27 +1269,34 @@ async def _holdings(
     portfolios: list[int],
     companies: list[ScreenedStock],
     untaxed: Collection[int] = (),
-) -> tuple[list[PicksHolding], list[ScreenerFacts]]:
+) -> tuple[list[PicksHolding], list[ScreenerFacts], list[HeldPortfolio]]:
     """What the person holds in ``portfolios``, combined, largest first, priced and
-    described from the screener alone, so showing them costs no request. Each says
-    whether selling it may be taxed, from its portfolios' account types, a portfolio in
-    ``untaxed`` counting as one whose sales are not taxed whatever its type."""
+    described from the screener alone, so showing them costs no request, and what each
+    portfolio holds on its own. Each says whether selling it may be taxed, from its
+    portfolios' account types, a portfolio in ``untaxed`` counting as one whose sales are
+    not taxed whatever its type."""
     if not portfolios:
-        return [], []
+        return [], [], []
     types = await account_settings(session, user_id)
     shares: dict[str, float] = {}
     accounts: dict[str, list[str]] = {}
     taxed: dict[str, list[bool | None]] = {}
+    each: list[HeldPortfolio] = []
     for number in sorted(set(portfolios)):
         name = await get_portfolio_name(session, user_id, number)
-        kind = types[number].account_type if number in types else None
+        settings = types.get(number)
+        kind = settings.account_type if settings is not None else None
         status = portfolio_sales_taxed(kind, number in untaxed)
+        own: dict[str, float] = {}
         for holding in await get_holdings(session, user_id, number):
             shares[holding.symbol] = shares.get(holding.symbol, 0.0) + holding.shares
+            own[holding.symbol] = own.get(holding.symbol, 0.0) + holding.shares
             accounts.setdefault(holding.symbol, []).append(f"{name} ({holding.shares:g})")
             taxed.setdefault(holding.symbol, []).append(status)
+        room = settings.contribution_room if settings is not None else None
+        each.append(HeldPortfolio(number, name, kind, room, status, own))
     if not shares:
-        return [], []
+        return [], [], each
     found = await universe_stocks(session, universe, list(shares))
     values = {
         symbol: count * found[symbol].price
@@ -1299,7 +1321,65 @@ async def _holdings(
     figures = with_sector_percentiles(
         [screener_facts(found[h.symbol]) for h in held if h.symbol in found], companies
     )
-    return held, figures
+    return held, figures, each
+
+
+def account_snapshots(
+    portfolios: list[HeldPortfolio],
+    held: list[PicksHolding],
+    request: PicksRequest,
+) -> list[PicksAccount]:
+    """Each portfolio as an account of a plan made for each account apart: its holdings
+    valued at the prices ``held`` was valued at (a money-market fund at $1), and, when
+    rebuilding, its cash to trade plus its money-market funds and its whole value, else
+    its new money."""
+    prices: dict[str, float] = {}
+    for holding in held:
+        if holding.money_market or is_money_market(holding.symbol):
+            prices[holding.symbol] = MONEY_MARKET_PRICE
+        elif holding.price is not None:
+            prices[holding.symbol] = holding.price
+        elif holding.value is not None:
+            prices[holding.symbol] = holding.value / holding.shares
+    accounts: list[PicksAccount] = []
+    for portfolio in portfolios:
+        holdings = sorted(
+            (
+                PicksAccountHolding(
+                    symbol=symbol,
+                    shares=count,
+                    value=None if symbol not in prices else round(count * prices[symbol], 2),
+                    money_market=is_money_market(symbol),
+                )
+                for symbol, count in portfolio.shares.items()
+            ),
+            key=lambda h: -(h.value or 0.0),
+        )
+        cash: float | None = None
+        value: float | None = None
+        if request.rebuild:
+            cash = request.cash_by_portfolio.get(portfolio.number, 0.0) + sum(
+                h.value or 0.0 for h in holdings if h.money_market
+            )
+            value = cash + sum(h.value or 0.0 for h in holdings if not h.money_market)
+        accounts.append(
+            PicksAccount(
+                portfolio=portfolio.number,
+                name=portfolio.name,
+                account_type=portfolio.account_type,
+                sales_taxed=portfolio.sales_taxed,
+                contribution_room=portfolio.contribution_room,
+                cash=None if cash is None else round(cash, 2),
+                value=None if value is None else round(value, 2),
+                new_money=(
+                    None
+                    if request.rebuild
+                    else request.amount_by_portfolio.get(portfolio.number, 0.0)
+                ),
+                holdings=holdings,
+            )
+        )
+    return accounts
 
 
 def portfolio_sales_taxed(account_type: str | None, untaxed: bool) -> bool | None:
@@ -1898,6 +1978,12 @@ async def picks_context(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Choose the portfolios to rebuild: their holdings are what the picks replace.",
         )
+    if not request.rebuild and request.amount_by_portfolio:
+        if sum(request.amount_by_portfolio.values()) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Enter the new money for at least one account.",
+            )
     first: FirstPassResult | None = None
     if request.whole_screener:
         first = request.first_pass
@@ -1920,7 +2006,7 @@ async def picks_context(
     candidates = with_sector_percentiles(candidates, companies)
     sp500 = await _sp500(session, universe)
     ciks = {stock.symbol: stock.cik for stock in companies}
-    held, held_figures = await _holdings(
+    held, held_figures, portfolios = await _holdings(
         session, user_id, universe, request.holdings_portfolios, companies, request.untaxed()
     )
     classes = other_classes(companies)
@@ -1930,7 +2016,7 @@ async def picks_context(
     ]
     rebuilt: RebuildValues | None = None
     if request.rebuild:
-        rebuilt = await rebuild_values(held, request.cash_available)
+        rebuilt = await rebuild_values(held, request.cash_total())
         held = rebuilt.holdings
         if rebuilt.total <= 0:
             raise HTTPException(
@@ -2014,6 +2100,13 @@ async def picks_context(
     if request.rebuild:
         # The portfolio's value is what a rebuild invests, not a separate amount.
         profile = profile.model_copy(update={"amount": None})
+    elif request.amount_by_portfolio:
+        # New money given for each account is, together, the amount invested.
+        profile = profile.model_copy(
+            update={"amount": round(sum(request.amount_by_portfolio.values()), 2) or None}
+        )
+    per_account = request.per_account()
+    accounts = account_snapshots(portfolios, held, request) if per_account else []
     return PicksContext(
         profile=profile,
         horizon=profile.horizon.label,
@@ -2042,6 +2135,8 @@ async def picks_context(
         cash=None if rebuilt is None else round(rebuilt.cash, 2),
         portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
         untaxed_account=request.untaxed_account,
+        per_account=per_account,
+        accounts=accounts,
         untaxed_portfolios=sorted(request.untaxed()),
         holding_figures=held_figures,
         competitor_figures=rivals,
@@ -2085,6 +2180,10 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
         order += f"|held={sorted(set(request.holdings_portfolios))}:{holdings}"
     if request.rebuild:
         order += f"|rebuild|cash={request.cash_available:.2f}"
+        if request.cash_by_portfolio:
+            order += "|cash_by=" + _by_portfolio(request.cash_by_portfolio)
+    elif request.amount_by_portfolio:
+        order += "|amount_by=" + _by_portfolio(request.amount_by_portfolio)
     if request.untaxed_account:
         order += "|untaxed"
     if request.whole_screener:
@@ -2099,6 +2198,11 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
         f"{order}"
     )
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _by_portfolio(dollars: Mapping[int, float]) -> str:
+    """Dollars for each portfolio, as text for the reuse key, in portfolio order."""
+    return ",".join(f"{number}:{dollars[number]:.2f}" for number in sorted(dollars))
 
 
 async def holdings_fingerprint(
@@ -2236,24 +2340,100 @@ def with_orders(
 SELL_TOLERANCE: float = 0.005
 """Least change in a holding's weight, half a percent of the portfolio, worth an order."""
 
+SPLIT_UNUSABLE: str = (
+    "Claude did not say which account each pick goes in, so this is one combined plan for "
+    "all the accounts: choose which account to place each order in, keeping each account's "
+    "buys within its own cash and sales."
+)
+"""Said when a plan for each account cannot be used, and the combined plan is shown."""
 
-def with_sells(
-    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
-) -> PicksReport:
-    """``report`` with the sells a rebuild needs: every priced holding that is not a
-    money-market fund and whose target (its pick's weight, else 0) is below its weight
-    now is sold or trimmed, by Claude's order where it gave one for it, else at market;
-    whole sales come first, then trims, each largest first. A list that rebuilds nothing
-    has no sells."""
-    if not context.rebuild:
-        return report.model_copy(update={"sells": []})
-    held = {h.symbol: h for h in context.holdings if not h.money_market and h.value is not None}
-    targets = {pick.symbol: pick.weight for pick in report.picks}
-    given: dict[str, PickSell] = {}
-    for sell in report.sells:
-        symbol = sell.symbol.strip().upper()
-        if symbol in held and symbol not in given:
-            given[symbol] = sell.model_copy(update={"symbol": symbol})
+
+def _account_shares(context: PicksContext) -> dict[int, float]:
+    """Each account's share of all the money planned: its whole value when rebuilding,
+    else its new money, over the total; empty when there is nothing to share."""
+    money = {
+        account.portfolio: (account.value if context.rebuild else account.new_money) or 0.0
+        for account in context.accounts
+    }
+    total = sum(money.values())
+    return {number: amount / total for number, amount in money.items()} if total > 0 else {}
+
+
+def _combined(report: PicksReport, notice: str | None) -> PicksReport:
+    """``report`` as one plan for every account: no pick placed in an account, no sell
+    naming one."""
+    return report.model_copy(
+        update={
+            "picks": [pick.model_copy(update={"allocations": []}) for pick in report.picks],
+            "sells": [sell.model_copy(update={"portfolio": None}) for sell in report.sells],
+            "account_notice": notice,
+        }
+    )
+
+
+def with_allocations(report: PicksReport, context: PicksContext) -> PicksReport:
+    """``report`` with each pick's split between accounts checked, when the plan is made
+    for each account: an account it does not know is dropped, each pick's shares scaled to
+    its weight, and an account planned for more than its money (its value when
+    rebuilding, else its new money) scaled back to fit, the rest left in cash, each pick's
+    weight then the sum of its shares. Without a plan for each account, or when any pick
+    is left in no account, it is one combined plan, the second time saying so."""
+    if not context.per_account:
+        return _combined(report, None)
+    shares = _account_shares(context)
+    splits: list[dict[int, float]] = []
+    for pick in report.picks:
+        split: dict[int, float] = {}
+        for allocation in pick.allocations:
+            if allocation.portfolio in shares and allocation.weight > 0:
+                split[allocation.portfolio] = (
+                    split.get(allocation.portfolio, 0.0) + allocation.weight
+                )
+        given = sum(split.values())
+        if given <= 0 or pick.weight <= 0:
+            return _combined(report, SPLIT_UNUSABLE)
+        splits.append({number: w * pick.weight / given for number, w in split.items()})
+    names = {account.portfolio: account.name for account in context.accounts}
+    scaled: list[str] = []
+    for number, share in shares.items():
+        used = sum(split.get(number, 0.0) for split in splits)
+        if used > share + 1e-6:
+            for split in splits:
+                if number in split:
+                    split[number] *= share / used
+            scaled.append(names[number])
+    splits = [{n: w for n, w in split.items() if w > 1e-9} for split in splits]
+    if any(not split for split in splits):
+        return _combined(report, SPLIT_UNUSABLE)
+    money = (context.portfolio_value if context.rebuild else context.profile.amount) or 0.0
+    picks = [
+        pick.model_copy(
+            update={
+                "weight": sum(split.values()),
+                "allocations": [
+                    PickAllocation(
+                        portfolio=number,
+                        weight=weight,
+                        dollars=round(weight * money, 2) if money else None,
+                    )
+                    for number, weight in sorted(split.items())
+                ],
+            }
+        )
+        for pick, split in zip(report.picks, splits, strict=True)
+    ]
+    notice = (
+        f"Claude planned more for {listed(scaled)} than "
+        f"{'it holds' if len(scaled) == 1 else 'they hold'}, so the buys there were scaled "
+        "back to fit, and the rest stays in cash."
+        if scaled
+        else None
+    )
+    return report.model_copy(update={"picks": picks, "account_notice": notice})
+
+
+def _sell_window(context: PicksContext) -> tuple[date, date]:
+    """The first and last sessions a rebuild's sells may stay open."""
     begins = context.holding_from or holding_window(datetime.now(timezone.utc), 1)[0]
     first = market_day(begins)
     last = (
@@ -2261,37 +2441,142 @@ def with_sells(
         if context.holding_until is not None
         else first + timedelta(weeks=context.horizon_weeks)
     )
+    return first, max(first, last)
+
+
+def _sell(
+    symbol: str,
+    weight: float,
+    target: float,
+    price: float | None,
+    given: PickSell | None,
+    window: tuple[date, date],
+    quotes: Mapping[str, float] | None,
+    portfolio: int | None = None,
+) -> PickSell | None:
+    """The sell or trim of a holding at ``weight`` (its share of the money now) down to
+    ``target``, by Claude's order ``given`` where there is one, else at market; ``None``
+    when the change is too small to be worth an order."""
+    if weight - target <= SELL_TOLERANCE:
+        return None
+    action: Literal["sell", "trim"] = "sell" if target <= 0 else "trim"
+    sell = given or PickSell(
+        symbol=symbol,
+        name=symbol,
+        action=action,
+        target_weight=target,
+        reason=(
+            "Not among the picks, so it is sold to pay for them."
+            if action == "sell"
+            else "Trimmed to its weight among the picks."
+        ),
+        order_type="market",
+        time_in_force="day",
+    )
+    sell = sell.model_copy(
+        update={"action": action, "target_weight": target, "portfolio": portfolio}
+    )
+    # A sell set against a screener price that has since moved keeps its distance.
+    quote = (quotes or {}).get(symbol)
+    if quote and quote > 0:
+        if price and sell.limit_price is not None:
+            sell = sell.model_copy(update={"limit_price": sell.limit_price * quote / price})
+        price = quote
+    return settle_sell(sell, price, *window)
+
+
+def with_sells(
+    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
+) -> PicksReport:
+    """``report`` with the sells a rebuild needs: every priced holding that is not a
+    money-market fund and whose target (its pick's weight, else 0) is below its weight
+    now is sold or trimmed, by Claude's order where it gave one for it, else at market;
+    whole sales come first, then trims, each largest first. With a plan for each account,
+    each account's holdings are measured against the pick's share in that account, and
+    sold there (:func:`account_sells`). A list that rebuilds nothing has no sells."""
+    if not context.rebuild:
+        return report.model_copy(update={"sells": []})
+    if context.per_account and any(pick.allocations for pick in report.picks):
+        return account_sells(report, context, quotes)
+    held = {h.symbol: h for h in context.holdings if not h.money_market and h.value is not None}
+    targets = {pick.symbol: pick.weight for pick in report.picks}
+    given: dict[str, PickSell] = {}
+    for sell in report.sells:
+        symbol = sell.symbol.strip().upper()
+        if symbol in held and symbol not in given:
+            given[symbol] = sell.model_copy(update={"symbol": symbol, "portfolio": None})
+    window = _sell_window(context)
     sells: list[PickSell] = []
     for symbol, holding in held.items():
-        target = targets.get(symbol, 0.0)
-        if (holding.weight or 0.0) - target <= SELL_TOLERANCE:
-            continue
-        action: Literal["sell", "trim"] = "sell" if target <= 0 else "trim"
-        sell = given.get(symbol) or PickSell(
-            symbol=symbol,
-            name=symbol,
-            action=action,
-            target_weight=target,
-            reason=(
-                "Not among the picks, so it is sold to pay for them."
-                if action == "sell"
-                else "Trimmed to its weight among the picks."
-            ),
-            order_type="market",
-            time_in_force="day",
+        settled = _sell(
+            symbol,
+            holding.weight or 0.0,
+            targets.get(symbol, 0.0),
+            holding.price,
+            given.get(symbol),
+            window,
+            quotes,
         )
-        sell = sell.model_copy(update={"action": action, "target_weight": target})
-        # A sell set against a screener price that has since moved keeps its distance.
-        price = holding.price
-        quote = (quotes or {}).get(symbol)
-        if quote and quote > 0:
-            if price and sell.limit_price is not None:
-                sell = sell.model_copy(update={"limit_price": sell.limit_price * quote / price})
-            price = quote
-        sells.append(settle_sell(sell, price, first, max(first, last)))
+        if settled is not None:
+            sells.append(settled)
     value = {symbol: holding.value or 0.0 for symbol, holding in held.items()}
     sells.sort(key=lambda sell: (sell.action != "sell", -value[sell.symbol]))
     return report.model_copy(update={"sells": sells})
+
+
+def account_sells(
+    report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
+) -> PicksReport:
+    """A rebuild's sells for each account: each priced holding in an account, other than
+    a money-market fund, whose share of all the money is above its pick's share in that
+    account (0 when the pick is not bought there) is sold or trimmed there. Claude's sell
+    for it is used where it named that account; one naming an account that does not hold
+    the security is moved to the one account that does, and otherwise left for the
+    sell made here. Sells are listed by account, whole sales first, each largest first."""
+    total = context.portfolio_value or 0.0
+    if total <= 0:
+        return report.model_copy(update={"sells": []})
+    holds: dict[str, list[int]] = {}
+    for account in context.accounts:
+        for holding in account.holdings:
+            if not holding.money_market and holding.value is not None:
+                holds.setdefault(holding.symbol, []).append(account.portfolio)
+    given: dict[tuple[int, str], PickSell] = {}
+    for sell in report.sells:
+        symbol = sell.symbol.strip().upper()
+        owners = holds.get(symbol, [])
+        if sell.portfolio in owners:
+            number: int | None = sell.portfolio
+        else:
+            number = owners[0] if len(owners) == 1 else None
+        if number is not None and (number, symbol) not in given:
+            given[(number, symbol)] = sell.model_copy(update={"symbol": symbol})
+    targets = {
+        (allocation.portfolio, pick.symbol): allocation.weight
+        for pick in report.picks
+        for allocation in pick.allocations
+    }
+    window = _sell_window(context)
+    sells: list[tuple[int, float, PickSell]] = []
+    for account in context.accounts:
+        for holding in account.holdings:
+            if holding.money_market or holding.value is None:
+                continue
+            key = (account.portfolio, holding.symbol)
+            settled = _sell(
+                holding.symbol,
+                holding.value / total,
+                targets.get(key, 0.0),
+                holding.value / holding.shares,
+                given.get(key),
+                window,
+                quotes,
+                account.portfolio,
+            )
+            if settled is not None:
+                sells.append((account.portfolio, holding.value, settled))
+    sells.sort(key=lambda item: (item[0], item[2].action != "sell", -item[1]))
+    return report.model_copy(update={"sells": [sell for _, _, sell in sells]})
 
 
 def settle_report(
@@ -2306,7 +2591,7 @@ def settle_report(
     most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
     clean = context.profile.weights == "clean"
     settled = with_orders(settle_picks(report, clean, most), context, quotes)
-    return with_sells(settled, context, quotes)
+    return with_sells(with_allocations(settled, context), context, quotes)
 
 
 async def latest_quotes(symbols: Collection[str]) -> dict[str, float]:
