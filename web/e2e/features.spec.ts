@@ -860,6 +860,49 @@ test('new money is split between two portfolios, each buy in its account', async
   await showNoPortfolios(page)
 })
 
+test('a handoff is added to the next picks’ context as a labeled block, and taken out', async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name === 'phone',
+    'The context follows the account, which the phone shares.',
+  )
+  await signIn(page)
+  const note = 'Keep BRAVO while it holds $45.'
+  await page.route('**/api/v1/picks/latest', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, report: { ...body.report, handoff: note } } })
+  })
+  await page.goto('/picks')
+  await openOptions(page)
+  const context = page.getByLabel('Additional context (optional)')
+  await context.fill('A research note on CHARL.')
+
+  const picks = page.locator('#picks')
+  await picks.getByRole('tab', { name: 'For your next picks' }).click()
+  const use = picks.getByRole('button', { name: 'Use in my next picks' })
+  await use.click()
+  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n[End of the handoff from Claude’s Picks]`
+  await expect(context).toHaveValue(`A research note on CHARL.\n\n${block}`)
+  const added = picks.getByRole('button', { name: 'Added to the next picks' })
+  await expect(added).toHaveAttribute('aria-pressed', 'true')
+
+  // It stays on after a reload, since it reads the stored context.
+  await page.reload()
+  await picks.getByRole('tab', { name: 'For your next picks' }).click()
+  await expect(added).toBeVisible()
+  await added.click()
+  await openOptions(page)
+  await expect(context).toHaveValue('A research note on CHARL.')
+  await expect(use).toHaveAttribute('aria-pressed', 'false')
+
+  // Cleared by hand, the button is off too.
+  await use.click()
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await expect(use).toBeVisible()
+})
+
 test('a review can be offered screener candidates, narrowed, with the wait in view', async ({
   page,
 }, info) => {

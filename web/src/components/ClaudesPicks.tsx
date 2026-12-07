@@ -29,6 +29,7 @@ import type {
 } from '../api/types'
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
+import { handoffBlock, hasHandoff, withHandoff, withoutHandoff } from '../lib/handoff'
 import { ExternalClaude } from './ExternalClaude'
 import { FirstPassOutside } from './FirstPassOutside'
 import { WholeScreenerOption } from './WholeScreenerOption'
@@ -874,7 +875,8 @@ export function ClaudesPicks() {
           <PicksReportView
             response={shown}
             onDelete={shown.id ? remove : undefined}
-            onUseHandoff={setExtra}
+            context={extra}
+            onContext={setExtra}
             units={form.units}
             onUnits={(units) => change({ units })}
           />
@@ -1101,9 +1103,20 @@ function PickCard({
   )
 }
 
-/** The note a recurring list writes for the next, to paste into its additional context. */
-function Handoff({ text, onUse }: { text: string; onUse?: (text: string) => void }) {
-  const [done, setDone] = useState<'copied' | 'used' | null>(null)
+/** The note a recurring list writes for the next. Its button adds it to the next picks'
+ * additional context as a labeled block, or takes that block back out; whether it is in
+ * comes from the stored context itself. */
+function Handoff({
+  text,
+  inContext,
+  onToggle,
+}: {
+  text: string
+  /** Whether this list's handoff block is in the next picks' additional context. */
+  inContext: boolean
+  onToggle?: () => void
+}) {
+  const [copied, setCopied] = useState(false)
   return (
     <section className="stack" style={{ gap: 10 }}>
       <div className="heading-with-info">
@@ -1111,7 +1124,7 @@ function Handoff({ text, onUse }: { text: string; onUse?: (text: string) => void
         <InfoTip topic="picksHandoff" />
       </div>
       <p className="disclaimer" style={{ margin: 0 }}>
-        Paste this into the next list’s additional context, and let that list see the portfolio you
+        Use this in the next list’s additional context, and let that list see the portfolio you
         bought these picks in, so it knows what you still hold and what to check.
       </p>
       <pre className="handoff-text">{text}</pre>
@@ -1122,22 +1135,21 @@ function Handoff({ text, onUse }: { text: string; onUse?: (text: string) => void
           onClick={() => {
             void navigator.clipboard
               .writeText(text)
-              .then(() => setDone('copied'))
+              .then(() => setCopied(true))
               .catch(() => undefined)
           }}
         >
-          {done === 'copied' ? 'Copied' : 'Copy'}
+          {copied ? 'Copied' : 'Copy'}
         </button>
-        {onUse && (
+        {onToggle && (
           <button
             type="button"
-            className="button primary small"
-            onClick={() => {
-              onUse(text)
-              setDone('used')
-            }}
+            className={`button small${inContext ? '' : ' primary'}`}
+            aria-pressed={inContext}
+            title={inContext ? 'Click to take it back out of the additional context.' : undefined}
+            onClick={onToggle}
           >
-            {done === 'used' ? 'Added to the next picks' : 'Use in my next picks'}
+            {inContext ? 'Added to the next picks' : 'Use in my next picks'}
           </button>
         )}
       </div>
@@ -1243,14 +1255,16 @@ function AccountOrdersList({
 function PicksReportView({
   response,
   onDelete,
-  onUseHandoff,
+  context: extra,
+  onContext,
   units,
   onUnits,
 }: {
   response: PicksResponse
   onDelete?: (id: string) => void
-  /** Puts the handoff into the additional context of the next picks. */
-  onUseHandoff?: (text: string) => void
+  /** The next picks' additional context, which the handoff can be added to. */
+  context?: string
+  onContext?: (text: string) => void
   /** Whether orders are shown in dollars or percentages. */
   units: PicksUnits
   onUnits: (units: PicksUnits) => void
@@ -1269,6 +1283,7 @@ function PicksReportView({
   const prices = new Map(report.picks.map((pick) => [pick.symbol, figures.get(pick.symbol)?.price]))
   const groups = byAccount ? accountOrders(report, context, prices, shownUnits) : []
   const accountName = new Map((context.accounts ?? []).map((a) => [a.portfolio, a.name]))
+  const handoff = report.handoff ? handoffBlock(report.handoff, response.generated_at) : null
   const tabs: Tab[] = [
     {
       id: 'picks',
@@ -1356,12 +1371,27 @@ function PicksReportView({
         </div>
       ),
     },
-    ...(report.handoff
+    ...(report.handoff && handoff
       ? [
           {
             id: 'handoff',
             label: 'For your next picks',
-            content: <Handoff text={report.handoff} onUse={onUseHandoff} />,
+            content: (
+              <Handoff
+                text={report.handoff}
+                inContext={hasHandoff(extra ?? '', handoff)}
+                onToggle={
+                  onContext
+                    ? () =>
+                        onContext(
+                          hasHandoff(extra ?? '', handoff)
+                            ? withoutHandoff(extra ?? '')
+                            : withHandoff(extra ?? '', handoff),
+                        )
+                    : undefined
+                }
+              />
+            ),
           },
         ]
       : []),

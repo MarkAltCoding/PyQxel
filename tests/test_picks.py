@@ -1361,6 +1361,17 @@ def test_every_report_treats_fetched_text_as_data_not_instructions() -> None:
         assert "reads like an instruction to" in prompt
 
 
+def test_the_prompt_names_the_labels_the_app_puts_around_a_handoff() -> None:
+    """The page (web/src/lib/handoff.ts) labels a handoff it adds to the context with these
+    lines, and Claude is told that what is inside is its own earlier list's."""
+    from pathlib import Path
+
+    page = Path("web/src/lib/handoff.ts").read_text()
+    for label in ("its handoff for this list", "[End of the handoff from Claude"):
+        assert label in page and label in PICKS_SYSTEM_PROMPT
+    assert "everything outside it is other context" in PICKS_SYSTEM_PROMPT
+
+
 def test_one_request_reads_its_universe_and_holdings_once(user: User) -> None:
     """Every step of a request shares one universe, whose rows are read once, and the
     symbols held in every portfolio come from one query."""

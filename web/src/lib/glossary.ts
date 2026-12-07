@@ -1433,7 +1433,7 @@ const entries = {
   picksHandoff: {
     title: 'For your next picks',
     what: 'A note this list wrote for the next: each pick it would keep, its price and figures, why, and what would end the case.',
-    good: '“Use in my next picks” puts it in the additional context box.',
+    good: '“Use in my next picks” adds it to the additional context box, labeled with this list’s date; click again to take only it back out.',
   },
   pickKeptPast: {
     title: 'Kept past the period',
