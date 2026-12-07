@@ -1,6 +1,6 @@
 [package]
 name = "pyqxel"
-version = "0.3.2"
+version = "0.3.3"
 description = "PyQxel, an investment-research app, as a native app for macOS, iOS, and more"
 authors = ["MarkAltCoding"]
 license = "UNLICENSED"
