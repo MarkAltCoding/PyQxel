@@ -207,6 +207,17 @@ async def _read(client: httpx2.AsyncClient, url: str, slots: asyncio.Semaphore) 
     return text
 
 
+WRITE_UP_SLACK: float = 1.3
+"""How far past its length Claude's write-up of an article may run before it is cut: a
+write-up is asked for in words, which come out a little long or short, and cutting one
+loses its last facts for a few hundred characters' saving."""
+
+
+def _write_up(text: str, limit: int) -> str:
+    """Claude's write-up of an article, cut only well past ``limit``."""
+    return _cut(text, round(limit * WRITE_UP_SLACK))
+
+
 def _cut(text: str, limit: int) -> str:
     """``text`` cut to ``limit`` characters at a paragraph or word boundary, marked."""
     if len(text) <= limit:
@@ -256,7 +267,10 @@ async def _condensed(texts: dict[str, str], max_chars: int) -> dict[str, str]:
             written = await _condenser(long, max_chars)
         except Exception as exc:  # Articles add to a report; a failure never stops it.
             logger.warning("Articles could not be condensed: %s", exc)
-    return {url: _cut(written.get(url) or text, max_chars) for url, text in texts.items()}
+    return {
+        url: _write_up(written[url], max_chars) if written.get(url) else _cut(text, max_chars)
+        for url, text in texts.items()
+    }
 
 
 async def _resolved(client: httpx2.AsyncClient, url: str) -> str:
@@ -285,7 +299,7 @@ async def _read_remotely(urls: list[str], max_chars: int) -> dict[str, str]:
     except Exception as exc:  # Articles add to a report; a failure never stops it.
         logger.warning("Articles could not be read remotely: %s", exc)
         return {}
-    return {by_target[target]: _cut(text, max_chars) for target, text in texts.items() if text}
+    return {by_target[target]: _write_up(text, max_chars) for target, text in texts.items() if text}
 
 
 async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:

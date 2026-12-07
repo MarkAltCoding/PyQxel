@@ -102,6 +102,11 @@ MAX_SOURCE_CHARS: int = 32000
 """Most of an article's text given to be written up, about 8,000 tokens, as much as the
 web fetch tool hands the model (:data:`MAX_CONTENT_TOKENS`)."""
 
+CHARACTERS_PER_WORD: int = 7
+"""Characters a write-up's word takes, with Markdown's bullets, figures, and spaces, which
+sets the words asked for: written to a sixth, Sonnet's write-ups ran a little past their
+length (measured December 7, 2026)."""
+
 SECTION = re.compile(r"^===\s+(\S+)\s*$", re.MULTILINE)
 
 
@@ -122,7 +127,7 @@ def sections(text: str, urls: list[str]) -> dict[str, str]:
 
 def _system(prompt: str, max_chars: int) -> str:
     """``prompt`` asking for write-ups of at most ``max_chars`` each, brief ones when short."""
-    words = max(100, max_chars // 6)
+    words = max(100, max_chars // CHARACTERS_PER_WORD)
     scope = BRIEF_SCOPE if max_chars <= BRIEF_ARTICLE_CHARS else FULL_SCOPE
     return prompt.format(words=words, unreadable=UNREADABLE, scope=scope)
 

@@ -63,8 +63,8 @@ def _system(max_chars: int) -> str:
 def test_the_reader_is_asked_for_a_brief_summary_or_every_fact() -> None:
     brief = _system(BRIEF_ARTICLE_CHARS)
     full = _system(CANDIDATE_ARTICLE_CHARS)
-    assert reader.BRIEF_SCOPE in brief and "at most 166 words" in brief
-    assert reader.FULL_SCOPE in full and "at most 666 words" in full
+    assert reader.BRIEF_SCOPE in brief and "at most 142 words" in brief
+    assert reader.FULL_SCOPE in full and "at most 571 words" in full
     assert "{" not in brief and "{" not in full
 
 
