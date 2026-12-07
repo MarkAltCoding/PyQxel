@@ -9413,6 +9413,11 @@ export interface components {
        * @default false
        */
       untaxed_account?: boolean
+      /**
+       * Untaxed Portfolios
+       * @description The portfolios whose sales count as untaxed for this list whatever their account type, as the person marked them (every one shown with ``untaxed_account``); each holding's ``sales_taxed`` already reflects it.
+       */
+      untaxed_portfolios?: number[]
       /** @description What a web search made for these picks found, each fact with its sources; null when the web was not searched. */
       web_research?: components['schemas']['WebResearch'] | null
     }
@@ -9471,7 +9476,7 @@ export interface components {
       price?: number | null
       /**
        * Sales Taxed
-       * @description Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when the account type was never said.
+       * @description Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or a portfolio in ``untaxed_portfolios``), null when the account type was never said.
        */
       sales_taxed?: boolean | null
       /** Shares */
@@ -9868,6 +9873,11 @@ export interface components {
        * @default false
        */
       untaxed_account?: boolean
+      /**
+       * Untaxed Portfolios
+       * @description Portfolios of ``holdings_portfolios`` that count, for this list alone, as accounts where selling at a gain owes no tax, whatever their account type says. Every other one is taxed or not as its saved account type says.
+       */
+      untaxed_portfolios?: number[]
       /**
        * Wait Seconds
        * @description How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.

@@ -696,7 +696,10 @@ dollars from the holdings' values. Up to 25 positions may be kept, holdings incl
 When rebuild is false, leave sells empty.
 
 When untaxed_account is true, the picks are bought in an account where gains and \
-dividends owe no tax as they come, so taxes play no part in what to pick or sell.
+dividends owe no tax as they come, so taxes play no part in what to pick or sell. \
+untaxed_portfolios lists the portfolios the person marked, for this list, as accounts \
+whose sales owe no tax whatever their account type; each holding's sales_taxed already \
+says so.
 
 Fit the picks to the holding period, which changes what matters:
 - Weeks to about three months: what moves prices over such a stretch is momentum and \

@@ -208,6 +208,30 @@ def test_picks_are_reused_only_for_the_same_holdings_and_cash() -> None:
     assert len(keys) == 6
 
 
+def test_the_reuse_key_holds_each_portfolios_taxed_status(user: Any) -> None:
+    """Marking a portfolio untaxed for one list changes the holdings' fingerprint, and an
+    unmarked request fingerprints as it always has."""
+    from app.api.v1.endpoints.picks import holdings_fingerprint
+    from app.db.holdings import replace_holdings
+    from app.db.session import get_sessionmaker
+    from app.models.portfolio import HoldingShares
+
+    async def prints() -> tuple[str, str, str]:
+        async with get_sessionmaker()() as session:
+            for number in (1, 2):
+                await replace_holdings(
+                    session, user.id, [HoldingShares(symbol="AAPL", shares=number)], number
+                )
+            return (
+                await holdings_fingerprint(session, user.id, [1, 2]),
+                await holdings_fingerprint(session, user.id, [1, 2], [2]),
+                await holdings_fingerprint(session, user.id, [1, 2], [1]),
+            )
+
+    plain, second, first = asyncio.run(prints())
+    assert len({plain, second, first}) == 3
+
+
 def test_a_rebuild_needs_a_portfolio(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.db.screener import Universe
 

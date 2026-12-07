@@ -37,3 +37,20 @@ export const CAPPED_ACCOUNT_TYPES: ReadonlySet<AccountType> = new Set<AccountTyp
 
 export const accountTypeLabel = (type: AccountType | null | undefined): string | null =>
   ACCOUNT_TYPES.find((option) => option.value === type)?.label ?? null
+
+/** Accounts where selling at a gain owes no tax: the tax-free and the tax-deferred ones,
+ * as `UNTAXED_SALES` in app/models/accounts.py. */
+export const UNTAXED_SALES: ReadonlySet<AccountType> = new Set<AccountType>([
+  'roth_ira',
+  'roth_401k',
+  'hsa',
+  '529',
+  'traditional_ira',
+  'rollover_ira',
+  'sep_ira',
+  'simple_ira',
+  'traditional_401k',
+  '403b',
+  '457b',
+  'solo_401k',
+])

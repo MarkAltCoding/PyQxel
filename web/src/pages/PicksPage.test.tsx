@@ -194,6 +194,7 @@ describe('PicksPage', () => {
       rebuild: false,
       cash_available: 0,
       untaxed_account: false,
+      untaxed_portfolios: [],
       extra_context: null,
       refresh: false,
       whole_screener: false,

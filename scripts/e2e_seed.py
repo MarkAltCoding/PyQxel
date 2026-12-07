@@ -137,6 +137,10 @@ async def seed(key_file: Path) -> None:
             user.id,
             [HoldingShares(symbol="ALFA", shares=3.5), HoldingShares(symbol="BRAVO", shares=10)],
         )
+        # A second account, so picks can be made for several accounts together.
+        await replace_holdings(
+            session, user.id, [HoldingShares(symbol="CHARL", shares=4)], 2, "Retirement"
+        )
         await replace_universe(session, UNIVERSE)
         await save_picks(session, user.id, "seeded", picks(), "claude-opus-5-5", "medium")
         run_id = await start_run(session)

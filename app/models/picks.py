@@ -240,6 +240,28 @@ class PicksRequest(BaseModel):
         "a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts "
         "as such an account, whatever its account type says.",
     )
+    untaxed_portfolios: list[int] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Portfolios of ``holdings_portfolios`` that count, for this list alone, "
+        "as accounts where selling at a gain owes no tax, whatever their account type says. "
+        "Every other one is taxed or not as its saved account type says.",
+    )
+
+    @model_validator(mode="after")
+    def _within_holdings(self) -> Self:
+        shown = set(self.holdings_portfolios)
+        if not set(self.untaxed_portfolios) <= shown:
+            raise ValueError("untaxed_portfolios may name only portfolios in holdings_portfolios.")
+        return self
+
+    def untaxed(self) -> set[int]:
+        """The portfolios whose sales count as untaxed for this list, whatever their account
+        type: every one shown with ``untaxed_account``, else those in
+        ``untaxed_portfolios``."""
+        if self.untaxed_account:
+            return set(self.holdings_portfolios)
+        return set(self.untaxed_portfolios)
 
     @field_validator("added_symbols", mode="before")
     @classmethod
@@ -397,7 +419,7 @@ class PicksHolding(BaseModel):
         default=None,
         description="Whether selling it may owe tax on a gain: true when a taxable account "
         "holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), "
-        "an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when "
+        "an HSA, a 529, or a portfolio in ``untaxed_portfolios``), null when "
         "the account type was never said.",
     )
 
@@ -488,6 +510,12 @@ class PicksContext(BaseModel):
         default=False,
         description="Whether the person said the picks are bought in an account where "
         "selling at a gain owes no tax.",
+    )
+    untaxed_portfolios: list[int] = Field(
+        default_factory=list,
+        description="The portfolios whose sales count as untaxed for this list whatever "
+        "their account type, as the person marked them (every one shown with "
+        "``untaxed_account``); each holding's ``sales_taxed`` already reflects it.",
     )
     holding_figures: list[ScreenerFacts] = Field(
         default_factory=list,

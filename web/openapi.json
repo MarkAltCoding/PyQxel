@@ -12817,6 +12817,14 @@
             "title": "Untaxed Account",
             "type": "boolean"
           },
+          "untaxed_portfolios": {
+            "description": "The portfolios whose sales count as untaxed for this list whatever their account type, as the person marked them (every one shown with ``untaxed_account``); each holding's ``sales_taxed`` already reflects it.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Untaxed Portfolios",
+            "type": "array"
+          },
           "web_research": {
             "anyOf": [
               {
@@ -12940,7 +12948,7 @@
                 "type": "null"
               }
             ],
-            "description": "Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or any account when ``untaxed_account`` was asked for), null when the account type was never said.",
+            "description": "Whether selling it may owe tax on a gain: true when a taxable account holds it, false when only accounts whose sales are not taxed do (an IRA, a 401(k), an HSA, a 529, or a portfolio in ``untaxed_portfolios``), null when the account type was never said.",
             "title": "Sales Taxed"
           },
           "shares": {
@@ -13739,6 +13747,15 @@
             "description": "The picks are bought in an account where selling at a gain owes no tax (a Roth or traditional IRA or 401(k), an HSA, or a 529), so taxes never hold back a switch to a better pick. Every portfolio in ``holdings_portfolios`` then counts as such an account, whatever its account type says.",
             "title": "Untaxed Account",
             "type": "boolean"
+          },
+          "untaxed_portfolios": {
+            "description": "Portfolios of ``holdings_portfolios`` that count, for this list alone, as accounts where selling at a gain owes no tax, whatever their account type says. Every other one is taxed or not as its saved account type says.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Untaxed Portfolios",
+            "type": "array"
           },
           "wait_seconds": {
             "default": 0,
@@ -24912,6 +24929,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -24977,6 +24995,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -25042,6 +25061,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -25149,6 +25169,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -25343,6 +25364,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -25450,6 +25472,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false
@@ -25530,6 +25553,7 @@
                   "refresh": false,
                   "shortlist_size": 300,
                   "untaxed_account": false,
+                  "untaxed_portfolios": [],
                   "wait_seconds": 0,
                   "web_search": false,
                   "whole_screener": false

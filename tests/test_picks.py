@@ -1050,6 +1050,51 @@ def test_each_holding_says_whether_selling_it_may_be_taxed(
     assert taxed() is False
 
 
+def test_chosen_portfolios_count_as_untaxed_for_this_list_alone(
+    screener: list[PicksContext],
+    market: list[PortfolioContext],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A portfolio marked in untaxed_portfolios counts as untaxed whatever its type; the
+    others follow their account type, and untaxed_account still covers every one."""
+    from tests import test_portfolio_review as review_tests
+
+    for symbol in ("BIG", "CHEAP"):
+        monkeypatch.setitem(review_tests.PRICES, symbol, 50.0)
+        monkeypatch.setitem(review_tests.SECTORS, symbol, "Technology")
+    client.put("/api/v1/portfolio/holdings", json={"holdings": [{"symbol": "BIG", "shares": 10}]})
+    client.put(
+        "/api/v1/portfolio/holdings",
+        params={"portfolio": 2},
+        json={"holdings": [{"symbol": "CHEAP", "shares": 5}]},
+    )
+    for number in (1, 2):
+        client.put(
+            "/api/v1/portfolio/account",
+            params={"portfolio": number},
+            json={"account_type": "taxable"},
+        )
+
+    def taxed() -> dict[str, bool | None]:
+        return {h.symbol: h.sales_taxed for h in screener[-1].holdings}
+
+    both = {"holdings_portfolios": [1, 2]}
+    client.post(PICKS, json=both)
+    assert taxed() == {"BIG": True, "CHEAP": True}
+
+    client.post(PICKS, json=both | {"untaxed_portfolios": [2]})
+    assert taxed() == {"BIG": True, "CHEAP": False}, "only the one marked; new picks"
+    assert screener[-1].untaxed_portfolios == [2]
+
+    client.post(PICKS, json=both | {"untaxed_account": True})
+    assert taxed() == {"BIG": False, "CHEAP": False}
+    assert screener[-1].untaxed_portfolios == [1, 2]
+
+    # Only a portfolio shown may be marked.
+    refused = client.post(PICKS, json={"holdings_portfolios": [1], "untaxed_portfolios": [3]})
+    assert refused.status_code == 422
+
+
 def test_sales_are_taxed_where_any_taxable_account_holds_the_security() -> None:
     from app.models.accounts import sales_taxed
 

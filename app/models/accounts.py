@@ -70,9 +70,27 @@ def sales_taxed(account_types: list[str | None]) -> bool | None:
     """Whether selling a holding kept in accounts of ``account_types`` may owe tax on the
     gain: ``True`` when any is a taxable account, ``False`` when every one is an account
     where sales are not taxed, and ``None`` when that is not known."""
-    if "taxable" in account_types:
+    return any_sales_taxed([account_sales_taxed(kind) for kind in account_types])
+
+
+def account_sales_taxed(account_type: str | None) -> bool | None:
+    """Whether selling at a gain in one account of ``account_type`` may owe tax: ``True``
+    for a taxable account, ``False`` for one whose sales are not taxed, and ``None`` when
+    the type was never said or is "other"."""
+    if account_type == "taxable":
         return True
-    if account_types and all(kind in UNTAXED_SALES for kind in account_types):
+    if account_type in UNTAXED_SALES:
+        return False
+    return None
+
+
+def any_sales_taxed(statuses: list[bool | None]) -> bool | None:
+    """Whether selling a holding kept in several accounts, each taxed or not as
+    ``statuses`` says, may owe tax: ``True`` when any account's sales are taxed, ``False``
+    when none of them are, and ``None`` when that is not known."""
+    if True in statuses:
+        return True
+    if statuses and all(status is False for status in statuses):
         return False
     return None
 

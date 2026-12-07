@@ -1101,10 +1101,10 @@ const entries = {
     more: 'Holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
   },
   picksUntaxedAccount: {
-    title: 'Account whose sales aren’t taxed',
-    what: 'Tells Claude that selling at a gain owes no tax here, so it switches a holding for any better pick instead of keeping it to avoid tax.',
-    note: 'Roth accounts, HSAs, and 529s never tax growth. Traditional IRAs and 401(k)s tax withdrawals, but not trades inside them.',
-    more: 'Checked, every portfolio shown to Claude counts as such an account. Unchecked, each portfolio’s account type, set on the Portfolio page, decides; a portfolio without one is treated as taxable.',
+    title: 'Accounts whose sales aren’t taxed',
+    what: 'Where selling at a gain owes no tax (an IRA, 401(k), HSA, or 529), Claude swaps a holding for any better pick instead of keeping it to save tax.',
+    note: 'A tick counts for this list only; the Portfolio page sets an account’s type for good.',
+    more: 'A portfolio whose account type is untaxed is ticked already. With no portfolio shown, the one box means the new money goes into such an account.',
   },
   picksCashToTrade: {
     title: 'Cash to trade',

@@ -75,6 +75,7 @@ import {
 } from '../lib/picks'
 import { providerKeys } from '../lib/providerKeys'
 import { badgeTone } from '../lib/tones'
+import { accountTypeLabel, UNTAXED_SALES } from '../lib/accounts'
 import { picksAskedFor } from '../lib/askedFor'
 import { orderSteps, sellSteps } from '../lib/pickOrders'
 import { modelName } from '../lib/modelName'
@@ -184,6 +185,14 @@ export function ClaudesPicks() {
   // Rebuilding needs a portfolio to rebuild; the amount is then the portfolio's value.
   const rebuilding = form.rebuild && shownHoldings.length > 0
   const cash = Number(form.cash)
+  // Each shown portfolio's sales count as untaxed when its saved account type says so,
+  // or when it is ticked here for this list alone.
+  const [untaxedNow, setUntaxedNow] = useState<Record<number, boolean>>({})
+  const savedUntaxed = (n: number) => {
+    const type = withHoldings.find((p) => p.portfolio === n)?.account_type
+    return type != null && UNTAXED_SALES.has(type)
+  }
+  const untaxedPortfolios = shownHoldings.filter((n) => savedUntaxed(n) || untaxedNow[n] === true)
   const request = (refresh: boolean): PicksRequest => ({
     profile: profileOf(form),
     web_search: webSearch,
@@ -191,7 +200,9 @@ export function ClaudesPicks() {
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
     cash_available: rebuilding && Number.isFinite(cash) && cash > 0 ? cash : 0,
-    untaxed_account: form.untaxed,
+    // With portfolios shown, each says for itself; the one box is for new money alone.
+    untaxed_account: shownHoldings.length === 0 && form.untaxed,
+    untaxed_portfolios: untaxedPortfolios,
     added_symbols: form.added,
     added_first: form.addedFirst,
     extra_context: contextForRequest(extra),
@@ -548,18 +559,50 @@ export function ClaudesPicks() {
             <InfoTip topic="picksHoldings" />
           </div>
         )}
-        <div className="heading-with-info" style={{ marginTop: 8 }}>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={form.untaxed}
-              disabled={writing}
-              onChange={(event) => change({ untaxed: event.target.checked })}
-            />
-            I’m buying in an account whose sales aren’t taxed (an IRA, 401(k), HSA, or 529)
-          </label>
-          <InfoTip topic="picksUntaxedAccount" />
-        </div>
+        {shownHoldings.length === 0 ? (
+          <div className="heading-with-info" style={{ marginTop: 8 }}>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.untaxed}
+                disabled={writing}
+                onChange={(event) => change({ untaxed: event.target.checked })}
+              />
+              I’m buying in an account whose sales aren’t taxed (an IRA, 401(k), HSA, or 529)
+            </label>
+            <InfoTip topic="picksUntaxedAccount" />
+          </div>
+        ) : (
+          <fieldset className="picks-untaxed" style={{ marginTop: 8 }}>
+            <legend className="heading-with-info">
+              <span className="disclaimer">Sales aren’t taxed in</span>
+              <InfoTip topic="picksUntaxedAccount" />
+            </legend>
+            <div className="filter-row">
+              {shownHoldings.map((n) => {
+                const portfolio = withHoldings.find((p) => p.portfolio === n)!
+                const type = accountTypeLabel(portfolio.account_type) ?? 'Account type not set'
+                return (
+                  <label key={n} className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={untaxedPortfolios.includes(n)}
+                      disabled={writing || savedUntaxed(n)}
+                      onChange={(event) =>
+                        setUntaxedNow({ ...untaxedNow, [n]: event.target.checked })
+                      }
+                    />
+                    {portfolio.name} <span className="muted">({type})</span>
+                  </label>
+                )
+              })}
+            </div>
+            <p className="disclaimer" style={{ margin: '4px 0 0' }}>
+              A tick here counts for these picks alone; set each account’s type for good on the{' '}
+              <Link to="/portfolio">Portfolio page</Link>.
+            </p>
+          </fieldset>
+        )}
         {shownHoldings.length > 0 && (
           <div className="filter-row" style={{ alignItems: 'flex-end', marginTop: 8 }}>
             <span className="heading-with-info">

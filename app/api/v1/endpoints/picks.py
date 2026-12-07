@@ -142,7 +142,7 @@ from app.models.first_pass import (
     FirstPassPromptExport,
     FirstPassResult,
 )
-from app.models.accounts import sales_taxed
+from app.models.accounts import account_sales_taxed, any_sales_taxed
 from app.models.alternative import SecFiling
 from app.models.markets import EarningsEvent
 from app.models.news import CompanyNews
@@ -1253,25 +1253,26 @@ async def _holdings(
     universe: Universe,
     portfolios: list[int],
     companies: list[ScreenedStock],
-    untaxed_account: bool = False,
+    untaxed: Collection[int] = (),
 ) -> tuple[list[PicksHolding], list[ScreenerFacts]]:
     """What the person holds in ``portfolios``, combined, largest first, priced and
     described from the screener alone, so showing them costs no request. Each says
-    whether selling it may be taxed, from its portfolios' account types, or not at all
-    when ``untaxed_account``."""
+    whether selling it may be taxed, from its portfolios' account types, a portfolio in
+    ``untaxed`` counting as one whose sales are not taxed whatever its type."""
     if not portfolios:
         return [], []
     types = await account_settings(session, user_id)
     shares: dict[str, float] = {}
     accounts: dict[str, list[str]] = {}
-    kinds: dict[str, list[str | None]] = {}
+    taxed: dict[str, list[bool | None]] = {}
     for number in sorted(set(portfolios)):
         name = await get_portfolio_name(session, user_id, number)
         kind = types[number].account_type if number in types else None
+        status = portfolio_sales_taxed(kind, number in untaxed)
         for holding in await get_holdings(session, user_id, number):
             shares[holding.symbol] = shares.get(holding.symbol, 0.0) + holding.shares
             accounts.setdefault(holding.symbol, []).append(f"{name} ({holding.shares:g})")
-            kinds.setdefault(holding.symbol, []).append(kind)
+            taxed.setdefault(holding.symbol, []).append(status)
     if not shares:
         return [], []
     found = await universe_stocks(session, universe, list(shares))
@@ -1289,7 +1290,7 @@ async def _holdings(
                 accounts=accounts[symbol],
                 value=values.get(symbol),
                 weight=None if symbol not in values or not total else values[symbol] / total,
-                sales_taxed=False if untaxed_account else sales_taxed(kinds[symbol]),
+                sales_taxed=any_sales_taxed(taxed[symbol]),
             )
             for symbol, count in shares.items()
         ),
@@ -1299,6 +1300,12 @@ async def _holdings(
         [screener_facts(found[h.symbol]) for h in held if h.symbol in found], companies
     )
     return held, figures
+
+
+def portfolio_sales_taxed(account_type: str | None, untaxed: bool) -> bool | None:
+    """Whether selling at a gain in a portfolio of ``account_type`` may owe tax for this
+    list: never when the person marked it ``untaxed``, else as its account type says."""
+    return False if untaxed else account_sales_taxed(account_type)
 
 
 @dataclass(frozen=True)
@@ -1914,7 +1921,7 @@ async def picks_context(
     sp500 = await _sp500(session, universe)
     ciks = {stock.symbol: stock.cik for stock in companies}
     held, held_figures = await _holdings(
-        session, user_id, universe, request.holdings_portfolios, companies, request.untaxed_account
+        session, user_id, universe, request.holdings_portfolios, companies, request.untaxed()
     )
     classes = other_classes(companies)
     held_figures = [
@@ -2035,6 +2042,7 @@ async def picks_context(
         cash=None if rebuilt is None else round(rebuilt.cash, 2),
         portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
         untaxed_account=request.untaxed_account,
+        untaxed_portfolios=sorted(request.untaxed()),
         holding_figures=held_figures,
         competitor_figures=rivals,
         additional_context=(request.extra_context or "").strip() or None,
@@ -2093,15 +2101,20 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-async def holdings_fingerprint(session: AsyncSession, user_id: str, portfolios: list[int]) -> str:
-    """The shares held in ``portfolios`` and each one's account type, as text: picks shown
-    other holdings, a portfolio rebuilt after a trade, or one whose account type changed
-    (which decides whether its sales are taxed) are made anew."""
+async def holdings_fingerprint(
+    session: AsyncSession, user_id: str, portfolios: list[int], untaxed: Collection[int] = ()
+) -> str:
+    """The shares held in ``portfolios``, each one's account type, and those marked
+    ``untaxed`` for this list, as text: picks shown other holdings, a portfolio rebuilt
+    after a trade, or one whose sales are taxed differently (its account type changed, or
+    it was marked untaxed) are made anew."""
     held: list[str] = []
     types = await account_settings(session, user_id) if portfolios else {}
     for number in sorted(set(portfolios)):
         if number in types and types[number].account_type is not None:
             held.append(f"{number}:type={types[number].account_type}")
+        if number in untaxed:
+            held.append(f"{number}:untaxed")
         for holding in await get_holdings(session, user_id, number):
             held.append(f"{number}:{holding.symbol}={holding.shares:g}")
     return hashlib.sha256(",".join(held).encode()).hexdigest()[:16] if held else ""
@@ -2347,7 +2360,9 @@ async def prepare_picks(
     settings = get_settings()
     try:
         async with get_sessionmaker()() as session:
-            held = await holdings_fingerprint(session, user.id, request.holdings_portfolios)
+            held = await holdings_fingerprint(
+                session, user.id, request.holdings_portfolios, request.untaxed_portfolios
+            )
             key = _request_key(request, await _universe(session, user.id), held)
             if not request.refresh and settings.analysis_cache_ttl_seconds > 0:
                 cached = await find_recent_picks(
@@ -2877,7 +2892,9 @@ async def import_picks(
         ) from exc
     response = await _response(user.id, body.context, report, pasted_model(report.written_by))
     try:
-        held = await holdings_fingerprint(session, user.id, body.request.holdings_portfolios)
+        held = await holdings_fingerprint(
+            session, user.id, body.request.holdings_portfolios, body.request.untaxed_portfolios
+        )
         key = _request_key(body.request, await _universe(session, user.id), held)
         return await save_picks(
             session,
