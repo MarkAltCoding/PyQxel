@@ -2,7 +2,7 @@
   "name": "pyqxel-web",
   "private": true,
   "license": "UNLICENSED",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "scripts": {
     "dev": "npm run vendor && vite",
