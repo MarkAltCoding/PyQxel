@@ -69,6 +69,7 @@ Built-in strategies (moving average crossover, time-series and dual momentum, me
 * **Waiting for more data**: a free Finnhub plan answers 60 requests a minute, so a longer wait gathers more. Reviews and picks spend the wait in priority order (for picks, your added tickers and the 25 likeliest picks in the order you choose, then your held stocks, then the rest; for reviews, your holdings, then your latest picks), and full articles are shared out the same way, 40 to 120 in all. The "i" beside *Wait for more data* shows what each wait gathers.
 * **Additional context**: a box on every AI report for articles, research, or a picks handoff to weigh, kept apart from the notes, which say what to tailor to.
 * **Web search**: optional; Anthropic's web search tool on your key, with every finding tied to its source.
+* **Within what Claude reads at once**: Claude reads at most 1,000,000 tokens a request, its answer included. When picks or a review gather more than fits, the prompt is counted with Anthropic's token counting on your key (free), and only as much as must go is left out, least likely first: article texts, then whole news, then table rows. The prompt says what was left out. A prompt taken outside the app keeps room for claude.ai's own instructions, and its size is the counted one (estimated without a key).
 * **Model and effort**: every report records the model and effort that wrote it. Times are given to Claude in UTC and shown, and written by Claude, in Eastern Time.
 
 ### Claude outside the app

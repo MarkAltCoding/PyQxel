@@ -1114,6 +1114,24 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.",
+            "title": "Prompt Tokens"
+          },
+          "tokens_counted": {
+            "default": false,
+            "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+            "title": "Tokens Counted",
+            "type": "boolean"
           }
         },
         "required": [
@@ -13591,6 +13609,24 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.",
+            "title": "Prompt Tokens"
+          },
+          "tokens_counted": {
+            "default": false,
+            "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+            "title": "Tokens Counted",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15464,6 +15500,24 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.",
+            "title": "Prompt Tokens"
+          },
+          "tokens_counted": {
+            "default": false,
+            "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+            "title": "Tokens Counted",
+            "type": "boolean"
           }
         },
         "required": [
@@ -16175,6 +16229,24 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.",
+            "title": "Prompt Tokens"
+          },
+          "tokens_counted": {
+            "default": false,
+            "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+            "title": "Tokens Counted",
+            "type": "boolean"
           }
         },
         "required": [
@@ -25593,7 +25665,7 @@
     },
     "/api/v1/picks/prompt": {
       "post": {
-        "description": "Return exactly what a list of picks would send Claude, as one Markdown document.\n\nNo Anthropic key is needed and nothing counts against your AI limits. The app makes no\nweb search: with ``web_search``, the prompt tells Claude to search the web itself and\nname its sources, and without it, to keep to the data given. Paste ``prompt`` into\nClaude, then send its answer to ``/picks/import`` with the ``context`` returned here.\nFails as ``/picks`` does when there is nothing to pick from.",
+        "description": "Return exactly what a list of picks would send Claude, as one Markdown document.\n\nNo Anthropic key is needed and nothing counts against your AI limits. The app makes no\nweb search: with ``web_search``, the prompt tells Claude to search the web itself and\nname its sources, and without it, to keep to the data given. Paste ``prompt`` into\nClaude, then send its answer to ``/picks/import`` with the ``context`` returned here.\nFails as ``/picks`` does when there is nothing to pick from. A prompt longer than\nClaude reads at once is trimmed to fit, least likely first, and says what it left out;\n``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the\nrequest carries an Anthropic key, else estimated.",
         "operationId": "export_picks_prompt_api_v1_picks_prompt_post",
         "requestBody": {
           "content": {
@@ -26513,7 +26585,7 @@
     },
     "/api/v1/portfolio/analysis/prompt": {
       "post": {
-        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here.\n\nReturns 409 when the candidates are to weigh the whole screener and its first pass\nis needed but not given: make it with ``/analysis/first-pass/prompt`` and\n``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.",
+        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here. A prompt longer than\nClaude reads at once is trimmed to fit, least likely first, and says what it left out;\n``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the\nrequest carries an Anthropic key, else estimated.\n\nReturns 409 when the candidates are to weigh the whole screener and its first pass\nis needed but not given: make it with ``/analysis/first-pass/prompt`` and\n``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.",
         "operationId": "export_portfolio_prompt_api_v1_portfolio_analysis_prompt_post",
         "requestBody": {
           "content": {

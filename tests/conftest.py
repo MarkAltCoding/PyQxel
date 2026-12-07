@@ -97,6 +97,18 @@ def no_article_pages(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_token_counting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Anthropic's token counting is unreachable, so prompts are fitted by the estimate;
+    tests of the counted fit serve counts themselves."""
+    from app.ai import prompt_budget
+
+    async def uncounted(text: str, api_key: object) -> None:
+        return None
+
+    monkeypatch.setattr(prompt_budget, "count_tokens", uncounted)
+
+
+@pytest.fixture(autouse=True)
 def no_fed_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve FOMC dates from the built-in list, so no test reaches federalreserve.gov."""
 

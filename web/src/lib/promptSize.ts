@@ -1,7 +1,8 @@
 // About how many tokens a prompt taken outside the app holds, to warn before it is pasted
-// into a chat that may not take it all. PyQxel's prompts, measured with Anthropic's token
-// counting on November 20, 2026, run about 2.0 characters a token: numbers, tables, and
-// JSON take more tokens than prose does.
+// into a chat that may not take it all. The server returns its own count with an exported
+// prompt (`prompt_tokens`), which is used where given; this estimate is for the rest.
+// PyQxel's prompts, measured with Anthropic's token counting, run about 2.0 characters a
+// token: tables about 1.7 and articles about 2.7.
 
 const CHARACTERS_PER_TOKEN = 2.0
 

@@ -1570,7 +1570,10 @@ export interface paths {
      *     web search: with ``web_search``, the prompt tells Claude to search the web itself and
      *     name its sources, and without it, to keep to the data given. Paste ``prompt`` into
      *     Claude, then send its answer to ``/picks/import`` with the ``context`` returned here.
-     *     Fails as ``/picks`` does when there is nothing to pick from.
+     *     Fails as ``/picks`` does when there is nothing to pick from. A prompt longer than
+     *     Claude reads at once is trimmed to fit, least likely first, and says what it left out;
+     *     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
+     *     request carries an Anthropic key, else estimated.
      */
     post: operations['export_picks_prompt_api_v1_picks_prompt_post']
     delete?: never
@@ -1951,7 +1954,10 @@ export interface paths {
      *     No Anthropic key is needed and nothing counts against your AI limits. With
      *     ``web_search``, the prompt tells Claude to search the web itself and name its sources;
      *     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
-     *     answer to ``/analysis/import`` with the ``context`` returned here.
+     *     answer to ``/analysis/import`` with the ``context`` returned here. A prompt longer than
+     *     Claude reads at once is trimmed to fit, least likely first, and says what it left out;
+     *     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
+     *     request carries an Anthropic key, else estimated.
      *
      *     Returns 409 when the candidates are to weigh the whole screener and its first pass
      *     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
@@ -3650,6 +3656,17 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+      /**
+       * Prompt Tokens
+       * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
+       */
+      prompt_tokens?: number | null
+      /**
+       * Tokens Counted
+       * @description Whether ``prompt_tokens`` was counted by Anthropic, not estimated.
+       * @default false
+       */
+      tokens_counted?: boolean
     }
     /**
      * AnalysisRequest
@@ -9786,6 +9803,17 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+      /**
+       * Prompt Tokens
+       * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
+       */
+      prompt_tokens?: number | null
+      /**
+       * Tokens Counted
+       * @description Whether ``prompt_tokens`` was counted by Anthropic, not estimated.
+       * @default false
+       */
+      tokens_counted?: boolean
     }
     /**
      * PicksRecord
@@ -10710,6 +10738,17 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+      /**
+       * Prompt Tokens
+       * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
+       */
+      prompt_tokens?: number | null
+      /**
+       * Tokens Counted
+       * @description Whether ``prompt_tokens`` was counted by Anthropic, not estimated.
+       * @default false
+       */
+      tokens_counted?: boolean
     }
     /**
      * PortfolioReview
@@ -11113,6 +11152,17 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+      /**
+       * Prompt Tokens
+       * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
+       */
+      prompt_tokens?: number | null
+      /**
+       * Tokens Counted
+       * @description Whether ``prompt_tokens`` was counted by Anthropic, not estimated.
+       * @default false
+       */
+      tokens_counted?: boolean
     }
     /**
      * ProviderCredential

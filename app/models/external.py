@@ -21,6 +21,15 @@ class PromptExport(BaseModel):
 
     prompt: str = Field(description="Markdown to paste into one message to Claude.")
     filename: str = Field(description="A name to save the prompt under.")
+    prompt_tokens: int | None = Field(
+        default=None,
+        description="The tokens the prompt holds, counted on the Anthropic key the request "
+        "carries, else estimated; null where not measured.",
+    )
+    tokens_counted: bool = Field(
+        default=False,
+        description="Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+    )
 
 
 class AnalysisPromptExport(PromptExport):

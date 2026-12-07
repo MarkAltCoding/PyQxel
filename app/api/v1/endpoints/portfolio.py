@@ -40,6 +40,7 @@ from app.ai.portfolio import (
     stream_portfolio_review,
     write_portfolio_review,
 )
+from app.ai.prompt_budget import Fitted, fit_to_window
 from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
@@ -63,6 +64,7 @@ from app.api.v1.endpoints.picks import (
 from app.stats.picks import taking_turns
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
+from app.core.credentials import current_provider_keys
 from app.api.v1.endpoints.backtest import attribute, equity_points, load_benchmark, load_factors
 from app.api.v1.endpoints.stocks import (
     COVERAGE_TOLERANCE,
@@ -1833,6 +1835,34 @@ async def _offered(
     )
 
 
+async def fit_review(
+    context: PortfolioContext,
+    request: PortfolioAnalysisRequest,
+    api_key: SecretStr | None,
+    outside: bool = False,
+) -> Fitted[PortfolioContext]:
+    """``context`` trimmed, if it must be, so the review's prompt fits what Claude reads at
+    once: the candidates' and holdings' news from the last one up, then competitors' and
+    candidates' rows, counted on ``api_key`` when there is one, else estimated
+    (:func:`fit_to_window`). With ``outside``, room is kept for claude.ai's own
+    instructions too."""
+    return await fit_to_window(
+        context,
+        review_prompt,
+        events="holding_events",
+        tables=("competitor_figures", "screener_candidates"),
+        web_search=request.web_search,
+        outside=outside,
+        api_key=api_key,
+        kind="holdings or candidates",
+    )
+
+
+def review_prompt(context: PortfolioContext) -> str:
+    """The whole prompt a review is written from, as it is pasted outside the app."""
+    return render_prompt(PORTFOLIO_SYSTEM_PROMPT, review_messages(context), PortfolioReview, True)
+
+
 def _whole(request: PortfolioAnalysisRequest) -> bool:
     """Whether ``request`` weighs the whole screener's shortlist."""
     return request.candidates is not None and request.candidates.whole_screener
@@ -2068,6 +2098,7 @@ async def prepare_portfolio_review(
             context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
     except SQLAlchemyError as exc:
         logger.error("Could not open the database for the holdings' figures: %s", exc)
+    context = (await fit_review(context, request, api_key)).context
     return PreparedReview(
         user_id=user.id, request=request, key=key, context=context, api_key=api_key
     )
@@ -2756,7 +2787,10 @@ async def export_portfolio_prompt(
     No Anthropic key is needed and nothing counts against your AI limits. With
     ``web_search``, the prompt tells Claude to search the web itself and name its sources;
     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
-    answer to ``/analysis/import`` with the ``context`` returned here.
+    answer to ``/analysis/import`` with the ``context`` returned here. A prompt longer than
+    Claude reads at once is trimmed to fit, least likely first, and says what it left out;
+    ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
+    request carries an Anthropic key, else estimated.
 
     Returns 409 when the candidates are to weigh the whole screener and its first pass
     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
@@ -2787,6 +2821,8 @@ async def export_portfolio_prompt(
     asked = await _with_first_pass(session, user.id, request, None)
     wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
     context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
+    fitted = await fit_review(context, request, current_provider_keys().anthropic, outside=True)
+    context = fitted.context
     return PortfolioPromptExport(
         prompt=render_prompt(
             PORTFOLIO_SYSTEM_PROMPT,
@@ -2794,6 +2830,8 @@ async def export_portfolio_prompt(
             PortfolioReview,
             request.web_search,
         ),
+        prompt_tokens=fitted.tokens,
+        tokens_counted=fitted.counted,
         filename=f"pyqxel-portfolio-review-{_window_label(request)}-prompt.md",
         context=context,
     )

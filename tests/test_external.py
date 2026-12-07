@@ -173,6 +173,9 @@ def test_a_pasted_portfolio_review_gets_its_orders(market: list[Any]) -> None:  
 
     assert '"target_allocation"' in exported["prompt"]
     assert market == [], "nothing was asked of Claude"
+    # Nothing is counted in tests, so the size is the estimate, near the prompt's length.
+    assert exported["tokens_counted"] is False
+    assert len(exported["prompt"]) / 3 < exported["prompt_tokens"] < len(exported["prompt"])
     assert saved["model"] == PASTED_MODEL
     trades = {t["symbol"]: (t["action"], t["shares"]) for t in saved["plan"]["trades"]}
     assert trades["VXUS"] == ("buy", 24)

@@ -50,6 +50,7 @@ from app.ai.picks import (
     write_picks,
 )
 from app.ai.prompts import FIRST_PASS_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT
+from app.ai.prompt_budget import Fitted, fit_to_window
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import (
@@ -2107,7 +2108,7 @@ async def picks_context(
         )
     per_account = request.per_account()
     accounts = account_snapshots(portfolios, held, request) if per_account else []
-    return PicksContext(
+    context = PicksContext(
         profile=profile,
         horizon=profile.horizon.label,
         horizon_weeks=round(profile.horizon.total_weeks, 1),
@@ -2143,6 +2144,33 @@ async def picks_context(
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
     )
+    return context
+
+
+async def fit_picks(
+    context: PicksContext,
+    request: PicksRequest,
+    api_key: SecretStr | None,
+    outside: bool = False,
+) -> Fitted[PicksContext]:
+    """``context`` trimmed, if it must be, so the prompt fits what Claude reads at once:
+    counted on ``api_key`` when there is one, else estimated (:func:`fit_to_window`). With
+    ``outside``, room is kept for claude.ai's own instructions too."""
+    return await fit_to_window(
+        context,
+        picks_prompt,
+        events="candidate_events",
+        tables=("competitor_figures", "candidates"),
+        web_search=request.web_search,
+        outside=outside,
+        api_key=api_key,
+    )
+
+
+def picks_prompt(context: PicksContext) -> str:
+    """The whole prompt a list of picks is written from, as it is pasted outside the app,
+    which holds all the app sends Claude and the answer's format too."""
+    return render_prompt(PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, True)
 
 
 def named_competitors(
@@ -2669,6 +2697,7 @@ async def prepare_picks(
             api_key = anthropic_key()
             await check_ai_limits(user)
             context = await picks_context(session, user.id, request, api_key)
+        context = (await fit_picks(context, request, api_key)).context
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     except AnalysisError as exc:  # The first pass over the whole screener failed.
@@ -3139,16 +3168,23 @@ async def export_picks_prompt(
     web search: with ``web_search``, the prompt tells Claude to search the web itself and
     name its sources, and without it, to keep to the data given. Paste ``prompt`` into
     Claude, then send its answer to ``/picks/import`` with the ``context`` returned here.
-    Fails as ``/picks`` does when there is nothing to pick from.
+    Fails as ``/picks`` does when there is nothing to pick from. A prompt longer than
+    Claude reads at once is trimmed to fit, least likely first, and says what it left out;
+    ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
+    request carries an Anthropic key, else estimated.
     """
     try:
         context = await picks_context(session, user.id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    fitted = await fit_picks(context, request, current_provider_keys().anthropic, outside=True)
+    context = fitted.context
     return PicksPromptExport(
         prompt=render_prompt(
             PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, request.web_search
         ),
+        prompt_tokens=fitted.tokens,
+        tokens_counted=fitted.counted,
         filename=f"pyqxel-claudes-picks-{context.horizon.replace(', ', '-').replace(' ', '-')}"
         "-prompt.md",
         context=context,
@@ -3382,6 +3418,7 @@ async def make_scheduled_picks(user_id: str, request: PicksRequest, api_key: Sec
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
         context = await picks_context(session, user_id, request, api_key)
+    context = (await fit_picks(context, request, api_key)).context
     prepared = PreparedPicks(
         user_id=user_id, request=request, key=key, context=context, api_key=api_key
     )

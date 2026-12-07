@@ -14,7 +14,15 @@ import { ErrorNotice, Notice } from './Notice'
 export interface ExportedPrompt {
   prompt: string
   filename: string
+  /** The tokens the server counted (or estimated) in the prompt, where it measured them. */
+  prompt_tokens?: number | null
 }
+
+/** The prompt's tokens: the server's measure where it gave one, else an estimate. */
+const tokensOf = (exported: ExportedPrompt): number =>
+  exported.prompt_tokens != null
+    ? Math.round(exported.prompt_tokens / 1000) * 1000
+    : promptTokens(exported.prompt)
 
 /**
  * Using Claude outside the app instead of on the account's API key: get exactly the
@@ -204,7 +212,7 @@ export function ExternalClaude({
                     </button>
                     <span className="disclaimer">
                       {exported.prompt.length.toLocaleString()} characters, about{' '}
-                      {promptTokens(exported.prompt).toLocaleString()} tokens
+                      {tokensOf(exported).toLocaleString()} tokens
                     </span>
                   </>
                 )}
@@ -212,17 +220,17 @@ export function ExternalClaude({
               {exported && askEffort && (
                 <p className="disclaimer">
                   On an Anthropic key, sending this prompt once would cost at least{' '}
-                  {money(leastApiCost(promptTokens(exported.prompt)))} on Opus 5.5, before Claude’s
-                  answer; on your Claude plan it costs nothing extra.
+                  {money(leastApiCost(tokensOf(exported)))} on Opus 5.5, before Claude’s answer; on
+                  your Claude plan it costs nothing extra.
                 </p>
               )}
-              {exported && promptTokens(exported.prompt) > LONG_PROMPT_TOKENS && (
+              {exported && tokensOf(exported) > LONG_PROMPT_TOKENS && (
                 <Notice tone="warning">
-                  This prompt is long, about {promptTokens(exported.prompt).toLocaleString()}{' '}
-                  tokens, because it holds all the data the app gives Claude. Some claude.ai plans
-                  may not take that much in one chat. If Claude says it is too long, attach the
-                  downloaded file in a new chat; if that is refused too, write the report in the app
-                  on your Anthropic key, which has room for it.
+                  This prompt is long, about {tokensOf(exported).toLocaleString()} tokens, because
+                  it holds all the data the app gives Claude. Some claude.ai plans may not take that
+                  much in one chat. If Claude says it is too long, attach the downloaded file in a
+                  new chat; if that is refused too, write the report in the app on your Anthropic
+                  key, which has room for it.
                 </Notice>
               )}
               {exported && (
