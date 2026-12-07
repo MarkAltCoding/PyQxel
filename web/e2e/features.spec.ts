@@ -361,6 +361,28 @@ test('picks take added context, and can be kept past the period as a recurring p
   await page.getByLabel('Let Claude keep picks past the holding period when that is best').uncheck()
 })
 
+test('brief article summaries are an option for picks, sent with the prompt and kept', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  await page.goto('/picks')
+  await openOptions(page)
+  const brief = page.getByRole('checkbox', { name: 'Brief article summaries' })
+  await expect(brief).not.toBeChecked()
+  await brief.check()
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  const sent = page.waitForRequest((request) => request.url().endsWith('/picks/prompt'))
+  await page.getByRole('button', { name: 'Get the prompt' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ brief_articles: true })
+  await expect(page.getByText(/characters, about [\d,]+ tokens/)).toBeVisible()
+  await page.reload()
+  await openOptions(page)
+  await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toBeChecked()
+
+  // Left as the other tests expect it.
+  await page.getByRole('checkbox', { name: 'Brief article summaries' }).uncheck()
+})
+
 test('tickers can be added to Claude’s Picks, and every candidate searched', async ({
   page,
 }, info) => {

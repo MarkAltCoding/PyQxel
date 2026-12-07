@@ -61,6 +61,7 @@ from app.api.v1.endpoints.picks import (
     screener_candidates,
     wait_plans,
 )
+from app.stats.evidence import candidate_article_chars
 from app.stats.picks import taking_turns
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
@@ -1751,6 +1752,7 @@ async def with_holding_facts(
     context: PortfolioContext,
     wait_seconds: float = 0,
     candidates: ReviewCandidates | None = None,
+    brief_articles: bool = False,
 ) -> PortfolioContext:
     """``context`` with what Claude's Picks are given of each holding: the screener's
     figures and sector ranks, the next earnings date, news, SEC filings, and the market
@@ -1790,6 +1792,7 @@ async def with_holding_facts(
             offered,
             WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
             every_competitor=whole,
+            article_chars=candidate_article_chars(brief_articles),
         )
         old_prices = (
             await screener_prices_notice(session, user_id, review_days / 7) if offered else None
@@ -1969,6 +1972,8 @@ def _review_key(
         )
     # Added only when present, so reviews stored before either existed are still reused.
     web = "|web" if request.web_search else ""
+    if request.brief_articles:
+        web += "|brief"
     if request.extra_context:
         web += "|context=" + hashlib.sha256(request.extra_context.encode()).hexdigest()
     picked = (
@@ -2095,7 +2100,9 @@ async def prepare_portfolio_review(
                 request.web_search,
                 writes=True,
             )
-            context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
+            context = await with_holding_facts(
+                session, user.id, context, wait, asked.candidates, request.brief_articles
+            )
     except SQLAlchemyError as exc:
         logger.error("Could not open the database for the holdings' figures: %s", exc)
     context = (await fit_review(context, request, api_key)).context
@@ -2820,7 +2827,9 @@ async def export_portfolio_prompt(
     )
     asked = await _with_first_pass(session, user.id, request, None)
     wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
-    context = await with_holding_facts(session, user.id, context, wait, asked.candidates)
+    context = await with_holding_facts(
+        session, user.id, context, wait, asked.candidates, request.brief_articles
+    )
     fitted = await fit_review(context, request, current_provider_keys().anthropic, outside=True)
     context = fitted.context
     return PortfolioPromptExport(

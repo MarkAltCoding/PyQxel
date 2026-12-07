@@ -66,6 +66,7 @@ Built-in strategies (moving average crossover, time-series and dual momentum, me
 
 * **Documents as Markdown**: SEC filing sections keep their tables as Markdown tables.
 * **Full articles**: the stories that matter most come with the article itself, as Markdown: read by Anthropic's web fetch tool on your Anthropic key, where Claude Sonnet 5.5 writes up each article's facts in its own words (about two cents an article). Every headline is still given, and the full articles outweigh them.
+* **Brief article summaries**: an option for picks and reviews. The same articles are read, but Claude Sonnet writes each up in about 160 words (the facts that matter most) instead of about 650, so hundreds of articles fit in the prompt without any being left out.
 * **Waiting for more data**: a free Finnhub plan answers 60 requests a minute, so a longer wait gathers more. Reviews and picks spend the wait in priority order (for picks, your added tickers and the 25 likeliest picks in the order you choose, then your held stocks, then the rest; for reviews, your holdings, then your latest picks), and full articles are shared out the same way, 40 to 120 in all. The "i" beside *Wait for more data* shows what each wait gathers.
 * **Additional context**: a box on every AI report for articles, research, or a picks handoff to weigh, kept apart from the notes, which say what to tailor to.
 * **Web search**: optional; Anthropic's web search tool on your key, with every finding tied to its source.

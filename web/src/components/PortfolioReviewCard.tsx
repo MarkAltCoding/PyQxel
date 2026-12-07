@@ -45,6 +45,8 @@ import {
 } from '../lib/reviewCandidates'
 import { ReviewCandidatesField } from './ReviewCandidatesField'
 import { useWebSearchChoice } from '../lib/webSearch'
+import { useBriefArticlesChoice } from '../lib/briefArticles'
+import { BriefArticlesOption } from './BriefArticles'
 import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
 import { ContributionLimitsNote } from './AccountSettings'
 import type { OutsideEffort } from '../lib/outsideClaude'
@@ -331,6 +333,7 @@ export function PortfolioReviewCard({
   const setNotes = (value: string) => keep({ notes: value })
   const idBase = useId()
   const [webSearch, setWebSearch] = useWebSearchChoice()
+  const [briefArticles, setBriefArticles] = useBriefArticlesChoice()
   const [wait, setWait] = useWaitChoice()
   // Most brokers trade fractions of a share now; the choice is remembered in this browser.
   const [fractional, setFractional] = useState(() => readStored(FRACTIONAL_KEY) !== 'off')
@@ -491,6 +494,7 @@ export function PortfolioReviewCard({
       ...historyRequest(months),
       profile: profile(),
       web_search: webSearch,
+      ...(briefArticles ? { brief_articles: true } : {}),
       wait_seconds: wait,
       include_picks: withPicks,
       candidates: candidates && { ...candidates, first_pass: keptFirstPass },
@@ -527,6 +531,7 @@ export function PortfolioReviewCard({
           ...historyRequest(months),
           profile: profile(),
           web_search: webSearch,
+          ...(briefArticles ? { brief_articles: true } : {}),
           wait_seconds: wait,
           include_picks: withPicks,
           candidates,
@@ -675,7 +680,13 @@ export function PortfolioReviewCard({
           onContext={setExtra}
           disabled={writing}
           firstPassSeconds={wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0}
-        />
+        >
+          <BriefArticlesOption
+            checked={briefArticles}
+            onChange={setBriefArticles}
+            disabled={writing}
+          />
+        </AiOptions>
       </div>
       <ReviewCandidatesField
         form={offer}

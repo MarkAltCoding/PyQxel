@@ -256,3 +256,12 @@ def test_a_rebuild_needs_a_portfolio(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert response.status_code == 422
     assert "portfolios to rebuild" in response.json()["detail"]
+
+
+def test_claude_chooses_market_or_limit_for_each_sell() -> None:
+    from app.ai.prompts import PICKS_SYSTEM_PROMPT
+
+    prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
+    assert "A sell, like a buy, may be a market or a limit order" in prompt
+    assert "not one kind for all" in prompt
+    assert "sold by the app at market" in prompt

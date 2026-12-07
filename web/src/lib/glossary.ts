@@ -1056,6 +1056,13 @@ const entries = {
     what: 'Claude reads the stock’s prices, statistics, financials, filings, and news, and writes a thesis or risk summary citing those figures.',
     note: 'An AI’s reading of data, not advice: check the figures it cites and what it says it could not see.',
   },
+  briefArticles: {
+    title: 'Brief article summaries',
+    what: 'Claude Sonnet writes up each article read for the picks or review in about 160 words, the facts that matter most, instead of about 650.',
+    good: 'Turn on when weighing the whole screener or waiting long, which read hundreds of articles.',
+    note: 'The same articles are read; each takes a quarter of the room.',
+    more: 'Claude reads at most 1,000,000 tokens at once. Full write-ups of hundreds of articles can pass that, and then the least likely companies’ articles are left out. Brief ones keep every article in, with less detail in each.',
+  },
   webSearch: {
     title: 'Let Claude search the web',
     what: 'Before writing, Claude searches the web for what PyQxel’s data cannot show, such as the latest results, analyst actions, deals, and legal news, and cites each source.',

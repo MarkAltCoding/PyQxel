@@ -199,6 +199,7 @@ from app.models.web import WebSearchQuery
 from app.stats.timing import ReportKind
 from app.stats.evidence import (
     CANDIDATE_ARTICLE_CHARS,
+    candidate_article_chars,
     article_budget,
     articles_each,
     focus_note,
@@ -701,6 +702,7 @@ async def _candidate_events(
     ciks: dict[str, int | None],
     wait_seconds: float = 0,
     horizon_days: float | None = None,
+    article_chars: int = CANDIDATE_ARTICLE_CHARS,
 ) -> list[CandidateEvents]:
     """The news and SEC filings of each candidate on ``shortlist``: one Finnhub request
     each (cached for ten minutes, and shared with the stock page for a short hold) and one
@@ -760,7 +762,7 @@ async def _candidate_events(
     read = await with_article_texts(
         [event.headlines for event in events],
         articles_each(sum(1 for found in news if found is not None), budget),
-        CANDIDATE_ARTICLE_CHARS,
+        article_chars,
         budget,
     )
     return [
@@ -973,6 +975,7 @@ async def holding_facts(
     most: int = MAX_CANDIDATE_EVENTS,
     every_competitor: bool = False,
     kind: ReportKind = "review",
+    article_chars: int = CANDIDATE_ARTICLE_CHARS,
 ) -> HoldingFacts:
     """The screener's figures, sector ranks, next earnings dates, and index membership of
     ``symbols`` (most important first), the news and SEC filings of the first
@@ -1027,7 +1030,7 @@ async def holding_facts(
         with finnhub_patience(_patience(wait_seconds)):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
-                _candidate_events(shortlist, ciks, wait_seconds, horizon_days),
+                _candidate_events(shortlist, ciks, wait_seconds, horizon_days, article_chars),
                 _signals([c.symbol for c in shortlist[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers]),
             )
@@ -2059,7 +2062,13 @@ async def picks_context(
         with finnhub_patience(_patience(wait)):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
-                _candidate_events(shortlist, ciks, wait, horizon_days),
+                _candidate_events(
+                    shortlist,
+                    ciks,
+                    wait,
+                    horizon_days,
+                    candidate_article_chars(request.brief_articles),
+                ),
                 _signals([c.symbol for c in likeliest[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers]),
             )
@@ -2221,6 +2230,8 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
                 "|first="
                 + hashlib.sha256(request.first_pass.model_dump_json().encode()).hexdigest()
             )
+    if request.brief_articles:
+        order += "|brief"
     text = (
         f"{request.profile.model_dump_json()}|{request.web_search}|{refreshed}|{own}|{added}"
         f"{order}"

@@ -9979,6 +9979,12 @@ export interface components {
         [key: string]: number
       }
       /**
+       * Brief Articles
+       * @description Have the articles read for the picks written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.
+       * @default false
+       */
+      brief_articles?: boolean
+      /**
        * Cash Available
        * @description Cash in those portfolios' accounts that may be traded with, in dollars, besides any money-market fund they hold; used when ``rebuild`` is true.
        * @default 0
@@ -10338,6 +10344,12 @@ export interface components {
        * @description In a ``separate`` review: each portfolio's own goals, where they differ from ``profile``'s, and the cash in it to trade with. ``profile``'s ``cash_to_invest`` is then new money any of them may draw on.
        */
       accounts?: components['schemas']['AccountGoals'][]
+      /**
+       * Brief Articles
+       * @description Have the articles read for the review written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.
+       * @default false
+       */
+      brief_articles?: boolean
       /** @description Give the review securities from the screener to suggest buying, with their figures and, as the wait allows, their news and signals, so it can propose specific swaps and new positions; null for none. */
       candidates?: components['schemas']['ReviewCandidates'] | null
       /**

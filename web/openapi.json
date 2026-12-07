@@ -13943,6 +13943,12 @@
             "title": "Amount By Portfolio",
             "type": "object"
           },
+          "brief_articles": {
+            "default": false,
+            "description": "Have the articles read for the picks written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.",
+            "title": "Brief Articles",
+            "type": "boolean"
+          },
           "cash_available": {
             "default": 0.0,
             "description": "Cash in those portfolios' accounts that may be traded with, in dollars, besides any money-market fund they hold; used when ``rebuild`` is true.",
@@ -14617,6 +14623,12 @@
             "maxItems": 5,
             "title": "Accounts",
             "type": "array"
+          },
+          "brief_articles": {
+            "default": false,
+            "description": "Have the articles read for the review written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.",
+            "title": "Brief Articles",
+            "type": "boolean"
           },
           "candidates": {
             "anyOf": [
@@ -25233,6 +25245,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25301,6 +25314,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25369,6 +25383,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25479,6 +25494,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25676,6 +25692,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25786,6 +25803,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -25869,6 +25887,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
                   "holdings_portfolios": [],
@@ -26339,6 +26358,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",
@@ -26396,6 +26416,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",
@@ -26495,6 +26516,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",
@@ -26594,6 +26616,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",
@@ -26651,6 +26674,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",
@@ -26723,6 +26747,7 @@
                 "$ref": "#/components/schemas/PortfolioAnalysisRequest",
                 "default": {
                   "accounts": [],
+                  "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
                   "period": "1y",

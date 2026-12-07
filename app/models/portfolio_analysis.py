@@ -232,6 +232,13 @@ class PortfolioAnalysisRequest(BaseModel):
         "listed with its source. Anthropic bills each search to your key, on top of the "
         "tokens.",
     )
+    brief_articles: bool = Field(
+        default=False,
+        description="Have the articles read for the review written up briefly (about 160 words "
+        "each, the facts that matter most) instead of in full (about 650 words), so the "
+        "same number of articles takes about a quarter of the room and none need be left "
+        "out to keep the prompt within what Claude reads at once.",
+    )
     wait_seconds: int = Field(default=0, ge=0, le=MAX_WAIT_SECONDS, description=WAIT_DESCRIPTION)
     extra_context: str | None = Field(
         default=None, max_length=MAX_EXTRA_CONTEXT, description=EXTRA_CONTEXT_DESCRIPTION

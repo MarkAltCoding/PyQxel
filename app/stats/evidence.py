@@ -146,6 +146,16 @@ MOST_ARTICLES_EACH: int = 10
 CANDIDATE_ARTICLE_CHARS: int = 4000
 """Length each of those articles is cut to, about 650 words."""
 
+BRIEF_ARTICLE_CHARS: int = 1000
+"""Length of each article when brief write-ups are asked for, about 160 words: the facts
+that matter most to an investor, so the same articles take a quarter of the room."""
+
+
+def candidate_article_chars(brief: bool) -> int:
+    """Length each company article read for picks or a review is written up in."""
+    return BRIEF_ARTICLE_CHARS if brief else CANDIDATE_ARTICLE_CHARS
+
+
 REPORT_ARTICLES_BY_WAIT: tuple[tuple[int, int], ...] = ((60, 40), (0, 25))
 """A company's articles read in full for its own stock report, by the least wait that
 earns them."""

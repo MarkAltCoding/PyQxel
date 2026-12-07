@@ -691,9 +691,16 @@ price has risen over the periods shown. Keep the holding over a better pick only
 the extra return you expect from switching, over the holding period, is less than that \
 estimated tax; otherwise sell it, and say when a sale may realize a taxable gain. For \
 every holding to sell outright or cut back, give a sell in sells: action sell (target \
-0) or trim (target its pick's weight), the reason, and the order, market for a heavily \
-traded security and limit (at or a little under the price, never above a day's move \
-over it) to avoid selling into a thin market; day, or gtc for a few sessions. Never \
+0) or trim (target its pick's weight), the reason, and the order. A sell, like a buy, may \
+be a market or a limit order; choose for each holding which suits it, not one kind for \
+all. Market when getting out matters more than the price (bad news, a short hold, or \
+proceeds the buys need at once); limit otherwise: a little above the price (0.3 to 1 \
+typical day's move, as for buys) to sell into strength when there is no hurry, or at or \
+a little under it to avoid selling into a thin market. Never set a sell limit below the \
+price less a day's move (it would fill at once like a market order) or far above it (it \
+may never fill, leaving the money invested and the buys it pays for waiting). Time in \
+force is day, or gtc for a few sessions. A holding to be sold that you leave out of \
+sells is sold by the app at market, so give each one its own order. Never \
 sell a money-market fund: it is the cash the buys spend. The app orders the steps with \
 the sells first, since their proceeds pay for the buys, and sizes every order in \
 dollars from the holdings' values. Up to 25 positions may be kept, holdings included. \

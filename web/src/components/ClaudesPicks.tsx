@@ -90,6 +90,8 @@ import {
 import { modelName } from '../lib/modelName'
 import { useWaitChoice } from '../lib/waitForData'
 import { useWebSearchChoice } from '../lib/webSearch'
+import { useBriefArticlesChoice } from '../lib/briefArticles'
+import { BriefArticlesOption } from './BriefArticles'
 import { AiOptions } from './AiOptions'
 
 const RISKS: { value: PicksRisk; label: string }[] = [
@@ -157,6 +159,7 @@ export function ClaudesPicks() {
   const idBase = useId()
   const [form, setForm] = useState<PicksForm>(storedPicksForm)
   const [webSearch, setWebSearch] = useWebSearchChoice()
+  const [briefArticles, setBriefArticles] = useBriefArticlesChoice()
   const [wait, setWait] = useWaitChoice()
   const [progress, setProgress] = useState<AiProgress | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -215,6 +218,7 @@ export function ClaudesPicks() {
     ...(cashByAccount ? { cash_by_portfolio: typedFor(form.cashBy) } : {}),
     ...(moneyByAccount ? { amount_by_portfolio: typedFor(form.amountBy) } : {}),
     web_search: webSearch,
+    ...(briefArticles ? { brief_articles: true } : {}),
     wait_seconds: wait,
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
@@ -782,7 +786,13 @@ export function ClaudesPicks() {
             firstPassSeconds={
               form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0
             }
-          />
+          >
+            <BriefArticlesOption
+              checked={briefArticles}
+              onChange={setBriefArticles}
+              disabled={writing}
+            />
+          </AiOptions>
         </div>
 
         {!providerKeys().anthropic && !writing && (
