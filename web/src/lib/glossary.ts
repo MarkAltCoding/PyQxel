@@ -1185,7 +1185,7 @@ const entries = {
     title: 'First pass’s shortlist',
     what: 'How many securities the first pass names for Claude to weigh in full, beside the leaders and your added tickers.',
     good: '300 is a good balance; 400 leaves the most to Claude’s judgment.',
-    note: 'Longer waits gather news for up to 250 of them, the first pass’s favorites first.',
+    note: 'Longer waits gather news for every one of them, the first pass’s favorites first.',
   },
   picksFirstPassOutside: {
     title: 'Two steps outside the app',

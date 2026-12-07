@@ -12836,7 +12836,7 @@
             "items": {
               "$ref": "#/components/schemas/CandidateEvents"
             },
-            "maxItems": 250,
+            "maxItems": 2000,
             "title": "Candidate Events",
             "type": "array"
           },
@@ -15310,7 +15310,7 @@
             "items": {
               "$ref": "#/components/schemas/CandidateEvents"
             },
-            "maxItems": 250,
+            "maxItems": 2000,
             "title": "Holding Events",
             "type": "array"
           },

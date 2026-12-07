@@ -396,7 +396,7 @@ Visa, Mastercard, and PayPal under business services).
 
 Finnhub and Alpha Vantage give a story's headline, a short summary, and a link. For the
 stories that matter most (20 for a stock report; for portfolio reviews and Claude's
-Picks, 40 to 120 shared among the stocks weighed, by how long the person will wait, and
+Picks, 60 to 400 shared among the stocks weighed, by how long the person will wait, and
 the five most market-moving market and three deal stories), the article itself is given
 to Claude as Markdown.
 
@@ -407,7 +407,16 @@ PyQxel's server does not download the publisher's page and no article's text is 
 Each article costs the user's key roughly two cents of tokens on Sonnet 5.5's prices. A
 provider's redirecting link (Finnhub's) is first resolved by asking Finnhub where it
 leads. A page behind a paywall, or one the tool cannot read, is left at its headline
-and summary.
+and summary, and the company's next most important article is read in its place (good
+news for good, bad for bad, so both sides stay covered), for up to four rounds.
+
+Many publishers turn the tool away. In December 2026 it read about one article in eight
+from Finnhub's feed: Benzinga, CNBC, and ChartMill refuse it every time
+(`url_not_accessible`), Fintel gives it only menus, Yahoo Finance mostly sends an error
+page, and Seeking Alpha mostly a paywall. The first four are never tried
+(`WEB_FETCH_UNREADABLE` in `app/data/articles.py`), so their articles' places go to ones
+that can be read; their headlines and summaries are still given, and every news list a
+person sees keeps them.
 
 ## Web search for Claude's reports
 

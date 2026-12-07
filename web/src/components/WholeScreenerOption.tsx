@@ -96,8 +96,8 @@ export function WholeScreenerOption({
               {found.main_pass_added_candidates.toLocaleString()} candidates to{' '}
               {modelName(found.main_pass_model)}’s prompt, about{' '}
               {found.main_pass_added_tokens.toLocaleString()} tokens more, about{' '}
-              {money(found.main_pass_added_cost)}, and longer waits gather news for up to 250
-              stocks. Using Claude outside the app below costs nothing extra on your plan.
+              {money(found.main_pass_added_cost)}, and longer waits gather news for every stock
+              among them. Using Claude outside the app below costs nothing extra on your plan.
             </Notice>
           )}
         </>

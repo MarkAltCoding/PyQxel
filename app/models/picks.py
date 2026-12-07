@@ -68,9 +68,12 @@ MAX_CANDIDATE_EVENTS: int = 100
 """Most candidates or holdings whose own news and SEC filings are given to Claude, when
 the person waits long enough for them all."""
 
-WHOLE_SCREENER_EVENTS: int = 250
-"""The same, when the whole screener is weighed: its shortlist and wildcards reach the
-main pass with their news only if there is room for them, and a long wait has it."""
+WHOLE_SCREENER_EVENTS: int = 2000
+"""The same, when the whole screener is weighed: every candidate, since this is above any
+list's count (the screener's leaders, the first pass's shortlist, the tickers added, and
+the holdings). How many get their news is the wait's to decide: the first pass's
+favorites first, then the rest as far as the wait allows. Whatever does not fit Claude's
+window is trimmed afterward, the least important first (:mod:`app.ai.prompt_budget`)."""
 
 
 def _plural(count: int, unit: str) -> str:

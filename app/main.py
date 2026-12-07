@@ -14,14 +14,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.ai.articles import read_with_web_fetch
+from app.ai.articles import condense_with_claude, read_with_web_fetch
 from app.api import docs, health, internal, webhooks
 from app.api.auth import authenticate
 from app.api.v1.api import api_router
 from app.api.v1.endpoints import account, password_signin, signin, two_factor
 from app.core.app_versions import MinimumAppVersion
 from app.core.cache import close_cache
-from app.data.articles import use_remote_reader
+from app.data.articles import use_condenser, use_remote_reader
 from app.core.config import get_settings
 from app.core.redact import install_log_redaction, redact
 from app.core.credentials import HELD_BACK_HEADER
@@ -137,6 +137,8 @@ def create_app() -> FastAPI:
     # News articles are read through Anthropic's web fetch tool unless the admin lets the
     # server read publishers' pages itself.
     use_remote_reader(read_with_web_fetch)
+    # Where it does, Claude writes up the ones too long for a report, rather than cut them.
+    use_condenser(condense_with_claude)
     application.exception_handler(RequestValidationError)(validation_error)
     application.exception_handler(HTTPException)(http_error)
 

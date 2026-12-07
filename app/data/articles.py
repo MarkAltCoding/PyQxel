@@ -4,7 +4,8 @@ A provider's news feed gives a headline, a link, and at most a short summary. Cl
 writes better reports from the articles themselves, so :func:`read_articles` follows the
 links of the articles that matter most, keeps the story (the page's ``<article>`` or
 ``<main>``, without its menus, footers, and side columns), and returns it as Markdown
-(:mod:`app.data.markdown`), cut to a length.
+(:mod:`app.data.markdown`), within a length: a longer article is written up shorter by
+Claude on the user's key where one was sent (:func:`use_condenser`), else cut.
 
 Publishers' terms do not clearly allow their pages to be read by a paid product's
 server, so the server reads them itself only where the admin allows it
@@ -72,6 +73,33 @@ PAGE_FURNITURE: list[str] = [
 
 _cache: OrderedDict[str, str | None] = OrderedDict()
 """Link -> the article's full Markdown, or ``None`` when the page could not be read."""
+
+
+MAX_READ_ROUNDS: int = 4
+"""Rounds of reading for one request: the articles chosen, then, three times at most, the
+next most important in place of each that could not be read."""
+
+SERVER_UNREADABLE: frozenset[str] = frozenset({"chartmill", "fintel"})
+"""Publishers (as :func:`publisher` names them) whose pages the server never reads: in
+December 2026 not one of 28 of their articles held a story the server could find."""
+
+WEB_FETCH_UNREADABLE: frozenset[str] = frozenset({"benzinga", "chartmill", "cnbc", "fintel"})
+"""Publishers whose pages Anthropic's web fetch tool never reads: in December 2026 it was
+refused every page of Benzinga, CNBC, and ChartMill (``url_not_accessible``), and given
+only Fintel's menus. Their headlines are still given; only reading them is skipped."""
+
+
+def publisher(source: str) -> str:
+    """A news source's name compared without case, spaces, or punctuation:
+    ``"Seeking Alpha"`` and ``"SeekingAlpha"`` are both ``"seekingalpha"``."""
+    return "".join(character for character in source.lower() if character.isalnum())
+
+
+async def unreadable_publishers() -> frozenset[str]:
+    """The publishers the reader the current request uses never gets an article from."""
+    from app.db.app_settings import article_pages_allowed  # Imports the database.
+
+    return SERVER_UNREADABLE if await article_pages_allowed() else WEB_FETCH_UNREADABLE
 
 
 def clear_article_cache() -> None:
@@ -195,6 +223,12 @@ RemoteReader = Callable[[list[str], int], Awaitable[dict[str, str]]]
 
 _remote_reader: RemoteReader | None = None
 
+Condenser = Callable[[dict[str, str], int], Awaitable[dict[str, str]]]
+"""Writes up articles the server read (link -> full text) at most a length each, by link:
+Claude, on the request's Anthropic key."""
+
+_condenser: Condenser | None = None
+
 REDIRECT_HOSTS: frozenset[str] = frozenset({"finnhub.io"})
 """Providers whose news links only redirect to the publisher's page, asked once for where
 they lead, so the tool is handed the article's own address."""
@@ -204,6 +238,25 @@ def use_remote_reader(reader: RemoteReader | None) -> None:
     """Read articles with ``reader`` when the server does not read pages itself."""
     global _remote_reader
     _remote_reader = reader
+
+
+def use_condenser(condenser: Condenser | None) -> None:
+    """Write up the articles the server reads that are too long with ``condenser``."""
+    global _condenser
+    _condenser = condenser
+
+
+async def _condensed(texts: dict[str, str], max_chars: int) -> dict[str, str]:
+    """``texts`` (link -> an article the server read) within ``max_chars`` each: a longer
+    one written up shorter by the condenser, else cut at a paragraph."""
+    long = {url: text for url, text in texts.items() if len(text) > max_chars}
+    written: dict[str, str] = {}
+    if long and _condenser is not None:
+        try:
+            written = await _condenser(long, max_chars)
+        except Exception as exc:  # Articles add to a report; a failure never stops it.
+            logger.warning("Articles could not be condensed: %s", exc)
+    return {url: _cut(written.get(url) or text, max_chars) for url, text in texts.items()}
 
 
 async def _resolved(client: httpx2.AsyncClient, url: str) -> str:
@@ -236,9 +289,10 @@ async def _read_remotely(urls: list[str], max_chars: int) -> dict[str, str]:
 
 
 async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
-    """The text of each article in ``urls`` that could be read, as Markdown cut to
-    ``max_chars``, by link: read by the server itself where the admin allows it, else by
-    the remote reader (Anthropic's web fetch tool on the user's key)."""
+    """The text of each article in ``urls`` that could be read, as Markdown of at most
+    ``max_chars``, by link: read by the server itself where the admin allows it (and
+    written up shorter by Claude when it is longer, else cut), else by the remote reader
+    (Anthropic's web fetch tool on the user's key)."""
     from app.db.app_settings import article_pages_allowed  # Imports the database.
 
     wanted = list(dict.fromkeys(url for url in urls if url))
@@ -253,34 +307,25 @@ async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
         headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
     ) as client:
         texts = await asyncio.gather(*(_read(client, url, slots) for url in wanted))
-    return {url: _cut(text, max_chars) for url, text in zip(wanted, texts) if text}
+    return await _condensed({url: text for url, text in zip(wanted, texts) if text}, max_chars)
 
 
-async def with_article_texts(
-    groups: list[list[NewsHeadline]], each: int, max_chars: int, total: int | None = None
-) -> list[list[NewsHeadline]]:
-    """``groups`` of headlines (one company's, or the market's), with the text of the
-    ``each`` articles that matter most in every group, as far as ``total`` articles in all
-    allows, filled in where their pages could be read. Every group's first article is
-    read before any group's second.
-
-    A company's articles are balanced by sentiment: when none of those to be read is bad
-    news (or good) and one is among its headlines, the least important makes way for the
-    most important such one, and a company with both is read twice even when ``each`` is
-    one (:func:`app.stats.sentiment.balance_sentiment`), beyond ``total`` if need be."""
+def _chosen(
+    ranked: list[list[NewsHeadline]], each: int, total: int | None, failed: set[str]
+) -> list[str]:
+    """The links to read from each group's ``ranked`` headlines (the most important first),
+    leaving out those in ``failed``, so the next most important article takes the place of
+    one that could not be read: each group's first, as far as ``total`` allows, then the
+    second of each company with good and bad news (which the two hold), then the rest in
+    turns, as far as ``total`` allows."""
     picks: list[list[str]] = []
     both: list[bool] = []
-    for group in groups:
-        ranked = sorted(
-            (h for h in group if h.rank is not None and h.link), key=lambda h: h.rank or 0
-        )
-        labels = [h.sentiment for h in ranked]
+    for group in ranked:
+        readable = [h for h in group if h.link not in failed]
+        labels = [h.sentiment for h in readable]
         positions = balance_sentiment(labels, each)
-        picks.append([ranked[position].link or "" for position in positions])
+        picks.append([readable[position].link or "" for position in positions])
         both.append("positive" in labels and "negative" in labels)
-    # Each group's first, as far as ``total`` allows, then the second of each such company
-    # with good and bad news (which the two hold) are always read; the rest take turns
-    # as far as ``total`` allows.
     first = [links[0] for links in picks if links]
     if total is not None:
         first = first[:total]
@@ -300,14 +345,59 @@ async def with_article_texts(
     chosen = first + second + rest
     if total is not None:
         chosen = chosen[: max(total, len(first) + len(second))]
-    texts = await read_articles(chosen, max_chars)
-    if not texts:
+    return chosen
+
+
+async def with_article_texts(
+    groups: list[list[NewsHeadline]], each: int, max_chars: int, total: int | None = None
+) -> list[list[NewsHeadline]]:
+    """``groups`` of headlines (one company's, or the market's), with the text of the
+    ``each`` articles that matter most in every group, as far as ``total`` articles in all
+    allows, filled in where their pages could be read. Every group's first article is
+    read before any group's second.
+
+    A company's articles are balanced by sentiment: when none of those to be read is bad
+    news (or good) and one is among its headlines, the least important makes way for the
+    most important such one, and a company with both is read twice even when ``each`` is
+    one (:func:`app.stats.sentiment.balance_sentiment`), beyond ``total`` if need be.
+
+    An article that cannot be read gives its place to the next most important one, chosen
+    the same way, so each company still gets its count and both sides of its news where
+    its headlines allow, in up to :data:`MAX_READ_ROUNDS` rounds. Publishers whose pages
+    the reader in use never gets (:func:`unreadable_publishers`) are not tried. Every
+    headline is kept either way: one whose article was not read keeps its headline and
+    the provider's summary."""
+    skipped = await unreadable_publishers()
+    ranked = [
+        sorted(
+            (
+                h
+                for h in group
+                if h.rank is not None and h.link and publisher(h.source) not in skipped
+            ),
+            key=lambda h: h.rank or 0,
+        )
+        for group in groups
+    ]
+    texts: dict[str, str] = {}
+    failed: set[str] = set()
+    chosen: list[str] = []
+    for _ in range(MAX_READ_ROUNDS):
+        chosen = _chosen(ranked, each, total, failed)
+        wanted = [link for link in chosen if link not in texts]
+        if not wanted:
+            break
+        found = await read_articles(wanted, max_chars)
+        texts.update(found)
+        failed.update(link for link in wanted if link not in found)
+    kept = {link: texts[link] for link in chosen if link in texts}
+    if not kept:
         return groups
     return [
         [
             (
-                headline.model_copy(update={"text": texts[headline.link]})
-                if headline.link is not None and headline.link in texts
+                headline.model_copy(update={"text": kept[headline.link]})
+                if headline.link is not None and headline.link in kept
                 else headline
             )
             for headline in group

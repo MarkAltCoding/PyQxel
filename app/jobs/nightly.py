@@ -997,10 +997,11 @@ async def refresh_due_users(now: datetime | None = None) -> int:
 
 async def _main() -> None:
     """Run the due refreshes and close the database."""
-    from app.ai.articles import read_with_web_fetch
-    from app.data.articles import use_remote_reader
+    from app.ai.articles import condense_with_claude, read_with_web_fetch
+    from app.data.articles import use_condenser, use_remote_reader
 
     use_remote_reader(read_with_web_fetch)  # Scheduled picks read articles too.
+    use_condenser(condense_with_claude)
     try:
         count = await refresh_due_users()
     finally:
