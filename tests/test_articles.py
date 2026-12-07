@@ -203,3 +203,29 @@ def test_a_long_page_the_server_read_is_written_up_shorter_else_cut() -> None:
         assert cut["https://news.example/long"].endswith("[…the rest of the article is left out]")
     finally:
         articles.use_condenser(None)
+
+
+def test_the_stocks_that_matter_most_are_read_first_and_more_deeply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rounds = _reader_that_fails(monkeypatch, set())
+    likeliest = [
+        _labeled("t1", 0, "positive"),
+        _labeled("t2", 1, "positive"),
+        _labeled("t3", 2, "negative"),
+        _labeled("t4", 3, "positive"),
+        _labeled("t5", 4, "positive"),
+    ]
+    others = [[_labeled(f"o{n}a", 0, None), _labeled(f"o{n}b", 1, None)] for n in range(4)]
+
+    read = asyncio.run(
+        articles.with_article_texts(
+            [likeliest, *others], 1, 100, total=6, first_groups=1, first_each=4
+        )
+    )
+
+    # The likeliest pick's four (its bad story among them) come first; the rest get one
+    # each as far as the total allows.
+    assert rounds == [["t1", "t2", "t3", "t4", "o0a", "o1a"]]
+    assert [h.headline for h in read[0] if h.text] == ["t1", "t2", "t3", "t4"]
+    assert [h.text for h in read[3]] == [None, None]

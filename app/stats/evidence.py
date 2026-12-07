@@ -185,6 +185,36 @@ def articles_each(stocks: int, budget: int) -> int:
     return max(1, min(MOST_ARTICLES_EACH, budget // stocks))
 
 
+PRIORITY_ARTICLES_EACH: int = 4
+"""Fewest articles read for each of the stocks that matter most (the likeliest picks, the
+tickers the person added, the first pass's wildcards, or a review's holdings), as many as
+every stock got when a list weighed 100: enough for both sides of its news and more."""
+
+
+def article_shares(stocks: int, priority: int, budget: int) -> tuple[int, int]:
+    """Articles read for each of the first ``priority`` of ``stocks`` with news, and for
+    each of the rest, from ``budget`` in all: the first get at least
+    :data:`PRIORITY_ARTICLES_EACH` (more when the budget allows every stock as much, up to
+    :data:`MOST_ARTICLES_EACH`), and the rest share what is left, at least one each, as
+    far as it goes. With no ``priority``, every stock gets :func:`articles_each`."""
+    if stocks <= 0:
+        return 0, 0
+    priority = min(max(priority, 0), stocks)
+    if priority == 0:
+        return 0, articles_each(stocks, budget)
+    top = min(MOST_ARTICLES_EACH, max(PRIORITY_ARTICLES_EACH, budget // stocks))
+    others = stocks - priority
+    rest = articles_each(others, max(0, budget - priority * top)) if others else 0
+    return top, rest
+
+
+def articles_read(stocks: int, priority: int, budget: int) -> int:
+    """About how many articles :func:`article_shares` reads in all, within ``budget``."""
+    top, rest = article_shares(stocks, priority, budget)
+    priority = min(max(priority, 0), max(stocks, 0))
+    return min(budget, top * priority + rest * (max(stocks, 0) - priority))
+
+
 READING_AT_ONCE: int = 6
 """Requests reading articles at the same time (:mod:`app.ai.articles`)."""
 

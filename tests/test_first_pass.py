@@ -279,8 +279,13 @@ def test_the_whole_screener_plans_its_waits_for_the_shortlist(whole: list[PicksC
     plans = client.post(
         f"{PICKS}/wait-plans", json={"whole_screener": True, "shortlist_size": 50}
     ).json()
-    names = [group["name"] for group in plans["choices"][0]["groups"]]
-    assert "First pass's shortlist" in names
+    groups = {group["name"]: group for group in plans["choices"][-1]["groups"]}
+    assert "First pass's shortlist" in groups
+    # Its favorites are the likeliest picks, which get more articles each than the rest.
+    likeliest = groups["Likeliest picks"]
+    assert likeliest["stocks"] == 25
+    assert likeliest["articles_each"] >= 4
+    assert likeliest["articles_each"] >= groups["First pass's shortlist"]["articles_each"]
 
 
 def test_a_first_pass_answer_parses_from_a_pasted_reply() -> None:

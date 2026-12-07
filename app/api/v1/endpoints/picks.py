@@ -201,7 +201,8 @@ from app.stats.evidence import (
     CANDIDATE_ARTICLE_CHARS,
     candidate_article_chars,
     article_budget,
-    articles_each,
+    article_shares,
+    articles_read,
     focus_note,
     news_focus,
     reading_seconds,
@@ -339,6 +340,17 @@ CORE_NEWS: int = 25
 """Stocks, the likeliest picks or largest holdings first, whose news comes before the rest
 of the calendar and the other stocks' signals."""
 
+PRIORITY_NEWS_GROUPS: tuple[str, ...] = (
+    "Tickers you added",
+    "First pass's wildcards",
+    "Likeliest picks",
+)
+"""The groups of :func:`fetch_order` whose stocks matter most to a list of picks, and get
+more articles each than the rest (:func:`~app.stats.evidence.article_shares`)."""
+
+REVIEW_PRIORITY_GROUPS: tuple[str, ...] = ("Your holdings",)
+"""The same for a portfolio review: the holdings it is about."""
+
 CORE_SIGNALS: int = 5
 """Stocks whose analysts' ratings and earnings surprises come before the rest of the
 calendar and the other stocks' news."""
@@ -447,6 +459,7 @@ async def wait_plans(
     peers_wanted: int = 0,
     kind: ReportKind = "picks",
     whole_screener: bool = False,
+    priority_groups: Collection[str] = PRIORITY_NEWS_GROUPS,
 ) -> WaitPlans:
     """What each wait in :data:`~app.models.picks.WAIT_CHOICES` would gather, by
     :func:`plan_requests`, the same plan the request itself makes: the stocks of
@@ -454,7 +467,9 @@ async def wait_plans(
     their analysts' ratings, earnings, and insiders as far as each wait allows. The groups
     named in ``signals_skip`` get no signals (a list of picks asks them for candidates
     alone), and ``signals_wanted`` counts those wanted beyond the news. At most ``most``
-    stocks get their news, and up to ``peers_wanted`` Finnhub's lists of competitors.
+    stocks get their news, and up to ``peers_wanted`` Finnhub's lists of competitors. The
+    stocks of ``priority_groups`` get more articles each than the rest
+    (:func:`~app.stats.evidence.article_shares`).
     Each wait's time, and Claude's writing of ``kind`` after it, are corrected by what
     recent runs took."""
     total = min(sum(count for _, count in groups), most)
@@ -466,8 +481,15 @@ async def wait_plans(
         plan = await plan_requests(total, horizon_days, wait, signals_wanted, peers_wanted)
         headlines = headlines_each(plan.news)
         budget = article_budget(wait)
-        each = articles_each(plan.news, budget)
-        read = min(budget, each * plan.news)
+        # The stocks with news, group by group in order: how many are among those that
+        # matter most.
+        left, priority = plan.news, 0
+        for name, count in groups:
+            news = min(count, left)
+            left -= news
+            priority += news if name in priority_groups else 0
+        top, each = article_shares(plan.news, priority, budget)
+        read = articles_read(plan.news, priority, budget)
         # A wait is worth offering only if it gathers more than every shorter one.
         amount = (plan.news, plan.signals, plan.calendar_days, read, plan.peers)
         adds = gathered is None or any(a > b for a, b in zip(amount, gathered, strict=True))
@@ -489,7 +511,7 @@ async def wait_plans(
                     stocks=count,
                     with_news=news,
                     with_signals=signals,
-                    articles_each=each if news else 0,
+                    articles_each=(top if name in priority_groups else each) if news else 0,
                     headlines_each=headlines if news else 0,
                 )
             )
@@ -498,7 +520,7 @@ async def wait_plans(
                 wait_seconds=wait,
                 minutes=plan.minutes,
                 groups=planned,
-                articles=min(budget, each * plan.news),
+                articles=read,
                 headlines=headlines * plan.news,
                 market_articles=MARKET_ARTICLES_READ + DEAL_ARTICLES_READ,
                 market_headlines=PICKS_HEADLINES
@@ -571,12 +593,12 @@ async def _minute_room() -> tuple[int | None, int]:
     return per_minute, max(0, per_minute - await finnhub_sent_this_minute(api_key))
 
 
-async def gather_estimate(plan: FetchPlan, wait_seconds: float) -> int:
+async def gather_estimate(plan: FetchPlan, wait_seconds: float, priority: int = 0) -> int:
     """The uncorrected estimate of gathering ``plan`` with ``wait_seconds``, as the wait's
-    menu works it out, for timing the gathering against it."""
+    menu works it out, for timing the gathering against it; ``priority`` is how many of
+    the stocks with news get more articles."""
     per_minute, room = await _minute_room()
-    budget = article_budget(wait_seconds)
-    read = min(budget, articles_each(plan.news, budget) * plan.news)
+    read = articles_read(plan.news, min(priority, plan.news), article_budget(wait_seconds))
     return gather_seconds(plan.requests, room, per_minute, read)
 
 
@@ -640,12 +662,22 @@ async def read_picks_wait_plans(
         ]
         room = max(0, most - sum(count for _, count in kept))
         shortlisted = min(request.shortlist_size, room)
-        shortlist = ("First pass's shortlist", shortlisted)
-        groups = (
-            [*kept[:1], shortlist, *kept[1:]]
-            if kept and kept[0][0] == "Tickers you added"
-            else [shortlist, *kept]
+        # Its favorites become the likeliest picks, which get more articles, as many as
+        # the run's own order (:func:`fetch_order`) leaves room for.
+        added = sum(count for name, count in kept if name == "Tickers you added")
+        likeliest_count = min(
+            shortlisted, max(0, CORE_NEWS - added) if request.added_first else CORE_NEWS
         )
+        shortlist = [
+            ("Likeliest picks", likeliest_count),
+            ("First pass's shortlist", shortlisted - likeliest_count),
+        ]
+        groups = (
+            [*kept[:1], *shortlist, *kept[1:]]
+            if kept and kept[0][0] == "Tickers you added"
+            else [*shortlist, *kept]
+        )
+        groups = [(name, count) for name, count in groups if count]
         # The run asks every candidate's signals, the leaders' and the shortlist's alike.
         signals_wanted = max(signals_wanted + shortlisted, sum(count for _, count in groups))
     _, peers_order = rival_symbols(
@@ -703,12 +735,15 @@ async def _candidate_events(
     wait_seconds: float = 0,
     horizon_days: float | None = None,
     article_chars: int = CANDIDATE_ARTICLE_CHARS,
+    priority: int = 0,
 ) -> list[CandidateEvents]:
     """The news and SEC filings of each candidate on ``shortlist``: one Finnhub request
     each (cached for ten minutes, and shared with the stock page for a short hold) and one
     keyless request to EDGAR, over the windows a hold of ``horizon_days`` asks for, with
-    the headlines and the articles read chosen for it (:func:`news_focus`). A source that
-    cannot be read is left out for that candidate."""
+    the headlines and the articles read chosen for it (:func:`news_focus`). The first
+    ``priority`` (the stocks that matter most) get more articles than the rest, read
+    first (:func:`~app.stats.evidence.article_shares`). A source that cannot be read is
+    left out for that candidate."""
     if not shortlist:
         return []
     focus = news_focus(horizon_days)
@@ -759,11 +794,18 @@ async def _candidate_events(
         ]
     )
     budget = article_budget(wait_seconds)
+    top, rest = article_shares(
+        sum(1 for found in news if found is not None),
+        sum(1 for found in news[:priority] if found is not None),
+        budget,
+    )
     read = await with_article_texts(
         [event.headlines for event in events],
-        articles_each(sum(1 for found in news if found is not None), budget),
+        rest,
         article_chars,
         budget,
+        first_groups=min(priority, len(events)),
+        first_each=top,
     )
     return [
         event.model_copy(update={"headlines": headlines})
@@ -1025,12 +1067,16 @@ async def holding_facts(
         min(len(shortlist), most), horizon_days, wait_seconds, peers_wanted=len(peers_order)
     )
     shortlist = shortlist[: plan.news]
-    estimate = await gather_estimate(plan, wait_seconds)
+    # A review is of the holdings: they lead the order and get more articles each.
+    priority = sum(1 for symbol in dict.fromkeys(symbols) if symbol not in known_funds)
+    estimate = await gather_estimate(plan, wait_seconds, priority)
     async with timed(gather_stage(kind), estimate):
         with finnhub_patience(_patience(wait_seconds)):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
-                _candidate_events(shortlist, ciks, wait_seconds, horizon_days, article_chars),
+                _candidate_events(
+                    shortlist, ciks, wait_seconds, horizon_days, article_chars, priority
+                ),
                 _signals([c.symbol for c in shortlist[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers]),
             )
@@ -2041,7 +2087,7 @@ async def picks_context(
     # Every stock's signals fit in the table at little cost in tokens, so a long wait
     # fills them in for the candidates beyond those whose news is fetched.
     likeliest = signal_order(candidates, request)
-    shortlist, _ = fetch_order(
+    shortlist, order_groups = fetch_order(
         candidates,
         request.added_symbols,
         held,
@@ -2050,6 +2096,9 @@ async def picks_context(
         wildcards=[pick.symbol for pick in first.shortlist if pick.wildcard] if first else (),
         most=WHOLE_SCREENER_EVENTS if first else MAX_CANDIDATE_EVENTS,
     )
+    # The added tickers, wildcards, and likeliest picks lead the order and get more
+    # articles each.
+    priority = sum(count for name, count in order_groups if name in PRIORITY_NEWS_GROUPS)
     named, peers_order = rival_symbols(
         candidates, request.added_symbols, held_figures, every=first is not None
     )
@@ -2057,7 +2106,7 @@ async def picks_context(
         len(shortlist), horizon_days, wait, len(likeliest), peers_wanted=len(peers_order)
     )
     shortlist = shortlist[: plan.news]
-    estimate = await gather_estimate(plan, wait)
+    estimate = await gather_estimate(plan, wait, priority)
     async with timed(gather_stage("picks"), estimate):
         with finnhub_patience(_patience(wait)):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
@@ -2068,6 +2117,7 @@ async def picks_context(
                     wait,
                     horizon_days,
                     candidate_article_chars(request.brief_articles),
+                    priority,
                 ),
                 _signals([c.symbol for c in likeliest[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers]),

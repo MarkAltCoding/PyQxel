@@ -8,8 +8,11 @@ from app.stats.evidence import (
     MEDIUM_FOCUS,
     MOST_ARTICLES_EACH,
     SHORT_FOCUS,
+    PRIORITY_ARTICLES_EACH,
     article_budget,
+    article_shares,
     articles_each,
+    articles_read,
     focus_note,
     news_focus,
     reading_seconds,
@@ -86,3 +89,16 @@ def test_article_budgets_grow_with_the_wait() -> None:
 def test_focus_note_names_the_windows() -> None:
     note = focus_note(LONG_FOCUS)
     assert "90 days" in note and "120 days" in note
+
+
+def test_the_stocks_that_matter_most_get_more_articles_and_the_rest_share_what_is_left() -> None:
+    # A list weighing 100 stocks gives each 4, the likeliest included, as before.
+    assert article_shares(100, 25, 400) == (4, 4)
+    # The whole screener's 650: the likeliest keep 4 each, the rest get one each.
+    assert article_shares(650, 25, 400) == (PRIORITY_ARTICLES_EACH, 1)
+    assert articles_read(650, 25, 400) == 400
+    # Few stocks: every one gets more, the likeliest at least as many.
+    assert article_shares(30, 10, 400) == (MOST_ARTICLES_EACH, MOST_ARTICLES_EACH)
+    # With none that matter more, it is the even share it always was.
+    assert article_shares(60, 0, 60) == (0, articles_each(60, 60))
+    assert article_shares(0, 5, 400) == (0, 0)

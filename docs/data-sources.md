@@ -395,10 +395,12 @@ Visa, Mastercard, and PayPal under business services).
 ## The articles behind the headlines
 
 Finnhub and Alpha Vantage give a story's headline, a short summary, and a link. For the
-stories that matter most (20 for a stock report; for portfolio reviews and Claude's
-Picks, 60 to 400 shared among the stocks weighed, by how long the person will wait, and
-the five most market-moving market and three deal stories), the article itself is given
-to Claude as Markdown.
+stories that matter most, the article itself is given to Claude as Markdown: 25 to 40
+for a stock report; for portfolio reviews and Claude's Picks, 60 to 400 shared among the
+stocks weighed, by how long the person will wait (at least four each, good and bad news
+alike, for the likeliest picks, the tickers added, and a review's holdings, read first,
+and what is left for the rest, one each as far as it goes); and the five most
+market-moving market and three deal stories.
 
 It is read by Anthropic's web fetch tool, on the user's own Anthropic key, as the web
 search is: a cheaper model (Claude Sonnet 5.5 at low effort) fetches each link and

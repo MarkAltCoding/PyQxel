@@ -310,14 +310,14 @@ async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
     return await _condensed({url: text for url, text in zip(wanted, texts) if text}, max_chars)
 
 
-def _chosen(
-    ranked: list[list[NewsHeadline]], each: int, total: int | None, failed: set[str]
-) -> list[str]:
-    """The links to read from each group's ``ranked`` headlines (the most important first),
-    leaving out those in ``failed``, so the next most important article takes the place of
-    one that could not be read: each group's first, as far as ``total`` allows, then the
-    second of each company with good and bad news (which the two hold), then the rest in
-    turns, as far as ``total`` allows."""
+def _turns(
+    ranked: list[list[NewsHeadline]], each: int, failed: set[str]
+) -> tuple[list[str], list[tuple[str, str]], list[str]]:
+    """The links to read from each group's ``ranked`` headlines, ``each`` a group and
+    leaving out those in ``failed``, so the next most important article (of the same side,
+    by :func:`~app.stats.sentiment.balance_sentiment`) takes the place of one that could
+    not be read: every group's first; the second of each company with good and bad news,
+    with its first (the two hold both sides); and the rest, in turns."""
     picks: list[list[str]] = []
     both: list[bool] = []
     for group in ranked:
@@ -327,14 +327,7 @@ def _chosen(
         picks.append([readable[position].link or "" for position in positions])
         both.append("positive" in labels and "negative" in labels)
     first = [links[0] for links in picks if links]
-    if total is not None:
-        first = first[:total]
-    read_first = set(first)
-    second = [
-        links[1]
-        for links, mixed in zip(picks, both)
-        if mixed and len(links) > 1 and links[0] in read_first
-    ]
+    second = [(links[0], links[1]) for links, mixed in zip(picks, both) if mixed and len(links) > 1]
     rest: list[str] = []
     for round_ in range(1, max((len(links) for links in picks), default=0)):
         rest.extend(
@@ -342,14 +335,42 @@ def _chosen(
             for links, mixed in zip(picks, both)
             if round_ < len(links) and not (mixed and round_ == 1)
         )
-    chosen = first + second + rest
-    if total is not None:
-        chosen = chosen[: max(total, len(first) + len(second))]
-    return chosen
+    return first, second, rest
+
+
+def _chosen(
+    ranked: list[list[NewsHeadline]],
+    each: int,
+    total: int | None,
+    failed: set[str],
+    first_groups: int = 0,
+    first_each: int = 0,
+) -> list[str]:
+    """The links to read, most important first, as far as ``total`` allows: the first
+    ``first_groups`` groups' (the stocks that matter most), ``first_each`` each, then the
+    other groups', ``each`` each (:func:`_turns`). The first groups' first articles, and
+    the second of each of them with both good and bad news, are always read, as is the
+    second of any other such company whose first is, beyond ``total`` if need be."""
+    top_first, top_second, top_rest = _turns(ranked[:first_groups], first_each, failed)
+    first, second, rest = _turns(ranked[first_groups:], each, failed)
+    always = top_first + [link for pair in top_second for link in pair[1:]]
+    if total is None:
+        return always + top_rest + first + [b for _, b in second] + rest
+    room = max(0, total - len(always))
+    taken = (top_rest + first)[:room]
+    read = set(taken)
+    seconds = [b for a, b in second if a in read]
+    room = max(0, room - len(taken) - len(seconds))
+    return always + taken + seconds + rest[:room]
 
 
 async def with_article_texts(
-    groups: list[list[NewsHeadline]], each: int, max_chars: int, total: int | None = None
+    groups: list[list[NewsHeadline]],
+    each: int,
+    max_chars: int,
+    total: int | None = None,
+    first_groups: int = 0,
+    first_each: int = 0,
 ) -> list[list[NewsHeadline]]:
     """``groups`` of headlines (one company's, or the market's), with the text of the
     ``each`` articles that matter most in every group, as far as ``total`` articles in all
@@ -360,6 +381,10 @@ async def with_article_texts(
     news (or good) and one is among its headlines, the least important makes way for the
     most important such one, and a company with both is read twice even when ``each`` is
     one (:func:`app.stats.sentiment.balance_sentiment`), beyond ``total`` if need be.
+
+    The first ``first_groups`` groups (the stocks that matter most) get ``first_each``
+    articles each, read before any other group's, so a ``total`` too small for all is
+    spent on them first.
 
     An article that cannot be read gives its place to the next most important one, chosen
     the same way, so each company still gets its count and both sides of its news where
@@ -383,7 +408,7 @@ async def with_article_texts(
     failed: set[str] = set()
     chosen: list[str] = []
     for _ in range(MAX_READ_ROUNDS):
-        chosen = _chosen(ranked, each, total, failed)
+        chosen = _chosen(ranked, each, total, failed, first_groups, first_each)
         wanted = [link for link in chosen if link not in texts]
         if not wanted:
             break

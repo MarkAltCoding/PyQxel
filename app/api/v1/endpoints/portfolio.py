@@ -59,6 +59,7 @@ from app.api.v1.endpoints.picks import (
     review_picks_request,
     screener_prices_notice,
     screener_candidates,
+    REVIEW_PRIORITY_GROUPS,
     wait_plans,
 )
 from app.stats.evidence import candidate_article_chars
@@ -2689,6 +2690,7 @@ async def read_review_wait_plans(
         peers_wanted=peers_wanted,
         kind="review",
         whole_screener=whole,
+        priority_groups=REVIEW_PRIORITY_GROUPS,
     )
 
 
