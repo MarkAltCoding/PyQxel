@@ -1286,13 +1286,13 @@ const entries = {
     good: 'Above the benchmark by more than trading costs and taxes.',
     bad: 'Below the benchmark: owning the index would have done better.',
     note: 'A few weeks say little; judge picks over their whole period and several lists.',
-    more: 'Each pick is bought only when its order would have filled, at that price; until then, or if it never fills, its money waits in cash. In a rebuild, what you already held, kept or sold, counts from the last close before the list, so a weekend’s move is included. The benchmark’s money goes in at the same moments. Measuring stops when the holding period ends.',
+    more: 'Each pick is bought only when its order would have filled, at that price; until then, or if it never fills, its money waits in cash, earning nothing, as does money a stop-loss or profit target sells out of. In a rebuild, what you already held, kept or sold, counts from the last close before the list, so a weekend’s move is included. The benchmark’s money goes in at the same moments. Measuring stops when the holding period ends.',
   },
   picksReturn: {
     title: 'Picks’ return',
     what: 'The list’s gain or loss since it was made, bought in Claude’s weights when each order would have filled.',
     formula: 'Return = Σ_i w_i × (P_{i,now} ÷ P_{i,fill} − 1)',
-    note: 'An unfilled pick counts as cash. A pick that cannot be priced is left out, and the others are scaled up.',
+    note: 'Unfilled or sold-early money counts as cash earning nothing. A pick that cannot be priced is left out, and the others are scaled up.',
     more: 'In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
   },
   picksScope: {
