@@ -697,13 +697,14 @@ keep a holding only when it is among the best uses of the money now, or when the
 sale would owe outweighs what switching gains. \
 Whether a sale is taxed is each holding's sales_taxed. Where it is false, selling owes \
 no tax, so taxes never hold a holding back: sell it for any pick you expect to do \
-better by more than the small cost of trading. Where it is true or null (assume a taxable account), a sale \
-realizes the gain since purchase, taxed at typical US rates: about 15% held over a year, \
-about 24% within one. No cost basis is given, so estimate the gain from how far the \
-price has risen over the periods shown. Keep the holding over a better pick only when \
-the extra return you expect from switching, over the holding period (over the next few \
-periods when the profile's recurring is true, since the money stays invested), is less \
-than that estimated tax; otherwise sell it, and say when a sale may realize a taxable gain. For \
+better by more than the small cost of trading. Where it is true or null (assume a \
+taxable account), a sale realizes the gain since purchase, taxed at typical US rates: \
+about 15% held over a year, about 24% within one. No cost basis is given, so estimate \
+the gain from how far the price has risen over the periods shown. Keep the holding \
+over a better pick only when the extra return you expect from switching, over the \
+holding period (over the next few periods when the profile's recurring is true, since \
+the money stays invested), is less than that estimated tax; otherwise sell it, and say \
+when a sale may realize a taxable gain. For \
 every holding to sell outright or cut back, give a sell in sells: action sell (target \
 0) or trim (target its pick's weight), the reason, and the order. A sell, like a buy, may \
 be a market or a limit order; choose for each holding which suits it, not one kind for \
