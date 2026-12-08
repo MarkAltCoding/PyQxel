@@ -96,7 +96,7 @@ import { providerKeys } from '../lib/providerKeys'
 import { badgeTone } from '../lib/tones'
 import { accountTypeLabel, CAPPED_ACCOUNT_TYPES, UNTAXED_SALES } from '../lib/accounts'
 import { picksAskedFor } from '../lib/askedFor'
-import { keptHoldings } from '../lib/picks'
+import { keptHoldings, sellsNote } from '../lib/picks'
 import {
   accountOrders,
   orderSteps,
@@ -1392,8 +1392,9 @@ function AccountOrdersList({
       ))}
       <p className="pick-order-note">
         Money cannot move between accounts: each account’s buys are paid for by its own cash
-        {rebuilt ? ' and sales, which settle the next business day' : ' and new money'}. Written for
-        a Fidelity account, whose order rules most brokers share.
+        {rebuilt ? ' and sales, which settle the next business day' : ' and new money'}.
+        {rebuilt ? ` ${sellsNote(groups.flatMap((group) => group.sells.map((s) => s.sell)))}` : ''}{' '}
+        Written for a Fidelity account, whose order rules most brokers share.
       </p>
     </div>
   )
@@ -1480,9 +1481,8 @@ function PicksReportView({
                 ))}
               </ol>
               <p className="pick-order-note">
-                The sales pay for the buys below. Fidelity lets you buy with the proceeds at once,
-                but they settle the next business day: in a cash account, do not sell what they
-                bought before then.
+                {sellsNote(sells)} Fidelity lets you buy with the proceeds at once, but they settle
+                the next business day: in a cash account, do not sell what they bought before then.
               </p>
             </div>
           )}

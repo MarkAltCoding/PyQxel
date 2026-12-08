@@ -284,10 +284,67 @@ def test_a_rebuild_needs_a_portfolio(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "portfolios to rebuild" in response.json()["detail"]
 
 
-def test_claude_chooses_market_or_limit_for_each_sell() -> None:
+def test_sells_are_market_orders_unless_no_buy_needs_their_money() -> None:
     from app.ai.prompts import PICKS_SYSTEM_PROMPT
 
     prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
-    assert "A sell, like a buy, may be a market or a limit order" in prompt
-    assert "not one kind for all" in prompt
+    assert "Sell at market by default" in prompt
+    assert "A limit sell suits only a holding whose money no buy needs" in prompt
     assert "sold by the app at market" in prompt
+
+
+def _limit_sell(symbol: str) -> PickSell:
+    return PickSell(
+        symbol=symbol,
+        name=symbol,
+        action="sell",
+        target_weight=0,
+        reason="Sell into strength.",
+        order_type="limit",
+        limit_price=101.0,
+        time_in_force="gtc",
+        good_for_days=3,
+    )
+
+
+def _two_sells_report(picks: list[Pick]) -> PicksReport:
+    return PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=picks,
+        sells=[_limit_sell("BIGSALE"), _limit_sell("SMALL")],
+    )
+
+
+def test_a_limit_sell_whose_money_the_buys_need_is_made_a_market_sell() -> None:
+    from app.api.v1.endpoints.picks import with_funded_buys
+
+    context = _context(
+        [
+            _holding("BIGSALE", 30, 3_000.0, weight=0.3, price=100.0),
+            _holding("SMALL", 10, 1_000.0, weight=0.1, price=100.0),
+        ]
+    ).model_copy(update={"cash": 6_000.0, "portfolio_value": 10_000.0})
+
+    # $6,000 of cash and BIGSALE's $3,000 cover $8,500 of buys, so SMALL may wait.
+    sells = with_funded_buys(
+        with_sells(_two_sells_report([_pick("NEW", 0.85)]), context), context
+    ).sells
+    kinds = {s.symbol: s.order_type for s in sells}
+    assert kinds == {"BIGSALE": "market", "SMALL": "limit"}
+    big = next(s for s in sells if s.symbol == "BIGSALE")
+    assert big.limit_price is None and big.time_in_force == "day"
+
+    # $9,500 of buys need both sales' money; $5,000 need neither.
+    sells = with_funded_buys(
+        with_sells(_two_sells_report([_pick("NEW", 0.95)]), context), context
+    ).sells
+    assert {s.order_type for s in sells} == {"market"}
+    sells = with_funded_buys(
+        with_sells(_two_sells_report([_pick("NEW", 0.5)]), context), context
+    ).sells
+    assert {s.order_type for s in sells} == {"limit"}

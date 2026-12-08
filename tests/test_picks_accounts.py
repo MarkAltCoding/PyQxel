@@ -275,7 +275,9 @@ def test_sells_are_placed_in_the_account_that_holds_the_shares() -> None:
         (2, "OLD", "sell"),
     ]
     taxable, ira = settled.sells
-    assert ira.reason == "Claude's reason." and ira.limit_price is not None
+    assert ira.reason == "Claude's reason."
+    # Claude's limit sell pays for the IRA's buys, so it is made a market sell.
+    assert ira.order_type == "market" and ira.limit_price is None
     assert taxable.order_type == "market", "no sell was named in that account"
     assert settled.account_notice is None
 

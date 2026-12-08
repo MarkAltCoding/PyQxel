@@ -2680,11 +2680,119 @@ def account_sells(
     return report.model_copy(update={"sells": [sell for _, _, sell in sells]})
 
 
+FUNDING_TOLERANCE: float = 0.001
+"""The share of the portfolio a pool of money may fall short of its buys by before a limit
+sell is made a market one: a tenth of a percent, for rounding."""
+
+
+def _new_money(report: PicksReport, context: PicksContext) -> dict[int | None, float]:
+    """What a rebuild's buys need in each pool of money, as shares of the whole portfolio:
+    each pick's weight less what is already held of it, by account when the plan is made
+    for each account (keyed by portfolio number), else all together (keyed ``None``)."""
+    total = context.portfolio_value or 0.0
+    needed: dict[int | None, float] = {}
+    if context.per_account and any(pick.allocations for pick in report.picks):
+        held_in = {
+            (account.portfolio, h.symbol): (h.value or 0.0) / total
+            for account in context.accounts
+            for h in account.holdings
+            if not h.money_market
+        }
+        for pick in report.picks:
+            for allocation in pick.allocations:
+                held = held_in.get((allocation.portfolio, pick.symbol), 0.0)
+                needed[allocation.portfolio] = needed.get(allocation.portfolio, 0.0) + max(
+                    0.0, allocation.weight - held
+                )
+        return needed
+    weights = {h.symbol: h.weight or 0.0 for h in context.holdings if not h.money_market}
+    needed[None] = sum(
+        max(0.0, pick.weight - weights.get(pick.symbol, 0.0)) for pick in report.picks
+    )
+    return needed
+
+
+def with_funded_buys(report: PicksReport, context: PicksContext) -> PicksReport:
+    """A rebuild's sells with every limit sell whose money the buys need made a market sell
+    for the first session, so each buy has its money when it is placed at the open: a
+    cash account cannot buy with a sale that has not filled. In each pool of money (each
+    account, when the plan is made for each), the cash and the market sales go first; if
+    they fall short of the buys, the limit sells are made market sells, largest first,
+    until they do not. A limit sell left is one whose money no buy needs, so it may wait
+    for its price."""
+    total = context.portfolio_value or 0.0
+    if (
+        not context.rebuild
+        or total <= 0
+        or not any(sell.order_type == "limit" for sell in report.sells)
+    ):
+        return report
+    needed = _new_money(report, context)
+    by_account = None not in needed
+    cash: dict[int | None, float]
+    held: dict[tuple[int | None, str], float]
+    if by_account:
+        cash = {account.portfolio: (account.cash or 0.0) / total for account in context.accounts}
+        held = {
+            (account.portfolio, h.symbol): (h.value or 0.0) / total
+            for account in context.accounts
+            for h in account.holdings
+            if not h.money_market
+        }
+    else:
+        cash = {None: (context.cash or 0.0) / total}
+        held = {(None, h.symbol): h.weight or 0.0 for h in context.holdings}
+
+    def pool(sell: PickSell) -> int | None:
+        return sell.portfolio if by_account else None
+
+    def proceeds(sell: PickSell) -> float:
+        return max(0.0, held.get((pool(sell), sell.symbol), 0.0) - sell.target_weight)
+
+    short = {
+        key: need
+        - cash.get(key, 0.0)
+        - sum(proceeds(s) for s in report.sells if pool(s) == key and s.order_type == "market")
+        for key, need in needed.items()
+    }
+    made_market: set[int] = set()
+    limits = sorted(
+        (i for i, sell in enumerate(report.sells) if sell.order_type == "limit"),
+        key=lambda i: -proceeds(report.sells[i]),
+    )
+    for i in limits:
+        key = pool(report.sells[i])
+        if short.get(key, 0.0) > FUNDING_TOLERANCE:
+            made_market.add(i)
+            short[key] -= proceeds(report.sells[i])
+    if not made_market:
+        return report
+    first, _ = _sell_window(context)
+    sells = [
+        (
+            sell.model_copy(
+                update={
+                    "order_type": "market",
+                    "limit_price": None,
+                    "time_in_force": "day",
+                    "good_for_days": None,
+                    "cancel_after": first,
+                }
+            )
+            if i in made_market
+            else sell
+        )
+        for i, sell in enumerate(report.sells)
+    ]
+    return report.model_copy(update={"sells": sells})
+
+
 def settle_report(
     report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
 ) -> PicksReport:
-    """An answer's picks tidied, their orders settled, and a rebuild's sells added, moved
-    to ``quotes`` where given (:func:`with_orders`).
+    """An answer's picks tidied, their orders settled, and a rebuild's sells added, those
+    whose money the buys need at market (:func:`with_funded_buys`), moved to ``quotes``
+    where given (:func:`with_orders`).
 
     Raises:
         TooFewPicksError: If the answer holds too few usable picks.
@@ -2692,7 +2800,9 @@ def settle_report(
     most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
     clean = context.profile.weights == "clean"
     settled = with_orders(settle_picks(report, clean, most), context, quotes)
-    return with_sells(with_allocations(settled, context), context, quotes)
+    return with_funded_buys(
+        with_sells(with_allocations(settled, context), context, quotes), context
+    )
 
 
 async def latest_quotes(symbols: Collection[str]) -> dict[str, float]:

@@ -3,6 +3,7 @@
 
 import type {
   PicksBenchmark,
+  PickSell,
   PicksHolding,
   PicksProfile,
   PicksReport,
@@ -348,4 +349,20 @@ export function keptHoldings(
     unpriced: left.filter((holding) => holding.value == null).map((holding) => holding.symbol),
     small: left.filter((holding) => holding.value != null).map((holding) => holding.symbol),
   }
+}
+
+/** When to place a rebuild's sales and buys: the market sales at the open, then the buys
+ * their money pays for once they fill; a limit sale left is one whose money no buy needs
+ * (the server makes every other a market sale), so it may wait for its price. */
+export function sellsNote(sells: readonly Pick<PickSell, 'order_type'>[]): string {
+  const limits = sells.some((sell) => sell.order_type === 'limit')
+  const markets = sells.some((sell) => sell.order_type !== 'limit')
+  const first = markets
+    ? 'Place the market sales first, at the open; once they fill, place the buys, which their money pays for.'
+    : 'The cash on hand pays for the buys, so they need not wait for the sales.'
+  return limits && markets
+    ? `${first} The limit sales’ money is not needed for the buys, so they can wait for their price.`
+    : limits
+      ? `${first} The limit sales can wait for their price.`
+      : first
 }

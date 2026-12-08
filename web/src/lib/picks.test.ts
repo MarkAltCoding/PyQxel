@@ -8,6 +8,7 @@ import {
   oldPricesAdvice,
   horizonProblem,
   keptHoldings,
+  sellsNote,
   profileOf,
   storedPicksForm,
   storePicksForm,
@@ -118,5 +119,15 @@ describe('keptHoldings', () => {
       holding('SPAXX', 100, true),
     ])
     expect(kept).toEqual({ unpriced: ['URA'], small: ['ZTS'] })
+  })
+})
+
+describe('sellsNote', () => {
+  it('sells at market before the buys, and lets a limit sale no buy needs wait', () => {
+    expect(sellsNote([{ order_type: 'market' }])).toMatch(/^Place the market sales first/)
+    expect(sellsNote([{ order_type: 'market' }, { order_type: 'limit' }])).toMatch(
+      /limit sales’ money is not needed for the buys/,
+    )
+    expect(sellsNote([{ order_type: 'limit' }])).toMatch(/^The cash on hand pays for the buys/)
   })
 })

@@ -24,6 +24,7 @@ was. Nothing here fetches prices.
 """
 
 import math
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import cast
 from zoneinfo import ZoneInfo
@@ -252,6 +253,137 @@ def _entry_curve(
     return (later / paid).ffill() if not later.empty else None
 
 
+FUNDING_TOLERANCE: float = 0.001
+"""A share of the portfolio small enough to treat as rounding when matching buys with the
+money that pays for them."""
+
+
+def _bought_from(bars: pd.DataFrame | None, index: pd.Index, day: date) -> pd.Series | None:
+    """Money put in a security at the open of the first session on or after ``day``, from
+    its ``bars``, as a multiple of what it started as on ``index``: 1 before then."""
+    if bars is None:
+        return None
+    after = bars[bars.index >= pd.Timestamp(day)].dropna(subset=["Close"])
+    if after.empty:
+        return None
+    opened = _finite(after["Open"].iloc[0])
+    paid = opened if opened else float(after["Close"].iloc[0])
+    if paid <= 0:
+        return None
+    curve = after["Close"] / paid
+    return curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
+
+
+def _late_money(
+    picks: PicksResponse,
+    window: pd.DataFrame,
+    bars: dict[str, pd.DataFrame] | None,
+    start: date,
+    finish: date,
+) -> dict[str, list[tuple[float, date]]]:
+    """For a rebuild, the parts of each pick's new money that did not exist yet when its
+    order filled: a cash account buys only with cash and sales that have filled. In each
+    pool of money (each account, for a plan made for each), the cash comes first and each
+    sale's money on the day it fills; the buys take it in the order they filled, and a
+    buy that finds too little waits for the next sale. Each pick maps to the shares of
+    its new money that were bought later, and the day of each; most lists, whose sales
+    fill at the open with the buys, have none."""
+    context = picks.context
+    total = context.portfolio_value or 0.0
+    if not context.rebuild or total <= 0 or not bars:
+        return {}
+    session, during = first_session(picks)
+    seen = _seen_prices(picks)
+    kept = _kept_weights(picks)
+    by_account = context.per_account and any(p.allocations for p in picks.report.picks)
+    arrivals: dict[int | None, list[tuple[date, float]]] = {}
+    # A list that recorded no cash had what its holdings leave of the portfolio's value.
+    if by_account:
+        for account in context.accounts:
+            cash = account.cash
+            if cash is None:
+                cash = (account.value or 0.0) - sum(
+                    h.value or 0.0 for h in account.holdings if not h.money_market
+                )
+            arrivals[account.portfolio] = [(date.min, max(0.0, cash) / total)]
+    else:
+        cash = context.cash
+        if cash is None:
+            cash = total - sum(h.value or 0.0 for h in context.holdings if not h.money_market)
+        arrivals[None] = [(date.min, max(0.0, cash) / total)]
+    for sell, share in _sold_weights(picks):
+        symbol = sell.symbol.upper()
+        series = window[symbol] if symbol in window.columns else pd.Series(dtype=float)
+        first = _start_index(series, start)
+        frame = bars.get(symbol)
+        if first is None or frame is None:
+            continue
+        then = seen.get(symbol) or next(
+            (h.price for h in context.holdings if h.symbol.upper() == symbol and h.price), None
+        )
+        scale = float(series.loc[first]) / then if then else 1.0
+        sold = replay_sale(sell, frame, session, finish, scale, during)
+        if sold is not None:
+            key = sell.portfolio if by_account else None
+            arrivals.setdefault(key, []).append((sold[0], share))
+    held_in = {
+        (account.portfolio, h.symbol.upper()): (h.value or 0.0) / total
+        for account in context.accounts
+        for h in account.holdings
+        if not h.money_market
+    }
+    buys: dict[int | None, list[tuple[date, str, float]]] = {}
+    for pick in picks.report.picks:
+        frame = bars.get(pick.symbol)
+        series = window[pick.symbol] if pick.symbol in window.columns else pd.Series(dtype=float)
+        first = _start_index(series, start)
+        if pick.order is None or frame is None or first is None:
+            continue
+        then = seen.get(pick.symbol)
+        scale = float(series.loc[first]) / then if then else 1.0
+        instead = pick.order.instead
+        other = None if instead is None else bars.get(instead.symbol)
+        played = replay(pick.order, frame, session, finish, scale, during, other)
+        if played is None or played.filled_on is None:
+            continue
+        if by_account:
+            for allocation in pick.allocations:
+                need = allocation.weight - held_in.get(
+                    (allocation.portfolio, pick.symbol.upper()), 0.0
+                )
+                if need > FUNDING_TOLERANCE:
+                    buys.setdefault(allocation.portfolio, []).append(
+                        (played.filled_on, pick.symbol, need)
+                    )
+        else:
+            need = pick.weight - kept.get(pick.symbol, 0.0)
+            if need > FUNDING_TOLERANCE:
+                buys.setdefault(None, []).append((played.filled_on, pick.symbol, need))
+    late: dict[str, list[tuple[float, date]]] = {}
+    wanted: dict[str, float] = {}
+    for key, orders in buys.items():
+        # The money each buy takes, oldest first: the cash, then each sale as it fills.
+        money = [list(item) for item in sorted(arrivals.get(key, []))]
+        for filled, symbol, need in sorted(orders):
+            wanted[symbol] = wanted.get(symbol, 0.0) + need
+            rest = need
+            for chunk in money:
+                if rest <= FUNDING_TOLERANCE:
+                    break
+                part = min(cast(float, chunk[1]), rest)
+                if part <= 0:
+                    continue
+                chunk[1] = cast(float, chunk[1]) - part
+                rest -= part
+                arrived = cast(date, chunk[0])
+                if arrived > filled:
+                    late.setdefault(symbol, []).append((part, arrived))
+    return {
+        symbol: [(part / wanted[symbol], day) for part, day in parts if wanted.get(symbol)]
+        for symbol, parts in late.items()
+    }
+
+
 def measure(
     picks: PicksResponse,
     closes: pd.DataFrame,
@@ -279,6 +411,7 @@ def measure(
     session, during = first_session(picks)
     seen = _seen_prices(picks)
     kept_weights = _kept_weights(picks)
+    late = _late_money(picks, window, bars, start, finish)
     for pick in picks.report.picks:
         series = window[pick.symbol] if pick.symbol in window.columns else pd.Series(dtype=float)
         first = _start_index(series, start)
@@ -301,6 +434,33 @@ def measure(
             instead = pick.order.instead
             other = None if instead is None else (bars or {}).get(instead.symbol)
             played = replay(pick.order, frame, session, finish, scale, during, other)
+            if played is not None and played.filled_on is not None and late.get(pick.symbol):
+                # Part of the money came from a sale that filled after the buy: that part
+                # is bought at the open on the day the sale filled.
+                owned = (bars or {}).get(played.switched_to or pick.symbol)
+                parts: list[tuple[float, pd.Series]] = []
+                for share, day in late[pick.symbol]:
+                    curve = _bought_from(owned, played.value.index, day)
+                    if curve is not None:
+                        parts.append((share, curve))
+                if parts:
+                    on_time = max(0.0, 1.0 - sum(share for share, _ in parts))
+                    later = played.value * on_time + sum(
+                        (curve * share for share, curve in parts),
+                        start=pd.Series(0.0, index=played.value.index),
+                    )
+                    days = listed(
+                        [f"{day:%b %-d}" for day in sorted({day for _, day in late[pick.symbol]})]
+                    )
+                    played = replace(
+                        played,
+                        value=later,
+                        note=(
+                            f"{played.note or ''} {percent_text(1 - on_time)} of its money "
+                            f"came from sales that filled on {days}, so that part was bought "
+                            "at the open then."
+                        ).strip(),
+                    )
             if played is not None:
                 value = played.value
                 status = played.status

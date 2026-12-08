@@ -706,16 +706,17 @@ holding period (over the next few periods when the profile's recurring is true, 
 the money stays invested), is less than that estimated tax; otherwise sell it, and say \
 when a sale may realize a taxable gain. For \
 every holding to sell outright or cut back, give a sell in sells: action sell (target \
-0) or trim (target its pick's weight), the reason, and the order. A sell, like a buy, may \
-be a market or a limit order; choose for each holding which suits it, not one kind for \
-all. Market when getting out matters more than the price (bad news, a short hold, or \
-proceeds the buys need at once); limit otherwise: a little above the price (0.3 to 1 \
-typical day's move, as for buys) to sell into strength when there is no hurry, or at or \
-a little under it to avoid selling into a thin market. Never set a sell limit below the \
-price less a day's move (it would fill at once like a market order) or far above it (it \
-may never fill, leaving the money invested and the buys it pays for waiting). Time in \
-force is day, or gtc for a few sessions. A holding to be sold that you leave out of \
-sells is sold by the app at market, so give each one its own order. Never \
+0) or trim (target its pick's weight), the reason, and the order. Sell at market by \
+default: the sales pay for the buys, which are placed at the open, and a cash account \
+cannot buy with a sale that has not filled, so a sale whose money the buys need must \
+fill at once. A limit sell suits only a holding whose money no buy needs (the cash and \
+the other sales already cover the buys) or a thinly traded one where a market order \
+would sell well under the price: then a little above the price (0.3 to 1 typical day's \
+move) to sell into strength, or at or a little under it, as a day order or gtc for a \
+few sessions. Never set a sell limit below the price less a day's move or far above \
+it. The app makes any limit sell whose money the buys need a market sell. A holding \
+to be sold that you leave out of sells is sold by the app at market, so give each one \
+its own order. Never \
 sell a money-market fund: it is the cash the buys spend. The app orders the steps with \
 the sells first, since their proceeds pay for the buys, and sizes every order in \
 dollars from the holdings' values. Up to 25 positions may be kept, holdings included. \

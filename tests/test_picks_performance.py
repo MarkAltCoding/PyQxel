@@ -363,3 +363,47 @@ def test_a_sell_limit_fills_at_the_limit_or_at_market_after_it_is_canceled() -> 
     assert replay_sale(reached, bars, first, finish) == (date(2026, 11, 17), 19.0)
     assert replay_sale(missed, bars, first, finish) == (date(2026, 11, 19), 18.0)
     assert replay_sale(missed, bars, first, date(2026, 11, 18)) is None
+
+
+def test_a_buy_paid_for_by_a_later_sale_counts_from_the_day_the_sale_filled() -> None:
+    # The whole portfolio is OLD, sold with a limit at $20 that never fills, so it sells
+    # at market on Thursday the 19th; the buys placed on the 17th have no money until then.
+    sell = PickSell(
+        symbol="OLD",
+        name="Old Co.",
+        action="sell",
+        target_weight=0,
+        reason="Not among the picks.",
+        order_type="limit",
+        limit_price=20.0,
+        time_in_force="gtc",
+        good_for_days=2,
+        cancel_after=date(2026, 11, 18),
+    )
+    holdings = [
+        PicksHolding(
+            symbol="OLD", shares=50, accounts=["One: 50"], value=1000.0, price=20.0, weight=1.0
+        )
+    ]
+    picks = _with_orders(
+        _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc)),
+        rebuild=True,
+        portfolio_value=1000.0,
+        cash=0.0,
+        holdings=holdings,
+        sells=[sell],
+    )
+    bars = _daily_bars(["BIG", "CHEAP", "STEADY", "OLD", "SPY"])
+
+    result = track(picks, WITH_OLD, "SPY", date(2026, 11, 19), bars)
+
+    found = {p.symbol: p for p in result.picks}
+    # Every buy waited for the sale, so each counts from the open on the 19th.
+    assert found["BIG"].gain == pytest.approx(130 / 125 - 1, abs=1e-6)
+    assert found["STEADY"].gain == pytest.approx(11 / 10.5 - 1, abs=1e-6)
+    assert "came from sales that filled on Nov 19" in (found["BIG"].note or "")
+
+    # With the cash on hand, nothing waits.
+    funded = picks.model_copy(update={"context": picks.context.model_copy(update={"cash": 1000.0})})
+    found = {p.symbol: p for p in track(funded, WITH_OLD, "SPY", date(2026, 11, 19), bars).picks}
+    assert found["BIG"].gain == pytest.approx(130 / 105 - 1, abs=1e-6)
