@@ -9,7 +9,7 @@ import { EquityChart, EquityTable } from '../charts/EquityChart'
 import { useChartTheme } from '../charts/theme'
 import { dateTime, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
-import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES } from '../lib/picks'
+import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/picks'
 import { MAX_RECORD_LISTS, quickChoices, toggled } from '../lib/picksRecord'
 import { ListStats, PicksRecordPanel } from './PicksStats'
 import { InfoTip } from './InfoTip'
@@ -47,18 +47,15 @@ export function BenchmarkChoice({
 export function ScopeChoice({
   value,
   onChange,
+  label = "What a rebuild's performance counts",
 }: {
   value: PicksScope
   onChange: (scope: PicksScope) => void
+  label?: string
 }) {
   return (
     <span className="heading-with-info">
-      <Segmented
-        label="What a rebuild's performance counts"
-        value={value}
-        options={PICKS_SCOPES}
-        onChange={onChange}
-      />
+      <Segmented label={label} value={value} options={PICKS_SCOPES} onChange={onChange} />
       <InfoTip topic="picksScope" />
     </span>
   )
@@ -115,7 +112,13 @@ export function PicksPerformanceCard({
       }
       actions={
         <>
-          {data?.rebuild && <ScopeChoice value={scope} onChange={onScope} />}
+          {data?.rebuild && (
+            <ScopeChoice
+              label="What this list's performance counts"
+              value={scope}
+              onChange={onScope}
+            />
+          )}
           <BenchmarkChoice
             label="Compare these picks with"
             value={benchmark}
@@ -257,6 +260,8 @@ export function SavedPicksCard({
   onBenchmark,
   scope,
   onScope,
+  others,
+  onListScope,
 }: {
   /** The list shown above, marked in the table. */
   openedId: string | null
@@ -264,12 +269,18 @@ export function SavedPicksCard({
   onDelete: (id: string) => void
   benchmark: PicksBenchmark
   onBenchmark: (benchmark: PicksBenchmark) => void
+  /** The scope for every list, chosen with one switch. */
   scope: PicksScope
   onScope: (scope: PicksScope) => void
+  /** The lists chosen apart, measured in the other scope. */
+  others: string[]
+  onListScope: (id: string, scope: PicksScope) => void
 }) {
+  const flipped = [...others].sort()
   const saved = useQuery({
-    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark, scope],
-    queryFn: () => getSavedPicks(benchmark, scope),
+    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark, scope, flipped],
+    queryFn: () => getSavedPicks(benchmark, scope, flipped),
+    placeholderData: (previous) => previous,
   })
   const items = saved.data?.items ?? []
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
@@ -280,6 +291,7 @@ export function SavedPicksCard({
     .filter((id) => known.has(id))
     .slice(0, MAX_RECORD_LISTS)
   const choices = quickChoices(items)
+  const rebuilds = items.some((item) => item.rebuild)
   return (
     <section id="saved-picks" className="card" aria-busy={saved.isFetching}>
       <div className="card-header">
@@ -288,7 +300,13 @@ export function SavedPicksCard({
           <InfoTip topic="savedPicks" />
         </div>
         <div className="filter-row">
-          {items.some((item) => item.rebuild) && <ScopeChoice value={scope} onChange={onScope} />}
+          {rebuilds && (
+            <ScopeChoice
+              label="What every rebuild's performance counts"
+              value={scope}
+              onChange={onScope}
+            />
+          )}
           <BenchmarkChoice
             label="Compare saved picks with"
             value={benchmark}
@@ -339,6 +357,14 @@ export function SavedPicksCard({
                     <InfoTip topic="picksExcess" />
                   </span>
                 </th>
+                {rebuilds && (
+                  <th>
+                    <span className="heading-with-info">
+                      Counts
+                      <InfoTip topic="picksScope" />
+                    </span>
+                  </th>
+                )}
                 <th>
                   <span className="heading-with-info">
                     Tracked until
@@ -393,6 +419,27 @@ export function SavedPicksCard({
                   <td className={`num ${tone(item.excess_return) ?? ''}`}>
                     {signedPercent(item.excess_return)}
                   </td>
+                  {rebuilds && (
+                    <td onClick={(event) => event.stopPropagation()}>
+                      {item.rebuild ? (
+                        <select
+                          aria-label={`What the list of ${dateTime(item.generated_at)} counts`}
+                          value={scopeOf(item.id, scope, others)}
+                          onChange={(event) =>
+                            onListScope(item.id, event.target.value as PicksScope)
+                          }
+                        >
+                          {PICKS_SCOPES.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="muted">Picks only (no rebuild)</span>
+                      )}
+                    </td>
+                  )}
                   <td className="muted">
                     {shortDate(item.ends_on)}
                     {item.ended ? ' (ended)' : ''}
@@ -433,7 +480,7 @@ export function SavedPicksCard({
               </button>
             ))}
           </div>
-          <PicksRecordPanel ids={selected} benchmark={benchmark} scope={scope} />
+          <PicksRecordPanel ids={selected} benchmark={benchmark} scope={scope} others={others} />
         </div>
       )}
     </section>

@@ -133,6 +133,20 @@ def test_saved_picks_are_listed_with_how_they_did(
     assert detail.status_code == 200, detail.text
     assert detail.json()["benchmark"] == "SPY" and len(detail.json()["picks"]) == 4
     assert unknown.status_code == 404
+    assert body["items"][0]["scope"] == "portfolio"
+
+    # One switch sets every list, and a list chosen apart is measured the other way.
+    flipped = client.get(
+        f"{PICKS}/performance", params={"scope": "picks", "other_scope": [made["id"]]}
+    )
+    record = client.post(
+        f"{PICKS}/record", json={"ids": [made["id"]], "scope": "picks", "other_scope": []}
+    )
+
+    assert flipped.json()["scope"] == "picks"
+    assert flipped.json()["items"][0]["scope"] == "portfolio"
+    assert record.status_code == 200, record.text
+    assert record.json()["scope"] == "picks"
 
 
 def test_saved_picks_stay_listed_when_they_cannot_be_priced(

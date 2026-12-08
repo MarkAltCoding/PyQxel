@@ -1299,7 +1299,7 @@ const entries = {
     title: 'What a rebuild counts',
     what: 'Whole portfolio: everything you held before a rebuild counts from the last close, kept or sold. Claude’s picks only: just what Claude said to hold; the holdings sold are left out.',
     note: 'Whole portfolio is the fairer measure: no choice of what to sell can flatter it.',
-    more: 'Lists that did not rebuild a portfolio measure the same either way. The gap between the two is what the sales did, shown as Sales added.',
+    more: 'One switch sets every list; each rebuild’s row can then be set apart, and the track record measures each list as its row says. Lists that did not rebuild a portfolio measure the same either way. The gap between the two is what the sales did, shown as Sales added.',
   },
   picksSalesReturn: {
     title: 'Sales added',

@@ -1113,6 +1113,11 @@ class PicksRecordRequest(BaseModel):
     scope: PicksScope = Field(
         default="portfolio", description="What each rebuild counts: see ``PicksScope``."
     )
+    other_scope: list[UUID] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Lists measured in the other scope than ``scope``, each chosen apart.",
+    )
 
 
 class PicksRecord(BaseModel):
@@ -1160,6 +1165,9 @@ class SavedPicks(PicksSummary):
     rebuild: bool = Field(
         default=False,
         description="Whether the list rebuilt a portfolio, so the two scopes can differ.",
+    )
+    scope: PicksScope = Field(
+        default="portfolio", description="What this list's return counted: see ``PicksScope``."
     )
 
 

@@ -1542,7 +1542,8 @@ export interface paths {
      *     what was already held, kept or sold, counts from that close too. Each is held in
      *     Claude's weights without rebalancing, until its holding period ends; after that its
      *     record stays as it was then. The benchmark's money goes in when the list's does.
-     *     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.
+     *     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;
+     *     the lists in ``other_scope`` are measured the other way.
      *     Prices come from your keys, as on the Portfolio page, and from your stored price
      *     history. When nothing can be priced the lists are still returned,
      *     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
@@ -9922,6 +9923,11 @@ export interface components {
        */
       ids: string[]
       /**
+       * Other Scope
+       * @description Lists measured in the other scope than ``scope``, each chosen apart.
+       */
+      other_scope?: string[]
+      /**
        * Scope
        * @description What each rebuild counts: see ``PicksScope``.
        * @default portfolio
@@ -12355,6 +12361,13 @@ export interface components {
       rebuild?: boolean
       /** Risk Tolerance */
       risk_tolerance?: string | null
+      /**
+       * Scope
+       * @description What this list's return counted: see ``PicksScope``.
+       * @default portfolio
+       * @enum {string}
+       */
+      scope?: 'portfolio' | 'picks'
       /**
        * Symbols
        * @description The picks' tickers, best first.
@@ -16474,6 +16487,8 @@ export interface operations {
         limit?: number
         /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
         scope?: 'portfolio' | 'picks'
+        /** @description Lists measured in the other scope than ``scope``, each chosen apart. */
+        other_scope?: string[] | null
       }
       header?: never
       path?: never

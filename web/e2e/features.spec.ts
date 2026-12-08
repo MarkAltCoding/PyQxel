@@ -309,16 +309,30 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
   const card = page.locator('#picks-performance')
   await expect(card.getByText('Sales added')).toBeVisible()
   await expect(card.getByText('-0.5%', { exact: true })).toBeVisible()
+  // The card's switch sets this list apart; the one for all stays as it was.
   await card.getByRole('button', { name: 'Claude’s picks only' }).click()
   await expect(card.getByText('Sales (left out)')).toBeVisible()
-  await expect(
-    page.locator('#saved-picks').getByRole('button', { name: 'Claude’s picks only' }),
-  ).toHaveAttribute('aria-pressed', 'true')
   expect(scopes).toContain('one:picks')
-  expect(scopes).toContain('picks')
+  const saved = page.locator('#saved-picks')
+  const row = saved.getByRole('combobox', { name: /^What the list of / })
+  await expect(row).toHaveValue('picks')
+  await expect(saved.getByRole('button', { name: 'Whole portfolio' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  // One switch sets every list, clearing those set apart; a row can then differ again.
+  await saved.getByRole('button', { name: 'Claude’s picks only' }).click()
+  await expect(row).toHaveValue('picks')
+  await saved.getByRole('button', { name: 'Whole portfolio' }).click()
+  await expect(row).toHaveValue('portfolio')
+  await expect(card.getByText('Sales added')).toBeVisible()
+  await row.selectOption('picks')
+  await expect(card.getByText('Sales (left out)')).toBeVisible()
 
   // Left as the other tests expect it.
-  await card.getByRole('button', { name: 'Whole portfolio' }).click()
+  await saved.getByRole('button', { name: 'Whole portfolio' }).click()
+  await expect(row).toHaveValue('portfolio')
 })
 
 test('what is entered follows the account to another browser', async ({ page, browser }) => {

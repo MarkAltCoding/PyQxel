@@ -425,8 +425,14 @@ export const deletePortfolioReview = (id: string) =>
 export const listPicks = () => api<PicksList>(`${V1}/picks`, { query: { limit: 20 } })
 export const getPicks = (id: string) => api<PicksResponse>(`${V1}/picks/${id}`)
 /** The stored lists of picks, newest first, each with how it has done against ``benchmark``. */
-export const getSavedPicks = (benchmark: PicksBenchmark, scope: PicksScope = 'portfolio') =>
-  api<SavedPicksList>(`${V1}/picks/performance`, { query: { benchmark, scope } })
+export const getSavedPicks = (
+  benchmark: PicksBenchmark,
+  scope: PicksScope = 'portfolio',
+  others: string[] = [],
+) =>
+  api<SavedPicksList>(`${V1}/picks/performance`, {
+    query: { benchmark, scope, other_scope: others },
+  })
 /** How one stored list of picks has done, pick by pick and day by day. */
 export const getPicksPerformance = (
   id: string,
@@ -438,7 +444,12 @@ export const getPicksRecord = (
   ids: string[],
   benchmark: PicksBenchmark,
   scope: PicksScope = 'portfolio',
-) => api<PicksRecord>(`${V1}/picks/record`, { method: 'POST', body: { ids, benchmark, scope } })
+  others: string[] = [],
+) =>
+  api<PicksRecord>(`${V1}/picks/record`, {
+    method: 'POST',
+    body: { ids, benchmark, scope, other_scope: others.filter((id) => ids.includes(id)) },
+  })
 export const deletePicks = (id: string) => api<void>(`${V1}/picks/${id}`, { method: 'DELETE' })
 export const streamPicks = (body: PicksRequest, signal: AbortSignal) =>
   send(`${V1}/picks/stream`, { method: 'POST', body, signal })

@@ -289,3 +289,38 @@ export function storedPicksScope(): PicksScope {
 export function storePicksScope(scope: PicksScope): void {
   writeStored(SCOPE_KEY, scope === 'portfolio' ? null : scope)
 }
+
+const SCOPE_OTHERS_KEY = 'pyqxel.picksScopeOthers'
+
+/** The lists chosen apart, measured in the other scope than the one for all. */
+export function storedScopeOthers(): string[] {
+  try {
+    const stored: unknown = JSON.parse(readStored(SCOPE_OTHERS_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function storeScopeOthers(ids: string[]): void {
+  writeStored(SCOPE_OTHERS_KEY, ids.length ? JSON.stringify(ids) : null)
+}
+
+/** The scope one list is measured in: the one for all, or the other when it is chosen
+ * apart. */
+export function scopeOf(id: string, scope: PicksScope, others: readonly string[]): PicksScope {
+  if (!others.includes(id)) return scope
+  return scope === 'portfolio' ? 'picks' : 'portfolio'
+}
+
+/** `others` after one list is set to `next`: chosen apart only when it differs from the
+ * scope for all. */
+export function withListScope(
+  others: readonly string[],
+  id: string,
+  next: PicksScope,
+  scope: PicksScope,
+): string[] {
+  const rest = others.filter((other) => other !== id)
+  return next === scope ? rest : [...rest, id]
+}

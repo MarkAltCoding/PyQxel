@@ -3050,6 +3050,22 @@ Scope = Annotated[
     ),
 ]
 
+OtherScope = Annotated[
+    list[UUID] | None,
+    Query(
+        max_length=MAX_TRACKED_LISTS,
+        description="Lists measured in the other scope than ``scope``, each chosen apart.",
+    ),
+]
+
+
+def scope_of(picks_id: UUID | None, scope: PicksScope, other: Collection[UUID]) -> PicksScope:
+    """The scope one list is measured in: ``scope``, or the other one when the list is
+    among ``other``."""
+    if picks_id in other:
+        return "picks" if scope == "portfolio" else "portfolio"
+    return scope
+
 
 async def _closes(
     lists: list[PicksResponse], benchmark: str
@@ -3088,6 +3104,7 @@ async def read_saved_picks(
     benchmark: Benchmark = "SPY",
     limit: Annotated[int, Query(ge=1, le=MAX_TRACKED_LISTS)] = MAX_TRACKED_LISTS,
     scope: Scope = "portfolio",
+    other_scope: OtherScope = None,
 ) -> SavedPicksList:
     """Return your stored lists of picks, newest first, each with its gain or loss since it
     was made and the benchmark's over the same days.
@@ -3098,7 +3115,8 @@ async def read_saved_picks(
     what was already held, kept or sold, counts from that close too. Each is held in
     Claude's weights without rebalancing, until its holding period ends; after that its
     record stays as it was then. The benchmark's money goes in when the list's does.
-    ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.
+    ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;
+    the lists in ``other_scope`` are measured the other way.
     Prices come from your keys, as on the Portfolio page, and from your stored price
     history. When nothing can be priced the lists are still returned,
     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
@@ -3108,13 +3126,16 @@ async def read_saved_picks(
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     notice = None
+    other = set(other_scope or [])
     performances: dict[str, PicksPerformance] = {}
     if lists:
         try:
             closes, bars = await _closes(lists, benchmark)
             today = market_today()
             performances = {
-                str(picks.id): track(picks, closes, benchmark, today, bars, scope=scope)
+                str(picks.id): track(
+                    picks, closes, benchmark, today, bars, scope=scope_of(picks.id, scope, other)
+                )
                 for picks in lists
             }
         except DataFetchError as exc:
@@ -3143,6 +3164,7 @@ async def read_saved_picks(
                 benchmark_return=None if found is None else found.benchmark_return,
                 excess_return=None if found is None else found.excess_return,
                 rebuild=picks.context.rebuild,
+                scope=scope_of(picks.id, scope, other),
             )
         )
     return SavedPicksList(
@@ -3236,7 +3258,16 @@ async def read_picks_record(
     cash = await _cash(lists)
     today = market_today()
     measured = [
-        measure(picks, closes, body.benchmark, today, bars, cash, body.scope) for picks in lists
+        measure(
+            picks,
+            closes,
+            body.benchmark,
+            today,
+            bars,
+            cash,
+            scope_of(picks.id, body.scope, set(body.other_scope)),
+        )
+        for picks in lists
     ]
     return record(measured, body.benchmark, cash, body.scope)
 

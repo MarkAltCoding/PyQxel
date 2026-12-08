@@ -70,6 +70,10 @@ import {
   storePicksBenchmark,
   storedPicksScope,
   storePicksScope,
+  storedScopeOthers,
+  storeScopeOthers,
+  scopeOf,
+  withListScope,
   storePicksForm,
   type PicksForm,
   type PicksKinds,
@@ -187,10 +191,19 @@ export function ClaudesPicks() {
     setBenchmark(next)
     storePicksBenchmark(next)
   }
+  // One switch sets what every rebuild's performance counts; a list can be set apart.
   const [scope, setScope] = useState<PicksScope>(storedPicksScope)
+  const [scopeOthers, setScopeOthers] = useState<string[]>(storedScopeOthers)
   const chooseScope = (next: PicksScope) => {
     setScope(next)
     storePicksScope(next)
+    setScopeOthers([])
+    storeScopeOthers([])
+  }
+  const chooseListScope = (id: string, next: PicksScope) => {
+    const others = withListScope(scopeOthers, id, next, scope)
+    setScopeOthers(others)
+    storeScopeOthers(others)
   }
   const earlier = useQuery({
     queryKey: ['picks', opened],
@@ -914,8 +927,8 @@ export function ClaudesPicks() {
           id={shown.id}
           benchmark={benchmark}
           onBenchmark={chooseBenchmark}
-          scope={scope}
-          onScope={chooseScope}
+          scope={scopeOf(shown.id, scope, scopeOthers)}
+          onScope={(next) => chooseListScope(shown.id!, next)}
         />
       )}
 
@@ -930,6 +943,8 @@ export function ClaudesPicks() {
         onBenchmark={chooseBenchmark}
         scope={scope}
         onScope={chooseScope}
+        others={scopeOthers}
+        onListScope={chooseListScope}
       />
 
       <PicksSchedule request={() => request(false)} />

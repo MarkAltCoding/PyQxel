@@ -13837,6 +13837,16 @@
             "title": "Ids",
             "type": "array"
           },
+          "other_scope": {
+            "description": "Lists measured in the other scope than ``scope``, each chosen apart.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Other Scope",
+            "type": "array"
+          },
           "scope": {
             "default": "portfolio",
             "description": "What each rebuild counts: see ``PicksScope``.",
@@ -18467,6 +18477,16 @@
               }
             ],
             "title": "Risk Tolerance"
+          },
+          "scope": {
+            "default": "portfolio",
+            "description": "What this list's return counted: see ``PicksScope``.",
+            "enum": [
+              "portfolio",
+              "picks"
+            ],
+            "title": "Scope",
+            "type": "string"
           },
           "symbols": {
             "description": "The picks' tickers, best first.",
@@ -25680,7 +25700,7 @@
     },
     "/api/v1/picks/performance": {
       "get": {
-        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
+        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;\nthe lists in ``other_scope`` are measured the other way.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
         "operationId": "read_saved_picks_api_v1_picks_performance_get",
         "parameters": [
           {
@@ -25728,6 +25748,29 @@
               ],
               "title": "Scope",
               "type": "string"
+            }
+          },
+          {
+            "description": "Lists measured in the other scope than ``scope``, each chosen apart.",
+            "in": "query",
+            "name": "other_scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Lists measured in the other scope than ``scope``, each chosen apart.",
+              "title": "Other Scope"
             }
           }
         ],
