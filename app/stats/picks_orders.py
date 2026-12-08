@@ -292,3 +292,42 @@ def replay(
         exit_price=exit_price,
         note=note,
     )
+
+
+def replay_sale(
+    sell: PickSell,
+    bars: pd.DataFrame,
+    first_session: date,
+    finish: date,
+    scale: float = 1.0,
+    during_session: bool = False,
+) -> tuple[date, float] | None:
+    """The session and price at which ``sell`` would have sold on ``bars`` (``Open``,
+    ``High``, ``Low``, ``Close``, indexed by date) from ``first_session`` to ``finish``, its
+    limit price times ``scale``; ``None`` when it had not sold by ``finish``.
+
+    A market sell fills at the open of the first session, or at its close when the list
+    was made during it, as a market buy does. A limit sell fills on the first session
+    whose high reaches the limit, at the limit, or at the open when the session opens
+    above it. One not filled by its last session is sold at market at the next open, as
+    the app's steps say to do.
+    """
+    window = bars[
+        (bars.index >= pd.Timestamp(first_session)) & (bars.index <= pd.Timestamp(finish))
+    ].dropna(subset=["Close"])
+    if window.empty:
+        return None
+    days = [pd.Timestamp(day).date() for day in window.index]
+    opens = window["Open"].fillna(window["Close"]).to_numpy(dtype=float)
+    highs = window["High"].fillna(window["Close"]).to_numpy(dtype=float)
+    closes = window["Close"].to_numpy(dtype=float)
+    if sell.order_type == "market" or sell.limit_price is None:
+        return days[0], float(closes[0] if during_session else opens[0])
+    limit = sell.limit_price * scale
+    cancel_after = sell.cancel_after or first_session
+    for i, day in enumerate(days):
+        if day > cancel_after:
+            return day, float(opens[i])
+        if highs[i] >= limit:
+            return day, float(max(opens[i], limit))
+    return None

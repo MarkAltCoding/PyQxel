@@ -15,7 +15,7 @@ from app.api.v1.endpoints import picks as picks_route
 from app.data.fetcher import DataFetchError
 from app.data.panel import ClosePanel
 from app.main import app
-from app.models.picks import PicksResponse
+from app.models.picks import PickOrder, PicksHolding, PickSell, PicksResponse
 from app.stats.picks_performance import ends_on, history_period, start_day, track
 from tests.test_picks import PICKS, REPORT, screener  # noqa: F401
 
@@ -208,3 +208,132 @@ def test_chosen_lists_are_measured_as_one_record(
     body = found.json()
     assert body["lists"] == 1 and body["benchmark_name"]
     assert unknown.status_code == 404
+
+
+MARKET = {"order_type": "market", "time_in_force": "day", "if_unfilled": "skip"}
+OPENS = {
+    "BIG": [100.0, 105.0, 115.0, 125.0],
+    "CHEAP": [50.0, 48.0, 50.0, 45.0],
+    "STEADY": [10.0, 10.0, 10.0, 10.5],
+    "OLD": [20.0, 19.0, 18.0, 18.0],
+    "SPY": [400.0, 402.0, 406.0, 410.0],
+}
+WITH_OLD = CLOSES.assign(OLD=[20.0, 18.0, 18.0, 18.0])
+
+
+def _daily_bars(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    bars = {}
+    for symbol in symbols:
+        close = WITH_OLD[symbol]
+        opened = pd.Series(OPENS[symbol], index=DAYS)
+        bars[symbol] = pd.DataFrame(
+            {
+                "Open": opened,
+                "High": pd.concat([opened, close], axis=1).max(axis=1),
+                "Low": pd.concat([opened, close], axis=1).min(axis=1),
+                "Close": close,
+            }
+        )
+    return bars
+
+
+def _with_orders(picks: PicksResponse, **context: Any) -> PicksResponse:
+    """``picks`` with a market order on every pick, placed for the 17th's open, and the
+    context changed by ``context``."""
+    order = {**MARKET, "cancel_after": "2026-11-17"}
+    report = picks.report.model_copy(
+        update={
+            "picks": [
+                p.model_copy(update={"order": PickOrder.model_validate(order)})
+                for p in picks.report.picks
+            ],
+            "sells": context.pop("sells", []),
+        }
+    )
+    return picks.model_copy(
+        update={"report": report, "context": picks.context.model_copy(update=context)}
+    )
+
+
+def test_the_benchmark_goes_in_when_the_picks_orders_do() -> None:
+    # Made after Monday's close: the market orders fill at Tuesday's open, and so does
+    # the benchmark's money, not at Monday's close.
+    picks = _with_orders(_picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc)))
+
+    result = track(picks, WITH_OLD, "SPY", date(2026, 11, 19), _daily_bars(["BIG", "SPY"]))
+
+    found = {p.symbol: p for p in result.picks}
+    assert found["BIG"].gain == pytest.approx(130 / 105 - 1, abs=1e-6)
+    # CHEAP and STEADY have no bars, so they count from Monday's close, and that share of
+    # the benchmark does too.
+    from_close = (0.25 + 0.15) / 0.9
+    expected = from_close * (412 / 400) + (1 - from_close) * (412 / 402) - 1
+    assert result.benchmark_return == pytest.approx(expected, abs=1e-6)
+
+
+def test_a_rebuild_counts_what_was_held_from_the_close_whether_kept_or_sold() -> None:
+    sell = PickSell(
+        symbol="OLD",
+        name="Old Co.",
+        action="sell",
+        target_weight=0,
+        reason="Not among the picks.",
+        order_type="market",
+        time_in_force="day",
+        cancel_after=date(2026, 11, 17),
+    )
+    holdings = [
+        PicksHolding(symbol="BIG", shares=5, accounts=["One: 5"], value=500.0, price=100.0),
+        PicksHolding(symbol="CHEAP", shares=2, accounts=["One: 2"], value=100.0, price=50.0),
+        PicksHolding(symbol="OLD", shares=10, accounts=["One: 10"], value=200.0, price=20.0),
+    ]
+    picks = _with_orders(
+        _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc)),
+        rebuild=True,
+        portfolio_value=1000.0,
+        holdings=holdings,
+        sells=[sell],
+    )
+    bars = _daily_bars(["BIG", "CHEAP", "STEADY", "OLD", "SPY"])
+
+    result = track(picks, WITH_OLD, "SPY", date(2026, 11, 19), bars)
+
+    found = {p.symbol: p for p in result.picks}
+    # BIG was held at its weight: no order, counted from Monday's close, the gap included.
+    assert found["BIG"].gain == pytest.approx(0.3) and found["BIG"].status == "held"
+    assert "Already held" in (found["BIG"].note or "")
+    # CHEAP: 10% of the money was held (from the close), 15% bought at Tuesday's open.
+    cheap = 0.4 * (40 / 50) + 0.6 * (40 / 48) - 1
+    assert found["CHEAP"].gain == pytest.approx(cheap, abs=1e-6)
+    assert "40% of it was already held" in (found["CHEAP"].note or "")
+    # OLD, 20% of the money, sold at Tuesday's open: its move from Monday's close counts.
+    sold = 0.2 * (19 / 20 - 1)
+    expected = (0.5 * 0.3 + 0.25 * cheap + 0.15 * 0.1) / 0.9 + sold
+    assert result.total_return == pytest.approx(expected, abs=1e-6)
+    assert result.series[-1].picks == pytest.approx(expected, abs=1e-6)
+    assert "OLD" in (result.notice or "")
+    from_close = (0.5 + 0.25 * 0.4) / 0.9 + 0.2
+    bench = from_close * (412 / 400) + (1 - from_close) * (412 / 402) - 1
+    assert result.benchmark_return == pytest.approx(bench, abs=1e-6)
+
+
+def test_a_sell_limit_fills_at_the_limit_or_at_market_after_it_is_canceled() -> None:
+    from app.stats.picks_orders import replay_sale
+
+    bars = _daily_bars(["OLD"])["OLD"]
+    limit = {
+        "symbol": "OLD",
+        "name": "Old Co.",
+        "action": "sell",
+        "target_weight": 0,
+        "reason": "Not among the picks.",
+        "order_type": "limit",
+        "time_in_force": "gtc",
+    }
+    reached = PickSell.model_validate({**limit, "limit_price": 19.0, "cancel_after": "2026-11-18"})
+    missed = PickSell.model_validate({**limit, "limit_price": 25.0, "cancel_after": "2026-11-18"})
+    first, finish = date(2026, 11, 17), date(2026, 11, 19)
+
+    assert replay_sale(reached, bars, first, finish) == (date(2026, 11, 17), 19.0)
+    assert replay_sale(missed, bars, first, finish) == (date(2026, 11, 19), 18.0)
+    assert replay_sale(missed, bars, first, date(2026, 11, 18)) is None

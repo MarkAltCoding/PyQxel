@@ -6,9 +6,21 @@ weight. A pick with an order (:class:`~app.models.picks.PickOrder`) is bought on
 its order would have filled, at that price (:func:`app.stats.picks_orders.replay`); until
 then, or if it never fills, its money waits in cash, earning nothing, and a stop-loss or
 profit target that sells it leaves its money in cash after. A pick from before orders were
-given is measured as bought at the last close before the list was made. The benchmark is
-measured from that close. Measuring stops when the holding period ends, so a list's
-record is frozen then and stays as it was. Nothing here fetches prices.
+given is measured as bought at the last close before the list was made.
+
+A list that rebuilds a portfolio starts with money already in its holdings, owned through
+the time before any order could fill (a weekend's or a night's move). That money is
+counted from the last close before the list, whether Claude kept the holding or sold it:
+a pick's part that was already held is measured from that close, not bought again, and
+each sale adds its holding's move from that close to the sale
+(:func:`app.stats.picks_orders.replay_sale`). Counting it for every holding, not only
+those kept, means no choice of what to keep can gain from a move already seen.
+
+The benchmark's money goes in when the list's does: the share counted from the last close
+from that close, the rest as a market order placed with the list's would have bought it
+(the first session's open, or its close when the list was made during it). Measuring
+stops when the holding period ends, so a list's record is frozen then and stays as it
+was. Nothing here fetches prices.
 """
 
 import math
@@ -20,7 +32,7 @@ import pandas as pd
 
 from app.core.text import listed
 from app.core.clock import market_day
-from app.stats.picks_orders import replay
+from app.stats.picks_orders import replay, replay_sale
 from app.stats.schedule import holding_window
 from app.models.picks import (
     BENCHMARK_NAMES,
@@ -31,6 +43,7 @@ from app.models.picks import (
     PicksPerformance,
     PicksRecord,
     PicksResponse,
+    PickSell,
 )
 from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
 
@@ -44,6 +57,19 @@ could not have bought at that day's close."""
 
 MAX_POINTS: int = 400
 """Most points the series is thinned to, keeping its last."""
+
+REBUILD_TOLERANCE: float = 0.005
+"""Least change in a holding's weight, half a percent of the portfolio, that a rebuild
+places an order for, as the picks route settles sells and the app sizes buys."""
+
+
+def _money(value: float) -> str:
+    return f"${value:,.2f}"
+
+
+def percent_text(share: float) -> str:
+    """``share`` (a decimal) as a whole percent, or to one decimal below 10%."""
+    return f"{share * 100:.0f}%" if share >= 0.095 else f"{share * 100:.1f}%"
 
 
 def start_day(generated_at: datetime) -> date:
@@ -114,6 +140,115 @@ def track(
     return measure(picks, closes, benchmark, today, bars, cash)[0]
 
 
+def _kept_weights(picks: PicksResponse) -> dict[str, float]:
+    """Each pick's weight that a rebuild kept from what was already held, as a share of
+    all the money: the smaller of the holding's share and the pick's, or the whole pick
+    when it was within :data:`REBUILD_TOLERANCE` of what was held (the app then says to
+    place no order). With a plan for each account, each account's holding is matched
+    with the pick's share in that account. Empty unless the list rebuilt a portfolio."""
+    context = picks.context
+    total = context.portfolio_value or 0.0
+    if not context.rebuild or total <= 0:
+        return {}
+
+    def kept(held: float, weight: float) -> float:
+        if held <= 0 or weight <= 0:
+            return 0.0
+        return weight if weight - held <= REBUILD_TOLERANCE else min(held, weight)
+
+    found: dict[str, float] = {}
+    if context.per_account and any(pick.allocations for pick in picks.report.picks):
+        held_in = {
+            (account.portfolio, h.symbol.upper()): h.value / total
+            for account in context.accounts
+            for h in account.holdings
+            if not h.money_market and h.value is not None
+        }
+        for pick in picks.report.picks:
+            share = sum(
+                kept(held_in.get((a.portfolio, pick.symbol.upper()), 0.0), a.weight)
+                for a in pick.allocations
+            )
+            if share > 0:
+                found[pick.symbol] = min(share, pick.weight)
+        return found
+    held = {
+        h.symbol.upper(): h.value / total
+        for h in context.holdings
+        if not h.money_market and h.value is not None
+    }
+    for pick in picks.report.picks:
+        share = kept(held.get(pick.symbol.upper(), 0.0), pick.weight)
+        if share > 0:
+            found[pick.symbol] = share
+    return found
+
+
+def _sold_weights(picks: PicksResponse) -> list[tuple[PickSell, float]]:
+    """A rebuild's sells, each with the share of all the money it sold: the holding's
+    share (in the sell's account, when it names one) less its target."""
+    context = picks.context
+    total = context.portfolio_value or 0.0
+    if not context.rebuild or total <= 0:
+        return []
+    held = {
+        h.symbol.upper(): h.value
+        for h in context.holdings
+        if not h.money_market and h.value is not None
+    }
+    held_in = {
+        (account.portfolio, h.symbol.upper()): h.value
+        for account in context.accounts
+        for h in account.holdings
+        if not h.money_market and h.value is not None
+    }
+    found: list[tuple[PickSell, float]] = []
+    for sell in picks.report.sells:
+        symbol = sell.symbol.upper()
+        value = (
+            held_in.get((sell.portfolio, symbol))
+            if sell.portfolio is not None
+            else held.get(symbol)
+        )
+        if value is None:
+            continue
+        share = value / total - sell.target_weight
+        if share > 0:
+            found.append((sell, share))
+    return found
+
+
+def _aligned(curves: list[tuple[float, pd.Series]]) -> pd.Series:
+    """The weighted sum of ``curves`` (each a multiple of the money it started as), on
+    every day any of them has, each carried forward and 1 before it begins."""
+    frame = pd.DataFrame({i: curve for i, (_, curve) in enumerate(curves)}).sort_index()
+    frame = frame.ffill().fillna(1.0)
+    return sum(
+        (frame[i] * share for i, (share, _) in enumerate(curves)),
+        start=pd.Series(0.0, index=frame.index),
+    )
+
+
+def _entry_curve(
+    closes: pd.Series, bars: pd.DataFrame | None, session: date, during: bool
+) -> pd.Series | None:
+    """``closes`` as a multiple of what a market order placed for ``session`` would have
+    paid: that session's open, or its close when the list was made during it; ``None``
+    without a bar for it."""
+    if bars is None:
+        return None
+    window = bars[bars.index >= pd.Timestamp(session)].dropna(subset=["Close"])
+    if window.empty:
+        return None
+    day = window.index[0]
+    opened = _finite(window["Open"].iloc[0])
+    paid = float(window["Close"].iloc[0]) if during or opened is None else opened
+    if paid <= 0:
+        return None
+    later = closes[closes.index >= day].dropna()
+    return (later / paid).ffill() if not later.empty else None
+
+
 def measure(
     picks: PicksResponse,
     closes: pd.DataFrame,
@@ -132,9 +267,13 @@ def measure(
     window = closes[closes.index <= pd.Timestamp(finish)] if not closes.empty else closes
     performances: list[PickPerformance] = []
     growth: dict[str, pd.Series] = {}
+    # The share of each pick's money counted from the last close before the list: all of
+    # it for a pick measured without an order, else what a rebuild kept of a holding.
+    from_close: dict[str, float] = {}
     missing: list[str] = []
     session, during = first_session(picks)
     seen = _seen_prices(picks)
+    kept_weights = _kept_weights(picks)
     for pick in picks.report.picks:
         series = window[pick.symbol] if pick.symbol in window.columns else pd.Series(dtype=float)
         first = _start_index(series, start)
@@ -144,18 +283,42 @@ def measure(
                 PickPerformance(symbol=pick.symbol, weight=pick.weight, status="unpriced")
             )
             continue
+        base = float(series.loc[first])
+        relative = (series[series.index >= first] / base).ffill()
+        latest = _finite(series.dropna().iloc[-1])
+        held = min(1.0, kept_weights.get(pick.symbol, 0.0) / pick.weight) if pick.weight else 0.0
         frame = (bars or {}).get(pick.symbol)
-        if pick.order is not None and frame is not None:
+        if pick.order is not None and frame is not None and held < 1:
             # Dividends since lower the adjusted prices before them; scale the order's
             # prices, set against the day's price, the same way.
             then = seen.get(pick.symbol)
-            scale = float(series.loc[first]) / then if then else 1.0
+            scale = base / then if then else 1.0
             played = replay(pick.order, frame, session, finish, scale, during)
             if played is not None:
-                growth[pick.symbol] = played.value
+                value = played.value
+                status = played.status
+                note = played.note
                 bought = played.fill_price
-                latest = _finite(series.dropna().iloc[-1])
-                last_value = float(played.value.iloc[-1])
+                if held > 0:
+                    # What was already held is counted from the last close before the list,
+                    # as it was owned through the time before the first order could fill.
+                    value = _aligned([(held, relative), (1 - held, played.value)])
+                    note = (
+                        f"{percent_text(held)} of it was already held, counted from the close "
+                        f"on {pd.Timestamp(first):%b %-d} at {_money(base / scale)}; the rest "
+                        f"was to be bought: {played.note or ''}"
+                    ).strip()
+                    if status in ("waiting", "not_filled"):
+                        status = "held"
+                    # The average price paid, weighting each part by its money.
+                    bought = (
+                        base
+                        if bought is None or played.status in ("waiting", "not_filled")
+                        else 1 / (held / base + (1 - held) / bought)
+                    )
+                growth[pick.symbol] = value
+                from_close[pick.symbol] = held
+                last_value = float(value.iloc[-1])
                 performances.append(
                     PickPerformance(
                         symbol=pick.symbol,
@@ -169,18 +332,16 @@ def measure(
                             )
                         ),
                         gain=round(last_value - 1, 6),
-                        status=played.status,  # type: ignore[arg-type]
+                        status=status,  # type: ignore[arg-type]
                         filled_on=played.filled_on,
                         sold_on=played.sold_on,
                         sold_by=played.sold_by,  # type: ignore[arg-type]
-                        note=played.note,
+                        note=note,
                     )
                 )
                 continue
-        base = float(series.loc[first])
-        relative = (series[series.index >= first] / base).ffill()
         growth[pick.symbol] = relative
-        latest = _finite(series.dropna().iloc[-1])
+        from_close[pick.symbol] = 1.0
         gain = None if latest is None else latest / base - 1
         performances.append(
             PickPerformance(
@@ -189,6 +350,12 @@ def measure(
                 start_price=round(base, 4),
                 latest_price=None if latest is None else round(latest, 4),
                 gain=None if gain is None else round(gain, 6),
+                note=(
+                    f"Already held at its weight, so no order: counted from the close on "
+                    f"{pd.Timestamp(first):%b %-d}, before the list was made."
+                    if held >= 1 and pick.order is not None
+                    else None
+                ),
             )
         )
     priced_weight = sum(p.weight for p in performances if p.gain is not None)
@@ -197,17 +364,65 @@ def measure(
             performance.contribution = round(
                 performance.weight / priced_weight * performance.gain, 6
             )
+
+    # A rebuild's sales, counted from the last close before the list to the sale, so the
+    # time between is counted for every holding, whether Claude kept it or sold it.
+    sales: dict[str, pd.Series] = {}
+    sale_shares: dict[str, float] = {}
+    unpriced_sales: list[str] = []
+    for sell, share in _sold_weights(picks):
+        symbol = sell.symbol.upper()
+        key = f"{symbol}#{sell.portfolio}" if sell.portfolio is not None else symbol
+        series = window[symbol] if symbol in window.columns else pd.Series(dtype=float)
+        first = _start_index(series, start)
+        frame = (bars or {}).get(symbol)
+        if first is None or frame is None:
+            unpriced_sales.append(symbol)
+            continue
+        base = float(series.loc[first])
+        relative = (series[series.index >= first] / base).ffill()
+        then = seen.get(symbol) or next(
+            (h.price for h in picks.context.holdings if h.symbol.upper() == symbol and h.price),
+            None,
+        )
+        scale = base / then if then else 1.0
+        sold = replay_sale(sell, frame, session, finish, scale, during)
+        if sold is not None:
+            day, price = sold
+            relative = relative.copy()
+            relative[relative.index >= pd.Timestamp(day)] = price / base
+        sales[key] = relative
+        sale_shares[key] = share
+    sold_total = (
+        sum(sale_shares[key] * (float(curve.iloc[-1]) - 1) for key, curve in sales.items())
+        if sales
+        else 0.0
+    )
     total = (
-        round(sum(p.contribution or 0.0 for p in performances), 6) if priced_weight > 0 else None
+        round(sum(p.contribution or 0.0 for p in performances) + sold_total, 6)
+        if priced_weight > 0
+        else None
     )
 
     bench = window[benchmark] if benchmark in window.columns else pd.Series(dtype=float)
     bench_first = _start_index(bench, start)
-    bench_growth = (
-        None
-        if bench_first is None
-        else (bench[bench.index >= bench_first] / float(bench.loc[bench_first])).ffill()
-    )
+    bench_growth = None
+    if bench_first is not None:
+        since_close = (bench[bench.index >= bench_first] / float(bench.loc[bench_first])).ffill()
+        # The benchmark's money goes in when the list's does: what was counted from the
+        # last close (held, or measured without an order) from then, the rest as a market
+        # order would have bought it, so neither gains a move the other missed.
+        held_share = (
+            sum(p.weight / priced_weight * from_close.get(p.symbol, 0.0) for p in performances)
+            if priced_weight > 0
+            else 1.0
+        )
+        held_share = min(1.0, held_share + sum(sale_shares.values()))
+        entry = _entry_curve(bench, (bars or {}).get(benchmark), session, during)
+        if entry is None or held_share >= 1:
+            bench_growth = since_close
+        else:
+            bench_growth = _aligned([(held_share, since_close), (1 - held_share, entry)])
     bench_return = None if bench_growth is None else _finite(bench_growth.dropna().iloc[-1] - 1)
 
     series_points: list[PerformancePoint] = []
@@ -218,6 +433,13 @@ def measure(
             {p.symbol: p.weight / priced_weight for p in performances if p.gain is not None}
         )
         value = frame.fillna(1.0).mul(weights, axis=1).sum(axis=1) - 1
+        if sales:
+            sale_frame = pd.DataFrame(sales)
+            sale_frame = sale_frame.reindex(frame.index.union(sale_frame.index))
+            sale_frame = sale_frame.sort_index().ffill().fillna(1.0)
+            value = value.reindex(sale_frame.index).ffill().fillna(0.0) + (sale_frame - 1).mul(
+                pd.Series(sale_shares), axis=1
+            ).sum(axis=1)
         joined = pd.DataFrame({"picks": value})
         if bench_growth is not None:
             joined["benchmark"] = bench_growth - 1
@@ -248,6 +470,17 @@ def measure(
         notices.append(
             f"No prices for {listed(missing)}: the list's return counts the other picks, "
             "their weights scaled up to fill its share."
+        )
+    if sales:
+        sold_names = listed(list(dict.fromkeys(key.split("#")[0] for key in sales)))
+        notices.append(
+            f"The holdings sold ({sold_names}) count from the close before the list until "
+            f"each sale, as the ones kept do: {sold_total * 100:+.2f} points of the return."
+        )
+    if unpriced_sales:
+        notices.append(
+            f"No prices for {listed(list(dict.fromkeys(unpriced_sales)))}, sold to make room, "
+            "so the move before the sale is left out."
         )
     if bench_return is None:
         notices.append(f"{BENCHMARK_NAMES[benchmark]} could not be priced.")

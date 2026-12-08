@@ -1538,10 +1538,12 @@ export interface paths {
      *
      *     Each pick is bought when its order would have filled on the day's prices, at that
      *     price, and an order that never fills leaves its money in cash; a list from before
-     *     orders were given is measured from the last close before it was made. Each is held
-     *     in Claude's weights without rebalancing, until its holding period ends; after that its record
-     *     stays as it was then. Prices come from your keys, as on the Portfolio page, and from
-     *     your stored price history. When nothing can be priced the lists are still returned,
+     *     orders were given is measured from the last close before it was made. In a rebuild,
+     *     what was already held, kept or sold, counts from that close too. Each is held in
+     *     Claude's weights without rebalancing, until its holding period ends; after that its
+     *     record stays as it was then. The benchmark's money goes in when the list's does.
+     *     Prices come from your keys, as on the Portfolio page, and from your stored price
+     *     history. When nothing can be priced the lists are still returned,
      *     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
      */
     get: operations['read_saved_picks_api_v1_picks_performance_get']

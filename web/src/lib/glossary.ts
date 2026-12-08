@@ -1286,19 +1286,21 @@ const entries = {
     good: 'Above the benchmark by more than trading costs and taxes.',
     bad: 'Below the benchmark: owning the index would have done better.',
     note: 'A few weeks say little; judge picks over their whole period and several lists.',
-    more: 'Each pick is bought only when its order would have filled, at that price; until then, or if it never fills, its money waits in cash. The benchmark starts at the last close before the picks were made. Measuring stops when the holding period ends.',
+    more: 'Each pick is bought only when its order would have filled, at that price; until then, or if it never fills, its money waits in cash. In a rebuild, what you already held, kept or sold, counts from the last close before the list, so a weekend’s move is included. The benchmark’s money goes in at the same moments. Measuring stops when the holding period ends.',
   },
   picksReturn: {
     title: 'Picks’ return',
     what: 'The list’s gain or loss since it was made, bought in Claude’s weights when each order would have filled.',
     formula: 'Return = Σ_i w_i × (P_{i,now} ÷ P_{i,fill} − 1)',
     note: 'An unfilled pick counts as cash. A pick that cannot be priced is left out, and the others are scaled up.',
+    more: 'In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
   },
   picksBenchmarkReturn: {
     title: 'Benchmark’s return',
     what: 'The benchmark fund’s return over the same days, dividends included: SPY (S&P 500), QQQ (Nasdaq-100), DIA (Dow), IWM (small caps), or VTI (whole market).',
     formula: 'Return = P_{now} ÷ P_{start} − 1',
     note: 'Choose the one that matches what the picks could have been instead.',
+    more: 'Its money goes in when the list’s does: at the next open, or from the last close for holdings you already owned.',
   },
   picksExcess: {
     title: 'Versus the benchmark',
@@ -1362,7 +1364,7 @@ const entries = {
   },
   pickGain: {
     title: 'Gain since picked',
-    what: 'How much the pick gained or lost since its buy order would have filled, dividends included, and what that added to the list.',
+    what: 'How much the pick gained or lost since its buy order would have filled (or, for shares you already held, since the last close before the list), dividends included, and what that added to the list.',
     formula: 'Gain = P_{now} ÷ P_{fill} − 1   Added = w × gain',
   },
   webSources: {
@@ -1446,6 +1448,7 @@ const entries = {
     title: 'Kept past the period',
     what: 'Claude would not sell this pick at the period’s end; “When to sell” says how much longer to hold it.',
     note: 'Its performance here is still measured to the period’s end.',
+    more: 'A later list that rebuilds your portfolio counts it from the last close before that list, so the move between the two is not lost.',
   },
   pickConviction: {
     title: 'Conviction',

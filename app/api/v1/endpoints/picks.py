@@ -3044,7 +3044,7 @@ Benchmark = Annotated[
 async def _closes(
     lists: list[PicksResponse], benchmark: str
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """Daily adjusted closes of every pick in ``lists`` and the benchmark, back to just
+    """Daily adjusted closes of every pick and sale in ``lists`` and the benchmark, back to just
     before the oldest list, leaving out what cannot be priced, and each one's daily bars,
     which the picks' orders are replayed on.
 
@@ -3053,8 +3053,13 @@ async def _closes(
     """
     today = market_today()
     oldest = min(start_day(picks.generated_at) for picks in lists)
+    # A rebuild's sales are measured too, from the close before the list to the sale.
     symbols = list(
-        dict.fromkeys([pick.symbol for picks in lists for pick in picks.report.picks] + [benchmark])
+        dict.fromkeys(
+            [pick.symbol for picks in lists for pick in picks.report.picks]
+            + [sell.symbol.upper() for picks in lists for sell in picks.report.sells]
+            + [benchmark]
+        )
     )
     panel = await fetch_close_panel(
         symbols, history_period(oldest, today), "1d", tolerate_failures=True
@@ -3078,10 +3083,12 @@ async def read_saved_picks(
 
     Each pick is bought when its order would have filled on the day's prices, at that
     price, and an order that never fills leaves its money in cash; a list from before
-    orders were given is measured from the last close before it was made. Each is held
-    in Claude's weights without rebalancing, until its holding period ends; after that its record
-    stays as it was then. Prices come from your keys, as on the Portfolio page, and from
-    your stored price history. When nothing can be priced the lists are still returned,
+    orders were given is measured from the last close before it was made. In a rebuild,
+    what was already held, kept or sold, counts from that close too. Each is held in
+    Claude's weights without rebalancing, until its holding period ends; after that its
+    record stays as it was then. The benchmark's money goes in when the list's does.
+    Prices come from your keys, as on the Portfolio page, and from your stored price
+    history. When nothing can be priced the lists are still returned,
     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
     """
     try:
