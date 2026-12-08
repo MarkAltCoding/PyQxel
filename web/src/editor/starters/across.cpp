@@ -20,13 +20,14 @@
 #include <vector>
 
 const char* const SYMBOLS[] = {"SPY", "QQQ", "TLT", "GLD"};
-const char* const FEAR = "^VIX";  // read only as a signal
 
 // Each month, hold the ticker with the best six-month return, if it rose, at half size
-// when the VIX is above 30; otherwise hold cash until the next month.
+// when the market is falling (SPY below its 200-day average); otherwise hold cash until
+// the next month.
 void strategy(const pyqxel::Universe& universe, pyqxel::Weights weights) {
     constexpr std::size_t lookback = 126;  // six months of daily bars
-    const pyqxel::Bars& fear = universe[universe.find(FEAR)];
+    constexpr std::size_t trend = 200;     // the market's 200-day average
+    const pyqxel::Bars& spy = universe[universe.find("SPY")];
     std::vector<double> held(universe.count, 0.0);
     for (std::size_t i = 0; i < universe.size; ++i) {
         bool month_end = i + 1 == universe.size;
@@ -45,7 +46,12 @@ void strategy(const pyqxel::Universe& universe, pyqxel::Weights weights) {
                     best = j;
                 }
             }
-            double size = fear.close[i] > 30.0 ? 0.5 : 1.0;
+            double size = 1.0;
+            if (i + 1 >= trend) {
+                double sum = 0.0;
+                for (std::size_t k = i + 1 - trend; k <= i; ++k) sum += spy.close[k];
+                if (spy.close[i] < sum / trend) size = 0.5;
+            }
             for (std::size_t j = 0; j < universe.count; ++j) held[j] = j == best ? size : 0.0;
         }
         for (std::size_t j = 0; j < universe.count; ++j) weights(i, j) = held[j];

@@ -733,7 +733,7 @@ describe('custom code across tickers', () => {
     expect(view.state.doc.toString()).toBe(starterCode('python', 'across'))
     expect(screen.queryByRole('combobox', { name: 'Symbol' })).not.toBeInTheDocument()
     const fetched = screen.getByRole('generic', { name: 'Tickers fetched' })
-    expect(within(fetched).getByText('^VIX')).toBeInTheDocument()
+    expect(within(fetched).getByText('GLD')).toBeInTheDocument()
 
     view.dispatch({
       changes: {
