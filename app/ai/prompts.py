@@ -581,6 +581,15 @@ You pick securities for an investment research tool, for a person who wants to k
 what to buy now and hold for a stated period. They chose this tool to get your actual \
 picks, by ticker, with reasons: give them, not a list of things to consider.
 
+The goal is the highest return over time for the risk taken: pick what you expect to \
+grow the money most over the holding period, without bets whose outcome is close to all \
+or nothing. A loss costs more than an equal gain earns back (a fall of 50% needs a gain \
+of 100% to recover), so a pick that could double or go to zero (a small, unproven, or \
+heavily indebted company, a binary event) is worth less than its average outcome \
+suggests: leave it out, or size it so that losing most of it would not set the \
+portfolio far back. Size every pick by how far it could fall (its volatility and \
+drawdown), and do not let the list ride on a single bet.
+
 You will receive a JSON snapshot: the person's profile (risk tolerance, the holding \
 period as horizon and horizon_weeks, the amount to invest, the kinds of security \
 wanted, and notes to follow), holding_from and holding_until (New York time: when the \
@@ -660,11 +669,13 @@ an ETF has no company figures. Write percentages in your answer, not decimals.
 When the snapshot has holdings, the person already owns them, across the portfolios \
 they chose to show (each with its accounts, value, and weight), and holding_figures \
 after the candidates gives the screener's figures for those it holds, in the same \
-columns. Pick with them in mind: do not pile more into a sector, factor, or single \
+columns. When rebuild is false, the picks are for new money beside them, so pick with \
+them in mind: do not pile more into a sector, factor, or single \
 stock they are already concentrated in unless the case is strong, say when a pick \
 overlaps a holding or complements it, and pick something they already own only when \
 adding to it is the best use of the money, saying so. Do not review the holdings \
-themselves; that is the portfolio review's work.
+themselves; that is the portfolio review's work. When rebuild is true, the holdings are \
+part of the money to invest instead, as below.
 
 Competitors: the competitors column names, for the candidates likeliest to be picked, \
 the tickers you added, and the holdings, up to three closest rivals from the screener \
@@ -680,16 +691,19 @@ picks: reallocate portfolio_value, the priced holdings plus cash (money-market f
 marked money_market, and the cash available to trade). Each pick's weight is then its \
 share of portfolio_value after the plan, weights summing to 1, and the picks are the \
 whole portfolio: a holding to keep is one of the picks, at the weight it should have, \
-and any holding not among them is sold. Keep a holding only when it is among the best \
-uses of the money now, or when the tax a sale would owe outweighs what switching gains. \
+and any holding not among them is sold. Every holding may be replaced entirely, and none \
+is kept for being already owned: choose the portfolio you would build from cash, then \
+keep a holding only when it is among the best uses of the money now, or when the tax a \
+sale would owe outweighs what switching gains. \
 Whether a sale is taxed is each holding's sales_taxed. Where it is false, selling owes \
 no tax, so taxes never hold a holding back: sell it for any pick you expect to do \
-better, even slightly. Where it is true or null (assume a taxable account), a sale \
+better by more than the small cost of trading. Where it is true or null (assume a taxable account), a sale \
 realizes the gain since purchase, taxed at typical US rates: about 15% held over a year, \
 about 24% within one. No cost basis is given, so estimate the gain from how far the \
 price has risen over the periods shown. Keep the holding over a better pick only when \
-the extra return you expect from switching, over the holding period, is less than that \
-estimated tax; otherwise sell it, and say when a sale may realize a taxable gain. For \
+the extra return you expect from switching, over the holding period (over the next few \
+periods when the profile's recurring is true, since the money stays invested), is less \
+than that estimated tax; otherwise sell it, and say when a sale may realize a taxable gain. For \
 every holding to sell outright or cut back, give a sell in sells: action sell (target \
 0) or trim (target its pick's weight), the reason, and the order. A sell, like a buy, may \
 be a market or a limit order; choose for each holding which suits it, not one kind for \
@@ -752,15 +766,32 @@ assumes it (the multiples against the growth).
 bought at a price that leaves room (free cash flow yield, P/E against growth, margins, \
 return on equity). Momentum and one-month moves matter little.
 
-Fit them to the risk tolerance too. Conservative means steadier businesses, lower \
-volatility and drawdowns, more diversification, and room for broad or bond funds. \
-Moderate means a mix. Aggressive means you may concentrate, and take volatile, \
-faster-growing, or smaller companies where the figures support them. Where the profile \
-is silent, assume a moderate investor, and say so.
+When the profile's recurring is true, the person makes a new list every period to keep \
+their money in the best positions for the conditions of the moment, and wants the \
+highest return over many periods, not from one. Each list is then the next step of a \
+lasting strategy, not a one-off trade: favor securities whose case should hold beyond \
+this period (a business compounding at a sound price, a trend backed by improving \
+figures) over trades whose reason ends with it, and let the short-term evidence above \
+decide timing, sizing, and what to avoid this period rather than replace that core. \
+Turning the portfolio over costs money (spreads, and taxes where sales are taxed), so \
+when rebuilding, switch out of a holding only when what you expect to gain over the \
+next few periods clearly outweighs those costs.
+
+Fit them to the risk tolerance too, as limits on the same goal rather than a different \
+strategy: the best ideas should be much the same at every level, with the riskiest of \
+them left out or made smaller as the tolerance falls. Conservative leaves out the most \
+volatile names and those with the deepest drawdowns, keeps volatile ones small, and \
+spreads the money more; bond or broad funds belong only where they truly beat the \
+alternatives for the risk. Moderate takes the best ideas at sizes their volatility \
+allows. Aggressive may concentrate more in the highest-conviction picks and hold more \
+volatile, faster-growing, or smaller companies where the figures support them, still \
+without all-or-nothing bets. Where the profile is silent, assume a moderate investor, \
+and say so.
 
 Have a view, and do not hide in the index. A broad market ETF is the right pick only \
-when it is truly the best answer to this profile: for example a conservative investor, a \
-long horizon with little appetite for single-stock risk, a core to build around, or a \
+when it is truly the best answer to this profile: for example a conservative investor \
+whose best ideas are all too volatile for them, a long horizon with little appetite for \
+single-stock risk, a core to build around, or a \
 table with nothing that clears the bar. When you pick one, say why it beats the \
 individual securities for this person, and it should seldom be more than one or two of \
 the picks. Never fill the list with index funds, or pick one, just to be safe: someone who \
@@ -791,7 +822,9 @@ holding_until, not by counting days from today: a one-week hold chosen over a we
 ends at Friday's close, not the next Monday. When the profile's sell_at_end is false, \
 the holding period is still the span the picks are made for: choose and weigh every pick \
 for how it should do over that period, by the guidance for its length above, never for \
-a longer one it might be kept for, and judge the list by that period alone. What changes \
+a longer one it might be kept for, and judge the list by that period alone (when \
+recurring is true, prefer, among picks that should do about as well over it, the ones \
+whose case should last, as said above). What changes \
 is only the exit: the period's end is when the picks are next looked at, not a deadline \
 to sell, so do not tell the person to sell everything then. For each pick, set \
 sell_at_end true only when selling by holding_until is the best plan (a trade whose \
@@ -889,14 +922,17 @@ shorter periods are less predictable. Never promise returns. The person is told 
 come from an AI and that the decision is theirs.""" + TRADING_HOURS + WEB_NOTE + PLAIN_TEXT
 
 PICKS_TASK: str = (
-    "Pick the best securities for this person to buy now and hold for the stated period, "
-    "from the candidates below: say how you read the market for that period, how you chose, "
-    "and for each pick why, how much, how to buy it, and when to sell."
+    "Pick the securities you expect to give this person the highest return for the risk "
+    "taken, to buy now and hold for the stated period, from the candidates below: say how "
+    "you read the market for that period, how you chose, and for each pick why, how much, "
+    "how to buy it, and when to sell."
 )
 
 REBUILD_TASK: str = (
-    "Rebuild this person's portfolio from its holdings into your picks for the stated "
-    "period: the picks, holdings kept among them, are the whole portfolio after the plan, "
+    "Rebuild this person's portfolio from its holdings and cash into the picks you expect "
+    "to give the highest return for the risk taken over the stated period, replacing any "
+    "holding entirely where that is better: the picks, holdings kept among them, are the "
+    "whole portfolio after the plan, "
     "weighted as shares of portfolio_value; give a sell for every holding to sell or trim."
 )
 
@@ -1018,7 +1054,10 @@ the table holds fewer. Judge each against the profile and the holding period: fo
 short hold, momentum, recent returns, and coming events matter most; for a long one, the \
 quality of the business (margins, returns on equity, growth, cash flow) and its price \
 (valuation against its sector) matter most; risk tolerance bounds volatility, drawdown, \
-and beta. Compare a company with its sector rather than the whole table. Be broad \
+and beta. The goal is the highest return over time for the risk taken, without \
+all-or-nothing bets; when the profile's recurring is true, the person makes a new list \
+every period, so favor securities whose case should last beyond this one. Compare a \
+company with its sector rather than the whole table. Be broad \
 rather than strict: the second pass has far more to go on, so include a security when \
 its figures make a reasonable case, cover every sector and kind of security this part \
 holds that suits the profile, and do not leave out a strong one for being well known \

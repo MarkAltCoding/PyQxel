@@ -1097,7 +1097,7 @@ const entries = {
   },
   picksHoldings: {
     title: 'Show Claude my holdings',
-    what: 'Gives Claude what you hold in the portfolios you choose, so it avoids piling into what you already own and notes overlaps.',
+    what: 'Gives Claude what you hold in the portfolios you choose, so new money avoids piling into what you already own. When rebuilding, your holdings are part of the money to reinvest instead.',
     note: 'Nothing extra is fetched. To have your holdings reviewed, use the portfolio review.',
     more: 'Claude sees each security, its shares in each account, its value and weight, and the screener’s figures. It adds to something you own only when that is the best use of the money. A holding the screener does not hold is listed without a value.',
   },
@@ -1105,7 +1105,7 @@ const entries = {
     title: 'Rebuild into the picks',
     what: 'Turns the chosen portfolios into Claude’s picks: the whole value, holdings and cash, is reallocated, with orders to sell or trim what it would not keep.',
     note: 'Where sales are taxed, a holding is kept over a better pick only if the tax would outweigh the gain. Elsewhere, Claude always switches.',
-    more: 'Holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
+    more: 'Claude builds the portfolio it would from cash, so any holding may be replaced entirely and none is kept just for being owned; holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
   },
   picksUntaxedAccount: {
     title: 'Accounts whose sales aren’t taxed',
@@ -1387,22 +1387,24 @@ const entries = {
   },
   claudesPicks: {
     title: 'Claude’s Picks',
-    what: 'The securities Claude would buy now and hold for your period: five to ten from the screener’s leaders, ranked, with how much of each, why, and when to sell.',
+    what: 'What Claude expects to give the highest return for the risk over your period: five to ten from the screener’s leaders, ranked, with how much of each, why, and when to sell.',
     good: 'Use them as a shortlist: open each one’s page and read its report before buying.',
     bad: 'Buying a list unread, or expecting a short-term pick to work: over weeks, any stock is near a coin toss.',
     note: 'An AI’s reading of past figures, not advice or a forecast. Picks can be concentrated and volatile.',
-    more: 'Candidates are the screener’s leaders on size, momentum, recent returns, free cash flow yield, P/E, growth, return on equity, margins, value and small-company tilts, and low volatility, plus the most traded ETFs, each trading at least $5 million a day. Claude is asked to take a view rather than default to index funds.',
+    more: 'Candidates are the screener’s leaders on size, momentum, recent returns, free cash flow yield, P/E, growth, return on equity, margins, value and small-company tilts, and low volatility, plus the most traded ETFs, each trading at least $5 million a day. Claude is asked to take a view rather than default to index funds, to avoid all-or-nothing bets (a stock that could double or go to zero), and to size each pick by how far it could fall, since a 50% loss needs a 100% gain to recover.',
   },
   picksHorizon: {
     title: 'Holding period',
     what: 'How long you would hold the picks: one week to sixty years. Short periods favor momentum and upcoming events; long ones favor earnings, growth, and price.',
     good: 'A period that matches when you need the money. Longer is more predictable.',
     bad: 'A few weeks: prices are mostly noise, so expect some picks to lose.',
+    more: 'Making a new list every week or month to adjust your portfolio? Check Recurring picks: each list is then the next step of a lasting strategy, not a one-off trade.',
   },
   picksRisk: {
     title: 'Risk tolerance',
-    what: 'How large a swing you could sit through without selling. Conservative leans steady and diversified; aggressive allows concentrated, volatile picks. Unset means moderate.',
+    what: 'How large a swing you could sit through without selling. It limits Claude’s best ideas rather than changing them: the riskiest are left out or made smaller as it falls. Unset means moderate.',
     note: 'Higher risk means larger possible losses as well as gains, not a higher return.',
+    more: 'Conservative leaves out the most volatile stocks and those with the deepest falls, keeps volatile ones small, and spreads the money more; bond or broad funds only where they truly do better for the risk. Aggressive may put more in the highest-conviction picks and hold more volatile ones. Every level avoids all-or-nothing bets.',
   },
   reviewRisk: {
     title: 'Risk tolerance',
@@ -1447,8 +1449,9 @@ const entries = {
   },
   picksRecurring: {
     title: 'Recurring picks',
-    what: 'Check this if you will make a new list each period. Claude then writes a handoff for the next list: what it would keep, the figures it saw, and the conditions to check.',
+    what: 'Check this if you will make a new list each period. Claude then treats each list as a step in a lasting strategy: picks whose case should last, switched only when the gain beats the costs.',
     good: 'Let the next list see the portfolio holding these picks, so it knows what you still own.',
+    more: 'The short-term evidence (momentum, events in the period) decides timing, sizing, and what to avoid, around a core meant to keep earning. With Keep picks past the holding period checked, Claude also writes a handoff for the next list: what it would keep, the figures it saw, and the conditions to check.',
   },
   picksHandoff: {
     title: 'For your next picks',

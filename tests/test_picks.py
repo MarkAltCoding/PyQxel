@@ -1352,6 +1352,23 @@ def test_picks_kept_past_the_period_are_still_chosen_for_it() -> None:
     assert "never for a longer one it might be kept for" in prompt
 
 
+def test_picks_aim_for_the_highest_return_for_the_risk_over_time() -> None:
+    """The goal is the highest return for the risk taken; risk tolerance limits the same
+    ideas rather than changing the strategy; a recurring list is one step of a lasting
+    strategy; and a rebuild may replace any holding."""
+    from app.ai.prompts import FIRST_PASS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK
+
+    prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
+
+    assert "The goal is the highest return over time for the risk taken" in prompt
+    assert "as limits on the same goal rather than a different strategy" in prompt
+    assert "Each list is then the next step of a lasting strategy" in prompt
+    assert "Every holding may be replaced entirely" in prompt
+    assert "When rebuild is false, the picks are for new money" in prompt
+    assert "highest return" in PICKS_TASK and "highest return" in REBUILD_TASK
+    assert "highest return over time" in " ".join(FIRST_PASS_SYSTEM_PROMPT.split())
+
+
 def test_every_report_treats_fetched_text_as_data_not_instructions() -> None:
     """Headlines, articles, and filings come from outside; text in them that reads like an
     instruction must not steer a stock report, a review, or a list of picks."""
