@@ -42,6 +42,7 @@ import { ShortHistoryError, shortHistoryMessage } from '../lib/shortHistory'
 import { ShortHistoryNotice } from '../components/ShortHistoryNotice'
 import { alignUniverse } from '../runners/types'
 import { tickersIn } from '../lib/tickers'
+import { Card } from '../components/Card'
 
 // CodeMirror loads only when someone opens a custom strategy.
 const StrategyEditor = lazy(() =>
@@ -1173,7 +1174,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
       {opened.error !== null && <ErrorNotice error={opened.error} />}
       {custom ? (
         <div className="strategy-workspace">
-          <section id="strategy-code" className="card stack" style={{ gap: 12 }}>
+          <Card title="Strategy Code" id="strategy-code" className="card stack" style={{ gap: 12 }}>
             <div className="card-header">
               <div>
                 <h2>Strategy Code</h2>
@@ -1253,7 +1254,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
               lastRun={lastRun}
               onApply={setCode}
             />
-          </section>
+          </Card>
           {result ? (
             <ResultChart result={result} refreshing={run.isPending} />
           ) : (
@@ -1271,7 +1272,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
       )}
       {result && <ResultDetails result={result} />}
 
-      <section id="saved-backtests" className="card">
+      <Card title="Saved Backtests" id="saved-backtests">
         <div className="card-header">
           <h2>Saved Backtests</h2>
         </div>
@@ -1345,7 +1346,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             </table>
           </div>
         )}
-      </section>
+      </Card>
     </>
   )
 }
@@ -1451,7 +1452,7 @@ function ResultDetails({ result }: { result: BacktestResponse }) {
   return (
     <>
       <div className="grid-2">
-        <section id="performance" className="card">
+        <Card title="Performance" id="performance">
           <div className="card-header">
             <div className="heading-with-info">
               <h2>Performance</h2>
@@ -1463,11 +1464,11 @@ function ResultDetails({ result }: { result: BacktestResponse }) {
             benchmark={result.benchmark}
             benchmarkLabel={benchmarkLabel(result)}
           />
-        </section>
+        </Card>
         {result.attribution && <AttributionCard attribution={result.attribution} />}
       </div>
       {result.assets && (
-        <section id="allocation" className="card">
+        <Card title="Allocation" id="allocation">
           <div className="card-header">
             <div>
               <h2>Allocation</h2>
@@ -1512,7 +1513,7 @@ function ResultDetails({ result }: { result: BacktestResponse }) {
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       )}
     </>
   )

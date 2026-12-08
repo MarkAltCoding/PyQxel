@@ -53,6 +53,7 @@ import { ScheduleFields } from './ScheduleFields'
 import { SearchBox } from './SearchBox'
 import { Stat } from './Stat'
 import { ReadMore } from './ReadMore'
+import { Card } from '../components/Card'
 
 /** Opting in to, and the status of, the nightly refresh of the user's own screener. */
 export function NightlyRefreshCard({
@@ -183,7 +184,12 @@ export function NightlyRefreshCard({
   const needsFinnhub = Boolean(data?.available && !data.enabled && !hasFinnhub)
 
   return (
-    <section id="nightly-refresh" className="card stack" style={{ gap: 14 }}>
+    <Card
+      title="Nightly Screener Refresh"
+      id="nightly-refresh"
+      className="card stack"
+      style={{ gap: 14 }}
+    >
       <div>
         <div className="heading-with-info">
           <h2>Nightly Screener Refresh</h2>
@@ -494,7 +500,7 @@ export function NightlyRefreshCard({
 
       {data && <RefreshStatus status={data} />}
       {error !== null && <ErrorNotice error={error} />}
-    </section>
+    </Card>
   )
 }
 

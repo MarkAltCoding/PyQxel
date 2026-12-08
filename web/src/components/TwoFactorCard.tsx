@@ -14,6 +14,7 @@ import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { QrCode } from './QrCode'
 import { RecoveryCodeList } from './RecoveryCodeList'
+import { Card } from '../components/Card'
 
 const STATUS_QUERY = ['two-factor'] as const
 
@@ -39,7 +40,7 @@ export function TwoFactorCard() {
   const recoveryAt = status.data?.recovery_ready_at ?? null
 
   return (
-    <section id="two-factor" className="card stack" style={{ gap: 14 }}>
+    <Card title="Two-Factor Sign-In" id="two-factor" className="card stack" style={{ gap: 14 }}>
       <div>
         <div className="heading-with-info">
           <h2>Two-Factor Sign-In</h2>
@@ -131,7 +132,7 @@ export function TwoFactorCard() {
           </div>
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }
 

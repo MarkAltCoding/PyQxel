@@ -10,6 +10,7 @@ const PAGES = [
   '/backtest',
   '/screener',
   '/picks',
+  '/picks/new',
   '/screener/refresh',
   '/settings',
   '/privacy',

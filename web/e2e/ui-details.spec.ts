@@ -553,3 +553,27 @@ test('saved stock reports and simulations are listed and can be deleted', async 
   await card.getByRole('button', { name: /Delete the simulation/ }).click()
   await expect(card.getByText('No saved simulations.')).toBeVisible()
 })
+
+test('a card can be minimized to its heading, stays so, and opens again', async ({
+  page,
+}, info) => {
+  test.skip(
+    info.project.name === 'phone',
+    'The choice follows the account, which the phone shares.',
+  )
+  await page.goto('/settings')
+  const card = page.locator('#data-coverage')
+  await expect(card.locator('.coverage-list')).toBeVisible()
+  await card.getByRole('button', { name: 'Minimize Market Data, by Kind' }).click()
+  await expect(card.getByRole('heading', { name: 'Market Data, by Kind' })).toBeVisible()
+  await expect(card.locator('.coverage-list')).toBeHidden()
+  await card.screenshot({ path: info.outputPath('card-minimized.png') })
+
+  // Remembered on the next visit; a click anywhere on the card opens it again.
+  await page.reload()
+  const show = card.getByRole('button', { name: 'Show Market Data, by Kind' })
+  await expect(show).toHaveAttribute('aria-expanded', 'false')
+  await card.getByRole('heading', { name: 'Market Data, by Kind' }).click()
+  await expect(card.getByRole('button', { name: 'Minimize Market Data, by Kind' })).toBeVisible()
+  await expect(card.locator('.coverage-list')).toBeVisible()
+})

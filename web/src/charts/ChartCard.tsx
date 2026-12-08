@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { Card } from '../components/Card'
 import { InfoTip } from '../components/InfoTip'
 import { ErrorNotice } from '../components/Notice'
 import type { InfoKey } from '../lib/glossary'
@@ -28,7 +29,7 @@ export function ChartCard(props: Props) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const hasContent = Boolean(props.chart)
   return (
-    <section id={props.id} className="card" aria-busy={props.loading || props.refreshing}>
+    <Card id={props.id} title={props.title} aria-busy={props.loading || props.refreshing}>
       <div className="card-header">
         <div>
           <div className="heading-with-info">
@@ -80,7 +81,7 @@ export function ChartCard(props: Props) {
         !props.error && props.empty && <div className="empty">{props.empty}</div>
       )}
       {props.footer}
-    </section>
+    </Card>
   )
 }
 

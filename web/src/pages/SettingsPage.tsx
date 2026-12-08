@@ -52,6 +52,7 @@ import {
   USAGE_QUERY_KEY,
   type AskingPage,
 } from '../lib/usage'
+import { Card } from '../components/Card'
 
 type ProviderAccount = ProviderName
 
@@ -254,7 +255,12 @@ export function SettingsPage() {
           <SettingsNav admin={Boolean(account.data.admin)} />
           <div className="stack">
             <FeatureSummary account={account.data} />
-            <section id="provider-keys" className="card stack" style={{ gap: 16 }}>
+            <Card
+              title="Provider Keys"
+              id="provider-keys"
+              className="card stack"
+              style={{ gap: 16 }}
+            >
               <div>
                 <h2>Provider Keys</h2>
                 <ReadMore more="They go with each of your requests and are never stored on PyQxel’s server, so no one else, not even whoever runs PyQxel, can read them, unless you turn on the nightly screener refresh. Add them on each device you use; signing out, or this sign-in being revoked or expiring, removes them from this browser.">
@@ -272,7 +278,7 @@ export function SettingsPage() {
                 />
               ))}
               {usage.error !== null && <ErrorNotice error={usage.error} />}
-            </section>
+            </Card>
             <DataCoverage account={account.data} />
             <UsageSettings usage={usage.data} />
             <section id="nightly-refresh" className="card link-card">
@@ -340,7 +346,12 @@ function SettingsNav({ admin }: { admin: boolean }) {
 function FeatureSummary({ account }: { account: Account }) {
   const missing = FEATURES.filter((feature) => !feature.works(account))
   return (
-    <section id="key-coverage" className="card stack" style={{ gap: 12 }}>
+    <Card
+      title="What Works With Your Keys"
+      id="key-coverage"
+      className="card stack"
+      style={{ gap: 12 }}
+    >
       <div>
         <h2>What Works With Your Keys</h2>
         <p className="subtitle" style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -365,7 +376,7 @@ function FeatureSummary({ account }: { account: Account }) {
           )
         })}
       </ul>
-    </section>
+    </Card>
   )
 }
 
@@ -380,7 +391,12 @@ const LEVELS = {
  * that would add more. */
 function DataCoverage({ account }: { account: Account }) {
   return (
-    <section id="data-coverage" className="card stack" style={{ gap: 12 }}>
+    <Card
+      title="Market Data, by Kind"
+      id="data-coverage"
+      className="card stack"
+      style={{ gap: 12 }}
+    >
       <div>
         <div className="heading-with-info">
           <h2>Market Data, by Kind</h2>
@@ -424,7 +440,7 @@ function DataCoverage({ account }: { account: Account }) {
           )
         })}
       </ul>
-    </section>
+    </Card>
   )
 }
 
@@ -524,7 +540,12 @@ function UsageSettings({ usage }: { usage: UsageResponse | undefined }) {
   const pages = Object.keys(ASKING_PAGES) as AskingPage[]
   const asking = pages.filter((page) => !loadsWithoutAsking(page)).length
   return (
-    <section id="plan-usage" className="card stack" style={{ gap: 14 }}>
+    <Card
+      title="What Spends Your Plans’ Limits"
+      id="plan-usage"
+      className="card stack"
+      style={{ gap: 14 }}
+    >
       <div>
         <div className="heading-with-info">
           <h2>What Spends Your Plans’ Limits</h2>
@@ -592,7 +613,7 @@ function UsageSettings({ usage }: { usage: UsageResponse | undefined }) {
         </ConfirmDialog>
       )}
       {remove.error !== null && <ErrorNotice error={remove.error} />}
-    </section>
+    </Card>
   )
 }
 
@@ -608,7 +629,9 @@ function LimitsForm({ account, onSaved }: { account: Account; onSaved: (a: Accou
     onSuccess: onSaved,
   })
   return (
-    <form
+    <Card
+      as="form"
+      title="AI Spending Limits"
       id="ai-limits"
       className="card stack"
       style={{ gap: 14 }}
@@ -657,7 +680,7 @@ function LimitsForm({ account, onSaved }: { account: Account; onSaved: (a: Accou
       </div>
       {save.isSuccess && <Notice>Limits saved.</Notice>}
       {save.error !== null && <ErrorNotice error={save.error} />}
-    </form>
+    </Card>
   )
 }
 
@@ -674,7 +697,7 @@ function AdminSettingsForm({
     onSuccess: onSaved,
   })
   return (
-    <section id="admin" className="card stack" style={{ gap: 14 }}>
+    <Card title="Admin Settings" id="admin" className="card stack" style={{ gap: 14 }}>
       <div>
         <h2>Admin Settings</h2>
         <p className="subtitle" style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
@@ -741,7 +764,7 @@ function AdminSettingsForm({
         sources not cleared for a paid product is on, whatever this says.
       </p>
       {save.error !== null && <ErrorNotice error={save.error} />}
-    </section>
+    </Card>
   )
 }
 
@@ -791,7 +814,9 @@ function DeleteAccount({ email }: { email: string }) {
   const remove = useMutation({ mutationFn: deleteAccount, onSuccess: signOut })
   const confirmed = typed.trim().toLowerCase() === email.toLowerCase()
   return (
-    <form
+    <Card
+      as="form"
+      title="Delete Account"
       id="delete-account"
       className="card stack"
       style={{ gap: 14 }}
@@ -853,6 +878,6 @@ function DeleteAccount({ email }: { email: string }) {
           <p>Signing in again later starts a new, empty account.</p>
         </ConfirmDialog>
       )}
-    </form>
+    </Card>
   )
 }

@@ -7,6 +7,7 @@ import { compact, shortDate } from '../lib/format'
 import { ErrorNotice, Notice } from './Notice'
 import { Stat } from './Stat'
 import { safeUrl } from '../lib/safeUrl'
+import { Card } from '../components/Card'
 
 const FORM_NAMES: Record<string, string> = {
   '8-K': 'material events',
@@ -31,7 +32,11 @@ export function AlternativeCard({ symbol }: { symbol: string }) {
   })
   const noKey = alternative.error instanceof ApiError && alternative.error.status === 403
   return (
-    <section id="alternative-data" className="card" aria-busy={alternative.isLoading}>
+    <Card
+      title="Lobbying, Government Contracts, and Patents"
+      id="alternative-data"
+      aria-busy={alternative.isLoading}
+    >
       <div className="card-header">
         <div>
           <h2>Lobbying, Government Contracts, and Patents</h2>
@@ -55,7 +60,7 @@ export function AlternativeCard({ symbol }: { symbol: string }) {
       ) : (
         <Body data={alternative.data} />
       )}
-    </section>
+    </Card>
   )
 }
 

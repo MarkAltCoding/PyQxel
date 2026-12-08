@@ -83,6 +83,7 @@ import { WaitingNote } from './WaitingNote'
 import { AiProgressDetail, WebSources } from './WebSearch'
 import { Link } from 'react-router'
 import { AiOptions } from './AiOptions'
+import { Card } from '../components/Card'
 
 type Period = NonNullable<PortfolioAnalysisRequest['period']>
 
@@ -554,7 +555,7 @@ export function PortfolioReviewCard({
   const tooFew = grouped && members.length < 2
   const blocked = !(hasHoldings || grouped) || stale || tooFew
   return (
-    <section id="ai-review" className="card">
+    <Card title="AI Portfolio Review" id="ai-review">
       <div className="card-header">
         <div>
           <div className="heading-with-info">
@@ -915,7 +916,7 @@ export function PortfolioReviewCard({
           ) : undefined
         }
       />
-    </section>
+    </Card>
   )
 }
 

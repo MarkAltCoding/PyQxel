@@ -7,7 +7,8 @@ import { WebSearchOption } from './WebSearch'
 /**
  * The choices every AI report shares. How long to wait for data stays in view, since it
  * says how long the report will take before it starts; web search and context to weigh
- * fold into one row whose summary always says what is chosen.
+ * fold into one row named for what is inside, whose summary always says what is chosen.
+ * Where the choices have a card of their own (Claude's Picks), they are shown unfolded.
  */
 export function AiOptions({
   webSearch,
@@ -19,6 +20,7 @@ export function AiOptions({
   onContext,
   disabled = false,
   firstPassSeconds = 0,
+  folded = true,
   children,
 }: {
   webSearch: boolean
@@ -32,6 +34,8 @@ export function AiOptions({
   disabled?: boolean
   /** The first pass's estimated time, when the whole screener is weighed first. */
   firstPassSeconds?: number
+  /** False shows web search and the context box in view, without the fold. */
+  folded?: boolean
   /** Choices of this report's own, shown beside the shared ones. */
   children?: ReactNode
 }) {
@@ -41,6 +45,15 @@ export function AiOptions({
       ? `${context.length.toLocaleString('en-US')} characters of context`
       : 'No added context',
   ]
+  const choices = (
+    <>
+      <div className="filter-row" style={{ alignItems: 'center' }}>
+        <WebSearchOption checked={webSearch} onChange={onWebSearch} disabled={disabled} />
+      </div>
+      {children}
+      <AdditionalContextField value={context} onChange={onContext} disabled={disabled} />
+    </>
+  )
   return (
     <>
       <div className="ai-wait">
@@ -52,19 +65,17 @@ export function AiOptions({
           extras={{ webSearch, firstPassSeconds }}
         />
       </div>
-      <details className="ai-options">
-        <summary>
-          <span className="ai-options-title">Options</span>
-          <span className="ai-options-state">{state.join(' · ')}</span>
-        </summary>
-        <div className="ai-options-body">
-          <div className="filter-row" style={{ alignItems: 'center' }}>
-            <WebSearchOption checked={webSearch} onChange={onWebSearch} disabled={disabled} />
-          </div>
-          {children}
-          <AdditionalContextField value={context} onChange={onContext} disabled={disabled} />
-        </div>
-      </details>
+      {folded ? (
+        <details className="ai-options">
+          <summary>
+            <span className="ai-options-title">Web search and your own context</span>
+            <span className="ai-options-state">{state.join(' · ')}</span>
+          </summary>
+          <div className="ai-options-body">{choices}</div>
+        </details>
+      ) : (
+        <div className="ai-options-open">{choices}</div>
+      )}
     </>
   )
 }

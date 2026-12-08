@@ -5,6 +5,7 @@ import { FACTOR_INFO, FACTOR_NAMES } from '../lib/factors'
 import type { InfoKey } from '../lib/glossary'
 import { InfoTip } from './InfoTip'
 import { number, percent, shortDate, signedPercent } from '../lib/format'
+import { Card } from '../components/Card'
 
 export function NumberField(props: {
   label: string
@@ -104,7 +105,7 @@ export function MetricsTable({
 /** The strategy's alpha and factor betas, in a card. */
 export function AttributionCard({ attribution }: { attribution: BacktestResponse['attribution'] }) {
   return (
-    <section className="card">
+    <Card title="Return Attribution">
       <div className="card-header">
         <div>
           <div className="heading-with-info">
@@ -138,6 +139,6 @@ export function AttributionCard({ attribution }: { attribution: BacktestResponse
       ) : (
         <div className="empty">No attribution for this backtest.</div>
       )}
-    </section>
+    </Card>
   )
 }

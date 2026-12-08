@@ -16,7 +16,9 @@ describe('AiOptions', () => {
         onContext={noop}
       />,
     )
-    expect(screen.getByText('Options').closest('details')).not.toHaveAttribute('open')
+    expect(
+      screen.getByText('Web search and your own context').closest('details'),
+    ).not.toHaveAttribute('open')
     // How long to wait stays in view, outside the folded options.
     expect(
       screen.getByRole('combobox', { name: 'Wait for more data' }).closest('details'),

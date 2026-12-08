@@ -8,6 +8,7 @@ const PAGES = [
   { path: '/backtest', heading: 'Backtest' },
   { path: '/screener', heading: 'Screener' },
   { path: '/picks', heading: 'Claude’s Picks' },
+  { path: '/picks/new', heading: 'Claude’s Picks' },
   // The old address of Claude's Picks, from when it was a tab of the Screener.
   { path: '/screener/picks', heading: 'Claude’s Picks' },
   { path: '/screener/refresh', heading: 'Refresh Schedule' },

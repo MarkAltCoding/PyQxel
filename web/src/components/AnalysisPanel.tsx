@@ -55,6 +55,7 @@ import { InfoTip } from './InfoTip'
 import { WaitingNote } from './WaitingNote'
 import { AiProgressDetail, WebSources } from './WebSearch'
 import { AiOptions } from './AiOptions'
+import { Card } from '../components/Card'
 
 const KINDS = [
   { value: 'thesis', label: 'Investment thesis' },
@@ -211,7 +212,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
 
   const writing = progress !== null
   return (
-    <section id="ai-report" className="card">
+    <Card title="AI Research Report" id="ai-report">
       <div className="card-header">
         <div>
           <div className="heading-with-info">
@@ -318,7 +319,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
         disabled={writing}
         webSearch={webSearch}
       />
-    </section>
+    </Card>
   )
 }
 

@@ -16,6 +16,7 @@ import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { Segmented } from './Segmented'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 /** The benchmark choice both cards share. */
 /** What became of a pick's orders, as a badge. */
@@ -293,7 +294,7 @@ export function SavedPicksCard({
   const choices = quickChoices(items)
   const rebuilds = items.some((item) => item.rebuild)
   return (
-    <section id="saved-picks" className="card" aria-busy={saved.isFetching}>
+    <Card title="Saved Claude’s Picks" id="saved-picks" aria-busy={saved.isFetching}>
       <div className="card-header">
         <div className="heading-with-info">
           <h2>Saved Claude’s Picks</h2>
@@ -483,6 +484,6 @@ export function SavedPicksCard({
           <PicksRecordPanel ids={selected} benchmark={benchmark} scope={scope} others={others} />
         </div>
       )}
-    </section>
+    </Card>
   )
 }

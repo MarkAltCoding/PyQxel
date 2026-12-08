@@ -9,6 +9,7 @@ import { activeKeys, isThisDevice } from '../lib/signIns'
 import { ConfirmDialog } from './ConfirmDialog'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice } from './Notice'
+import { Card } from '../components/Card'
 
 const KEYS_QUERY = ['api-keys'] as const
 
@@ -52,7 +53,7 @@ export function SignInsCard() {
   const shown = activeKeys(keys.data ?? [], apiKey).filter((key) => !revoked.has(key.id))
 
   return (
-    <section id="sign-ins" className="card stack" style={{ gap: 14 }}>
+    <Card title="Signed-In Devices" id="sign-ins" className="card stack" style={{ gap: 14 }}>
       <div>
         <div className="heading-with-info">
           <h2>Signed-In Devices</h2>
@@ -151,6 +152,6 @@ export function SignInsCard() {
           </p>
         </ConfirmDialog>
       )}
-    </section>
+    </Card>
   )
 }

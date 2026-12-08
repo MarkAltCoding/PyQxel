@@ -580,6 +580,103 @@ main {
   font-size: 0.85rem;
 }
 
+/* A card that can be minimized: a small button in its corner, the header kept clear of it.
+   Minimized, only the heading stays, and the whole card opens on a click. */
+.card.collapsible {
+  position: relative;
+}
+
+.card.collapsible > .card-toggle + * {
+  padding-right: 40px;
+}
+
+.card-toggle {
+  position: absolute;
+  top: 16px;
+  right: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.card-toggle:hover {
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+
+.card-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.card-toggle-chevron {
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  border-left: 1.5px solid currentColor;
+  border-top: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+
+.card.collapsed .card-toggle-chevron {
+  margin-top: -4px;
+  transform: rotate(225deg);
+}
+
+.card.collapsed .card-toggle {
+  border-color: var(--border);
+  color: var(--accent-ink);
+}
+
+.card.collapsed {
+  cursor: pointer;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.card.collapsed:hover {
+  border-color: var(--border-strong);
+}
+
+.card.collapsed > .card-toggle {
+  top: 10px;
+}
+
+.card.collapsed > .card-toggle + * {
+  margin-bottom: 0;
+  padding-right: 84px;
+}
+
+/* Minimized: the heading alone, without its subtitle, actions, or body. */
+.card.collapsed > .card-toggle + * ~ *,
+.card.collapsed > .card-toggle + * > :not(:first-child),
+.card.collapsed > .card-toggle + * .subtitle {
+  display: none !important;
+}
+
+.card.collapsed h2 {
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-toggle-chevron {
+    transition: none;
+  }
+}
+
 .card-body.refreshing {
   opacity: 0.55;
   transition: opacity 0.15s;
@@ -800,6 +897,51 @@ select:disabled {
   background: var(--accent-soft);
   color: var(--accent-ink);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* ── A form's main button, kept in view at the bottom of the window while the form's cards
+   are scrolled, with a line saying what it will ask for ── */
+.action-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.action-bar-summary {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+@media (max-width: 760px) {
+  .action-bar {
+    bottom: calc(61px + env(safe-area-inset-bottom));
+    flex-wrap: nowrap;
+    padding: 8px 10px 8px 12px;
+  }
+
+  .action-bar-summary {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 0.8rem;
+  }
+
+  .action-bar .button {
+    flex-shrink: 0;
+  }
 }
 
 /* ── Pages within a tab: a strip of links, the open one underlined in the accent ── */
@@ -2428,11 +2570,19 @@ li code {
 }
 
 /* ── Claude's Picks ── */
-.horizon-fields {
+.horizon-fields,
+.picks-untaxed,
+.picks-accounts {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
+}
+
+.picks-untaxed legend,
+.picks-accounts legend {
+  padding: 0;
+  margin-bottom: 6px;
 }
 
 .horizon-fields legend {
@@ -2897,6 +3047,25 @@ li code {
   .chip-remove {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .card-toggle {
+    top: 8px;
+    right: 6px;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .card.collapsed > .card-toggle {
+    top: 4px;
+  }
+
+  .card.collapsible > .card-toggle + * {
+    padding-right: 48px;
+  }
+
+  .card.collapsed > .card-toggle + * {
+    padding-right: 96px;
   }
 
   .strategy-editor .cm-editor,
@@ -3466,6 +3635,13 @@ summary > .heading-with-info {
 .ai-options-state {
   color: var(--text-muted);
   font-size: 0.84rem;
+}
+
+.ai-options-open {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .ai-options-body {

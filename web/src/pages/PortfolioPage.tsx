@@ -35,6 +35,7 @@ import { InfoTip } from '../components/InfoTip'
 import { LoadGatePanel } from '../components/LoadGate'
 import { useLoadGate } from '../lib/loadGate'
 import { agree } from '../lib/usage'
+import { Card } from '../components/Card'
 
 const MAX_HOLDINGS = 40
 
@@ -237,7 +238,7 @@ export function PortfolioPage() {
         />
       ) : (
         <>
-          <section id="holdings" className="card" aria-busy={holdings.isPlaceholderData}>
+          <Card title={savedName} id="holdings" aria-busy={holdings.isPlaceholderData}>
             <div className="card-header">
               <div>
                 <h2>{savedName}</h2>
@@ -327,9 +328,9 @@ export function PortfolioPage() {
                 <Notice tone="warning">{loaded.notice}</Notice>
               </div>
             )}
-          </section>
+          </Card>
 
-          <section id="late-listings" className="card">
+          <Card title="Late Listings" id="late-listings">
             <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
                 <div className="heading-with-info">
@@ -354,7 +355,7 @@ export function PortfolioPage() {
                 unit="% of history"
               />
             </div>
-          </section>
+          </Card>
 
           <SimulationCard
             key={`simulation-${portfolio}`}

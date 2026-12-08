@@ -18,6 +18,7 @@ import { dateTime, listed, timeAgo } from '../lib/format'
 import { safeUrl } from '../lib/safeUrl'
 import { PAGE_SIZES, storedPageSize } from '../lib/paging'
 import { writeStored } from '../lib/storage'
+import { Card } from '../components/Card'
 
 const WINDOWS = [
   { value: 14, label: '2 weeks' },
@@ -127,9 +128,9 @@ function MarketsDetails() {
           </div>
         </div>
       </header>
-      <section
+      <Card
+        title="Calendar"
         id="calendar"
-        className="card"
         aria-busy={calendar.isLoading || calendar.isPlaceholderData}
       >
         <div className="card-header">
@@ -179,7 +180,7 @@ function MarketsDetails() {
             </div>
           )
         )}
-      </section>
+      </Card>
       <MarketNewsCard categories={categories} onCategories={setCategories} />
     </div>
   )
@@ -262,7 +263,7 @@ function MarketNewsCard({
   const shown = articles.slice((current - 1) * pageSize, current * pageSize)
   const failedAll = errors.length > 0 && errors.length === results.length
   return (
-    <section id="market-news" className="card" aria-busy={loading || refreshing}>
+    <Card title="Market News" id="market-news" aria-busy={loading || refreshing}>
       <div className="card-header">
         <div>
           <h2>Market News</h2>
@@ -359,6 +360,6 @@ function MarketNewsCard({
           />
         </div>
       )}
-    </section>
+    </Card>
   )
 }

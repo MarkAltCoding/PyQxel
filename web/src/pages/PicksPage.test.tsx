@@ -1,4 +1,4 @@
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -95,12 +95,18 @@ const STATUS = {
     json({ benchmark: 'SPY', benchmark_name: 'S&P 500 (SPY)', items: [] }),
 }
 
-function renderPage() {
+/** The page at one of its tabs: /picks (Your Picks) or /picks/new (Make New Picks). */
+function renderPage(path = '/picks') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <PicksPage />
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/picks" element={<PicksPage />}>
+            <Route index />
+            <Route path="new" />
+          </Route>
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -158,10 +164,9 @@ describe('PicksPage', () => {
             `event: result\ndata: ${JSON.stringify(picks('Two-week momentum.', { cached: false }))}\n\n`,
         ),
     })
-    renderPage()
+    renderPage('/picks/new')
 
-    await screen.findByText(/No picks yet/)
-    await userEvent.click(screen.getByRole('button', { name: '1 week' }))
+    await userEvent.click(await screen.findByRole('button', { name: '1 week' }))
     await userEvent.clear(screen.getByRole('spinbutton', { name: 'Hold for, weeks' }))
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Hold for, weeks' }), '2')
     await userEvent.type(screen.getByRole('spinbutton', { name: 'Hold for, months' }), '1')
@@ -239,7 +244,7 @@ describe('PicksPage', () => {
           `event: result\ndata: ${JSON.stringify(picks('Quantum.', { cached: false }))}\n\n`,
         ),
     })
-    renderPage()
+    renderPage('/picks/new')
 
     expect(await screen.findByText(/NOPE is not in your screener/)).toBeInTheDocument()
     await userEvent.click(screen.getByText(/See every ticker Claude would weigh \(3\)/))
@@ -258,12 +263,28 @@ describe('PicksPage', () => {
     })
   })
 
+  it('keeps the form on its own tab, and moves an old link to the form there', async () => {
+    serve({ ...STATUS, 'GET /api/v1/picks': () => json({ items: [] }) })
+    renderPage('/picks#picks-form')
+
+    // An older link to the form opens the Make New Picks tab.
+    expect(await screen.findByRole('spinbutton', { name: 'Hold for, years' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Make New Picks' })).toHaveClass('active')
+
+    await userEvent.click(screen.getByRole('link', { name: 'Your Picks' }))
+    expect(await screen.findByText(/No picks yet/)).toBeInTheDocument()
+    expect(screen.queryByRole('spinbutton', { name: 'Hold for, years' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Make your first picks' })).toHaveAttribute(
+      'href',
+      '/picks/new',
+    )
+  })
+
   it('will not ask without a holding period of at least a week', async () => {
     serve({ ...STATUS, 'GET /api/v1/picks': () => json({ items: [] }) })
-    renderPage()
+    renderPage('/picks/new')
 
-    await screen.findByText(/No picks yet/)
-    await userEvent.clear(screen.getByRole('spinbutton', { name: 'Hold for, years' }))
+    await userEvent.clear(await screen.findByRole('spinbutton', { name: 'Hold for, years' }))
 
     expect(screen.getByRole('alert')).toHaveTextContent('Hold for at least one week.')
     expect(screen.getByRole('button', { name: 'Get Claude’s Picks' })).toBeDisabled()
@@ -274,7 +295,7 @@ describe('PicksPage', () => {
       'GET /api/v1/screener/status': () => json({ stocks: 0 }),
       'GET /api/v1/picks': () => json({ items: [] }),
     })
-    renderPage()
+    renderPage('/picks/new')
 
     expect(await screen.findByText(/has no securities for your account yet/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'nightly screener refresh' })).toHaveAttribute(

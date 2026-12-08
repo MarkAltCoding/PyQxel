@@ -8,6 +8,7 @@ import { compact, number, percent, shortDate, signedPercent } from '../lib/forma
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
+import { Card } from '../components/Card'
 
 type PeerReason = NonNullable<PeerRow['reasons']>[number]
 
@@ -71,7 +72,7 @@ export function PeersCard({ symbol }: { symbol: string }) {
   const phone = useMediaQuery(PHONE_QUERY)
 
   return (
-    <section id="peers" className="card" aria-busy={peers.isLoading}>
+    <Card title="Peers" id="peers" aria-busy={peers.isLoading}>
       <div className="card-header">
         <div>
           <div className="heading-with-info">
@@ -150,6 +151,6 @@ export function PeersCard({ symbol }: { symbol: string }) {
           )}
         </div>
       )}
-    </section>
+    </Card>
   )
 }

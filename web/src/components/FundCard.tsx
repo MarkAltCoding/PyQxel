@@ -7,6 +7,7 @@ import { compact, listed, number, percent, shortDate, signedPercent } from '../l
 import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 const SOURCE_NAMES: Record<string, string> = { alpha_vantage: 'Alpha Vantage', sec: 'the SEC' }
 
@@ -29,7 +30,7 @@ export function FundCard({ symbol }: { symbol: string }) {
     : undefined
 
   return (
-    <section id="fund" className="card" aria-busy={fund.isLoading}>
+    <Card title="Holdings and Costs" id="fund" aria-busy={fund.isLoading}>
       <div className="card-header">
         <div>
           <h2>Holdings and Costs</h2>
@@ -51,7 +52,7 @@ export function FundCard({ symbol }: { symbol: string }) {
       ) : (
         <FundBody fund={data} />
       )}
-    </section>
+    </Card>
   )
 }
 

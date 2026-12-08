@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NO_PROGRESS, readAiStream, type AiProgress } from '../api/aiStream'
 import { ApiError } from '../api/client'
@@ -100,6 +100,7 @@ import { useWebSearchChoice } from '../lib/webSearch'
 import { useBriefArticlesChoice } from '../lib/briefArticles'
 import { BriefArticlesOption } from './BriefArticles'
 import { AiOptions } from './AiOptions'
+import { Card } from './Card'
 
 const RISKS: { value: PicksRisk; label: string }[] = [
   { value: 'unset', label: 'Not set' },
@@ -155,14 +156,15 @@ const firstPassFingerprint = (asked: PicksRequest) => ({
 
 /**
  * Claude's Picks: the securities Claude would buy now and hold for a period the person
- * chooses, picked from their screener. The latest list is shown, earlier ones can be
- * opened, and a new one is made only when asked for, since it is billed to the account's
- * own Anthropic key, or on a schedule. The Screener's Claude's Picks tab and the
- * Portfolio page's review both show this one component, so they share every query and
- * the form's saved answers: the same picks, wherever they are opened.
+ * chooses, picked from their screener. It has two tabs that share one state, so a list
+ * being written carries on while either is open: "view" shows the latest list (or an
+ * earlier one opened from the saved lists) and how the lists have done; "make" asks for
+ * a new list, made only when asked for, since it is billed to the account's own Anthropic
+ * key, or on a schedule. Getting picks opens the "view" tab, where the list is written.
  */
-export function ClaudesPicks() {
+export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const idBase = useId()
   const [form, setForm] = useState<PicksForm>(storedPicksForm)
   const [webSearch, setWebSearch] = useWebSearchChoice()
@@ -290,6 +292,9 @@ export function ClaudesPicks() {
     abort.current = controller
     setError(null)
     setProgress(NO_PROGRESS)
+    // The list is written where it will be shown.
+    navigate('/picks')
+    document.scrollingElement?.scrollTo?.({ top: 0 })
     try {
       // Asking again for the holding period and risk already shown means new picks, not
       // the stored ones.
@@ -341,6 +346,7 @@ export function ClaudesPicks() {
     const kept = keptExport<{ request: PicksRequest; context: PicksContext }>(EXPORT_NAME)
     if (!kept) throw new Error('Get the prompt first: the answer is saved with its data.')
     keepLatest(await importPicks({ ...kept, effort_used: effort, response }))
+    navigate('/picks')
   }
 
   const remove = async (id: string) => {
@@ -364,6 +370,147 @@ export function ClaudesPicks() {
     status.data?.sessions_behind,
     horizonWeeks(horizonOf(form)),
   )
+  const cannotWrite = problem !== null || !providerKeys().anthropic || noScreener
+
+  // What the next picks are asked for, in one line beside the button, so the choices made
+  // in the cards above can be checked without scrolling back up.
+  const sizingSummary = rebuilding
+    ? `Rebuild ${shownHoldings.length === 1 ? '1 portfolio' : `${shownHoldings.length} portfolios`}`
+    : form.sizing === 'percent'
+      ? 'Percentages only'
+      : moneyByAccount
+        ? newMoney > 0
+          ? `${money(newMoney, 'USD', 0)} across ${shownHoldings.length} accounts`
+          : 'No amount yet'
+        : typedDollars(form.amount) > 0
+          ? money(typedDollars(form.amount), 'USD', 0)
+          : 'No amount yet'
+  const askSummary = [
+    problem === null ? `Hold ${horizonLabel(horizonOf(form))}` : 'Choose a holding period',
+    form.risk === 'unset' ? null : `${RISKS.find((r) => r.value === form.risk)?.label} risk`,
+    KINDS.find((k) => k.value === form.kinds)?.label,
+    sizingSummary,
+    webSearch ? 'web search on' : 'web search off',
+  ].filter(Boolean)
+
+  const progressView = progress !== null && (
+    <div className="stack" style={{ gap: 10 }} aria-live="polite">
+      <div className="filter-row" style={{ alignItems: 'center' }}>
+        <div className="spinner" />
+        <span>
+          {progress.characters > 0
+            ? `Writing the picks (${progress.characters.toLocaleString()} characters)…`
+            : webSearch
+              ? 'Reading the screener, searching the web, and reasoning…'
+              : 'Reading the screener and reasoning…'}
+        </span>
+      </div>
+      <WaitingNote
+        wait={wait}
+        quiet={!progress.thinking && progress.characters === 0 && !progress.searches.length}
+      />
+      <AiProgressDetail progress={progress} />
+    </div>
+  )
+
+  if (tab === 'view')
+    return (
+      <div className="stack">
+        <Card id="picks" title={opened !== null ? 'Earlier Picks' : 'Latest Picks'}>
+          <div className="card-header">
+            <div>
+              <h2>{writing ? 'New Picks' : opened !== null ? 'Earlier Picks' : 'Latest Picks'}</h2>
+              {shown && !writing && (
+                <div className="subtitle">
+                  To hold for {shown.context.horizon}
+                  {shown.context.profile.risk_tolerance
+                    ? ` · ${shown.context.profile.risk_tolerance} risk`
+                    : ''}{' '}
+                  · made {dateTime(shown.generated_at)}
+                </div>
+              )}
+            </div>
+            <div className="filter-row" style={{ alignItems: 'flex-end' }}>
+              {writing ? (
+                <button type="button" className="button" onClick={() => abort.current?.abort()}>
+                  Cancel
+                </button>
+              ) : (
+                <>
+                  {opened !== null && (
+                    <button type="button" className="button" onClick={() => setOpened(null)}>
+                      Show the latest
+                    </button>
+                  )}
+                  {shown && (
+                    <Link
+                      className="button"
+                      to={opened !== null ? `/screener?picks=${opened}` : '/screener?picks=latest'}
+                    >
+                      Show in the screener
+                    </Link>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+          {error !== null && <ErrorNotice error={error} />}
+          {latest.error !== null && <ErrorNotice error={latest.error} />}
+          {earlier.error !== null && <ErrorNotice error={earlier.error} />}
+          {writing ? (
+            progressView
+          ) : shown ? (
+            <PicksReportView
+              response={shown}
+              onDelete={shown.id ? remove : undefined}
+              context={extra}
+              onContext={setExtra}
+              units={form.units}
+              onUnits={(units) => change({ units })}
+            />
+          ) : latest.isLoading || earlier.isLoading ? (
+            <div className="empty">
+              <div className="spinner" style={{ margin: '0 auto' }} />
+            </div>
+          ) : (
+            <div className="empty stack" style={{ gap: 12, alignItems: 'center' }}>
+              <span>
+                No picks yet. Say how long you would hold them, and Claude picks from your screener.
+              </span>
+              <Link className="button primary" to="/picks/new">
+                Make your first picks
+              </Link>
+            </div>
+          )}
+        </Card>
+
+        {!writing && shown?.id && (
+          <PicksPerformanceCard
+            id={shown.id}
+            benchmark={benchmark}
+            onBenchmark={chooseBenchmark}
+            scope={scopeOf(shown.id, scope, scopeOthers)}
+            onScope={(next) => chooseListScope(shown.id!, next)}
+          />
+        )}
+
+        <SavedPicksCard
+          openedId={opened}
+          onOpen={(id) => {
+            setOpened(id === latest.data?.id ? null : id)
+            document.getElementById('picks')?.scrollIntoView?.({ behavior: 'smooth' })
+          }}
+          onDelete={(id) => void remove(id)}
+          benchmark={benchmark}
+          onBenchmark={chooseBenchmark}
+          scope={scope}
+          onScope={chooseScope}
+          others={scopeOthers}
+          onListScope={chooseListScope}
+        />
+      </div>
+    )
+
   return (
     <div className="stack">
       {oldPrices && (
@@ -384,8 +531,13 @@ export function ClaudesPicks() {
           are available once it has run.
         </Notice>
       )}
+      {writing && (
+        <Notice>
+          Claude is writing your picks. <Link to="/picks">Watch them in Your Picks</Link>.
+        </Notice>
+      )}
 
-      <section id="picks-form" className="card">
+      <Card id="picks-form" title="What to Pick For">
         <div className="card-header">
           <div>
             <div className="heading-with-info">
@@ -393,24 +545,9 @@ export function ClaudesPicks() {
               <InfoTip topic="claudesPicks" />
             </div>
             <div className="subtitle">
-              Five to ten picks from the screener’s leaders for your holding period: how much of
-              each to buy, why, and when to sell. Billed to your Anthropic key.
+              How long you would hold the picks, and how much risk you take.
             </div>
           </div>
-          {writing ? (
-            <button type="button" className="button" onClick={() => abort.current?.abort()}>
-              Cancel
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button primary"
-              disabled={problem !== null || !providerKeys().anthropic || noScreener}
-              onClick={() => void write()}
-            >
-              {latest.data ? 'Pick again' : 'Get Claude’s Picks'}
-            </button>
-          )}
         </div>
 
         <div className="filter-row" style={{ alignItems: 'flex-end' }}>
@@ -486,65 +623,6 @@ export function ClaudesPicks() {
               onChange={(risk) => change({ risk })}
             />
           </div>
-          {!rebuilding && (
-            <div className="field">
-              <span className="heading-with-info">
-                Size the picks by
-                <InfoTip topic="picksSizing" />
-              </span>
-              <Segmented
-                label="Size the picks by"
-                value={form.sizing}
-                options={SIZINGS}
-                onChange={(sizing) => change({ sizing })}
-              />
-            </div>
-          )}
-          {!rebuilding && several && form.sizing === 'amount' && (
-            <div className="field">
-              <span className="heading-with-info">
-                New money goes into
-                <InfoTip topic="picksNewMoneySplit" />
-              </span>
-              <Segmented
-                label="New money goes into"
-                value={form.splitAmount ? 'each' : 'one'}
-                options={[
-                  { value: 'each', label: 'Each account' },
-                  { value: 'one', label: 'One combined amount' },
-                ]}
-                onChange={(next) => change({ splitAmount: next === 'each' })}
-              />
-            </div>
-          )}
-          {!rebuilding && form.sizing === 'amount' && !moneyByAccount && (
-            <label className="field" style={{ width: 160 }}>
-              <span>Amount to invest</span>
-              <span className="money-input">
-                <span aria-hidden="true">$</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="any"
-                  aria-label="Amount to invest, in dollars"
-                  value={form.amount}
-                  onChange={(event) => change({ amount: event.target.value })}
-                />
-              </span>
-            </label>
-          )}
-          <div className="field">
-            <span className="heading-with-info">
-              Percentages
-              <InfoTip topic="picksWeights" />
-            </span>
-            <Segmented
-              label="Percentages"
-              value={form.weights}
-              options={WEIGHTS}
-              onChange={(weights) => change({ weights })}
-            />
-          </div>
           <label className="field">
             <span>Pick from</span>
             <select
@@ -569,7 +647,7 @@ export function ClaudesPicks() {
             />
           </label>
         </div>
-        <div className="filter-row" style={{ marginTop: 8 }}>
+        <div className="filter-row" style={{ marginTop: 12 }}>
           <span className="heading-with-info">
             <label className="checkbox">
               <input
@@ -603,164 +681,254 @@ export function ClaudesPicks() {
           form.holdings.length === 0 && (
             <p className="disclaimer" style={{ margin: '4px 0 0' }}>
               For the next list to follow this one’s handoff, let it see the portfolio you buy these
-              picks in, under “Show Claude my holdings in.”
+              picks in, under Money and Accounts.
             </p>
           )}
-        {withHoldings.length > 0 && (
-          <div className="heading-with-info" style={{ marginTop: 8 }}>
-            <span className="disclaimer">Show Claude my holdings in</span>
-            <MultiToggle
-              label="Show Claude my holdings in"
-              values={form.holdings
-                .filter((n) => withHoldings.some((p) => p.portfolio === n))
-                .map(String)}
-              options={withHoldings.map((p) => ({ value: String(p.portfolio), label: p.name }))}
-              onChange={(next) => change({ holdings: next.map(Number) })}
-            />
-            <InfoTip topic="picksHoldings" />
-          </div>
-        )}
-        {shownHoldings.length === 0 ? (
-          <div className="heading-with-info" style={{ marginTop: 8 }}>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={form.untaxed}
-                disabled={writing}
-                onChange={(event) => change({ untaxed: event.target.checked })}
-              />
-              I’m buying in an account whose sales aren’t taxed (an IRA, 401(k), HSA, or 529)
-            </label>
-            <InfoTip topic="picksUntaxedAccount" />
-          </div>
-        ) : (
-          <fieldset className="picks-untaxed" style={{ marginTop: 8 }}>
-            <legend className="heading-with-info">
-              <span className="disclaimer">Sales aren’t taxed in</span>
-              <InfoTip topic="picksUntaxedAccount" />
-            </legend>
-            <div className="filter-row">
-              {shownHoldings.map((n) => {
-                const portfolio = withHoldings.find((p) => p.portfolio === n)!
-                const type = accountTypeLabel(portfolio.account_type) ?? 'Account type not set'
-                return (
-                  <label key={n} className="checkbox">
-                    <input
-                      type="checkbox"
-                      checked={untaxedPortfolios.includes(n)}
-                      disabled={writing || savedUntaxed(n)}
-                      onChange={(event) =>
-                        setUntaxedNow({ ...untaxedNow, [n]: event.target.checked })
-                      }
-                    />
-                    {portfolio.name} <span className="muted">({type})</span>
-                  </label>
-                )
-              })}
+      </Card>
+
+      <Card id="picks-money" title="Money and Accounts">
+        <div className="card-header">
+          <div>
+            <h2>Money and Accounts</h2>
+            <div className="subtitle">
+              How much to invest, and which of your portfolios Claude may see and rebuild.
             </div>
-            <p className="disclaimer" style={{ margin: '4px 0 0' }}>
-              A tick here counts for these picks alone; set each account’s type for good on the{' '}
-              <Link to="/portfolio">Portfolio page</Link>.
-            </p>
-          </fieldset>
-        )}
-        {shownHoldings.length > 0 && (
-          <div className="filter-row" style={{ alignItems: 'flex-end', marginTop: 8 }}>
-            <span className="heading-with-info">
+          </div>
+        </div>
+        <div className="stack" style={{ gap: 12 }}>
+          {withHoldings.length > 0 && (
+            <div className="field">
+              <span className="heading-with-info">
+                Show Claude my holdings in
+                <InfoTip topic="picksHoldings" />
+              </span>
+              <MultiToggle
+                label="Show Claude my holdings in"
+                values={form.holdings
+                  .filter((n) => withHoldings.some((p) => p.portfolio === n))
+                  .map(String)}
+                options={withHoldings.map((p) => ({ value: String(p.portfolio), label: p.name }))}
+                onChange={(next) => change({ holdings: next.map(Number) })}
+              />
+            </div>
+          )}
+          {shownHoldings.length === 0 ? (
+            <div className="heading-with-info">
               <label className="checkbox">
                 <input
                   type="checkbox"
-                  checked={form.rebuild}
+                  checked={form.untaxed}
                   disabled={writing}
-                  onChange={(event) => change({ rebuild: event.target.checked })}
+                  onChange={(event) => change({ untaxed: event.target.checked })}
                 />
-                Rebuild {shownHoldings.length === 1 ? 'this portfolio' : 'these portfolios'} into
-                the picks, with sell orders
+                I’m buying in an account whose sales aren’t taxed (an IRA, 401(k), HSA, or 529)
               </label>
-              <InfoTip topic="picksRebuild" />
-            </span>
-            {rebuilding && !cashByAccount && (
-              <label className="field" style={{ width: 170 }}>
+              <InfoTip topic="picksUntaxedAccount" />
+            </div>
+          ) : (
+            <fieldset className="picks-untaxed">
+              <legend className="heading-with-info">
+                <span className="disclaimer">Sales aren’t taxed in</span>
+                <InfoTip topic="picksUntaxedAccount" />
+              </legend>
+              <div className="filter-row">
+                {shownHoldings.map((n) => {
+                  const portfolio = withHoldings.find((p) => p.portfolio === n)!
+                  const type = accountTypeLabel(portfolio.account_type) ?? 'Account type not set'
+                  return (
+                    <label key={n} className="checkbox">
+                      <input
+                        type="checkbox"
+                        checked={untaxedPortfolios.includes(n)}
+                        disabled={writing || savedUntaxed(n)}
+                        onChange={(event) =>
+                          setUntaxedNow({ ...untaxedNow, [n]: event.target.checked })
+                        }
+                      />
+                      {portfolio.name} <span className="muted">({type})</span>
+                    </label>
+                  )
+                })}
+              </div>
+              <p className="disclaimer" style={{ margin: '4px 0 0' }}>
+                A tick here counts for these picks alone; set each account’s type for good on the{' '}
+                <Link to="/portfolio">Portfolio page</Link>.
+              </p>
+            </fieldset>
+          )}
+          {shownHoldings.length > 0 && (
+            <div className="filter-row" style={{ alignItems: 'flex-end' }}>
+              <span className="heading-with-info">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={form.rebuild}
+                    disabled={writing}
+                    onChange={(event) => change({ rebuild: event.target.checked })}
+                  />
+                  Rebuild {shownHoldings.length === 1 ? 'this portfolio' : 'these portfolios'} into
+                  the picks, with sell orders
+                </label>
+                <InfoTip topic="picksRebuild" />
+              </span>
+              {rebuilding && !cashByAccount && (
+                <label className="field" style={{ width: 170 }}>
+                  <span className="heading-with-info">
+                    Cash to trade
+                    <InfoTip topic="picksCashToTrade" />
+                  </span>
+                  <span className="money-input">
+                    <span aria-hidden="true">$</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      aria-label="Cash to trade, besides money-market funds, in dollars"
+                      value={form.cash}
+                      disabled={writing}
+                      onChange={(event) => change({ cash: event.target.value })}
+                    />
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+          <div className="filter-row" style={{ alignItems: 'flex-end' }}>
+            {!rebuilding && (
+              <div className="field">
                 <span className="heading-with-info">
-                  Cash to trade
-                  <InfoTip topic="picksCashToTrade" />
+                  Size the picks by
+                  <InfoTip topic="picksSizing" />
                 </span>
+                <Segmented
+                  label="Size the picks by"
+                  value={form.sizing}
+                  options={SIZINGS}
+                  onChange={(sizing) => change({ sizing })}
+                />
+              </div>
+            )}
+            {!rebuilding && several && form.sizing === 'amount' && (
+              <div className="field">
+                <span className="heading-with-info">
+                  New money goes into
+                  <InfoTip topic="picksNewMoneySplit" />
+                </span>
+                <Segmented
+                  label="New money goes into"
+                  value={form.splitAmount ? 'each' : 'one'}
+                  options={[
+                    { value: 'each', label: 'Each account' },
+                    { value: 'one', label: 'One combined amount' },
+                  ]}
+                  onChange={(next) => change({ splitAmount: next === 'each' })}
+                />
+              </div>
+            )}
+            {!rebuilding && form.sizing === 'amount' && !moneyByAccount && (
+              <label className="field" style={{ width: 160 }}>
+                <span>Amount to invest</span>
                 <span className="money-input">
                   <span aria-hidden="true">$</span>
                   <input
                     type="number"
                     min={0}
                     step="any"
-                    aria-label="Cash to trade, besides money-market funds, in dollars"
-                    value={form.cash}
-                    disabled={writing}
-                    onChange={(event) => change({ cash: event.target.value })}
+                    aria-label="Amount to invest, in dollars"
+                    value={form.amount}
+                    onChange={(event) => change({ amount: event.target.value })}
                   />
                 </span>
               </label>
             )}
-          </div>
-        )}
-        {(cashByAccount || moneyByAccount) && (
-          <fieldset className="picks-accounts" style={{ marginTop: 8 }}>
-            <legend className="heading-with-info">
-              <span className="disclaimer">
-                {cashByAccount ? 'Cash to trade in each account' : 'New money for each account'}
+            <div className="field">
+              <span className="heading-with-info">
+                Percentages
+                <InfoTip topic="picksWeights" />
               </span>
-              <InfoTip topic={cashByAccount ? 'picksCashByAccount' : 'picksMoneyByAccount'} />
-            </legend>
-            <div className="filter-row" style={{ alignItems: 'flex-start' }}>
-              {shownHoldings.map((n) => {
-                const portfolio = withHoldings.find((p) => p.portfolio === n)!
-                const typed = (cashByAccount ? form.cashBy : form.amountBy)[n] ?? ''
-                const room =
-                  moneyByAccount &&
-                  portfolio.account_type != null &&
-                  CAPPED_ACCOUNT_TYPES.has(portfolio.account_type)
-                    ? portfolio.contribution_room
-                    : null
-                return (
-                  <label key={n} className="field" style={{ width: 190 }}>
-                    <span>{portfolio.name}</span>
-                    <span className="money-input">
-                      <span aria-hidden="true">$</span>
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        aria-label={
-                          cashByAccount
-                            ? `Cash to trade in ${portfolio.name}, besides money-market funds, in dollars`
-                            : `New money for ${portfolio.name}, in dollars`
-                        }
-                        value={typed}
-                        disabled={writing}
-                        onChange={(event) =>
-                          change(
-                            cashByAccount
-                              ? { cashBy: { ...form.cashBy, [n]: event.target.value } }
-                              : { amountBy: { ...form.amountBy, [n]: event.target.value } },
-                          )
-                        }
-                      />
-                    </span>
-                    {room != null && (
-                      <span className="heading-with-info muted">
-                        {money(room, 'USD', 0)} room left this year
-                        <InfoTip topic="contributionRoom" />
-                      </span>
-                    )}
-                    {room != null && typedDollars(typed) > room && (
-                      <span className="field-problem" role="status">
-                        More than this year’s room; fine for a rollover.
-                      </span>
-                    )}
-                  </label>
-                )
-              })}
+              <Segmented
+                label="Percentages"
+                value={form.weights}
+                options={WEIGHTS}
+                onChange={(weights) => change({ weights })}
+              />
             </div>
-          </fieldset>
-        )}
+          </div>
+          {(cashByAccount || moneyByAccount) && (
+            <fieldset className="picks-accounts">
+              <legend className="heading-with-info">
+                <span className="disclaimer">
+                  {cashByAccount ? 'Cash to trade in each account' : 'New money for each account'}
+                </span>
+                <InfoTip topic={cashByAccount ? 'picksCashByAccount' : 'picksMoneyByAccount'} />
+              </legend>
+              <div className="filter-row" style={{ alignItems: 'flex-start' }}>
+                {shownHoldings.map((n) => {
+                  const portfolio = withHoldings.find((p) => p.portfolio === n)!
+                  const typed = (cashByAccount ? form.cashBy : form.amountBy)[n] ?? ''
+                  const room =
+                    moneyByAccount &&
+                    portfolio.account_type != null &&
+                    CAPPED_ACCOUNT_TYPES.has(portfolio.account_type)
+                      ? portfolio.contribution_room
+                      : null
+                  return (
+                    <label key={n} className="field" style={{ width: 190 }}>
+                      <span>{portfolio.name}</span>
+                      <span className="money-input">
+                        <span aria-hidden="true">$</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          aria-label={
+                            cashByAccount
+                              ? `Cash to trade in ${portfolio.name}, besides money-market funds, in dollars`
+                              : `New money for ${portfolio.name}, in dollars`
+                          }
+                          value={typed}
+                          disabled={writing}
+                          onChange={(event) =>
+                            change(
+                              cashByAccount
+                                ? { cashBy: { ...form.cashBy, [n]: event.target.value } }
+                                : { amountBy: { ...form.amountBy, [n]: event.target.value } },
+                            )
+                          }
+                        />
+                      </span>
+                      {room != null && (
+                        <span className="heading-with-info muted">
+                          {money(room, 'USD', 0)} room left this year
+                          <InfoTip topic="contributionRoom" />
+                        </span>
+                      )}
+                      {room != null && typedDollars(typed) > room && (
+                        <span className="field-problem" role="status">
+                          More than this year’s room; fine for a rollover.
+                        </span>
+                      )}
+                    </label>
+                  )
+                })}
+              </div>
+            </fieldset>
+          )}
+        </div>
+      </Card>
+
+      <Card id="picks-candidates" title="What Claude Chooses From">
+        <div className="card-header">
+          <div>
+            <div className="heading-with-info">
+              <h2>What Claude Chooses From</h2>
+              <InfoTip topic="pickCandidates" />
+            </div>
+            <div className="subtitle">
+              Your screener’s leaders, plus any tickers you add. Optionally, the whole screener.
+            </div>
+          </div>
+        </div>
         <PicksCandidates
           added={form.added}
           onChange={(added) => change({ added })}
@@ -794,157 +962,85 @@ export function ClaudesPicks() {
             />
           </div>
         )}
-        <div style={{ marginTop: 12 }}>
-          <AiOptions
-            webSearch={webSearch}
-            onWebSearch={setWebSearch}
-            wait={wait}
-            onWait={setWait}
-            plans={waitPlans.data}
-            context={extra}
-            onContext={setExtra}
-            disabled={writing}
-            firstPassSeconds={
-              form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0
-            }
-          >
-            <BriefArticlesOption
-              checked={briefArticles}
-              onChange={setBriefArticles}
-              disabled={writing}
-            />
-          </AiOptions>
-        </div>
+      </Card>
 
-        {!providerKeys().anthropic && !writing && (
-          <div style={{ marginTop: 12 }}>
-            <NoAnthropicKey what="its picks" />
-          </div>
-        )}
-        {error !== null && (
-          <div style={{ marginTop: 12 }}>
-            <ErrorNotice error={error} />
-          </div>
-        )}
-        <ExternalClaude
-          getPrompt={getPrompt}
-          onPaste={pasteAnswer}
-          askEffort
-          saveLabel="Save picks"
-          disabled={writing || problem !== null}
-          webSearch={webSearch}
-          waitingForFirstStep={
-            form.wholeScreener && keptFirstPass === null && firstPassEstimate.data?.needed !== false
-          }
-          firstStep={
-            form.wholeScreener ? (
-              <FirstPassOutside
-                exportPrompts={() => exportFirstPassPrompts(request(false))}
-                importAnswers={(responses, effort) =>
-                  importFirstPass({ request: request(false), responses, effort_used: effort })
-                }
-                made={keptFirstPass}
-                onMade={keepFirstPass}
-                disabled={writing || problem !== null}
-              />
-            ) : undefined
-          }
-        />
-      </section>
-
-      <section id="picks" className="card">
+      <Card id="picks-research" title="Research and Your Context">
         <div className="card-header">
           <div>
-            <h2>{opened !== null ? 'Earlier Picks' : 'Latest Picks'}</h2>
-            {shown && (
-              <div className="subtitle">
-                To hold for {shown.context.horizon}
-                {shown.context.profile.risk_tolerance
-                  ? ` · ${shown.context.profile.risk_tolerance} risk`
-                  : ''}{' '}
-                · made {dateTime(shown.generated_at)}
-              </div>
-            )}
-          </div>
-          <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-            {opened !== null && (
-              <button type="button" className="button" onClick={() => setOpened(null)}>
-                Show the latest
-              </button>
-            )}
-            {shown && (
-              <Link
-                className="button"
-                to={opened !== null ? `/screener?picks=${opened}` : '/screener?picks=latest'}
-              >
-                Show in the screener
-              </Link>
-            )}
+            <h2>Research and Your Context</h2>
+            <div className="subtitle">
+              How long to gather data, whether Claude searches the web, and anything you want it to
+              read.
+            </div>
           </div>
         </div>
-        {latest.error !== null && <ErrorNotice error={latest.error} />}
-        {earlier.error !== null && <ErrorNotice error={earlier.error} />}
-        {writing ? (
-          <div className="stack" style={{ gap: 10 }} aria-live="polite">
-            <div className="filter-row" style={{ alignItems: 'center' }}>
-              <div className="spinner" />
-              <span>
-                {progress.characters > 0
-                  ? `Writing the picks (${progress.characters.toLocaleString()} characters)…`
-                  : webSearch
-                    ? 'Reading the screener, searching the web, and reasoning…'
-                    : 'Reading the screener and reasoning…'}
-              </span>
-            </div>
-            <WaitingNote
-              wait={wait}
-              quiet={!progress.thinking && progress.characters === 0 && !progress.searches.length}
-            />
-            <AiProgressDetail progress={progress} />
-          </div>
-        ) : shown ? (
-          <PicksReportView
-            response={shown}
-            onDelete={shown.id ? remove : undefined}
-            context={extra}
-            onContext={setExtra}
-            units={form.units}
-            onUnits={(units) => change({ units })}
+        <AiOptions
+          folded={false}
+          webSearch={webSearch}
+          onWebSearch={setWebSearch}
+          wait={wait}
+          onWait={setWait}
+          plans={waitPlans.data}
+          context={extra}
+          onContext={setExtra}
+          disabled={writing}
+          firstPassSeconds={
+            form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0
+          }
+        >
+          <BriefArticlesOption
+            checked={briefArticles}
+            onChange={setBriefArticles}
+            disabled={writing}
           />
-        ) : latest.isLoading || earlier.isLoading ? (
-          <div className="empty">
-            <div className="spinner" style={{ margin: '0 auto' }} />
-          </div>
+        </AiOptions>
+      </Card>
+
+      <div className="action-bar" role="region" aria-label="Get Claude’s Picks">
+        <p className="action-bar-summary">
+          <span className="visually-hidden">Asking for: </span>
+          {askSummary.join(' · ')}
+        </p>
+        {writing ? (
+          <button type="button" className="button" onClick={() => abort.current?.abort()}>
+            Cancel
+          </button>
         ) : (
-          <div className="empty">
-            No picks yet. Say how long you would hold them, then get Claude’s Picks.
-          </div>
+          <button
+            type="button"
+            className="button primary"
+            disabled={cannotWrite}
+            onClick={() => void write()}
+          >
+            Get Claude’s Picks
+          </button>
         )}
-      </section>
-
-      {!writing && shown?.id && (
-        <PicksPerformanceCard
-          id={shown.id}
-          benchmark={benchmark}
-          onBenchmark={chooseBenchmark}
-          scope={scopeOf(shown.id, scope, scopeOthers)}
-          onScope={(next) => chooseListScope(shown.id!, next)}
-        />
-      )}
-
-      <SavedPicksCard
-        openedId={opened}
-        onOpen={(id) => {
-          setOpened(id === latest.data?.id ? null : id)
-          document.getElementById('picks')?.scrollIntoView?.({ behavior: 'smooth' })
-        }}
-        onDelete={(id) => void remove(id)}
-        benchmark={benchmark}
-        onBenchmark={chooseBenchmark}
-        scope={scope}
-        onScope={chooseScope}
-        others={scopeOthers}
-        onListScope={chooseListScope}
+      </div>
+      {!providerKeys().anthropic && !writing && <NoAnthropicKey what="its picks" />}
+      {error !== null && <ErrorNotice error={error} />}
+      <ExternalClaude
+        getPrompt={getPrompt}
+        onPaste={pasteAnswer}
+        askEffort
+        saveLabel="Save picks"
+        disabled={writing || problem !== null}
+        webSearch={webSearch}
+        waitingForFirstStep={
+          form.wholeScreener && keptFirstPass === null && firstPassEstimate.data?.needed !== false
+        }
+        firstStep={
+          form.wholeScreener ? (
+            <FirstPassOutside
+              exportPrompts={() => exportFirstPassPrompts(request(false))}
+              importAnswers={(responses, effort) =>
+                importFirstPass({ request: request(false), responses, effort_used: effort })
+              }
+              made={keptFirstPass}
+              onMade={keepFirstPass}
+              disabled={writing || problem !== null}
+            />
+          ) : undefined
+        }
       />
 
       <PicksSchedule request={() => request(false)} />

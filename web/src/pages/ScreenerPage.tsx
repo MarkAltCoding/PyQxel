@@ -19,6 +19,7 @@ import { compact, dateTime, money, number, percent, shortDate } from '../lib/for
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
 import { NIGHTLY_QUERY_KEY } from '../lib/nightlyRefresh'
 import { readStored, writeStored } from '../lib/storage'
+import { Card } from '../components/Card'
 
 type Kind = 'percent' | 'ratio' | 'money' | 'compact' | 'beta' | 'score'
 
@@ -480,7 +481,7 @@ export function ScreenerPage() {
         )}
       </section>
 
-      <section id="matches" className="card">
+      <Card title="Matches" id="matches">
         <div className="card-header">
           <div>
             <h2>
@@ -657,7 +658,7 @@ export function ScreenerPage() {
             rate where the ECB publishes none.
           </p>
         )}
-      </section>
+      </Card>
     </div>
   )
 }

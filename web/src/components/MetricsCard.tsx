@@ -8,6 +8,7 @@ import { Notice } from './Notice'
 import type { InfoKey } from '../lib/glossary'
 import { InfoTip } from './InfoTip'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 type Metrics = CompanyMetrics['metrics']
 
@@ -123,7 +124,7 @@ export function MetricsCard({
   const data = metrics.data
 
   return (
-    <section id="metrics" className="card" aria-busy={metrics.isLoading}>
+    <Card title="Key Metrics" id="metrics" aria-busy={metrics.isLoading}>
       <div className="card-header">
         <div>
           <h2>Key Metrics</h2>
@@ -156,7 +157,7 @@ export function MetricsCard({
       ) : (
         <MetricsBody data={data} currency={currency} fund={fund} />
       )}
-    </section>
+    </Card>
   )
 }
 

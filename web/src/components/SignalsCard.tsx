@@ -6,6 +6,7 @@ import type { MarketSignals } from '../api/types'
 import { compact, money, number, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { Notice } from './Notice'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 type Month = MarketSignals['recommendations'][number]
 type Quarter = MarketSignals['earnings'][number]
@@ -40,7 +41,7 @@ export function SignalsCard({ symbol, currency }: { symbol: string; currency: st
   const data = signals.data
 
   return (
-    <section id="signals" className="card" aria-busy={signals.isLoading}>
+    <Card title="Analysts, Earnings, and Insiders" id="signals" aria-busy={signals.isLoading}>
       <div className="card-header">
         <div>
           <h2>Analysts, Earnings, and Insiders</h2>
@@ -65,7 +66,7 @@ export function SignalsCard({ symbol, currency }: { symbol: string; currency: st
       ) : (
         <Signals signals={data} currency={currency} />
       )}
-    </section>
+    </Card>
   )
 }
 

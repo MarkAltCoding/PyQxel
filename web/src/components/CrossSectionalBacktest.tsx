@@ -19,6 +19,7 @@ import { AttributionCard, MetricsTable, NumberField } from './BacktestParts'
 import { ErrorNotice, Notice } from './Notice'
 import { InfoTip } from './InfoTip'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 /** Most symbols the API ranks at once. */
 const MAX_SYMBOLS = 60
@@ -531,7 +532,7 @@ function UniverseResult({
         }
       />
       <div className="grid-2">
-        <section id="performance" className="card">
+        <Card title="Performance" id="performance">
           <div className="card-header">
             <div className="heading-with-info">
               <h2>Performance</h2>
@@ -539,10 +540,10 @@ function UniverseResult({
             </div>
           </div>
           <MetricsTable strategy={m} benchmark={b} benchmarkLabel={BENCHMARK} />
-        </section>
+        </Card>
         {result.attribution && <AttributionCard attribution={result.attribution} />}
       </div>
-      <section id="stocks" className="card">
+      <Card title="Stocks" id="stocks">
         <div className="card-header">
           <div>
             <h2>Stocks</h2>
@@ -596,7 +597,7 @@ function UniverseResult({
             </tbody>
           </table>
         </div>
-      </section>
+      </Card>
     </>
   )
 }

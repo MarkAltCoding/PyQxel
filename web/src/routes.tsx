@@ -56,7 +56,12 @@ export const routes = [
           },
           { path: '/backtest', lazy: page(() => import('./pages/BacktestPage'), 'BacktestPage') },
           { path: '/screener', lazy: page(() => import('./pages/ScreenerPage'), 'ScreenerPage') },
-          { path: '/picks', lazy: page(() => import('./pages/PicksPage'), 'PicksPage') },
+          {
+            // Its two tabs are children, so the page stays mounted between them.
+            path: '/picks',
+            lazy: page(() => import('./pages/PicksPage'), 'PicksPage'),
+            children: [{ index: true }, { path: 'new' }],
+          },
           // Claude's Picks was a tab of the Screener before it had its own page.
           { path: '/screener/picks', element: <MovedTo to="/picks" /> },
           {

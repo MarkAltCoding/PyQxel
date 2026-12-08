@@ -17,6 +17,7 @@ import { MONTH_DAYS, WEEKDAYS } from '../lib/schedule'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { ReadMore } from './ReadMore'
+import { Card } from '../components/Card'
 
 const SCHEDULE_KEY = ['picks-schedule'] as const
 
@@ -99,7 +100,12 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
   const zone = data?.time_zone ?? browserZone()
 
   return (
-    <section id="picks-schedule" className="card stack" style={{ gap: 12 }}>
+    <Card
+      title="Make Picks on a Schedule"
+      id="picks-schedule"
+      className="card stack"
+      style={{ gap: 12 }}
+    >
       <div>
         <div className="heading-with-info">
           <h2>Make Picks on a Schedule</h2>
@@ -257,6 +263,6 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
       {(save.error ?? stop.error ?? status.error) !== null && (
         <ErrorNotice error={save.error ?? stop.error ?? status.error} />
       )}
-    </section>
+    </Card>
   )
 }

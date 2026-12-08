@@ -29,6 +29,7 @@ import { ErrorNotice, Notice } from './Notice'
 import { PresetOrCustom } from './PresetOrCustom'
 import { ReadMore } from './ReadMore'
 import { Stat } from './Stat'
+import { Card } from '../components/Card'
 
 /** How long Settings keeps checking for a payment Stripe has not reported yet. */
 const AWAIT_PAYMENT_MS = 60_000
@@ -92,7 +93,7 @@ export function BillingCard() {
   }
 
   return (
-    <section id="billing" className="card stack" style={{ gap: 14 }}>
+    <Card title="Billing" id="billing" className="card stack" style={{ gap: 14 }}>
       <div>
         <div className="heading-with-info">
           <h2>Billing</h2>
@@ -178,7 +179,7 @@ export function BillingCard() {
         <RefundRequest credit={data.credit_usd} />
       )}
       <History entries={data.entries} />
-    </section>
+    </Card>
   )
 }
 

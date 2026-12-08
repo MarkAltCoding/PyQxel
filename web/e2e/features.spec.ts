@@ -1,9 +1,10 @@
 // The screener and the portfolio, on the universe and holdings scripts/e2e_seed.py stored.
 import { expect, signIn, test, type Page } from './fixtures'
 
-/** Opens the folded options of the page's first AI report. */
-async function openOptions(page: Page) {
-  await page.locator('.ai-options > summary').first().click()
+/** Opens the Make New Picks tab of Claude's Picks from the tab strip. */
+async function openMakePicks(page: Page) {
+  await page.getByRole('link', { name: 'Make New Picks' }).click()
+  await expect(page.locator('#picks-form')).toBeVisible()
 }
 
 /** Opens `portfolio`, saying yes when the page asks before pricing its holdings. */
@@ -252,8 +253,8 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await expect(record.getByText('1.20')).toBeVisible()
   expect(asked).toMatchObject({ benchmark: 'SPY' })
 
-  await expect(page.locator('#picks-form .ai-options-state')).toContainText('Web search on')
-  await openOptions(page)
+  await openMakePicks(page)
+  await expect(page.locator('.action-bar')).toContainText('web search on')
   const web = page.getByRole('checkbox', { name: /Let Claude search the web/ })
   await expect(web).toBeChecked()
   await page.getByText('Use Claude outside the app, without API costs').click()
@@ -336,7 +337,7 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
 })
 
 test('what is entered follows the account to another browser', async ({ page, browser }) => {
-  await page.goto('/picks')
+  await page.goto('/picks/new')
   const saved = page.waitForResponse(
     (response) =>
       response.url().includes('/api/v1/me/saved') && response.request().method() === 'PUT',
@@ -348,7 +349,7 @@ test('what is entered follows the account to another browser', async ({ page, br
   const other = await browser.newContext()
   const fresh = await other.newPage()
   await signIn(fresh)
-  await fresh.goto('/picks')
+  await fresh.goto('/picks/new')
   await expect(fresh.getByRole('textbox', { name: 'Anything else' })).toHaveValue(
     'dividends, please',
   )
@@ -383,7 +384,7 @@ test('Claude’s Picks offer only the waits that gather more, each named by its 
 }, info) => {
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
   await signIn(page)
-  await page.goto('/picks')
+  await page.goto('/picks/new')
   // The wait is in view before the options are opened, each choice named by its time.
   const wait = page.getByRole('combobox', { name: 'Wait for more data' })
   await expect(wait).toBeVisible()
@@ -410,8 +411,7 @@ test('picks take added context, and can be kept past the period as a recurring p
   page,
 }, info) => {
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
-  await page.goto('/picks')
-  await openOptions(page)
+  await page.goto('/picks/new')
   const context = page.getByLabel('Additional context (optional)')
   await context.fill('A research note on BRAVO.')
   await expect(page.getByText('25 of 60,000 characters')).toBeVisible()
@@ -419,10 +419,6 @@ test('picks take added context, and can be kept past the period as a recurring p
   await page.getByLabel('Let Claude keep picks past the holding period when that is best').check()
   await page.getByLabel('I will make new picks each period (recurring)').check()
   await page.reload()
-  await expect(page.locator('#picks-form .ai-options-state')).toContainText(
-    '25 characters of context',
-  )
-  await openOptions(page)
   await expect(page.getByLabel('Additional context (optional)')).toHaveValue(
     'A research note on BRAVO.',
   )
@@ -437,8 +433,7 @@ test('brief article summaries are an option for picks, sent with the prompt and 
   page,
 }, info) => {
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
-  await page.goto('/picks')
-  await openOptions(page)
+  await page.goto('/picks/new')
   const brief = page.getByRole('checkbox', { name: 'Brief article summaries' })
   await expect(brief).not.toBeChecked()
   await brief.check()
@@ -448,7 +443,6 @@ test('brief article summaries are an option for picks, sent with the prompt and 
   expect((await sent).postDataJSON()).toMatchObject({ brief_articles: true })
   await expect(page.getByText(/characters, about [\d,]+ tokens/)).toBeVisible()
   await page.reload()
-  await openOptions(page)
   await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toBeChecked()
 
   // Left as the other tests expect it.
@@ -461,8 +455,8 @@ test('tickers can be added to Claude’s Picks, and every candidate searched', a
   // The added tickers follow the account, which the phone run shares.
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
   await signIn(page)
-  await page.goto('/picks')
-  const form = page.locator('#picks-form')
+  await page.goto('/picks/new')
+  const form = page.locator('#picks-candidates')
   await form.getByText(/^See every ticker Claude would weigh/).click()
   await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toBeVisible()
   await form.getByRole('searchbox', { name: 'Search the list' }).fill('bravo')
@@ -533,8 +527,8 @@ test('the whole screener is weighed in two passes, outside the app too', async (
     })
   })
 
-  await page.goto('/picks')
-  const form = page.locator('#picks-form')
+  await page.goto('/picks/new')
+  const form = page.locator('#picks-candidates')
   const whole = form.getByRole('checkbox', { name: 'Weigh the whole screener' })
   await whole.check()
   await expect(form.getByText(/reads 3,900 of the screener’s 6,200 securities/)).toBeVisible()
@@ -543,7 +537,6 @@ test('the whole screener is weighed in two passes, outside the app too', async (
     'true',
   )
 
-  await openOptions(page)
   await page.getByText('Use Claude outside the app, without API costs').click()
   await expect(page.getByText(/Step 1 of 2: the first pass over the whole screener/)).toBeVisible()
   // The main prompt holds the first pass's shortlist, so it waits for step 1.
@@ -588,7 +581,7 @@ test('picks can be scheduled, weekly on Sunday and monthly on the last day by de
   page,
 }) => {
   await signIn(page)
-  await page.goto('/picks')
+  await page.goto('/picks/new')
   const schedule = page.locator('#picks-schedule')
   await expect(schedule.getByRole('heading', { name: 'Make Picks on a Schedule' })).toBeVisible()
   await schedule.getByRole('checkbox', { name: 'Every week, to hold for a week' }).check()
@@ -708,7 +701,8 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
   ).toBeVisible()
 
   // The form offers the rebuild once a portfolio's holdings are shown.
-  const form = page.locator('#picks-form')
+  await openMakePicks(page)
+  const form = page.locator('#picks-money')
   await form.getByRole('button', { name: 'Portfolio 1' }).click()
   await form.getByRole('checkbox', { name: /Rebuild this portfolio into the picks/ }).check()
   await expect(
@@ -767,7 +761,8 @@ function placed(pick: Record<string, unknown>, money: number, ...split: [number,
 
 /** Puts the picks' form back as the other tests expect it: no portfolio shown. */
 async function showNoPortfolios(page: Page): Promise<void> {
-  const form = page.locator('#picks-form')
+  if (!(await page.locator('#picks-money').isVisible())) await openMakePicks(page)
+  const form = page.locator('#picks-money')
   for (const name of ['Portfolio 1', 'Retirement']) {
     const button = form.getByRole('button', { name, exact: true })
     if ((await button.getAttribute('aria-pressed')) === 'true') await button.click()
@@ -838,9 +833,9 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
       },
     }
   })
-  await page.goto('/picks')
+  await page.goto('/picks/new')
 
-  const form = page.locator('#picks-form')
+  const form = page.locator('#picks-money')
   await form.getByRole('button', { name: 'Portfolio 1', exact: true }).click()
   await form.getByRole('button', { name: 'Retirement', exact: true }).click()
   await form.getByRole('checkbox', { name: /Rebuild these portfolios into the picks/ }).check()
@@ -851,7 +846,7 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
   await form
     .getByLabel('Cash to trade in Portfolio 1, besides money-market funds, in dollars')
     .fill('1000')
-  await form.getByRole('button', { name: 'Pick again' }).click()
+  await page.getByRole('button', { name: 'Get Claude’s Picks' }).click()
 
   const picks = page.locator('#picks')
   const taxable = picks.getByRole('region', { name: 'Orders in Portfolio 1' })
@@ -880,6 +875,7 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
   await expect(retirement).toContainText('CHARL down to 75.0% of the account, from 100.0%')
 
   await page.getByRole('button', { name: 'Dollars', exact: true }).click()
+  await openMakePicks(page)
   await form.getByRole('checkbox', { name: /Rebuild these portfolios/ }).uncheck()
   await showNoPortfolios(page)
 })
@@ -917,9 +913,9 @@ test('new money is split between two portfolios, each buy in its account', async
       },
     }
   })
-  await page.goto('/picks')
+  await page.goto('/picks/new')
 
-  const form = page.locator('#picks-form')
+  const form = page.locator('#picks-money')
   await form.getByRole('button', { name: 'Portfolio 1', exact: true }).click()
   await form.getByRole('button', { name: 'Retirement', exact: true }).click()
   await form.getByRole('button', { name: 'An amount', exact: true }).click()
@@ -927,7 +923,7 @@ test('new money is split between two portfolios, each buy in its account', async
   await expect(form.getByLabel('Amount to invest, in dollars')).toHaveCount(0)
   await form.getByLabel('New money for Portfolio 1, in dollars').fill('3000')
   await form.getByLabel('New money for Retirement, in dollars').fill('7000')
-  await form.getByRole('button', { name: 'Pick again' }).click()
+  await page.getByRole('button', { name: 'Get Claude’s Picks' }).click()
 
   const picks = page.locator('#picks')
   await expect(picks.getByRole('region', { name: 'Orders in Retirement' })).toBeVisible()
@@ -947,6 +943,7 @@ test('new money is split between two portfolios, each buy in its account', async
   await expect(picks.getByText('Retirement: about $5,000', { exact: true })).toBeVisible()
 
   // One combined amount instead keeps a single list, as before.
+  await openMakePicks(page)
   await form.getByRole('button', { name: 'One combined amount', exact: true }).click()
   await expect(form.getByLabel('Amount to invest, in dollars')).toBeVisible()
   await expect(form.getByLabel('New money for Retirement, in dollars')).toHaveCount(0)
@@ -968,32 +965,34 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
     const body = await response.json()
     await route.fulfill({ response, json: { ...body, report: { ...body.report, handoff: note } } })
   })
-  await page.goto('/picks')
-  await openOptions(page)
+  await page.goto('/picks/new')
   const context = page.getByLabel('Additional context (optional)')
   await context.fill('A research note on CHARL.')
 
+  await page.getByRole('link', { name: 'Your Picks' }).click()
   const picks = page.locator('#picks')
   await picks.getByRole('tab', { name: 'For your next picks' }).click()
   const use = picks.getByRole('button', { name: 'Use in my next picks' })
   await use.click()
-  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n[End of the handoff from Claude’s Picks]`
-  await expect(context).toHaveValue(`A research note on CHARL.\n\n${block}`)
   const added = picks.getByRole('button', { name: 'Added to the next picks' })
   await expect(added).toHaveAttribute('aria-pressed', 'true')
+  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n[End of the handoff from Claude’s Picks]`
+  await openMakePicks(page)
+  await expect(context).toHaveValue(`A research note on CHARL.\n\n${block}`)
 
   // It stays on after a reload, since it reads the stored context.
-  await page.reload()
+  await page.goto('/picks')
   await picks.getByRole('tab', { name: 'For your next picks' }).click()
   await expect(added).toBeVisible()
   await added.click()
-  await openOptions(page)
-  await expect(context).toHaveValue('A research note on CHARL.')
   await expect(use).toHaveAttribute('aria-pressed', 'false')
+  await openMakePicks(page)
+  await expect(context).toHaveValue('A research note on CHARL.')
 
   // Cleared by hand, the button is off too.
-  await use.click()
   await page.getByRole('button', { name: 'Clear' }).click()
+  await page.getByRole('link', { name: 'Your Picks' }).click()
+  await picks.getByRole('tab', { name: 'For your next picks' }).click()
   await expect(use).toBeVisible()
 })
 
@@ -1154,8 +1153,8 @@ test('the refresh lists every ticker it covers, and Claude’s Picks adds one in
     added = (route.request().postDataJSON() as { symbols: string[] }).symbols
     await route.fulfill({ json: { enabled: true, custom_symbols: added } })
   })
-  await page.goto('/picks')
-  const form = page.locator('#picks-form')
+  await page.goto('/picks/new')
+  const form = page.locator('#picks-candidates')
   const add = form.getByRole('combobox', { name: 'Add a ticker for Claude to weigh' })
   await add.fill('ZZZ')
   await add.press('Enter')
