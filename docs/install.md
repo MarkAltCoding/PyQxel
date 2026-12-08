@@ -59,16 +59,4 @@ APPLE_DEVELOPMENT_TEAM=YOURTEAMID scripts/install-iphone.sh
 ```
 It finds the phone itself (set `IPHONE` to its identifier from `xcrun devicectl list devices` when more than one is connected), and it also restarts the 7 days a free Apple ID's install lasts. An iPhone app cannot update itself: outside the App Store, or Apple's TestFlight for testers, installing from a Mac is the only way. Once PyQxel is on the App Store, iPhones update it like any other app.
 
-## Publishing a release (maintainers)
-
-From a clean `main`, with everything you want released pushed:
-
-```bash
-scripts/release.sh 0.2.0
-```
-
-Write that version's notes first, in `docs/releases/v0.2.0.md` (what changed since the last release); the script refuses to release without them. It sets the version in its one place, `web/package.json`, which the server, the web app, and `tauri.conf.json` read (and the Rust package's copy), commits, tags `v0.2.0`, and pushes. The tag starts the [Release workflow](../.github/workflows/release.yml), which builds the universal `.dmg` on a Mac runner and attaches it to a GitHub Release, along with the signed update (`PyQxel_universal.app.tar.gz`) and `latest.json`, which name the version and carry its notes, also the release's description. Installed Mac apps read `latest.json` from the latest release and offer the update. Developing between releases needs none of this: commits to `main` reach the website at the next deploy and the apps only when you release.
-
-Updates are signed with a key of PyQxel's own (not Apple's): apps accept only updates signed by it, checked against the public key in `tauri.conf.json`. The private key and its password live in the repository's Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and in `~/.tauri/` on the machine that made them; keep a copy in a password manager, since an app can only be updated by the key it was built with. Without the secrets, the release has the `.dmg` alone and apps are not offered it. To make a new key: `npx tauri signer generate -w ~/.tauri/pyqxel-updater.key` (in `web/`), then put its `.pub` contents in `plugins.updater.pubkey` (apps built before then need the next version installed by hand).
-
-To try a build without publishing, run the workflow by hand from the Actions tab; its `.dmg` is kept with the run.
+Publishing a new version is covered in [setup](setup.md#publishing-a-release).

@@ -1,8 +1,20 @@
 # Features and Models
 
-How each part of PyQxel works, and what Claude is given. Every route, with its options, is in the API's interactive docs at `/docs`. Returns and volatilities are decimals (0.25 = 25%).
+How each part of PyQxel works, and what Claude is given. For a tour of the pages, start with
+[Getting started](getting-started.md).
+
+* [Stock pages](#stock-pages) · [Markets](#markets) · [Stock screener](#stock-screener) ·
+  [Claude's Picks](#claudes-picks) · [Portfolio](#portfolio) · [Backtesting](#backtesting)
+* [What Claude is given](#what-claude-is-given), and [Claude outside the app](#claude-outside-the-app)
+
+Every route, with its options, is in the API's interactive docs at `/docs`. Returns and
+volatilities are decimals (0.25 = 25%).
 
 ## Stock pages
+
+Four tabs: **Overview** (price, key metrics or a fund's holdings, and peers), **Risk** (factor
+exposures and volatility), **News and Signals** (news, analysts, earnings, insiders, and
+public records), and **AI Report**.
 
 * **Price and volatility**: daily and intraday bars, a GARCH(1,1) volatility forecast fitted on five years of returns (with the `arch` package), and an EWMA estimate beside it.
 * **Factor exposures**: a regression of the stock's excess returns on the Fama-French factors (three-factor, Carhart four-factor, or five-factor), with Newey-West t-statistics, alpha, and each factor's share of the risk. Where Ken French's data is not used, the market factor is estimated from SPY, and the others roughly from ETFs.
@@ -40,7 +52,7 @@ Free data plans are for personal use, so a user can build a universe of their ow
 
 ## Claude's Picks
 
-Claude picks five to ten securities to buy now and hold for a period from a week to sixty years, from the screener's leaders on each measure, with the profile you give (risk tolerance, amount, kinds of security, notes, holdings to consider). It has its own tab; the Screener and Portfolio link to it.
+Claude picks five to ten securities to buy now and hold for a period from a week to sixty years, from the screener's leaders on each measure, with the profile you give (risk tolerance, amount, kinds of security, notes, holdings to consider). Its page has two tabs: **Your Picks** (the latest or an earlier list, how it has done, and every saved list) and **Make New Picks** (the form, in four parts, and the schedule). The Screener and Portfolio link to it.
 
 * **Each pick** has its weight, conviction, thesis, main risk, and an order to place: market, limit, or stop-limit, how long to leave it open, what to do if it never fills, and an optional stop-loss and profit target. The page writes them as steps for a Fidelity account, all in the regular session (9:30 a.m. to 4 p.m. Eastern), since Fidelity does not yet offer the overnight session Nasdaq and NYSE Arca opened on December 6, 2026: whole shares take the order as given, and the fraction left over is bought in dollars with an order of the same kind, a market order or a day limit entered each morning, since Fidelity takes fractional orders only as those, and no stop or conditional orders (OCO, OTO).
 * **Performance** replays each list's orders on daily bars, the regular session's, closing at the 4 p.m. official close: a pick counts as bought only if and when its order would have filled, at that price, and one that never fills counts as cash, earning nothing, as does money a stop-loss or profit target sells out of. In a rebuild, money already in holdings counts from the last close before the list, whether Claude kept the holding or sold it (a sale adds the holding's move up to its fill), so a weekend's or a night's move is counted, and no choice of what to keep can profit from a move already seen. The benchmark's money goes in at the same moments: from that close for the held share, and at the first fill a market order would get for the rest. A choice shows a rebuild either way: the whole portfolio (the default, as above) or Claude's picks only, the sold holdings left out; the list's notice and its Sales added figure give the difference. Lists are measured against SPY, QQQ, DIA, IWM, or VTI until their period ends.
@@ -52,7 +64,9 @@ Claude picks five to ten securities to buy now and hold for a period from a week
 
 ## Portfolio
 
-Up to five portfolios of up to 40 holdings, each with its account type and contribution room.
+Up to five portfolios of up to 40 holdings, each with its account type and contribution
+room, in three tabs: **Holdings**, **Risk** (the simulation and co-movement below), and **AI
+Review**.
 
 * **Monte Carlo simulation**: outcomes over a horizon, with copula or historical dependence and empirical or Student t returns, and VaR, CVaR, drawdowns, and a fan chart.
 * **Copulas**: Gaussian and Student t fits of how holdings move together, with each pair's tail dependence and how often they actually had their worst days together.

@@ -4,40 +4,58 @@
 
 ### ▶ Use it on the web: **[pyqxel-kha7vnmiiq-uc.a.run.app](https://pyqxel-kha7vnmiiq-uc.a.run.app)**
 
-PyQxel runs in any browser, and as an app for [Mac](docs/install.md#mac-download-it) and [iPhone](docs/install.md#iphone). All three sign in to the same account and show the same work. It is free to use; you bring your own data and Anthropic keys, and free plans are enough to start.
+PyQxel runs in any browser, and as an app for [Mac](docs/install.md#mac-download-it) and
+[iPhone](docs/install.md#iphone), all signed in to the same account. It is free to use: you
+bring your own data and Anthropic keys, and free plans are enough to start. PyQxel is not
+investment advice.
 
 **Author:** Mark Altreuter ([@MarkAltCoding](https://github.com/MarkAltCoding)), University of Illinois Urbana-Champaign, B.S. Computer Science
 
----
+## Get started
+
+1. **Sign in** on the website with GitHub, Google, or an email and password.
+2. **Add a free key or two** in Settings: Tiingo for prices and Finnhub for news and company
+   data cover most of the app. Add an Anthropic key for Claude, or skip it and paste
+   Claude's prompts into your own Claude plan.
+3. **Look up a stock**, or add your holdings on the Portfolio page.
+
+[Getting started](docs/getting-started.md) walks through it, page by page.
 
 ## What it does
 
-* **Stock pages**: prices, factor exposures, GARCH volatility, fundamentals and valuation from SEC filings, news, analysts' ratings, earnings, insiders' trades, public records, and a table of its closest competitors, with an AI investment thesis or risk report that reads the filings and the most important articles in full.
-* **Portfolio**: up to five portfolios, Monte Carlo outcomes, how the holdings move together, and an AI review that writes the orders to rebalance, tailored to your risk tolerance, horizon, and accounts.
-* **Screener**: filter a universe of US stocks and ETFs, your own, refreshed nightly on your keys.
-* **Claude's Picks**: Claude picks from the screener for a holding period you choose, with the orders to place at a broker and a running record of how each list did.
-* **Backtesting**: built-in strategies, or your own in Python or C++ run in the browser, with a coding assistant.
-* **Markets**: FOMC meetings, earnings, IPOs, holidays, and market news.
-* **Claude, your way**: every report runs on your Anthropic key, or as a prompt you paste into Claude yourself; each one records the model and effort that wrote it.
+* **[Stock pages](docs/models.md#stock-pages)**: price, risk, fundamentals, news, analysts,
+  insiders, and peers, with an AI research report.
+* **[Portfolio](docs/models.md#portfolio)**: up to five portfolios, simulated outcomes, how
+  the holdings move together, and an AI review that writes the orders to rebalance.
+* **[Screener](docs/models.md#stock-screener)**: filter US stocks and ETFs, from your own
+  universe refreshed nightly on your keys.
+* **[Claude's Picks](docs/models.md#claudes-picks)**: what Claude would buy for the holding
+  period you choose, with the orders to place and a record of how each list did.
+* **[Backtesting](docs/models.md#backtesting)**: built-in strategies, or your own in Python
+  or C++, run in your browser.
+* **[Markets](docs/models.md#markets)**: Fed meetings, earnings, IPOs, holidays, and news.
 
-Every figure and chart has an "i" explaining it for a beginner, with its formula. PyQxel is not investment advice.
-
-## Signing in
-
-* Sign in with GitHub, Google, or an email and password; the website and the apps share one account.
-* Two-factor sign-in with an authenticator app is optional, in Settings, with one-time recovery codes and a recovery by email that waits a day.
-* The apps need version 0.3.0 or later; older ones are asked to update. Details are in [Accounts and billing](docs/accounts-and-billing.md).
+Every figure and chart has an "i" that explains it for a beginner.
 
 ## Documentation
 
+**Using PyQxel**
+
 | | |
 | --- | --- |
+| [Getting started](docs/getting-started.md) | Signing in, which keys to add, and finding your way around |
 | [Installing the app](docs/install.md) | Mac and iPhone, and updates |
 | [Features and models](docs/models.md) | How each feature works, and what Claude is given |
-| [Accounts and billing](docs/accounts-and-billing.md) | Keys, limits, and paying for the nightly refresh at cost |
+| [Accounts, privacy, and billing](docs/accounts-and-billing.md) | Signing in, two-factor sign-in, your keys and data, and paying for the nightly refresh |
 | [Data sources](docs/data-sources.md) | Which provider serves what, on free and paid plans |
-| [Local setup and deployment](docs/setup.md) | Running PyQxel yourself, and deploying it to Google Cloud Run |
+
+**Running and developing PyQxel**
+
+| | |
+| --- | --- |
+| [Local setup and deployment](docs/setup.md) | Running it yourself, deploying to Google Cloud Run, and publishing a release |
 | [App Store](docs/app-store.md) | What is ready for submission |
+| [Release notes](docs/releases/) | What changed in each version |
 
 ## Built with
 

@@ -1,5 +1,14 @@
 # Local Setup and Deployment
 
+For running PyQxel yourself and maintaining it. To use the hosted PyQxel, see
+[Getting started](getting-started.md) instead.
+
+* [Running PyQxel locally](#running-pyqxel-locally)
+* [Docker and deployment](#docker-and-deployment), including [Google Cloud Run](#google-cloud-run)
+  and signing in with [GitHub and Google](#signing-in-with-github-and-google) or
+  [an email and password](#signing-in-with-an-email-and-password)
+* [Publishing a release](#publishing-a-release)
+
 ## Running PyQxel locally
 
 ### Prerequisites
@@ -96,3 +105,17 @@ SMTP_HOST=smtp.gmail.com SMTP_USERNAME=you@gmail.com EMAIL_FROM='PyQxel <you@gma
 Locally, `EMAIL_TO_CONSOLE=true` writes the emails to the server's log instead.
 
 Gmail sends about 500 emails over any 24 hours. PyQxel counts every email in the database, shared by all instances, and stops emails someone asks for (sign-in links, recovery emails, refund requests) at 350 and every email at 450, so security notices still go out. When Gmail refuses PyQxel itself (its daily limit, a revoked app password, or no connection), email stops for an hour on every instance and each request says so, suggesting GitHub or Google; the error is logged.
+
+## Publishing a release
+
+From a clean `main`, with everything you want released pushed:
+
+```bash
+scripts/release.sh 0.2.0
+```
+
+Write that version's notes first, in `docs/releases/v0.2.0.md` (what changed since the last release); the script refuses to release without them. It sets the version in its one place, `web/package.json`, which the server, the web app, and `tauri.conf.json` read (and the Rust package's copy), commits, tags `v0.2.0`, and pushes. The tag starts the [Release workflow](../.github/workflows/release.yml), which builds the universal `.dmg` on a Mac runner and attaches it to a GitHub Release, along with the signed update (`PyQxel_universal.app.tar.gz`) and `latest.json`, which name the version and carry its notes, also the release's description. Installed Mac apps read `latest.json` from the latest release and offer the update. Developing between releases needs none of this: commits to `main` reach the website at the next deploy and the apps only when you release.
+
+Updates are signed with a key of PyQxel's own (not Apple's): apps accept only updates signed by it, checked against the public key in `tauri.conf.json`. The private key and its password live in the repository's Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and in `~/.tauri/` on the machine that made them; keep a copy in a password manager, since an app can only be updated by the key it was built with. Without the secrets, the release has the `.dmg` alone and apps are not offered it. To make a new key: `npx tauri signer generate -w ~/.tauri/pyqxel-updater.key` (in `web/`), then put its `.pub` contents in `plugins.updater.pubkey` (apps built before then need the next version installed by hand).
+
+To try a build without publishing, run the workflow by hand from the Actions tab; its `.dmg` is kept with the run.

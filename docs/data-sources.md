@@ -1,5 +1,21 @@
 # Market data sources
 
+**In short:** for most people, a free [Tiingo](https://www.tiingo.com) key (prices) and a
+free [Finnhub](https://finnhub.io) key (news, company data, and the calendar) cover nearly
+everything. Public sources with no key fill in more: SEC filings for financial statements
+and fund holdings, and the Treasury and Federal Reserve for rates. Each kind of data tries
+every key you have, cheapest first, so a paid plan adds what a free one lacks. **Settings →
+Keys** shows what your keys cover.
+
+This page is the detailed reference behind that. The most useful parts:
+
+* [The cheapest order for each kind of data](#the-cheapest-order-for-each-kind-of-data)
+* [What each free plan covers (tested)](#what-each-free-plan-covers-tested)
+* [Paid plans that fill the gaps](#paid-plans-that-fill-the-gaps) and
+  [what has no free source](#what-has-no-free-source)
+* [Keyless public sources](#keyless-public-sources)
+* [What Claude's Picks are given, and what it costs](#what-claudes-picks-are-given-and-what-it-costs)
+
 Which provider can supply each kind of market data PyQxel uses, on free and paid plans,
 and in what order to try them. It was written to replace yfinance and Nasdaq's public
 screener feed, which are unlicensed, with licensed sources; since December 2, 2026,
