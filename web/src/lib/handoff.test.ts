@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { handoffBlock, hasHandoff, HANDOFF_END, withHandoff, withoutHandoff } from './handoff'
+import {
+  HANDOFF_END,
+  ORDERS_HEADING,
+  handoffBlock,
+  handoffWithOrders,
+  hasHandoff,
+  withHandoff,
+  withoutHandoff,
+} from './handoff'
 
 const MADE = '2026-12-06T15:00:00Z'
 const NOTE = 'Keep ACME while it holds $90.'
@@ -39,5 +47,17 @@ describe('the handoff block', () => {
     const block = handoffBlock(NOTE, MADE)
     expect(hasHandoff(block.replace('ACME', 'ACM'), block)).toBe(false)
     expect(hasHandoff('', block)).toBe(false)
+  })
+})
+
+describe('the orders in a handoff', () => {
+  it('follow the note, and stand alone when there is no note', () => {
+    const orders = '- ACME, limit $101.50: Bought Dec 7 at $101.20.'
+    expect(handoffWithOrders('Keep ACME.', orders)).toBe(
+      `Keep ACME.\n\n${ORDERS_HEADING}\n${orders}`,
+    )
+    expect(handoffWithOrders(null, orders)).toBe(`${ORDERS_HEADING}\n${orders}`)
+    expect(handoffWithOrders('Keep ACME.', null)).toBe('Keep ACME.')
+    expect(handoffWithOrders(' ', '')).toBeNull()
   })
 })

@@ -33,10 +33,11 @@ import pandas as pd
 
 from app.core.text import listed
 from app.core.clock import market_day
-from app.stats.picks_orders import replay, replay_sale
+from app.stats.picks_orders import market_twin, replay, replay_sale, sessions_after
 from app.stats.schedule import holding_window
 from app.models.picks import (
     BENCHMARK_NAMES,
+    ListOrderCost,
     PerformancePoint,
     PickPerformance,
     PicksBenchmark,
@@ -45,6 +46,7 @@ from app.models.picks import (
     PicksRecord,
     PicksResponse,
     PicksScope,
+    Pick,
     PickSell,
 )
 from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
@@ -134,14 +136,15 @@ def track(
     bars: dict[str, pd.DataFrame] | None = None,
     cash: pd.Series | None = None,
     scope: PicksScope = "portfolio",
+    through_next_open: bool = False,
 ) -> PicksPerformance:
     """How ``picks`` have done, from ``closes`` (adjusted closes, a column per symbol and
     the benchmark's, indexed by date) and ``bars`` (each symbol's adjusted ``Open``,
     ``High``, ``Low``, and ``Close``, indexed by date, which the picks' orders are replayed
-    on), up to ``today`` or the end of the holding period, with its risk measured against
-    ``cash`` (each day's Treasury bill return), counting what ``scope`` says, as
-    :func:`measure` does."""
-    return measure(picks, closes, benchmark, today, bars, cash, scope)[0]
+    on), up to ``today`` or the end of the holding period (or its next open, with
+    ``through_next_open``), with its risk measured against ``cash`` (each day's Treasury
+    bill return), counting what ``scope`` says, as :func:`measure` does."""
+    return measure(picks, closes, benchmark, today, bars, cash, scope, through_next_open)[0]
 
 
 def _kept_weights(picks: PicksResponse) -> dict[str, float]:
@@ -274,6 +277,36 @@ def _bought_from(bars: pd.DataFrame | None, index: pd.Index, day: date) -> pd.Se
     return curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
 
 
+def _alternative(
+    pick: Pick,
+    picks: PicksResponse,
+    window: pd.DataFrame,
+    bars: dict[str, pd.DataFrame] | None,
+    start: date,
+) -> tuple[pd.DataFrame | None, tuple[float | None, float | None]]:
+    """The bars of ``pick``'s alternative, and the exits that guard its money there: none
+    for a candidate bought instead, or the other pick's own stop-loss and profit target,
+    scaled to its adjusted prices, when the money is added to that pick."""
+    instead = None if pick.order is None else pick.order.instead
+    if instead is None:
+        return None, (None, None)
+    frame = (bars or {}).get(instead.symbol)
+    if instead.kind != "add_to_pick":
+        return frame, (None, None)
+    target = next((p for p in picks.report.picks if p.symbol.upper() == instead.symbol), None)
+    if target is None or target.order is None:
+        return frame, (None, None)
+    series = window[target.symbol] if target.symbol in window.columns else pd.Series(dtype=float)
+    first = _start_index(series, start)
+    then = _seen_prices(picks).get(target.symbol)
+    scale = float(series.loc[first]) / then if first is not None and then else 1.0
+    stop, take = target.order.stop_loss, target.order.take_profit
+    return frame, (
+        None if stop is None else stop * scale,
+        None if take is None else take * scale,
+    )
+
+
 def _late_money(
     picks: PicksResponse,
     window: pd.DataFrame,
@@ -341,9 +374,8 @@ def _late_money(
             continue
         then = seen.get(pick.symbol)
         scale = float(series.loc[first]) / then if then else 1.0
-        instead = pick.order.instead
-        other = None if instead is None else bars.get(instead.symbol)
-        played = replay(pick.order, frame, session, finish, scale, during, other)
+        other, exits = _alternative(pick, picks, window, bars, start)
+        played = replay(pick.order, frame, session, finish, scale, during, other, exits)
         if played is None or played.filled_on is None:
             continue
         if by_account:
@@ -392,16 +424,66 @@ def measure(
     bars: dict[str, pd.DataFrame] | None = None,
     cash: pd.Series | None = None,
     scope: PicksScope = "portfolio",
+    through_next_open: bool = False,
 ) -> tuple[PicksPerformance, pd.DataFrame]:
     """:func:`track`'s answer, and every trading day's gain since the start of the list
     (``picks``) and the benchmark (``benchmark``), unthinned, for a record of several
     lists; the frame is empty when nothing could be priced. In the ``picks`` scope a
-    rebuild's sales are measured, for ``sales_return``, but left out of the return."""
+    rebuild's sales are measured, for ``sales_return``, but left out of the return.
+
+    With ``through_next_open``, everything still held at the period's end, the
+    benchmark's money too, is measured on to the next session's open (a holding the next
+    rebuild sells is sold at market then), once that open has happened and has prices
+    in ``bars``; until then the list is measured to the last close, and the notice says
+    so. The buy orders' cost against market buys and the cash they left idle stay
+    measured within the period."""
     assert picks.id is not None
     start = start_day(picks.generated_at)
     finish = min(today, ends_on(picks))
     ended = today > ends_on(picks)
     window = closes[closes.index <= pd.Timestamp(finish)] if not closes.empty else closes
+    next_day, open_notice = (
+        _next_open(picks, today, bars, benchmark)
+        if through_next_open
+        else (
+            None,
+            None,
+        )
+    )
+    no_open: list[str] = []
+
+    def opened(symbol: str) -> tuple[float, float] | None:
+        """The security's open on ``next_day`` and its last close in the period."""
+        frame = (bars or {}).get(symbol)
+        if next_day is None or frame is None:
+            return None
+        before = frame[frame.index <= pd.Timestamp(finish)].dropna(subset=["Close"])
+        on = frame[frame.index == pd.Timestamp(next_day)]
+        if before.empty or on.empty:
+            return None
+        price = _finite(on["Open"].iloc[0]) or _finite(on["Close"].iloc[0])
+        close = float(before["Close"].iloc[-1])
+        return (price, close) if price and close > 0 else None
+
+    def to_open(value: pd.Series, parts: list[tuple[str, float]]) -> pd.Series:
+        """``value`` with a point at ``next_day``: each part (a security, and the money in
+        it at the end, in the curve's units) moved from its last close to that open."""
+        if next_day is None or value.empty:
+            return value
+        end = float(value.iloc[-1])
+        for symbol, amount in parts:
+            found = opened(symbol)
+            if found is None:
+                if amount:
+                    no_open.append(symbol)
+                continue
+            end += amount * (found[0] / found[1] - 1)
+        extended: pd.Series = pd.concat([value, pd.Series([end], index=[pd.Timestamp(next_day)])])
+        return extended
+
+    # What each order did against a market buy at the first open: (money, gain over the
+    # market buy, sessions its money sat in cash).
+    order_parts: list[tuple[float, float, int]] = []
     performances: list[PickPerformance] = []
     growth: dict[str, pd.Series] = {}
     # The share of each pick's money counted from the last close before the list: all of
@@ -431,9 +513,21 @@ def measure(
             # prices, set against the day's price, the same way.
             then = seen.get(pick.symbol)
             scale = base / then if then else 1.0
-            instead = pick.order.instead
-            other = None if instead is None else (bars or {}).get(instead.symbol)
-            played = replay(pick.order, frame, session, finish, scale, during, other)
+            other, exits = _alternative(pick, picks, window, bars, start)
+            played = replay(pick.order, frame, session, finish, scale, during, other, exits)
+            twin = replay(market_twin(pick.order), frame, session, finish, scale, during)
+            if played is not None and twin is not None:
+                if played.filled_on is None:
+                    idle = len(played.value)
+                else:
+                    idle = int((played.value.index < pd.Timestamp(played.filled_on)).sum())
+                order_parts.append(
+                    (
+                        pick.weight * (1 - held),
+                        float(played.value.iloc[-1]) - float(twin.value.iloc[-1]),
+                        idle,
+                    )
+                )
             if played is not None and played.filled_on is not None and late.get(pick.symbol):
                 # Part of the money came from a sale that filled after the buy: that part
                 # is bought at the open on the day the sale filled.
@@ -483,6 +577,16 @@ def measure(
                         if bought is None or played.status in ("waiting", "not_filled")
                         else 1 / (held / base + (1 - held) / bought)
                     )
+                if next_day is not None:
+                    invested = [(pick.symbol, held * float(relative.iloc[-1]))] if held > 0 else []
+                    if played.status == "held":
+                        invested.append(
+                            (
+                                played.switched_to or pick.symbol,
+                                (1 - held) * float(played.value.iloc[-1]),
+                            )
+                        )
+                    value = to_open(value, invested)
                 growth[pick.symbol] = value
                 from_close[pick.symbol] = held
                 last_value = float(value.iloc[-1])
@@ -495,11 +599,13 @@ def measure(
                     )
                 else:
                     start_price = None if bought is None else round(bought / scale, 4)
-                    latest_price = (
-                        None
-                        if latest is None
-                        else round((played.exit_price if played.exit_price else latest) / scale, 4)
+                    found = opened(pick.symbol) if played.exit_price is None else None
+                    last_price = (
+                        found[0]
+                        if found is not None
+                        else (played.exit_price if played.exit_price else latest)
                     )
+                    latest_price = None if last_price is None else round(last_price / scale, 4)
                 performances.append(
                     PickPerformance(
                         symbol=pick.symbol,
@@ -512,13 +618,19 @@ def measure(
                         sold_on=played.sold_on,
                         sold_by=played.sold_by,  # type: ignore[arg-type]
                         switched_to=played.switched_to,
+                        added_to_pick=played.added_to_pick,
                         note=note,
                     )
                 )
                 continue
+        if next_day is not None:
+            relative = to_open(relative, [(pick.symbol, float(relative.iloc[-1]))])
+            found = opened(pick.symbol)
+            if found is not None and latest is not None:
+                latest = found[0]
         growth[pick.symbol] = relative
         from_close[pick.symbol] = 1.0
-        gain = None if latest is None else latest / base - 1
+        gain = None if latest is None else float(relative.iloc[-1]) - 1
         performances.append(
             PickPerformance(
                 symbol=pick.symbol,
@@ -567,6 +679,8 @@ def measure(
             day, price = sold
             relative = relative.copy()
             relative[relative.index >= pd.Timestamp(day)] = price / base
+        elif next_day is not None:
+            relative = to_open(relative, [(symbol, float(relative.iloc[-1]))])
         sales[key] = relative
         sale_shares[key] = share
     sold_total = (
@@ -605,6 +719,8 @@ def measure(
             bench_growth = since_close
         else:
             bench_growth = _aligned([(held_share, since_close), (1 - held_share, entry)])
+        if next_day is not None:
+            bench_growth = to_open(bench_growth, [(benchmark, float(bench_growth.iloc[-1]))])
     bench_return = None if bench_growth is None else _finite(bench_growth.dropna().iloc[-1] - 1)
 
     series_points: list[PerformancePoint] = []
@@ -670,7 +786,17 @@ def measure(
         )
     if bench_return is None:
         notices.append(f"{BENCHMARK_NAMES[benchmark]} could not be priced.")
+    if open_notice:
+        notices.append(open_notice)
+    if next_day is not None and no_open:
+        notices.append(
+            f"No open on {next_day:%b %-d} for {listed(list(dict.fromkeys(no_open)))}, so "
+            f"{'it is' if len(set(no_open)) == 1 else 'they are'} measured to the last close."
+        )
     stats = list_stats(performances, joined, bench_return, cash)
+    ordered = sum(money for money, _, _ in order_parts)
+    idle_money = sum(money for money, _, sessions in order_parts if sessions > 0)
+    shares = priced_weight if priced_weight > 0 else 1.0
     result = PicksPerformance(
         id=picks.id,
         benchmark=benchmark,
@@ -691,8 +817,66 @@ def measure(
         scope=scope,
         rebuild=picks.context.rebuild,
         sales_return=sales_return,
+        order_cost=(
+            _finite(round(sum(money * gain for money, gain, _ in order_parts) / shares, 6))
+            if ordered > 0
+            else None
+        ),
+        idle_money=_finite(round(idle_money / shares, 6)) if ordered > 0 else None,
+        idle_sessions=(
+            _finite(
+                round(
+                    sum(money * sessions for money, _, sessions in order_parts if sessions > 0)
+                    / idle_money,
+                    2,
+                )
+            )
+            if idle_money > 0
+            else None
+        ),
+        order_review=order_review(picks, performances),
+        through_next_open=through_next_open,
+        next_open=next_day,
     )
     return result, joined
+
+
+def _next_open(
+    picks: PicksResponse,
+    today: date,
+    bars: dict[str, pd.DataFrame] | None,
+    benchmark: str,
+) -> tuple[date | None, str | None]:
+    """The session after the holding period's last, when its open has happened and the
+    benchmark's bars (else any) price it; else ``None`` and why, in a sentence."""
+    following = sessions_after(ends_on(picks) + timedelta(days=1), 1)
+    frames = [frame for frame in [(bars or {}).get(benchmark), *(bars or {}).values()]]
+    priced = any(
+        frame is not None and (frame.index == pd.Timestamp(following)).any() for frame in frames
+    )
+    if today < following or not priced:
+        return None, (
+            f"The next open, on {following:%b %-d}, has not happened yet"
+            f"{'' if today < following else ' or has no prices yet'}, so the list is "
+            "measured to the last close of its holding period."
+        )
+    return following, None
+
+
+def order_review(picks: PicksResponse, performances: list[PickPerformance]) -> str | None:
+    """How each limit or stop-limit buy of ``picks`` went, a line each, from the replay's
+    notes: what the next list's handoff carries, so its limits can be set better. ``None``
+    when the list had no such order."""
+    notes = {p.symbol: p.note for p in performances}
+    lines = []
+    for pick in picks.report.picks:
+        order = pick.order
+        if order is None or order.order_type == "market" or order.limit_price is None:
+            continue
+        kind = "stop-limit" if order.order_type == "stop_limit" else "limit"
+        note = notes.get(pick.symbol) or "No prices to replay it on."
+        lines.append(f"- {pick.symbol}, {kind} {_money(order.limit_price)}: {note}")
+    return "\n".join(lines) or None
 
 
 def list_stats(
@@ -776,6 +960,21 @@ def record(
             for day in days
         ]
     unmeasured = len(measured) - len(compared)
+    # What the buy orders gained or cost against market buys, each list's, oldest first.
+    costs = sorted(
+        (
+            ListOrderCost(
+                id=p.id,
+                start=p.start,
+                order_cost=p.order_cost,
+                idle_money=p.idle_money,
+                idle_sessions=p.idle_sessions,
+            )
+            for p, _ in measured
+            if p.order_cost is not None
+        ),
+        key=lambda cost: cost.start or date.min,
+    )
     return PicksRecord(
         benchmark=benchmark,
         benchmark_name=BENCHMARK_NAMES[benchmark],
@@ -798,6 +997,19 @@ def record(
             if unmeasured
             else None
         ),
+        order_cost=(_finite(round(sum(c.order_cost or 0.0 for c in costs), 6)) if costs else None),
+        idle_sessions=(
+            _finite(
+                round(
+                    sum((c.idle_money or 0.0) * (c.idle_sessions or 0.0) for c in costs)
+                    / len(costs),
+                    2,
+                )
+            )
+            if costs
+            else None
+        ),
+        order_costs=costs,
     )
 
 

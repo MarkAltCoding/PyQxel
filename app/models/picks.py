@@ -642,14 +642,20 @@ class PicksContext(BaseModel):
 
 
 class PickAlternative(BaseModel):
-    """Another candidate to buy with a pick's money when the pick runs away from its buy
-    order: it opens at or above ``switch_above`` before the order fills, or the order is
-    canceled unfilled. It is bought at market at that session's open, or at the next
-    session's open after the order's last session."""
+    """Where a pick's money goes when the pick runs away from its buy order: it opens at or
+    above ``switch_above`` before the order fills, or the order is given up unfilled (at
+    its ``move_on`` or ``cancel_after``). The money buys another candidate, or with
+    ``kind`` ``add_to_pick`` more of another pick, at market at that session's open, or at
+    the next session's open after the order's last session."""
 
     symbol: str = Field(
         description="Ticker of a candidate in the table that is not among the picks and "
-        "not held."
+        "not held; with kind add_to_pick, another of the picks."
+    )
+    kind: Literal["candidate", "add_to_pick"] = Field(
+        default="candidate",
+        description="``candidate``: buy a candidate that is not a pick; ``add_to_pick``: add "
+        "the money to another pick, named in symbol, when that pick is the best place for it.",
     )
     name: str = Field(description="The company's or fund's name.")
     reason: str = Field(description="Why it is the next best use of the same money, in a sentence.")
@@ -657,8 +663,9 @@ class PickAlternative(BaseModel):
         default=None,
         description="The pick's price, in its currency, at or above which (when it opens "
         "there, or is quoted there before the open) its buy order is canceled and this is "
-        "bought instead; above both the pick's price and its limit. Null to switch only "
-        "when the order is canceled unfilled.",
+        "bought instead: the price at which this becomes the better buy, so it sits just "
+        "above the pick's limit (at most 1% above it), and above the pick's price. Null to "
+        "switch only when the order is given up unfilled.",
     )
 
 
@@ -702,8 +709,44 @@ class PickOrder(BaseModel):
     instead: PickAlternative | None = Field(
         default=None,
         description="For a limit or stop_limit order, another candidate to buy with the "
-        "same money if the pick runs away before the order fills; it takes the place of "
-        "if_unfilled. Null for none, and always null for a market order.",
+        "same money, or another pick to add it to, if the pick runs away before the order "
+        "fills; it takes the place of if_unfilled. Null for none, and always null for a "
+        "market order.",
+    )
+    move_after: int | None = Field(
+        default=None,
+        ge=1,
+        description="For a limit or stop_limit order, how many sessions to wait for it to "
+        "fill before giving up: it is canceled at that session's close, and its money moves "
+        "at the next open (to instead, else as if_unfilled says). It shortens the order's "
+        "own life, never lengthens it. Null to wait as long as the order is open.",
+    )
+    move_on: date | None = Field(
+        default=None,
+        description="Set by the app; leave null. The last session the order waits before "
+        "its money moves, New York date, from move_after.",
+    )
+    return_at_limit: float | None = Field(
+        default=None,
+        description="The return you expect over the holding period if the pick is bought at "
+        "its limit_price (at the latest price for a market order), as a decimal: the "
+        "central case.",
+    )
+    upside_at_limit: float | None = Field(
+        default=None,
+        description="The gain in a good but plausible case over the period, from the same "
+        "price, as a decimal.",
+    )
+    downside_at_limit: float | None = Field(
+        default=None,
+        description="The loss in a bad but plausible case over the period, from the same "
+        "price, as a negative decimal.",
+    )
+    limit_check: str | None = Field(
+        default=None,
+        description="One sentence checking the price: bought at limit_price (or the latest "
+        "price for a market order), the pick is still one of the best picks for the "
+        "period, and its upside clearly larger than its downside.",
     )
     stop_loss: float | None = Field(
         default=None,
@@ -1020,6 +1063,12 @@ class PickPerformance(BaseModel):
         "``instead``), when the pick ran away before its order filled; its prices and "
         "gain are then the alternative's.",
     )
+    added_to_pick: bool = Field(
+        default=False,
+        description="Whether ``switched_to`` is another of the picks that its money was "
+        "added to (an alternative of kind ``add_to_pick``), rather than a candidate bought "
+        "in its place.",
+    )
     note: str | None = Field(
         default=None, description="What happened to its orders, in a sentence."
     )
@@ -1132,6 +1181,40 @@ class PicksPerformance(BaseModel):
         "their move from the last close before the list to each sale, counted in the "
         "``portfolio`` scope and left out of ``picks``; null when nothing was sold.",
     )
+    order_cost: float | None = Field(
+        default=None,
+        description="What the buy orders' limits, switches, deadlines, and alternatives "
+        "gained (positive) or cost (negative) against buying every pick at market at the "
+        "first open, as a decimal of the list's money, each order's exits kept alike; null "
+        "when no pick had an order to compare.",
+    )
+    idle_money: float | None = Field(
+        default=None,
+        description="The share of the list's money that sat in cash for at least one "
+        "session waiting for a buy order to fill, or after one never did; null when no "
+        "pick had an order.",
+    )
+    idle_sessions: float | None = Field(
+        default=None,
+        description="How many sessions that money sat in cash, on average, weighted by "
+        "money; null when none sat idle.",
+    )
+    order_review: str | None = Field(
+        default=None,
+        description="How each limit or stop-limit buy went, a line each (filled, switched, "
+        "or missed, and why), for the next list's handoff; null when the list had none.",
+    )
+    through_next_open: bool = Field(
+        default=False,
+        description="Whether the move from the period's last close to the next session's "
+        "open was counted, as asked; ``next_open`` says whether it could be.",
+    )
+    next_open: date | None = Field(
+        default=None,
+        description="The session whose open the list was measured to, with "
+        "``through_next_open``; null when not asked, or when that open has not happened "
+        "yet (``notice`` then says so, and the list is measured to the last close).",
+    )
 
 
 class PicksRecordRequest(BaseModel):
@@ -1150,6 +1233,29 @@ class PicksRecordRequest(BaseModel):
         default_factory=list,
         max_length=20,
         description="Lists measured in the other scope than ``scope``, each chosen apart.",
+    )
+    through_next_open: Literal[False] = Field(
+        default=False,
+        description="Always false: the move from a period's last close to the next open is "
+        "measured only for one list (``/{id}/performance``). A record would count it twice, "
+        "since the next list's whole-portfolio view already starts from that close.",
+    )
+
+
+class ListOrderCost(BaseModel):
+    """What one list's buy orders gained or cost against market buys, for the record's
+    trend."""
+
+    id: UUID
+    start: date | None = Field(default=None, description="The close the list is measured from.")
+    order_cost: float | None = Field(
+        default=None, description="As ``PicksPerformance.order_cost``."
+    )
+    idle_money: float | None = Field(
+        default=None, description="As ``PicksPerformance.idle_money``."
+    )
+    idle_sessions: float | None = Field(
+        default=None, description="As ``PicksPerformance.idle_sessions``."
     )
 
 
@@ -1185,6 +1291,22 @@ class PicksRecord(BaseModel):
         default_factory=list, description="The record's and the benchmark's gain, by day."
     )
     notice: str | None = Field(default=None, description="What could not be measured, if any.")
+    order_cost: float | None = Field(
+        default=None,
+        description="Every list's ``order_cost`` summed: what the buy orders gained or cost "
+        "against market buys at each list's first open, in points of return; null when no "
+        "list had orders to compare.",
+    )
+    idle_sessions: float | None = Field(
+        default=None,
+        description="The sessions money sat in cash waiting for buy orders, per list, on "
+        "average: each list's idle money times its sessions, averaged over the lists "
+        "with orders.",
+    )
+    order_costs: list[ListOrderCost] = Field(
+        default_factory=list,
+        description="Each list's order cost and idle cash, oldest first, to show the trend.",
+    )
 
 
 class SavedPicks(PicksSummary):

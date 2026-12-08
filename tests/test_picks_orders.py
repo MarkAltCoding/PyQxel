@@ -161,8 +161,8 @@ def test_settling_keeps_only_an_alternative_that_can_be_bought() -> None:
     first, last = date(2026, 11, 16), date(2026, 11, 20)
     prices = {"A": 100.0, "B": 50.0, "ALT": 20.0, "OWN": 30.0}
     picks = [
-        # A sane alternative; its switch above the price and limit is kept.
-        _pick("A", _limit(98.0, if_unfilled="buy_at_market", instead=_instead(104.0, "alt"))),
+        # A sane alternative; its switch just above the price and limit is kept.
+        _pick("A", _limit(101.0, if_unfilled="buy_at_market", instead=_instead(101.01, "alt"))),
         # Another pick's alternative already, so dropped.
         _pick("B", _limit(49.0, instead=_instead(52.0, "ALT"))),
     ]
@@ -170,7 +170,7 @@ def test_settling_keeps_only_an_alternative_that_can_be_bought() -> None:
     a, b = settle_orders(picks, prices, first, last, held=["OWN"])
 
     assert a.order is not None and a.order.instead is not None
-    assert (a.order.instead.symbol, a.order.instead.switch_above) == ("ALT", 104.0)
+    assert (a.order.instead.symbol, a.order.instead.switch_above) == ("ALT", 101.01)
     assert a.order.if_unfilled == "skip"
     assert b.order is not None and b.order.instead is None
 
@@ -288,3 +288,172 @@ def test_a_pick_that_ran_away_is_measured_in_its_alternative() -> None:
     assert found["BIG"].switched_to == "STEADY" and found["BIG"].status == "held"
     assert found["BIG"].filled_on == date(2026, 11, 19) and found["BIG"].start_price == 11.0
     assert found["BIG"].gain == 0
+
+
+def test_the_limit_and_the_switch_must_name_one_price() -> None:
+    """The switch is where the alternative becomes the better buy, so it sits just above
+    the limit: one at or below the limit, or further above it, is dropped."""
+    first, last = date(2026, 11, 16), date(2026, 11, 20)
+
+    def switch(limit: float, above: float) -> float | None:
+        settled = settle_order(_limit(limit, instead=_instead(above)), 100.0, first, last, {"ALT"})
+        assert settled.instead is not None, "the alternative itself is kept"
+        return settled.instead.switch_above
+
+    assert switch(101.5, 101.51) == 101.51
+    assert switch(101.5, 102.5) == 102.5, "within 1% of the limit"
+    assert switch(101.5, 103.0) is None, "more than 1% above the limit"
+    assert switch(101.5, 101.5) is None, "at the limit"
+    assert switch(98.0, 104.0) is None, "a dip-buying limit and a switch far above it disagree"
+
+
+def test_a_deadline_gives_up_the_order_and_moves_the_money_at_the_next_open() -> None:
+    first, last = date(2026, 11, 16), date(2026, 11, 20)
+    order = settle_order(
+        _limit(97.0, good_for_days=4, move_after=2, instead=_instead(None)),
+        100.0,
+        first,
+        last,
+        {"ALT"},
+    )
+    assert order.move_after == 2 and order.move_on == date(2026, 11, 17)
+    assert order.cancel_after == date(2026, 11, 17), "the order is canceled when it is given up"
+    # A deadline past the order's own life changes nothing, and a market order has none.
+    late = settle_order(_limit(97.0, good_for_days=2, move_after=5), 100.0, first, last)
+    assert late.move_on == late.cancel_after == date(2026, 11, 17)
+    market = PickOrder(order_type="market", time_in_force="day", if_unfilled="skip", move_after=2)
+    assert settle_order(market, 100.0, first, last).move_on is None
+
+    bars = _bars([100, 101, 102, 103], [101, 102, 103, 104], [99.5, 100, 101, 102], [100] * 4)
+    other = _bars([50, 51, 52, 53], [51, 52, 53, 54], [49, 50, 51, 52], [50, 52, 54, 56])
+    # A stored order with only move_on set still gives up then, before its cancel_after.
+    stored = _limit(97.0, cancel_after=date(2026, 11, 19), move_on=date(2026, 11, 17))
+    played = replay(
+        stored.model_copy(update={"instead": _instead(None)}),
+        bars,
+        first,
+        date(2026, 11, 19),
+        alternative=other,
+    )
+
+    assert played is not None and played.switched_to == "ALT"
+    assert played.filled_on == date(2026, 11, 18) and played.fill_price == 52.0
+    assert "given up unfilled after Nov 17" in (played.note or "")
+    assert "lowest it traded while the order was open was $99.50" in (played.note or "")
+
+
+def test_an_alternative_can_add_the_money_to_another_pick() -> None:
+    first, last = date(2026, 11, 16), date(2026, 11, 20)
+    prices = {"A": 100.0, "B": 50.0, "ALT": 20.0}
+    add = PickAlternative(symbol="b", name="B Inc.", reason="Best home.", kind="add_to_pick")
+    picks = [
+        _pick("A", _limit(101.0, instead=add.model_copy(update={"switch_above": 101.01}))),
+        _pick("B", PickOrder(order_type="market", time_in_force="day", if_unfilled="skip")),
+        # A pick cannot add to itself, and a candidate kind cannot name a pick.
+        _pick("C", _limit(30.0, instead=add.model_copy(update={"symbol": "C"}))),
+        _pick("D", _limit(30.0, instead=_instead(None, "B"))),
+    ]
+    a, _, c, d = settle_orders(picks, prices | {"C": 30.0, "D": 30.0}, first, last)
+
+    assert a.order is not None and a.order.instead is not None
+    assert (a.order.instead.symbol, a.order.instead.kind) == ("B", "add_to_pick")
+    assert c.order is not None and c.order.instead is None
+    assert d.order is not None and d.order.instead is None
+
+    # The money added to the other pick is guarded by that pick's own stop-loss.
+    bars = _bars([102, 106, 107, 108], [103, 107, 108, 109], [101.5, 105, 106, 107], [102] * 4)
+    other = _bars([50, 51, 52, 44], [51, 52, 53, 45], [49, 50, 51, 43], [50, 52, 51, 44])
+    played = replay(
+        a.order.model_copy(update={"cancel_after": date(2026, 11, 18)}),
+        bars,
+        first,
+        date(2026, 11, 19),
+        alternative=other,
+        alternative_exits=(46.0, None),
+    )
+
+    assert played is not None and played.added_to_pick and played.switched_to == "B"
+    assert played.status == "sold" and played.sold_by == "stop_loss"
+    assert played.exit_price == 44.0, "it gapped through the stop, so sold at the open"
+    assert "its money was added to B" in (played.note or "")
+
+
+def test_a_long_hold_buys_at_market_when_a_limit_never_fills() -> None:
+    first, last = date(2026, 11, 16), date(2027, 5, 14)
+    long = settle_order(_limit(98.0), 100.0, first, last, horizon_weeks=26)
+    short = settle_order(_limit(98.0), 100.0, first, last, horizon_weeks=1)
+    switching = settle_order(
+        _limit(101.0, instead=_instead(101.01)), 100.0, first, last, {"ALT"}, horizon_weeks=26
+    )
+
+    assert long.if_unfilled == "buy_at_market"
+    assert short.if_unfilled == "skip", "a short hold keeps Claude's choice"
+    assert switching.if_unfilled == "skip", "the alternative takes the contingency's place"
+
+
+def test_the_check_behind_a_limit_is_kept_when_sane() -> None:
+    first, last = date(2026, 11, 16), date(2026, 11, 20)
+    order = settle_order(
+        _limit(
+            101.5,
+            return_at_limit=0.03,
+            upside_at_limit=0.07,
+            downside_at_limit=float("nan"),
+            limit_check="  At $101.50 it still leads.  ",
+        ),
+        100.0,
+        first,
+        last,
+    )
+
+    assert order.return_at_limit == 0.03 and order.upside_at_limit == 0.07
+    assert order.downside_at_limit is None, "not a number"
+    assert order.limit_check == "At $101.50 it still leads."
+
+
+def _ohlc(frame: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    return {
+        symbol: pd.DataFrame(
+            {
+                "Open": frame[symbol],
+                "High": frame[symbol],
+                "Low": frame[symbol],
+                "Close": frame[symbol],
+            }
+        )
+        for symbol in frame.columns
+    }
+
+
+def test_the_orders_cost_against_market_buys_and_the_cash_they_left_idle() -> None:
+    picks = _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc))
+    report = picks.report.model_copy(
+        update={
+            "picks": [
+                (
+                    pick.model_copy(update={"order": _limit(50.0, cancel_after=date(2026, 11, 18))})
+                    if pick.symbol == "BIG"
+                    else pick
+                )
+                for pick in picks.report.picks
+            ]
+        }
+    )
+    picks = picks.model_copy(update={"report": report})
+
+    result = track(picks, CLOSES, "SPY", date(2026, 11, 19), _ohlc(CLOSES))
+
+    # BIG never filled; bought at market at the 17th's open (110), it would be at 130.
+    # Its half of the money is 0.5 of the 0.9 priced.
+    assert result.order_cost == pytest.approx(0.5 / 0.9 * (1 - 130 / 110), abs=1e-6)
+    assert result.idle_money == pytest.approx(0.5 / 0.9, abs=1e-6)
+    assert result.idle_sessions == 3
+    assert result.order_review is not None
+    assert result.order_review.startswith("- BIG, limit $50.00: The buy order did not fill")
+    assert "$110.00, 120.0% above the limit" in result.order_review
+
+    # A list with no orders has nothing to compare.
+    plain = track(
+        _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc)), CLOSES, "SPY", date(2026, 11, 19)
+    )
+    assert plain.order_cost is None and plain.idle_money is None and plain.order_review is None

@@ -12,6 +12,8 @@ import {
   profileOf,
   storedPicksForm,
   storePicksForm,
+  storedNextOpen,
+  storeNextOpen,
   type PicksForm,
 } from './picks'
 
@@ -129,5 +131,16 @@ describe('sellsNote', () => {
       /limit sales’ money is not needed for the buys/,
     )
     expect(sellsNote([{ order_type: 'limit' }])).toMatch(/^The cash on hand pays for the buys/)
+  })
+})
+
+describe('the move to the next open', () => {
+  it('is remembered for each list on its own', () => {
+    expect(storedNextOpen()).toEqual([])
+    const one = storeNextOpen([], 'a', true)
+    const two = storeNextOpen(one, 'b', true)
+    expect(storedNextOpen()).toEqual(['a', 'b'])
+    expect(storeNextOpen(two, 'a', false)).toEqual(['b'])
+    expect(storedNextOpen()).toEqual(['b'])
   })
 })

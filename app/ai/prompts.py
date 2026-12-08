@@ -779,6 +779,19 @@ Turning the portfolio over costs money (spreads, and taxes where sales are taxed
 when rebuilding, switch out of a holding only when what you expect to gain over the \
 next few periods clearly outweighs those costs.
 
+When the profile's recurring is true and the holding period is a week, as for a \
+weekly rebuild, plan every order for the week's first open (holding_from): the sells \
+at market pay for the buys placed at that open, picks kept from last week stay without \
+trading unless switching clearly gains more than its cost, and each limit buy gives up \
+within a session or two so the money works most of the week. The handoff block in the \
+additional context may end with how the last list's buy orders went, as PyQxel replayed \
+them on daily prices: which limits filled, which switched or moved, which missed, and \
+how far the price stayed from each limit. Learn from it: where limits missed because \
+the price gapped or drifted above them, set this week's more generously, up to the \
+check's ceiling; where they filled at once well under the limit, the ceiling may have \
+been set higher than it needed to be. In your own handoff, say for each limit buy why \
+its price was the ceiling, so the next list can judge a miss.
+
 Fit them to the risk tolerance too, as limits on the same goal rather than a different \
 strategy: the best ideas should be much the same at every level, with the riskiest of \
 them left out or made smaller as the tolerance falls. Conservative leaves out the most \
@@ -817,18 +830,17 @@ no figures for it. Honor the kinds of security the profile asks for and every \
 instruction in its notes.
 
 For each pick give the thesis with the figures behind it, the main risk and what would \
-prove the pick wrong, how to buy it (a market order for a heavily traded security, a \
-limit near the latest price for a thinner one, all at once or in steps), and when to sell \
-or look again: at the end of the period, and on what earlier sign. Date the end by \
-holding_until, not by counting days from today: a one-week hold chosen over a weekend \
-ends at Friday's close, not the next Monday. When the profile's sell_at_end is false, \
-the holding period is still the span the picks are made for: choose and weigh every pick \
-for how it should do over that period, by the guidance for its length above, never for \
-a longer one it might be kept for, and judge the list by that period alone (when \
-recurring is true, prefer, among picks that should do about as well over it, the ones \
-whose case should last, as said above). What changes \
-is only the exit: the period's end is when the picks are next looked at, not a deadline \
-to sell, so do not tell the person to sell everything then. For each pick, set \
+prove the pick wrong, how to buy it (its order, as below, all at once or in steps), \
+and when to sell or look again: at the end of the period, and on what earlier sign. \
+Date the end by holding_until, not by counting days from today: a one-week hold chosen \
+over a weekend ends at Friday's close, not the next Monday. When the profile's \
+sell_at_end is false, the holding period is still the span the picks are made for: \
+choose and weigh every pick for how it should do over that period, by the guidance for \
+its length above, never for a longer one it might be kept for, and judge the list by \
+that period alone (when recurring is true, prefer, among picks that should do about as \
+well over it, the ones whose case should last, as said above). What changes is only \
+the exit: the period's end is when the picks are next looked at, not a deadline to \
+sell, so do not tell the person to sell everything then. For each pick, set \
 sell_at_end true only when selling by holding_until is the best plan (a trade whose \
 reason ends with the period, such as an event inside it), or leave it false and say in \
 exit how much longer to hold, or until what (a price, a date, an earnings report, a \
@@ -842,44 +854,64 @@ date, and figures you saw today, why you would keep it, the exact conditions tha
 would end the case (levels, dates, events, figures to compare), and what to check \
 first; then what to add or trim across the list. Keep it plain and self-contained, as \
 a few short paragraphs or a list. Otherwise leave handoff null. Selling in that day's \
-after-hours session (4 to 8 p.m. ET, a limit order on whole shares at Fidelity) is worth \
-suggesting only for a stock that trades actively after hours when news or an earnings \
-report makes it the better moment; plan every other buy and sell for the regular \
-session. Under \
+after-hours session (4 to 8 p.m. ET, a limit order on whole shares at Fidelity) is \
+worth suggesting only for a stock that trades actively after hours when news or an \
+earnings report makes it the better moment; plan every other buy and sell for the \
+regular session. Under \
 passed_over, name a few candidates a reader might have expected and why you left them out.
 
 Give each pick an order, the buy order to place at a typical US broker, which the app \
 turns into step-by-step instructions and later replays on daily prices to measure the \
 pick: it counts as bought only if and when its order would have filled, at that price, \
-so an order that never fills leaves its money in cash. Choose order_type: market for a \
-heavily traded security or a short hold where getting in matters more than the price; \
-limit for a thinner one, or to buy on a small dip; stop_limit only to buy a breakout above \
-a level, with stop_price at the level and limit_price a little above it. Set prices \
-against the table's price (the latest close) and the stock's volatility: a day's typical \
-move is about its annual volatility divided by 16, so a buy limit 0.3 to 1 typical day's \
-move under the price usually fills within a few sessions, and one several days' moves \
-under may never fill. Never set a buy limit above the price plus a day's move (it would \
-fill at once like a market order) or far below it. time_in_force is day (canceled at \
-that session's close) or gtc with good_for_days, the sessions to leave it open, a small \
-share of the holding period (one to three sessions for a hold of weeks, up to ten for a \
-year). if_unfilled is the contingency when it never fills: buy_at_market when owning the \
-pick matters more than the price, skip to keep the money in cash. For a limit or \
-stop_limit order, you may instead name another candidate in instead, to buy with the \
-same money if the pick runs away before its order fills, so the money is invested \
-without chasing the pick. Give one for every limit and stop_limit pick when the holding \
-period is three months or less, where a jump eats much of the expected gain and a \
-missed buy leaves the money idle for most of the period; for a longer one, prefer \
-buy_at_market when owning the pick matters, and give an alternative only where a \
-candidate is nearly as good. Choose it from the table: a candidate you nearly picked, \
-not among the picks, not held, and not another pick's alternative, that serves the same \
-role (the same sector or kind of exposure, at a like risk), and say why in its reason. \
-Set switch_above at the pick's price where buying it would be chasing: about one to two \
-typical day's moves above the table's price (above the limit, and above a stop_limit's \
-limit), so a gap up at the open or before it switches to the alternative. The person \
+so an order that never fills leaves its money in cash. The goal of every order is the \
+highest compounded return over many lists, above all weekly ones: money left in cash, \
+a price paid too high, and a pick missed each cost that return, so weigh them against \
+each other rather than avoid one at any price. A typical day's move is about the \
+stock's annual volatility divided by 16. Over a holding period of more than about three \
+months, buy at market: a few cents on the entry matter little against a long hold, and \
+a missed buy matters a lot; use a limit there only for a real reason (a thinly traded \
+security, a large order), with if_unfilled buy_at_market. Over three months or less, \
+use market for a heavily traded security when getting in matters most, and otherwise a \
+limit whose price comes from this check, never from a habit of setting it a little \
+under the latest close: the limit is the highest price at which the pick is still one \
+of the best picks for the period and its upside case still clearly larger than its \
+downside case, both measured from that price. Set it that high, so it fills on a likely \
+gap up or early drift (for a hold of about a month or less this is usually at or above \
+the latest close, often by a day's typical move or more), and no higher: above it the \
+pick no longer earns its place, and the money should go elsewhere. For every pick, \
+whatever its order type, give return_at_limit (the return you expect over the period \
+bought at limit_price, or at the latest price for a market order), upside_at_limit and \
+downside_at_limit (a good and a bad but plausible case from the same price, the \
+downside negative), and limit_check, one sentence showing the check, such as "At \
+$101.50, 1.5% above the close, it still expects +3% over the week, against an upside of \
++7% and a downside of -4%, ahead of the alternatives." Use stop_limit only to buy a \
+breakout above a level, with stop_price at the level and limit_price set by the same \
+check. time_in_force is day (canceled at that session's close) or gtc with \
+good_for_days, the sessions to leave it open, a small share of the holding period (one \
+to three sessions for a hold of weeks, up to ten for a year). For a limit or stop_limit \
+order, move_after is when to give up on it: the sessions to wait for a fill before it is \
+canceled and its money moved at the next open; for a one-week hold, usually one or two \
+sessions, so most of the week is spent invested, and no longer than good_for_days. \
+if_unfilled is the contingency when it never fills: buy_at_market when owning the pick \
+matters more than the price, skip to keep the money in cash, which should be rare. \
+For a limit or stop_limit order, name in instead where the money goes if the pick runs \
+away before its order fills, so it is invested without chasing the pick. Over three \
+months or less, give one for every limit and stop_limit pick, so almost no missed order \
+ends in cash; for a longer one, prefer buy_at_market, and give an alternative only where \
+it is nearly as good. Its kind is candidate for a candidate from the table that you \
+nearly picked, not among the picks, not held, and not another pick's alternative, that \
+serves the same role (the same sector or kind of exposure, at a like risk); or \
+add_to_pick, naming another of the picks in symbol, when adding to it is the best use \
+of the money (often a high-conviction pick bought at market). Say why in its reason. \
+switch_above is the price at which the alternative becomes the better buy, which is the \
+price at which the pick stops passing the check above: so it and the limit name one \
+price, and switch_above sits a cent above limit_price (the app drops a switch_above \
+more than 1% above the limit, or at or below it, or below the latest price). The person \
 checks the quote before each open while the order waits; when the pick is at or above \
 switch_above, they cancel its order and buy the alternative at market, and when the \
-order is canceled unfilled, they buy the alternative at the next open. With an \
-alternative, if_unfilled is skip. Leave instead null for a market order. Add a stop_loss (a \
+order is given up unfilled, they buy the alternative at the next open. With an \
+alternative, if_unfilled is skip. Leave instead and move_after null for a market order. \
+Add a stop_loss (a \
 sell stop below the purchase) where the risk tolerance or a short hold calls for one, \
 set beyond the stock's normal swings (two to three typical weekly moves under the price, \
 a typical week being about the annual volatility divided by 7) so noise does not trigger \

@@ -344,6 +344,95 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
   await expect(row).toHaveValue('portfolio')
 })
 
+test('one list can be measured to the next open, and its orders against market buys', async ({
+  page,
+}) => {
+  const asked: string[] = []
+  // The test server has no price keys, so the list comes back priced here.
+  await page.route('**/api/v1/picks/*/performance?*', (route) => {
+    const on = new URL(route.request().url()).searchParams.get('through_next_open') === 'true'
+    asked.push(on ? 'on' : 'off')
+    return route.fulfill({
+      json: {
+        id: '00000000-0000-0000-0000-000000000001',
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        start: '2026-11-20',
+        as_of: on ? '2026-11-30' : '2026-11-27',
+        ends_on: '2026-11-27',
+        ended: true,
+        total_return: on ? 0.025 : 0.02,
+        benchmark_return: 0.01,
+        excess_return: on ? 0.015 : 0.01,
+        picks: [
+          {
+            symbol: 'BRAVO',
+            weight: 0.5,
+            gain: 0.03,
+            contribution: 0.015,
+            status: 'held',
+            switched_to: 'CHARL',
+            added_to_pick: true,
+            note: 'It opened above its switch, so its money was added to CHARL.',
+          },
+        ],
+        series: [
+          { date: '2026-11-20', picks: 0, benchmark: 0 },
+          { date: '2026-11-27', picks: 0.02, benchmark: 0.01 },
+        ],
+        notice: null,
+        stats: null,
+        scope: 'portfolio',
+        rebuild: false,
+        order_cost: -0.004,
+        idle_money: 0.25,
+        idle_sessions: 1,
+        order_review: '- BRAVO, limit $48.25: It opened above its switch.',
+        through_next_open: on,
+        next_open: on ? '2026-11-30' : null,
+      },
+    })
+  })
+  await page.goto('/picks')
+
+  const card = page.locator('#picks-performance')
+  await expect(card.getByText('Orders vs. market buys')).toBeVisible()
+  await expect(card.getByText('-0.4%', { exact: true })).toBeVisible()
+  await expect(card.getByText('25% for 1 session')).toBeVisible()
+  await expect(card.getByText('→ added to CHARL')).toBeVisible()
+  const box = card.getByRole('checkbox', { name: 'Include the move to the next open' })
+  // Both screen widths share the seeded account, so start from a known choice.
+  await box.uncheck()
+  await expect(card.getByText('Tracked until (ended)')).toBeVisible()
+  await box.check()
+  await expect(card.getByText('Tracked to the open of')).toBeVisible()
+  expect(asked).toContain('on')
+
+  // Remembered for this list after a reload.
+  await page.reload()
+  await expect(
+    page.locator('#picks-performance').getByRole('checkbox', {
+      name: 'Include the move to the next open',
+    }),
+  ).toBeChecked()
+  // The saved lists' track record never offers it.
+  await expect(
+    page.locator('#saved-picks').getByRole('checkbox', { name: /next open/ }),
+  ).toHaveCount(0)
+
+  // Left as the other tests expect it, once the account has the choice.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes('/api/v1/me/saved') && response.request().method() === 'PUT',
+  )
+  await page
+    .locator('#picks-performance')
+    .getByRole('checkbox', { name: 'Include the move to the next open' })
+    .uncheck()
+  await expect(page.locator('#picks-performance').getByText('Tracked until (ended)')).toBeVisible()
+  expect((await saved).ok()).toBe(true)
+})
+
 test('what is entered follows the account to another browser', async ({ page, browser }) => {
   await page.goto('/picks/new')
   const saved = page.waitForResponse(

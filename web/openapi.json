@@ -8473,6 +8473,70 @@
         "title": "LinkToken",
         "type": "object"
       },
+      "ListOrderCost": {
+        "description": "What one list's buy orders gained or cost against market buys, for the record's\ntrend.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idle_money": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As ``PicksPerformance.idle_money``.",
+            "title": "Idle Money"
+          },
+          "idle_sessions": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As ``PicksPerformance.idle_sessions``.",
+            "title": "Idle Sessions"
+          },
+          "order_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As ``PicksPerformance.order_cost``.",
+            "title": "Order Cost"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The close the list is measured from.",
+            "title": "Start"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ListOrderCost",
+        "type": "object"
+      },
       "LobbyingFiling": {
         "description": "One quarterly lobbying disclosure filed with the Senate or House.",
         "properties": {
@@ -11498,8 +11562,18 @@
         "type": "object"
       },
       "PickAlternative": {
-        "description": "Another candidate to buy with a pick's money when the pick runs away from its buy\norder: it opens at or above ``switch_above`` before the order fills, or the order is\ncanceled unfilled. It is bought at market at that session's open, or at the next\nsession's open after the order's last session.",
+        "description": "Where a pick's money goes when the pick runs away from its buy order: it opens at or\nabove ``switch_above`` before the order fills, or the order is given up unfilled (at\nits ``move_on`` or ``cancel_after``). The money buys another candidate, or with\n``kind`` ``add_to_pick`` more of another pick, at market at that session's open, or at\nthe next session's open after the order's last session.",
         "properties": {
+          "kind": {
+            "default": "candidate",
+            "description": "``candidate``: buy a candidate that is not a pick; ``add_to_pick``: add the money to another pick, named in symbol, when that pick is the best place for it.",
+            "enum": [
+              "candidate",
+              "add_to_pick"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "description": "The company's or fund's name.",
             "title": "Name",
@@ -11519,11 +11593,11 @@
                 "type": "null"
               }
             ],
-            "description": "The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead; above both the pick's price and its limit. Null to switch only when the order is canceled unfilled.",
+            "description": "The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead: the price at which this becomes the better buy, so it sits just above the pick's limit (at most 1% above it), and above the pick's price. Null to switch only when the order is given up unfilled.",
             "title": "Switch Above"
           },
           "symbol": {
-            "description": "Ticker of a candidate in the table that is not among the picks and not held.",
+            "description": "Ticker of a candidate in the table that is not among the picks and not held; with kind add_to_pick, another of the picks.",
             "title": "Symbol",
             "type": "string"
           }
@@ -12276,6 +12350,18 @@
             "description": "The last session the buy order stays open, New York date; set by the app from time_in_force and good_for_days.",
             "title": "Cancel After"
           },
+          "downside_at_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The loss in a bad but plausible case over the period, from the same price, as a negative decimal.",
+            "title": "Downside At Limit"
+          },
           "good_for_days": {
             "anyOf": [
               {
@@ -12306,7 +12392,19 @@
                 "type": "null"
               }
             ],
-            "description": "For a limit or stop_limit order, another candidate to buy with the same money if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order."
+            "description": "For a limit or stop_limit order, another candidate to buy with the same money, or another pick to add it to, if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order."
+          },
+          "limit_check": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One sentence checking the price: bought at limit_price (or the latest price for a market order), the pick is still one of the best picks for the period, and its upside clearly larger than its downside.",
+            "title": "Limit Check"
           },
           "limit_price": {
             "anyOf": [
@@ -12320,6 +12418,32 @@
             "description": "The most to pay per share, in the security's currency; required for limit and stop_limit orders, null for market orders.",
             "title": "Limit Price"
           },
+          "move_after": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a limit or stop_limit order, how many sessions to wait for it to fill before giving up: it is canceled at that session's close, and its money moves at the next open (to instead, else as if_unfilled says). It shortens the order's own life, never lengthens it. Null to wait as long as the order is open.",
+            "title": "Move After"
+          },
+          "move_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set by the app; leave null. The last session the order waits before its money moves, New York date, from move_after.",
+            "title": "Move On"
+          },
           "order_type": {
             "description": "``market`` buys at the next price available; ``limit`` buys only at limit_price or lower; ``stop_limit`` waits until the price rises to stop_price, then buys at limit_price or lower (to buy a breakout without chasing it).",
             "enum": [
@@ -12329,6 +12453,18 @@
             ],
             "title": "Order Type",
             "type": "string"
+          },
+          "return_at_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The return you expect over the holding period if the pick is bought at its limit_price (at the latest price for a market order), as a decimal: the central case.",
+            "title": "Return At Limit"
           },
           "stop_loss": {
             "anyOf": [
@@ -12374,6 +12510,18 @@
             ],
             "title": "Time In Force",
             "type": "string"
+          },
+          "upside_at_limit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The gain in a good but plausible case over the period, from the same price, as a decimal.",
+            "title": "Upside At Limit"
           }
         },
         "required": [
@@ -12387,6 +12535,12 @@
       "PickPerformance": {
         "description": "How one pick has done since the list was made.",
         "properties": {
+          "added_to_pick": {
+            "default": false,
+            "description": "Whether ``switched_to`` is another of the picks that its money was added to (an alternative of kind ``add_to_pick``), rather than a candidate bought in its place.",
+            "title": "Added To Pick",
+            "type": "boolean"
+          },
           "contribution": {
             "anyOf": [
               {
@@ -13493,6 +13647,43 @@
             "title": "Id",
             "type": "string"
           },
+          "idle_money": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of the list's money that sat in cash for at least one session waiting for a buy order to fill, or after one never did; null when no pick had an order.",
+            "title": "Idle Money"
+          },
+          "idle_sessions": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many sessions that money sat in cash, on average, weighted by money; null when none sat idle.",
+            "title": "Idle Sessions"
+          },
+          "next_open": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session whose open the list was measured to, with ``through_next_open``; null when not asked, or when that open has not happened yet (``notice`` then says so, and the list is measured to the last close).",
+            "title": "Next Open"
+          },
           "notice": {
             "anyOf": [
               {
@@ -13504,6 +13695,30 @@
             ],
             "description": "What could not be priced, if any.",
             "title": "Notice"
+          },
+          "order_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the buy orders' limits, switches, deadlines, and alternatives gained (positive) or cost (negative) against buying every pick at market at the first open, as a decimal of the list's money, each order's exits kept alike; null when no pick had an order to compare.",
+            "title": "Order Cost"
+          },
+          "order_review": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each limit or stop-limit buy went, a line each (filled, switched, or missed, and why), for the next list's handoff; null when the list had none.",
+            "title": "Order Review"
           },
           "picks": {
             "items": {
@@ -13571,6 +13786,12 @@
               }
             ],
             "description": "Its risk, and how many picks beat the benchmark."
+          },
+          "through_next_open": {
+            "default": false,
+            "description": "Whether the move from the period's last close to the next session's open was counted, as asked; ``next_open`` says whether it could be.",
+            "title": "Through Next Open",
+            "type": "boolean"
           },
           "total_return": {
             "anyOf": [
@@ -13797,6 +14018,18 @@
             "description": "How much that varied from list to list: the standard deviation of their excess returns, with two lists or more.",
             "title": "Excess Spread"
           },
+          "idle_sessions": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sessions money sat in cash waiting for buy orders, per list, on average: each list's idle money times its sessions, averaged over the lists with orders.",
+            "title": "Idle Sessions"
+          },
           "lists": {
             "description": "Lists chosen.",
             "minimum": 0.0,
@@ -13820,6 +14053,26 @@
             ],
             "description": "What could not be measured, if any.",
             "title": "Notice"
+          },
+          "order_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Every list's ``order_cost`` summed: what the buy orders gained or cost against market buys at each list's first open, in points of return; null when no list had orders to compare.",
+            "title": "Order Cost"
+          },
+          "order_costs": {
+            "description": "Each list's order cost and idle cash, oldest first, to show the trend.",
+            "items": {
+              "$ref": "#/components/schemas/ListOrderCost"
+            },
+            "title": "Order Costs",
+            "type": "array"
           },
           "picks": {
             "anyOf": [
@@ -13918,6 +14171,13 @@
             ],
             "title": "Scope",
             "type": "string"
+          },
+          "through_next_open": {
+            "const": false,
+            "default": false,
+            "description": "Always false: the move from a period's last close to the next open is measured only for one list (``/{id}/performance``). A record would count it twice, since the next list's whole-portfolio view already starts from that close.",
+            "title": "Through Next Open",
+            "type": "boolean"
           }
         },
         "required": [
@@ -25935,7 +26195,7 @@
     },
     "/api/v1/picks/record": {
       "post": {
-        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it.\n\nReturns 404 when a list is unknown or another account's, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it, to its\nperiod's last close (``through_next_open`` must stay false), with what its buy orders\ngained or cost against market buys summed, and each list's beside it.\n\nReturns 422 with ``through_next_open`` true, 404 when a list is unknown or another\naccount's, 403 without a key that prices them, 502 when they cannot be priced, and\n503 when the database is unavailable.",
         "operationId": "read_picks_record_api_v1_picks_record_post",
         "requestBody": {
           "content": {
@@ -26209,7 +26469,7 @@
     },
     "/api/v1/picks/{picks_id}/performance": {
       "get": {
-        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
         "operationId": "read_picks_performance_api_v1_picks__picks_id__performance_get",
         "parameters": [
           {
@@ -26255,6 +26515,18 @@
               ],
               "title": "Scope",
               "type": "string"
+            }
+          },
+          {
+            "description": "Also count the move from the holding period's last close to the next session's open, for everything still held then (a holding the next rebuild sells is sold at market at that open), and the benchmark's. Echoed in the answer; until that open has happened, the list is measured to the last close and ``notice`` says so. Off by default.",
+            "in": "query",
+            "name": "through_next_open",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also count the move from the holding period's last close to the next session's open, for everything still held then (a holding the next rebuild sells is sold at market at that open), and the benchmark's. Echoed in the answer; until that open has happened, the list is measured to the last close and ``notice`` says so. Off by default.",
+              "title": "Through Next Open",
+              "type": "boolean"
             }
           }
         ],

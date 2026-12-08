@@ -438,7 +438,12 @@ export const getPicksPerformance = (
   id: string,
   benchmark: PicksBenchmark,
   scope: PicksScope = 'portfolio',
-) => api<PicksPerformance>(`${V1}/picks/${id}/performance`, { query: { benchmark, scope } })
+  throughNextOpen = false,
+) =>
+  api<PicksPerformance>(`${V1}/picks/${id}/performance`, {
+    // Sent only when asked, so the usual request stays as older servers know it.
+    query: { benchmark, scope, ...(throughNextOpen ? { through_next_open: 'true' } : {}) },
+  })
 /** Several stored lists of picks measured together as one record. */
 export const getPicksRecord = (
   ids: string[],

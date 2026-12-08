@@ -30,7 +30,13 @@ import type {
 } from '../api/types'
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
-import { handoffBlock, hasHandoff, withHandoff, withoutHandoff } from '../lib/handoff'
+import {
+  handoffBlock,
+  handoffWithOrders,
+  hasHandoff,
+  withHandoff,
+  withoutHandoff,
+} from '../lib/handoff'
 import { ExternalClaude } from './ExternalClaude'
 import { FirstPassOutside } from './FirstPassOutside'
 import { WholeScreenerOption } from './WholeScreenerOption'
@@ -80,6 +86,8 @@ import {
   storedPicksScope,
   storePicksScope,
   storedScopeOthers,
+  storedNextOpen,
+  storeNextOpen,
   storeScopeOthers,
   scopeOf,
   withListScope,
@@ -206,6 +214,10 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // One switch sets what every rebuild's performance counts; a list can be set apart.
   const [scope, setScope] = useState<PicksScope>(storedPicksScope)
   const [scopeOthers, setScopeOthers] = useState<string[]>(storedScopeOthers)
+  // The lists measured on to the open after their period, each chosen on its own card.
+  const [nextOpen, setNextOpen] = useState<string[]>(storedNextOpen)
+  // How the shown list's limit buys went, for its handoff to the next list.
+  const [orderReview, setOrderReview] = useState<string | null>(null)
   const chooseScope = (next: PicksScope) => {
     setScope(next)
     storePicksScope(next)
@@ -475,6 +487,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
               onDelete={shown.id ? remove : undefined}
               context={extra}
               onContext={setExtra}
+              orderReview={orderReview}
               units={form.units}
               onUnits={(units) => change({ units })}
             />
@@ -501,6 +514,9 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
             onBenchmark={chooseBenchmark}
             scope={scopeOf(shown.id, scope, scopeOthers)}
             onScope={(next) => chooseListScope(shown.id!, next)}
+            nextOpen={nextOpen.includes(shown.id)}
+            onNextOpen={(on) => setNextOpen(storeNextOpen(nextOpen, shown.id!, on))}
+            onOrderReview={setOrderReview}
           />
         )}
 
@@ -1199,6 +1215,29 @@ function PickCard({
             </dd>
           </div>
         )}
+        {pick.order && (pick.order.limit_check || pick.order.return_at_limit != null) && (
+          <div>
+            <dt className="heading-with-info">
+              <span>The check behind the price</span>
+              <InfoTip topic="pickLimitCheck" />
+            </dt>
+            <dd>
+              {pick.order.return_at_limit != null && (
+                <span className="muted">
+                  Expected {signedPercent(pick.order.return_at_limit)}
+                  {pick.order.upside_at_limit != null &&
+                    `, good case ${signedPercent(pick.order.upside_at_limit)}`}
+                  {pick.order.downside_at_limit != null &&
+                    `, bad case ${signedPercent(pick.order.downside_at_limit)}`}{' '}
+                  {pick.order.order_type === 'market'
+                    ? 'from the latest price.'
+                    : 'from the limit price.'}{' '}
+                </span>
+              )}
+              {pick.order.limit_check}
+            </dd>
+          </div>
+        )}
         {steps.length > 0 && (
           <div>
             <dt className="heading-with-info">
@@ -1405,6 +1444,7 @@ function PicksReportView({
   onDelete,
   context: extra,
   onContext,
+  orderReview,
   units,
   onUnits,
 }: {
@@ -1413,6 +1453,8 @@ function PicksReportView({
   /** The next picks' additional context, which the handoff can be added to. */
   context?: string
   onContext?: (text: string) => void
+  /** How this list's limit buys went, as the performance replay says, for the handoff. */
+  orderReview?: string | null
   /** Whether orders are shown in dollars or percentages. */
   units: PicksUnits
   onUnits: (units: PicksUnits) => void
@@ -1432,7 +1474,13 @@ function PicksReportView({
   const prices = new Map(report.picks.map((pick) => [pick.symbol, figures.get(pick.symbol)?.price]))
   const groups = byAccount ? accountOrders(report, context, prices, shownUnits) : []
   const accountName = new Map((context.accounts ?? []).map((a) => [a.portfolio, a.name]))
-  const handoff = report.handoff ? handoffBlock(report.handoff, response.generated_at) : null
+  // A recurring list hands on its note and how its limit buys went, so the next list can
+  // set its limits better.
+  const handoffText = handoffWithOrders(
+    report.handoff,
+    context.profile.recurring ? orderReview : null,
+  )
+  const handoff = handoffText ? handoffBlock(handoffText, response.generated_at) : null
   const tabs: Tab[] = [
     {
       id: 'picks',
@@ -1533,14 +1581,14 @@ function PicksReportView({
         </div>
       ),
     },
-    ...(report.handoff && handoff
+    ...(handoffText && handoff
       ? [
           {
             id: 'handoff',
             label: 'For your next picks',
             content: (
               <Handoff
-                text={report.handoff}
+                text={handoffText}
                 inContext={hasHandoff(extra ?? '', handoff)}
                 onToggle={
                   onContext

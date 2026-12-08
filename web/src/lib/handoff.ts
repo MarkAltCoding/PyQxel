@@ -12,6 +12,20 @@ export const HANDOFF_END = '[End of the handoff from Claude’s Picks]'
 /** The first line of a handoff block, either apostrophe, with the list's date. */
 const HANDOFF_START = /^From Claude['’]s Picks of [^\n]*: its handoff for this list$/m
 
+/** The heading of the part of a handoff that says how the list's limit buys went. */
+export const ORDERS_HEADING = 'How its limit buys went, as PyQxel replayed them on daily prices:'
+
+/** A list's handoff `note` with `orders`, how its limit buys went, after it; either alone
+ * when the other is missing, or null when both are. */
+export function handoffWithOrders(
+  note: string | null | undefined,
+  orders: string | null | undefined,
+): string | null {
+  const parts = [note?.trim(), orders?.trim() ? `${ORDERS_HEADING}\n${orders.trim()}` : null]
+  const text = parts.filter(Boolean).join('\n\n')
+  return text || null
+}
+
 /** The handoff `text` of the list made at `madeAt`, as the block the context holds. */
 export function handoffBlock(text: string, madeAt: string): string {
   return `From Claude’s Picks of ${shortDate(madeAt)}: its handoff for this list\n${text.trim()}\n${HANDOFF_END}`

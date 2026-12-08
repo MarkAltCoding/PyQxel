@@ -1602,10 +1602,13 @@ export interface paths {
      *     (each an equal share on the days it is held, so weekly lists chain into one record and
      *     lists that overlap are blended): drawdown, and with about a month of trading days or
      *     more, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the
-     *     information ratio. Each list is measured as ``/{id}/performance`` measures it.
+     *     information ratio. Each list is measured as ``/{id}/performance`` measures it, to its
+     *     period's last close (``through_next_open`` must stay false), with what its buy orders
+     *     gained or cost against market buys summed, and each list's beside it.
      *
-     *     Returns 404 when a list is unknown or another account's, 403 without a key that prices
-     *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
+     *     Returns 422 with ``through_next_open`` true, 404 when a list is unknown or another
+     *     account's, 403 without a key that prices them, 502 when they cannot be priced, and
+     *     503 when the database is unavailable.
      */
     post: operations['read_picks_record_api_v1_picks_record_post']
     delete?: never
@@ -1706,7 +1709,10 @@ export interface paths {
      * How a stored list of picks has done
      * @description Return each pick's gain or loss since the list was made, the list's, and the
      *     benchmark's, with a point for each trading day, measured as for ``/performance``
-     *     until the holding period ends.
+     *     until the holding period ends, or with ``through_next_open`` to the open after it.
+     *     The answer also says what the buy orders gained or cost against market buys at the
+     *     first open, how much money they left in cash and for how long, and how each limit
+     *     went, for the next list's handoff.
      *
      *     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
      *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
@@ -7317,6 +7323,38 @@ export interface components {
       token: string
     }
     /**
+     * ListOrderCost
+     * @description What one list's buy orders gained or cost against market buys, for the record's
+     *     trend.
+     */
+    ListOrderCost: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Idle Money
+       * @description As ``PicksPerformance.idle_money``.
+       */
+      idle_money?: number | null
+      /**
+       * Idle Sessions
+       * @description As ``PicksPerformance.idle_sessions``.
+       */
+      idle_sessions?: number | null
+      /**
+       * Order Cost
+       * @description As ``PicksPerformance.order_cost``.
+       */
+      order_cost?: number | null
+      /**
+       * Start
+       * @description The close the list is measured from.
+       */
+      start?: string | null
+    }
+    /**
      * LobbyingFiling
      * @description One quarterly lobbying disclosure filed with the Senate or House.
      */
@@ -8863,12 +8901,20 @@ export interface components {
     }
     /**
      * PickAlternative
-     * @description Another candidate to buy with a pick's money when the pick runs away from its buy
-     *     order: it opens at or above ``switch_above`` before the order fills, or the order is
-     *     canceled unfilled. It is bought at market at that session's open, or at the next
-     *     session's open after the order's last session.
+     * @description Where a pick's money goes when the pick runs away from its buy order: it opens at or
+     *     above ``switch_above`` before the order fills, or the order is given up unfilled (at
+     *     its ``move_on`` or ``cancel_after``). The money buys another candidate, or with
+     *     ``kind`` ``add_to_pick`` more of another pick, at market at that session's open, or at
+     *     the next session's open after the order's last session.
      */
     PickAlternative: {
+      /**
+       * Kind
+       * @description ``candidate``: buy a candidate that is not a pick; ``add_to_pick``: add the money to another pick, named in symbol, when that pick is the best place for it.
+       * @default candidate
+       * @enum {string}
+       */
+      kind?: 'candidate' | 'add_to_pick'
       /**
        * Name
        * @description The company's or fund's name.
@@ -8881,12 +8927,12 @@ export interface components {
       reason: string
       /**
        * Switch Above
-       * @description The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead; above both the pick's price and its limit. Null to switch only when the order is canceled unfilled.
+       * @description The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead: the price at which this becomes the better buy, so it sits just above the pick's limit (at most 1% above it), and above the pick's price. Null to switch only when the order is given up unfilled.
        */
       switch_above?: number | null
       /**
        * Symbol
-       * @description Ticker of a candidate in the table that is not among the picks and not held.
+       * @description Ticker of a candidate in the table that is not among the picks and not held; with kind add_to_pick, another of the picks.
        */
       symbol: string
     }
@@ -9161,6 +9207,11 @@ export interface components {
        */
       cancel_after?: string | null
       /**
+       * Downside At Limit
+       * @description The loss in a bad but plausible case over the period, from the same price, as a negative decimal.
+       */
+      downside_at_limit?: number | null
+      /**
        * Good For Days
        * @description For a gtc order, how many trading sessions to leave it open before canceling it, at most the holding period's; null for a day order.
        */
@@ -9171,19 +9222,39 @@ export interface components {
        * @enum {string}
        */
       if_unfilled: 'skip' | 'buy_at_market'
-      /** @description For a limit or stop_limit order, another candidate to buy with the same money if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order. */
+      /** @description For a limit or stop_limit order, another candidate to buy with the same money, or another pick to add it to, if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order. */
       instead?: components['schemas']['PickAlternative'] | null
+      /**
+       * Limit Check
+       * @description One sentence checking the price: bought at limit_price (or the latest price for a market order), the pick is still one of the best picks for the period, and its upside clearly larger than its downside.
+       */
+      limit_check?: string | null
       /**
        * Limit Price
        * @description The most to pay per share, in the security's currency; required for limit and stop_limit orders, null for market orders.
        */
       limit_price?: number | null
       /**
+       * Move After
+       * @description For a limit or stop_limit order, how many sessions to wait for it to fill before giving up: it is canceled at that session's close, and its money moves at the next open (to instead, else as if_unfilled says). It shortens the order's own life, never lengthens it. Null to wait as long as the order is open.
+       */
+      move_after?: number | null
+      /**
+       * Move On
+       * @description Set by the app; leave null. The last session the order waits before its money moves, New York date, from move_after.
+       */
+      move_on?: string | null
+      /**
        * Order Type
        * @description ``market`` buys at the next price available; ``limit`` buys only at limit_price or lower; ``stop_limit`` waits until the price rises to stop_price, then buys at limit_price or lower (to buy a breakout without chasing it).
        * @enum {string}
        */
       order_type: 'market' | 'limit' | 'stop_limit'
+      /**
+       * Return At Limit
+       * @description The return you expect over the holding period if the pick is bought at its limit_price (at the latest price for a market order), as a decimal: the central case.
+       */
+      return_at_limit?: number | null
       /**
        * Stop Loss
        * @description Once bought, a sell stop order at this price, below the purchase, to limit the loss; null for none.
@@ -9205,12 +9276,23 @@ export interface components {
        * @enum {string}
        */
       time_in_force: 'day' | 'gtc'
+      /**
+       * Upside At Limit
+       * @description The gain in a good but plausible case over the period, from the same price, as a decimal.
+       */
+      upside_at_limit?: number | null
     }
     /**
      * PickPerformance
      * @description How one pick has done since the list was made.
      */
     PickPerformance: {
+      /**
+       * Added To Pick
+       * @description Whether ``switched_to`` is another of the picks that its money was added to (an alternative of kind ``add_to_pick``), rather than a candidate bought in its place.
+       * @default false
+       */
+      added_to_pick?: boolean
       /**
        * Contribution
        * @description What it added to the list's return: its weight times its gain.
@@ -9759,10 +9841,35 @@ export interface components {
        */
       id: string
       /**
+       * Idle Money
+       * @description The share of the list's money that sat in cash for at least one session waiting for a buy order to fill, or after one never did; null when no pick had an order.
+       */
+      idle_money?: number | null
+      /**
+       * Idle Sessions
+       * @description How many sessions that money sat in cash, on average, weighted by money; null when none sat idle.
+       */
+      idle_sessions?: number | null
+      /**
+       * Next Open
+       * @description The session whose open the list was measured to, with ``through_next_open``; null when not asked, or when that open has not happened yet (``notice`` then says so, and the list is measured to the last close).
+       */
+      next_open?: string | null
+      /**
        * Notice
        * @description What could not be priced, if any.
        */
       notice?: string | null
+      /**
+       * Order Cost
+       * @description What the buy orders' limits, switches, deadlines, and alternatives gained (positive) or cost (negative) against buying every pick at market at the first open, as a decimal of the list's money, each order's exits kept alike; null when no pick had an order to compare.
+       */
+      order_cost?: number | null
+      /**
+       * Order Review
+       * @description How each limit or stop-limit buy went, a line each (filled, switched, or missed, and why), for the next list's handoff; null when the list had none.
+       */
+      order_review?: string | null
       /** Picks */
       picks?: components['schemas']['PickPerformance'][]
       /**
@@ -9795,6 +9902,12 @@ export interface components {
       start?: string | null
       /** @description Its risk, and how many picks beat the benchmark. */
       stats?: components['schemas']['PicksListStats'] | null
+      /**
+       * Through Next Open
+       * @description Whether the move from the period's last close to the next session's open was counted, as asked; ``next_open`` says whether it could be.
+       * @default false
+       */
+      through_next_open?: boolean
       /**
        * Total Return
        * @description The list's gain or loss since the start, as a decimal: each pick's gain times its weight, among the picks that could be priced.
@@ -9908,6 +10021,11 @@ export interface components {
        */
       excess_spread?: number | null
       /**
+       * Idle Sessions
+       * @description The sessions money sat in cash waiting for buy orders, per list, on average: each list's idle money times its sessions, averaged over the lists with orders.
+       */
+      idle_sessions?: number | null
+      /**
        * Lists
        * @description Lists chosen.
        */
@@ -9922,6 +10040,16 @@ export interface components {
        * @description What could not be measured, if any.
        */
       notice?: string | null
+      /**
+       * Order Cost
+       * @description Every list's ``order_cost`` summed: what the buy orders gained or cost against market buys at each list's first open, in points of return; null when no list had orders to compare.
+       */
+      order_cost?: number | null
+      /**
+       * Order Costs
+       * @description Each list's order cost and idle cash, oldest first, to show the trend.
+       */
+      order_costs?: components['schemas']['ListOrderCost'][]
       picks?: components['schemas']['RiskStats'] | null
       /**
        * Scope
@@ -9970,6 +10098,13 @@ export interface components {
        * @enum {string}
        */
       scope?: 'portfolio' | 'picks'
+      /**
+       * Through Next Open
+       * @description Always false: the move from a period's last close to the next open is measured only for one list (``/{id}/performance``). A record would count it twice, since the next list's whole-portfolio view already starts from that close.
+       * @default false
+       * @constant
+       */
+      through_next_open?: false
     }
     /**
      * PicksReport
@@ -16751,6 +16886,8 @@ export interface operations {
         benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
         /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
         scope?: 'portfolio' | 'picks'
+        /** @description Also count the move from the holding period's last close to the next session's open, for everything still held then (a holding the next rebuild sells is sold at market at that open), and the benchmark's. Echoed in the answer; until that open has happened, the list is measured to the last close and ``notice`` says so. Off by default. */
+        through_next_open?: boolean
       }
       header?: never
       path: {

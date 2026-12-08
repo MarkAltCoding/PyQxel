@@ -407,3 +407,140 @@ def test_a_buy_paid_for_by_a_later_sale_counts_from_the_day_the_sale_filled() ->
     funded = picks.model_copy(update={"context": picks.context.model_copy(update={"cash": 1000.0})})
     found = {p.symbol: p for p in track(funded, WITH_OLD, "SPY", date(2026, 11, 19), bars).picks}
     assert found["BIG"].gain == pytest.approx(130 / 105 - 1, abs=1e-6)
+
+
+def _opening_bars(gaps: dict[str, float]) -> dict[str, pd.DataFrame]:
+    """Bars for every column of ``CLOSES``, each opening at the last close but on the 19th,
+    which opens ``gaps[symbol]`` times the 18th's close."""
+    bars = {}
+    for symbol in CLOSES.columns:
+        close = CLOSES[symbol]
+        opened = close.shift(1).fillna(close)
+        opened.iloc[-1] = close.iloc[-2] * gaps.get(symbol, 1.0)
+        bars[symbol] = pd.DataFrame({"Open": opened, "High": close, "Low": close, "Close": close})
+    return bars
+
+
+def test_a_list_can_be_measured_to_the_open_after_its_period() -> None:
+    # Two days from the 16th's close: the period ends with the 18th's close.
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+    bars = _opening_bars({"BIG": 1.05, "SPY": 1.01})
+
+    off = track(picks, CLOSES, "SPY", date(2026, 11, 20), bars)
+    on = track(picks, CLOSES, "SPY", date(2026, 11, 20), bars, through_next_open=True)
+
+    assert off.as_of == date(2026, 11, 18) and not off.through_next_open and off.next_open is None
+    assert on.through_next_open and on.next_open == date(2026, 11, 19)
+    assert on.as_of == date(2026, 11, 19)
+    gains = {p.symbol: p.gain for p in on.picks}
+    # BIG closed the 18th at 120 and opened the 19th at 126; the rest opened flat.
+    assert gains["BIG"] == pytest.approx(0.26) and gains["CHEAP"] == pytest.approx(-0.1)
+    assert {p.symbol: p.latest_price for p in on.picks}["BIG"] == pytest.approx(126.0)
+    assert on.benchmark_return == pytest.approx(408 * 1.01 / 400 - 1)
+    expected = (0.5 * 0.26 + 0.25 * -0.1 + 0.15 * 0.0) / 0.9
+    assert on.total_return == pytest.approx(expected, abs=1e-6)
+    assert off.total_return == pytest.approx((0.5 * 0.2 - 0.25 * 0.1) / 0.9, abs=1e-6)
+    assert on.notice is not None and "has not happened" not in on.notice
+
+
+def test_the_next_open_still_to_come_measures_to_the_last_close() -> None:
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+    bars = _opening_bars({"BIG": 1.05})
+
+    early = track(picks, CLOSES, "SPY", date(2026, 11, 18), bars, through_next_open=True)
+    # The 19th has come, but no bar prices its open yet.
+    unpriced = {s: frame.iloc[:-1] for s, frame in bars.items()}
+    later = track(picks, CLOSES, "SPY", date(2026, 11, 19), unpriced, through_next_open=True)
+
+    for result in (early, later):
+        assert result.through_next_open and result.next_open is None
+        assert {p.symbol: p.gain for p in result.picks}["BIG"] == pytest.approx(0.2)
+        assert "The next open, on Nov 19, has not happened yet" in (result.notice or "")
+    assert "has no prices yet" in (later.notice or "")
+
+
+def test_a_sale_still_open_at_the_end_is_measured_to_the_next_open() -> None:
+    picks = _with_orders(
+        _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7),
+        rebuild=True,
+        portfolio_value=1000.0,
+        holdings=[PicksHolding(symbol="OLD", shares=10, accounts=["Main: 10"], value=200.0)],
+        sells=[
+            PickSell(
+                symbol="OLD",
+                name="Old",
+                action="sell",
+                target_weight=0.0,
+                reason="r",
+                order_type="limit",
+                limit_price=30.0,
+                time_in_force="gtc",
+                good_for_days=5,
+                cancel_after=date(2026, 11, 20),
+            )
+        ],
+    )
+    bars = _daily_bars(["BIG", "CHEAP", "STEADY", "OLD", "SPY"])
+    bars["OLD"].loc[pd.Timestamp("2026-11-19"), "Open"] = 18.0 * 1.1
+
+    off = track(picks, WITH_OLD, "SPY", date(2026, 11, 20), bars)
+    on = track(picks, WITH_OLD, "SPY", date(2026, 11, 20), bars, through_next_open=True)
+
+    # OLD's limit never filled by the 18th: 20 to 18, then to the 19th's open, 19.80.
+    assert off.sales_return == pytest.approx(0.2 * (18 / 20 - 1), abs=1e-6)
+    assert on.sales_return == pytest.approx(0.2 * (19.8 / 20 - 1), abs=1e-6)
+
+
+def test_the_next_open_is_asked_of_one_list_and_refused_in_the_record(
+    screener: Any, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    made = client.post(PICKS, json={}).json()
+    _priced(monkeypatch)
+
+    refused = client.post(f"{PICKS}/record", json={"ids": [made["id"]], "through_next_open": True})
+    detail = client.get(f"{PICKS}/{made['id']}/performance", params={"through_next_open": True})
+    plain = client.get(f"{PICKS}/{made['id']}/performance")
+
+    assert refused.status_code == 422, "the record would count the next open twice"
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["through_next_open"] is True and detail.json()["next_open"] is None
+    assert "has not happened yet" in detail.json()["notice"]
+    assert plain.json()["through_next_open"] is False
+
+
+def test_the_record_adds_up_the_lists_order_costs() -> None:
+    from app.stats.picks_performance import measure, record
+
+    first = _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc))
+    order = PickOrder.model_validate(
+        {
+            "order_type": "limit",
+            "limit_price": 50.0,
+            "time_in_force": "gtc",
+            "good_for_days": 2,
+            "if_unfilled": "skip",
+            "cancel_after": "2026-11-18",
+        }
+    )
+    report = first.report.model_copy(
+        update={
+            "picks": [
+                p.model_copy(update={"order": order}) if p.symbol == "BIG" else p
+                for p in first.report.picks
+            ]
+        }
+    )
+    first = first.model_copy(update={"report": report})
+    second = first.model_copy(update={"id": "00000000-0000-0000-0000-000000000002"})
+    bars = _opening_bars({})
+
+    measured = [measure(p, CLOSES, "SPY", date(2026, 11, 19), bars) for p in (first, second)]
+    result = record(measured, "SPY")
+
+    one = measured[0][0]
+    assert one.order_cost is not None and one.order_cost < 0
+    assert result.order_cost == pytest.approx(2 * one.order_cost, abs=1e-6)
+    assert len(result.order_costs) == 2
+    assert result.idle_sessions == pytest.approx(
+        (one.idle_money or 0) * (one.idle_sessions or 0), abs=0.01
+    )

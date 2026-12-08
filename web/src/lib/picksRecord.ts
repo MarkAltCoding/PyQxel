@@ -2,6 +2,8 @@
 // all at once by a quick choice (every list, none, every list held for one period, or
 // those whose holding period has ended).
 
+import { percent } from './format'
+
 /** What a quick choice needs of each saved list. */
 export interface RecordCandidate {
   id: string
@@ -42,4 +44,16 @@ export function quickChoices(lists: RecordCandidate[]): QuickChoice[] {
 /** `ids` with `id` added or taken out. */
 export function toggled(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
+}
+
+/** Money a list's buy orders left in cash, as "12% for 1.5 sessions"; "None" when none
+ * sat idle, and a dash when the list had no orders to measure. */
+export function idleText(
+  money: number | null | undefined,
+  sessions: number | null | undefined,
+): string {
+  if (money == null) return '—'
+  if (money <= 0 || !sessions) return 'None'
+  const count = sessions.toLocaleString('en-US', { maximumFractionDigits: 1 })
+  return `${percent(money, 0)} for ${count} session${count === '1' ? '' : 's'}`
 }

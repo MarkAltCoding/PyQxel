@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksPerformance, getSavedPicks } from '../api/endpoints'
 import type { EquityPoint, PicksBenchmark, PicksPerformance, PicksScope } from '../api/types'
@@ -10,7 +10,7 @@ import { useChartTheme } from '../charts/theme'
 import { dateTime, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/picks'
-import { MAX_RECORD_LISTS, quickChoices, toggled } from '../lib/picksRecord'
+import { MAX_RECORD_LISTS, idleText, quickChoices, toggled } from '../lib/picksRecord'
 import { ListStats, PicksRecordPanel } from './PicksStats'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
@@ -87,19 +87,31 @@ export function PicksPerformanceCard({
   onBenchmark,
   scope,
   onScope,
+  nextOpen = false,
+  onNextOpen,
+  onOrderReview,
 }: {
   id: string
   benchmark: PicksBenchmark
   onBenchmark: (benchmark: PicksBenchmark) => void
   scope: PicksScope
   onScope: (scope: PicksScope) => void
+  /** Whether this list is measured on to the open after its period. */
+  nextOpen?: boolean
+  onNextOpen?: (on: boolean) => void
+  /** Told how the list's limit buys went, for the next list's handoff. */
+  onOrderReview?: (review: string | null) => void
 }) {
   const theme = useChartTheme()
   const query = useQuery({
-    queryKey: ['picks', 'performance', id, benchmark, scope],
-    queryFn: () => getPicksPerformance(id, benchmark, scope),
+    queryKey: ['picks', 'performance', id, benchmark, scope, nextOpen],
+    queryFn: () => getPicksPerformance(id, benchmark, scope, nextOpen),
   })
   const data = query.data
+  const review = data?.order_review ?? null
+  useEffect(() => {
+    onOrderReview?.(review)
+  }, [review, onOrderReview])
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
   return (
     <ChartCard
@@ -113,6 +125,19 @@ export function PicksPerformanceCard({
       }
       actions={
         <>
+          {onNextOpen && (
+            <span className="heading-with-info">
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={nextOpen}
+                  onChange={(event) => onNextOpen(event.target.checked)}
+                />
+                Include the move to the next open
+              </label>
+              <InfoTip topic="picksNextOpen" />
+            </span>
+          )}
           {data?.rebuild && (
             <ScopeChoice
               label="What this list's performance counts"
@@ -189,10 +214,31 @@ export function PicksPerformanceCard({
                   className={tone(data.sales_return)}
                 />
               )}
+              {data.order_cost != null && (
+                <Stat
+                  label="Orders vs. market buys"
+                  info="picksOrderCost"
+                  value={signedPercent(data.order_cost)}
+                  className={tone(data.order_cost)}
+                />
+              )}
+              {data.idle_money != null && (
+                <Stat
+                  label="Cash left idle"
+                  info="picksIdleCash"
+                  value={idleText(data.idle_money, data.idle_sessions)}
+                />
+              )}
               <Stat
-                label={data.ended ? 'Tracked until (ended)' : 'Tracked until'}
+                label={
+                  data.next_open
+                    ? 'Tracked to the open of'
+                    : data.ended
+                      ? 'Tracked until (ended)'
+                      : 'Tracked until'
+                }
                 info="picksTracking"
-                value={shortDate(data.ends_on)}
+                value={shortDate(data.next_open ?? data.ends_on)}
               />
             </div>
             {data.stats && <ListStats stats={data.stats} short={short} />}
@@ -226,7 +272,11 @@ export function PicksPerformanceCard({
                       <td>
                         {pick.symbol}
                         {pick.switched_to && (
-                          <span className="muted"> → bought {pick.switched_to} instead</span>
+                          <span className="muted">
+                            {pick.added_to_pick
+                              ? ` → added to ${pick.switched_to}`
+                              : ` → bought ${pick.switched_to} instead`}
+                          </span>
                         )}
                       </td>
                       <td className="num">{percent(pick.weight, 0)}</td>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { quickChoices, toggled } from './picksRecord'
+import { idleText, quickChoices, toggled } from './picksRecord'
 
 const lists = [
   { id: 'a', horizon: '1 week', ended: true },
@@ -31,5 +31,14 @@ describe('toggled', () => {
   it('adds a list not chosen and takes out one chosen', () => {
     expect(toggled(['a'], 'b')).toEqual(['a', 'b'])
     expect(toggled(['a', 'b'], 'a')).toEqual(['b'])
+  })
+})
+
+describe('idleText', () => {
+  it('says how much money sat idle and for how long', () => {
+    expect(idleText(0.12, 1.5)).toBe('12% for 1.5 sessions')
+    expect(idleText(0.5, 1)).toBe('50% for 1 session')
+    expect(idleText(0, null)).toBe('None')
+    expect(idleText(null, null)).toBe('—')
   })
 })

@@ -2427,7 +2427,9 @@ def with_orders(
     )
     # An alternative may be any priced candidate but a pick, or a holding a rebuild sells.
     held = [h.symbol for h in context.holdings] if context.rebuild else []
-    picks = settle_orders(report.picks, prices, first, max(first, last), held)
+    picks = settle_orders(
+        report.picks, prices, first, max(first, last), held, context.horizon_weeks
+    )
     profile = context.profile
     if profile.sell_at_end:
         picks = [pick.model_copy(update={"sell_at_end": True}) for pick in picks]
@@ -3315,10 +3317,23 @@ async def read_picks_performance(
     user: CurrentUser,
     benchmark: Benchmark = "SPY",
     scope: Scope = "portfolio",
+    through_next_open: Annotated[
+        bool,
+        Query(
+            description="Also count the move from the holding period's last close to the "
+            "next session's open, for everything still held then (a holding the next "
+            "rebuild sells is sold at market at that open), and the benchmark's. Echoed in "
+            "the answer; until that open has happened, the list is measured to the last "
+            "close and ``notice`` says so. Off by default."
+        ),
+    ] = False,
 ) -> PicksPerformance:
     """Return each pick's gain or loss since the list was made, the list's, and the
     benchmark's, with a point for each trading day, measured as for ``/performance``
-    until the holding period ends.
+    until the holding period ends, or with ``through_next_open`` to the open after it.
+    The answer also says what the buy orders gained or cost against market buys at the
+    first open, how much money they left in cash and for how long, and how each limit
+    went, for the next list's handoff.
 
     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
     them, 502 when they cannot be priced, and 503 when the database is unavailable.
@@ -3335,7 +3350,16 @@ async def read_picks_performance(
         closes, bars = await _closes([picks], benchmark)
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return track(picks, closes, benchmark, market_today(), bars, await _cash([picks]), scope)
+    return track(
+        picks,
+        closes,
+        benchmark,
+        market_today(),
+        bars,
+        await _cash([picks]),
+        scope,
+        through_next_open,
+    )
 
 
 async def _cash(lists: list[PicksResponse]) -> pd.Series | None:
@@ -3363,10 +3387,13 @@ async def read_picks_record(
     (each an equal share on the days it is held, so weekly lists chain into one record and
     lists that overlap are blended): drawdown, and with about a month of trading days or
     more, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the
-    information ratio. Each list is measured as ``/{id}/performance`` measures it.
+    information ratio. Each list is measured as ``/{id}/performance`` measures it, to its
+    period's last close (``through_next_open`` must stay false), with what its buy orders
+    gained or cost against market buys summed, and each list's beside it.
 
-    Returns 404 when a list is unknown or another account's, 403 without a key that prices
-    them, 502 when they cannot be priced, and 503 when the database is unavailable.
+    Returns 422 with ``through_next_open`` true, 404 when a list is unknown or another
+    account's, 403 without a key that prices them, 502 when they cannot be priced, and
+    503 when the database is unavailable.
     """
     ids = list(dict.fromkeys(body.ids))
     try:

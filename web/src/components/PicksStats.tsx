@@ -9,8 +9,9 @@ import type {
   RiskStats,
 } from '../api/types'
 import { EquityChart } from '../charts/EquityChart'
-import { number, percent, signedPercent, tone } from '../lib/format'
+import { number, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { PICKS_BENCHMARKS } from '../lib/picks'
+import { idleText } from '../lib/picksRecord'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 import { Stat } from './Stat'
@@ -237,8 +238,68 @@ export function PicksRecordPanel({
             />
           )}
           {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+          {(data.order_costs ?? []).length > 0 && <RecordOrderCosts record={data} />}
         </>
       )}
+    </div>
+  )
+}
+
+/** What the chosen lists' buy orders gained or cost against market buys, summed, and each
+ * list's, oldest first, to show whether tuning the limits is working. */
+function RecordOrderCosts({ record }: { record: PicksRecord }) {
+  const costs = record.order_costs ?? []
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="heading-with-info">
+        <h4 style={{ margin: 0 }}>How the Buy Orders Did</h4>
+        <InfoTip topic="picksRecordOrderCost" />
+      </div>
+      <div className="stats">
+        <Stat
+          label="Orders vs. market buys, summed"
+          info="picksRecordOrderCost"
+          value={signedPercent(record.order_cost)}
+          className={tone(record.order_cost)}
+        />
+        <Stat
+          label="Idle sessions per list"
+          info="picksIdleCash"
+          value={number(record.idle_sessions, 2)}
+        />
+      </div>
+      <div className="table-wrap">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>List from</th>
+              <th className="num">
+                <span className="heading-with-info">
+                  Orders vs. market
+                  <InfoTip topic="picksOrderCost" />
+                </span>
+              </th>
+              <th className="num">
+                <span className="heading-with-info">
+                  Cash left idle
+                  <InfoTip topic="picksIdleCash" />
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {costs.map((cost) => (
+              <tr key={cost.id}>
+                <td>{cost.start ? shortDate(cost.start) : '—'}</td>
+                <td className={`num ${tone(cost.order_cost) ?? ''}`}>
+                  {signedPercent(cost.order_cost)}
+                </td>
+                <td className="num">{idleText(cost.idle_money, cost.idle_sessions)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }

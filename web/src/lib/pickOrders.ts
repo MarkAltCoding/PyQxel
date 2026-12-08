@@ -136,7 +136,11 @@ export function orderSteps(
       inDollars && wanted !== null && wanted > 0
         ? `the same money (about ${money(wanted, 'USD', 0)})`
         : 'the same money'
-    const buy = `buy ${instead.symbol} with ${same} at market`
+    // An alternative of kind add_to_pick is another pick: the money buys more of it.
+    const buy =
+      instead.kind === 'add_to_pick'
+        ? `buy more ${instead.symbol}, one of the other picks, with ${same} at market`
+        : `buy ${instead.symbol} with ${same} at market`
     steps.push(
       instead.switch_above
         ? `Do not chase ${pick.symbol} if it jumps: each morning before the open while the order waits, check its quote. If it is at or above ${money(instead.switch_above)}, cancel the order${sizes && sizes.fraction > 0 ? 's' : ''} and ${buy} at the open instead. If it never fills, ${buy} at the next session’s open. ${instead.reason}`

@@ -16,10 +16,14 @@ out. The replay takes the conservative reading where a bar allows two:
   was made during a session, at that session's close, the nearest price daily bars give.
 - An order not filled by its last session is canceled. Its contingency then either keeps
   the money in cash or buys at the next session's open.
+- An order with a deadline (``move_on``, from ``move_after``) is given up unfilled at that
+  session's close, so its money moves at the next open, as at its cancellation.
 - An order with an alternative (``instead``) switches to it at the open of the first
   session that opens at or above its ``switch_above`` before the order fills, or at the
-  next session's open after the order is canceled unfilled: the money is then measured in
-  the alternative, bought at that open, in place of the contingency.
+  next session's open after the order is given up unfilled: the money is then measured in
+  the alternative, bought at that open, in place of the contingency. An alternative of
+  kind ``add_to_pick`` is another pick: the money is added to it at that open and guarded
+  by that pick's stop-loss and profit target from the next session.
 - Once bought, the stop-loss and profit target are watched from the next session on, since
   a bar cannot say whether the fill came before the day's low or after it. A session that
   reaches both sells at the stop-loss, unless it opened above the target. A gap through
@@ -31,11 +35,13 @@ so the order's prices are scaled by the same factor before they are compared.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from collections.abc import Collection, Mapping
 from typing import Literal
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 
 from app.models.picks import Pick, PickAlternative, PickOrder, PickSell
@@ -45,6 +51,19 @@ FAR_FROM_PRICE: float = 0.5
 """How far from the latest price, as a share of it, an order's price may be before it is
 taken as a slip and the order made a market order: a limit at half or 1.5 times the
 price."""
+
+SWITCH_GAP: float = 0.01
+"""How far above the limit, as a share of it, an alternative's ``switch_above`` may sit.
+The limit is the most the pick is worth paying while it is still among the best picks,
+and ``switch_above`` the price at which the alternative becomes the better buy, so the
+two name one price: the switch just above the limit, with room for rounding. A switch
+further above is inconsistent and dropped, as one at or below the limit is."""
+
+LONG_HORIZON_WEEKS: float = 13.0
+"""Holding periods longer than this, about three months, buy at market by default: a limit
+buy there without an alternative falls back to buying at market (``if_unfilled``
+``buy_at_market``) rather than leaving the money in cash, since a few cents on the entry
+matter little against a long hold and idle cash a lot."""
 
 
 def sessions_after(day: date, count: int) -> date:
@@ -79,22 +98,34 @@ def settle_alternative(
     price: float | None,
     limit: float | None,
     choices: Collection[str],
+    picks: Collection[str] = (),
 ) -> PickAlternative | None:
     """A pick's alternative made usable: kept only for a limit or stop-limit order and
-    only when it names one of ``choices`` (candidates that are neither picks nor held);
-    its ``switch_above`` kept only when it is a sane price above both the pick's
-    ``price`` and its ``limit``, else ``None`` (the switch then waits for the order to be
-    canceled unfilled)."""
+    only when it names one of ``choices`` (candidates that are neither picks nor held),
+    or, for kind ``add_to_pick``, one of ``picks`` (the other picks); its ``switch_above``
+    kept only when it is a sane price above both the pick's ``price`` and its ``limit``
+    and no more than :data:`SWITCH_GAP` above the limit, else ``None`` (the switch then
+    waits for the order to be given up unfilled)."""
     if instead is None or order_type == "market":
         return None
     symbol = instead.symbol.strip().upper()
-    if symbol not in choices:
+    if symbol not in (picks if instead.kind == "add_to_pick" else choices):
         return None
     switch = _sane(instead.switch_above, price)
     floor = max(value for value in (price, limit, 0.0) if value is not None)
     if switch is not None and switch <= floor:
         switch = None
+    if switch is not None and limit is not None and switch > limit * (1 + SWITCH_GAP) + 0.005:
+        switch = None
     return instead.model_copy(update={"symbol": symbol, "switch_above": switch})
+
+
+def _estimate(value: float | None) -> float | None:
+    """A return Claude estimated, kept when it is a finite decimal between a total loss
+    and a tenfold gain."""
+    if value is None or not math.isfinite(value) or not -1 <= value <= 10:
+        return None
+    return round(value, 4)
 
 
 def settle_order(
@@ -103,14 +134,19 @@ def settle_order(
     first_session: date,
     last_session: date,
     choices: Collection[str] = (),
+    picks: Collection[str] = (),
+    horizon_weeks: float | None = None,
 ) -> PickOrder:
     """``order`` made consistent and dated: a limit without a usable price becomes a
     market order, a stop-limit without a stop a limit, a stop-loss above the purchase or a
     target below it is dropped, a good-'til-canceled order is kept open no longer than the
-    holding period, and ``cancel_after`` names its last session. A pick given no order
+    holding period, and ``cancel_after`` names its last session, brought forward to its
+    deadline (``move_on``, from ``move_after``) when it has one. A pick given no order
     gets a market order, the simplest to follow. ``price`` is the latest price Claude saw.
     An alternative to buy instead is kept as :func:`settle_alternative` allows, from
-    ``choices``, and then takes the place of ``if_unfilled``.
+    ``choices`` (or ``picks``, to add to another pick), and then takes the place of
+    ``if_unfilled``. Over a holding period of more than :data:`LONG_HORIZON_WEEKS`, a limit
+    with no alternative buys at market if it never fills.
     """
     if order is None:
         order = PickOrder(order_type="market", time_in_force="day", if_unfilled="skip")
@@ -144,18 +180,35 @@ def settle_order(
         tif = "gtc"
         good_for = max(1, order.good_for_days or 10)
         cancel_after = min(sessions_after(first_session, good_for), last_session)
-    instead = settle_alternative(order.instead, kind, price, limit, choices)
+    # A deadline gives the order up early, so it is canceled then too.
+    move_after = order.move_after if kind != "market" else None
+    move_on = None
+    if move_after:
+        move_on = min(sessions_after(first_session, move_after), cancel_after)
+        cancel_after = move_on
+    instead = settle_alternative(order.instead, kind, price, limit, choices, picks)
+    if_unfilled = order.if_unfilled
+    if kind == "market" or instead is not None:
+        if_unfilled = "skip"
+    elif horizon_weeks is not None and horizon_weeks > LONG_HORIZON_WEEKS:
+        if_unfilled = "buy_at_market"
     return PickOrder(
         order_type=kind,
         limit_price=limit,
         stop_price=stop,
         time_in_force=tif,
         good_for_days=good_for,
-        if_unfilled="skip" if kind == "market" or instead is not None else order.if_unfilled,
+        if_unfilled=if_unfilled,
         instead=instead,
+        move_after=move_after,
+        move_on=move_on,
         stop_loss=stop_loss,
         take_profit=take_profit,
         cancel_after=cancel_after,
+        return_at_limit=_estimate(order.return_at_limit),
+        upside_at_limit=_estimate(order.upside_at_limit),
+        downside_at_limit=_estimate(order.downside_at_limit),
+        limit_check=(order.limit_check or "").strip() or None,
     )
 
 
@@ -165,18 +218,28 @@ def settle_orders(
     first_session: date,
     last_session: date,
     held: Collection[str] = (),
+    horizon_weeks: float | None = None,
 ) -> list[Pick]:
     """Every pick with its order settled by :func:`settle_order`, an alternative to buy
     instead chosen from the priced candidates (``prices``) that are neither picks nor
-    ``held``, nor already another pick's alternative."""
-    taken = {pick.symbol.upper() for pick in picks} | {symbol.upper() for symbol in held}
+    ``held``, nor already another pick's alternative, or, to add to, from the other
+    picks."""
+    symbols = [pick.symbol.upper() for pick in picks]
+    taken = set(symbols) | {symbol.upper() for symbol in held}
     settled: list[Pick] = []
-    for pick in picks:
-        choices = {symbol.upper() for symbol in prices} - taken
+    for pick, symbol in zip(picks, symbols, strict=True):
+        choices = {candidate.upper() for candidate in prices} - taken
+        others = [other for other in symbols if other != symbol]
         order = settle_order(
-            pick.order, prices.get(pick.symbol), first_session, last_session, choices
+            pick.order,
+            prices.get(pick.symbol),
+            first_session,
+            last_session,
+            choices,
+            others,
+            horizon_weeks,
         )
-        if order.instead is not None:
+        if order.instead is not None and order.instead.kind == "candidate":
             taken.add(order.instead.symbol)
         settled.append(pick.model_copy(update={"order": order}))
     return settled
@@ -227,10 +290,65 @@ class Replay:
     note: str | None = None
     switched_to: str | None = None
     """The alternative bought in the pick's place, when it ran away from its order."""
+    added_to_pick: bool = False
+    """Whether ``switched_to`` is another pick the money was added to."""
+
+
+Prices = npt.NDArray[np.float64]
+"""One column of daily bars, as numbers."""
 
 
 def _money(value: float) -> str:
     return f"${value:,.2f}"
+
+
+@dataclass(frozen=True)
+class _Held:
+    """Money held from a fill until the end, or until an exit sold it."""
+
+    values: list[float]
+    sold_at: int | None = None
+    exit_price: float | None = None
+    sold_by: str | None = None
+
+
+def _hold(
+    opens: Prices,
+    highs: Prices,
+    lows: Prices,
+    closes: Prices,
+    fill_at: int,
+    price: float,
+    stop_loss: float | None,
+    target: float | None,
+) -> _Held:
+    """The money bought at ``price`` on session ``fill_at``, as a multiple of what it
+    cost on each session from then on, watched by ``stop_loss`` and ``target`` from the
+    next session: a session reaching both sells at the stop-loss unless it opened above
+    the target, and a gap through either fills at the open."""
+    values = [closes[fill_at] / price]
+    for i in range(fill_at + 1, len(closes)):
+        exit_price: float | None = None
+        sold_by: str | None = None
+        if target is not None and opens[i] >= target:
+            exit_price, sold_by = opens[i], "take_profit"
+        elif stop_loss is not None and lows[i] <= stop_loss:
+            exit_price, sold_by = min(opens[i], stop_loss), "stop_loss"
+        elif target is not None and highs[i] >= target:
+            exit_price, sold_by = target, "take_profit"
+        if exit_price is not None:
+            values.extend([exit_price / price] * (len(closes) - i))
+            return _Held(values, i, exit_price, sold_by)
+        values.append(closes[i] / price)
+    return _Held(values)
+
+
+def _exit_note(held: _Held, days: list[date], scale: float) -> str:
+    """What an exit did, in a sentence, or nothing when none sold."""
+    if held.sold_at is None or held.exit_price is None:
+        return ""
+    name = "stop-loss" if held.sold_by == "stop_loss" else "profit target"
+    return f" Its {name} sold it {days[held.sold_at]:%b %-d} at {_money(held.exit_price / scale)}."
 
 
 def _switched(
@@ -239,32 +357,61 @@ def _switched(
     index: pd.Index,
     day: date,
     why: str,
+    exits: tuple[float | None, float | None] = (None, None),
 ) -> Replay | None:
     """The pick's money put in its alternative (``order.instead``) at the open of ``day``,
     from ``alternative``'s bars, as a curve on ``index`` (the pick's sessions): 1 before
-    ``day``. ``None`` when the alternative has no bar on or after ``day``."""
+    ``day``. ``exits`` are the stop-loss and profit target, in the alternative's bars'
+    prices, that guard it from the next session: another pick's own, when the money is
+    added to it. ``None`` when the alternative has no bar on or after ``day``."""
     assert order.instead is not None
     if alternative is None:
         return None
-    after = alternative[alternative.index >= pd.Timestamp(day)].dropna(subset=["Close"])
+    last = pd.Timestamp(index[-1]) if len(index) else pd.Timestamp(day)
+    after = alternative[
+        (alternative.index >= pd.Timestamp(day)) & (alternative.index <= last)
+    ].dropna(subset=["Close"])
     if after.empty:
         return None
-    opened = after["Open"].iloc[0]
-    paid = float(after["Close"].iloc[0] if pd.isna(opened) else opened)
+    closes = after["Close"].to_numpy(dtype=float)
+    opens = after["Open"].fillna(after["Close"]).to_numpy(dtype=float)
+    highs = after["High"].fillna(after["Close"]).to_numpy(dtype=float)
+    lows = after["Low"].fillna(after["Close"]).to_numpy(dtype=float)
+    paid = float(opens[0])
     if paid <= 0:
         return None
-    curve = after["Close"] / paid
-    # On the pick's sessions: 1 before the switch, the alternative's last close after it.
+    held = _hold(opens, highs, lows, closes, 0, paid, *exits)
+    curve = pd.Series(held.values, index=after.index)
+    # On the pick's sessions: 1 before the switch, the alternative's last value after it.
     value = curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
     symbol = order.instead.symbol
+    added = order.instead.kind == "add_to_pick"
+    days = [pd.Timestamp(stamp).date() for stamp in after.index]
+    action = f"its money was added to {symbol}" if added else f"{symbol} was bought instead"
     return Replay(
-        status="held",
+        status="sold" if held.sold_at is not None else "held",
         value=value,
-        filled_on=pd.Timestamp(after.index[0]).date(),
+        filled_on=days[0],
         fill_price=paid,
-        note=f"{why}, so {symbol} was bought instead at the open on "
-        f"{pd.Timestamp(after.index[0]):%b %-d}, {_money(paid)}.",
+        sold_on=None if held.sold_at is None else days[held.sold_at],
+        sold_by=held.sold_by,
+        exit_price=held.exit_price,
+        note=f"{why}, so {action} at the open on {days[0]:%b %-d}, {_money(paid)}."
+        + _exit_note(held, days, 1.0),
         switched_to=symbol,
+        added_to_pick=added,
+    )
+
+
+def _miss(lows: Prices, last: int, limit: float | None, scale: float) -> str:
+    """Why a buy limit never filled, in a clause: the lowest the price came while the
+    order was open (its first ``last`` sessions), against the limit."""
+    if limit is None or last <= 0:
+        return ""
+    lowest = min(lows[:last])
+    return (
+        f" The lowest it traded while the order was open was {_money(lowest / scale)}, "
+        f"{(lowest / limit - 1) * 100:.1f}% above the limit of {_money(limit / scale)}."
     )
 
 
@@ -276,13 +423,17 @@ def replay(
     scale: float = 1.0,
     during_session: bool = False,
     alternative: pd.DataFrame | None = None,
+    alternative_exits: tuple[float | None, float | None] = (None, None),
 ) -> Replay | None:
     """Replay ``order`` on ``bars`` (``Open``, ``High``, ``Low``, ``Close``, indexed by
-    date) from ``first_session`` to ``finish``, with its prices times ``scale``. With an
-    alternative (``order.instead``) and its bars in ``alternative``, a pick that opens at
-    or above its ``switch_above`` before the order fills, or whose order is canceled
-    unfilled, has its money put in the alternative at that open. ``None`` when there are
-    no bars in that time."""
+    date) from ``first_session`` to ``finish``, with its prices times ``scale``. The order
+    is given up after its deadline (``move_on``) or its last session (``cancel_after``),
+    whichever comes first. With an alternative (``order.instead``) and its bars in
+    ``alternative``, a pick that opens at or above its ``switch_above`` before the order
+    fills, or whose order is given up unfilled, has its money put in the alternative at
+    that open, guarded by ``alternative_exits`` (a stop-loss and a profit target in the
+    alternative's bars' prices: another pick's, when the money is added to it). ``None``
+    when there are no bars in that time."""
     window = bars[
         (bars.index >= pd.Timestamp(first_session)) & (bars.index <= pd.Timestamp(finish))
     ].dropna(subset=["Close"])
@@ -296,6 +447,8 @@ def replay(
     limit = None if order.limit_price is None else order.limit_price * scale
     stop = None if order.stop_price is None else order.stop_price * scale
     cancel_after = order.cancel_after or first_session
+    if order.move_on is not None and order.order_type != "market":
+        cancel_after = min(cancel_after, order.move_on)
     instead = order.instead if order.order_type != "market" else None
     switch = (
         None if instead is None or instead.switch_above is None else instead.switch_above * scale
@@ -315,6 +468,7 @@ def replay(
                 day,
                 f"It opened at {_money(opens[i] / scale)} on {day:%b %-d}, at or above "
                 f"{_money(switch / scale)}, before its order filled",
+                alternative_exits,
             )
             if switched is not None:
                 return switched
@@ -336,13 +490,15 @@ def replay(
     note: str | None = None
     if fill_at is None:
         after = next((i for i, day in enumerate(days) if day > cancel_after), None)
+        missed = _miss(lows, len(days) if after is None else after, limit, scale)
+        given_up = "was given up unfilled after" if order.move_on else "did not fill by"
         if after is None:
             waiting = days[-1] <= cancel_after
             status = "waiting" if waiting else "not_filled"
             note = (
                 f"The buy order is open until the close on {cancel_after:%b %-d}, unfilled so far."
                 if waiting
-                else "The buy order never filled, so the money stayed in cash."
+                else "The buy order never filled, so the money stayed in cash." + missed
             )
             return Replay(status=status, value=pd.Series(1.0, index=window.index), note=note)
         if instead is not None:
@@ -351,56 +507,58 @@ def replay(
                 alternative,
                 window.index,
                 days[after],
-                f"The buy order did not fill by {cancel_after:%b %-d}",
+                f"The buy order {given_up} {cancel_after:%b %-d}",
+                alternative_exits,
             )
             if switched is not None:
-                return switched
+                return replace(switched, note=(switched.note or "") + missed)
         if order.if_unfilled == "skip":
             return Replay(
                 status="not_filled",
                 value=pd.Series(1.0, index=window.index),
-                note=f"The buy order did not fill by {cancel_after:%b %-d}; as planned, the "
-                "money stayed in cash.",
+                note=f"The buy order {given_up} {cancel_after:%b %-d}; as planned, the "
+                "money stayed in cash." + missed,
             )
         fill_at, price = after, opens[after]
         note = (
-            f"The buy order did not fill by {cancel_after:%b %-d}, so, as planned, it was "
-            f"bought at the next open, {_money(price / scale)}."
+            f"The buy order {given_up} {cancel_after:%b %-d}, so, as planned, it was "
+            f"bought at the next open, {_money(price / scale)}." + missed
         )
     assert price is not None and price > 0
     if note is None:
         note = f"Bought {days[fill_at]:%b %-d} at {_money(price / scale)}."
 
-    values = [1.0] * fill_at
     stop_loss = None if order.stop_loss is None else order.stop_loss * scale
     target = None if order.take_profit is None else order.take_profit * scale
-    sold_at: int | None = None
-    exit_price: float | None = None
-    sold_by: str | None = None
-    values.append(closes[fill_at] / price)
-    for i in range(fill_at + 1, len(days)):
-        if target is not None and opens[i] >= target:
-            sold_at, exit_price, sold_by = i, opens[i], "take_profit"
-        elif stop_loss is not None and lows[i] <= stop_loss:
-            sold_at, exit_price, sold_by = i, min(opens[i], stop_loss), "stop_loss"
-        elif target is not None and highs[i] >= target:
-            sold_at, exit_price, sold_by = i, target, "take_profit"
-        if sold_at is not None:
-            break
-        values.append(closes[i] / price)
-    if sold_at is not None and exit_price is not None:
-        values.extend([exit_price / price] * (len(days) - sold_at))
-        name = "stop-loss" if sold_by == "stop_loss" else "profit target"
-        note += f" Its {name} sold it {days[sold_at]:%b %-d} at {_money(exit_price / scale)}."
+    held = _hold(opens, highs, lows, closes, fill_at, price, stop_loss, target)
     return Replay(
-        status="sold" if sold_at is not None else "held",
-        value=pd.Series(values, index=window.index),
+        status="sold" if held.sold_at is not None else "held",
+        value=pd.Series([1.0] * fill_at + held.values, index=window.index),
         filled_on=days[fill_at],
         fill_price=price,
-        sold_on=None if sold_at is None else days[sold_at],
-        sold_by=sold_by,
-        exit_price=exit_price,
-        note=note,
+        sold_on=None if held.sold_at is None else days[held.sold_at],
+        sold_by=held.sold_by,
+        exit_price=held.exit_price,
+        note=note + _exit_note(held, days, scale),
+    )
+
+
+def market_twin(order: PickOrder) -> PickOrder:
+    """``order`` as a market buy at the first session, its exits kept: what the order's
+    limits, switches, deadlines, and alternatives are measured against."""
+    return order.model_copy(
+        update={
+            "order_type": "market",
+            "limit_price": None,
+            "stop_price": None,
+            "time_in_force": "day",
+            "good_for_days": None,
+            "if_unfilled": "skip",
+            "instead": None,
+            "move_after": None,
+            "move_on": None,
+            "cancel_after": None,
+        }
     )
 
 

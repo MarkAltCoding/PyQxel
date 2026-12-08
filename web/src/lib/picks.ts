@@ -332,6 +332,26 @@ export function withListScope(
   return next === scope ? rest : [...rest, id]
 }
 
+const NEXT_OPEN_KEY = 'pyqxel.picksNextOpen'
+
+/** The lists whose performance counts the move to the open after their period, each
+ * chosen on its own performance card. */
+export function storedNextOpen(): string[] {
+  try {
+    const stored: unknown = JSON.parse(readStored(NEXT_OPEN_KEY) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((id) => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/** `ids` with one list's choice set to `on`, stored. */
+export function storeNextOpen(ids: readonly string[], id: string, on: boolean): string[] {
+  const next = [...ids.filter((other) => other !== id), ...(on ? [id] : [])]
+  writeStored(NEXT_OPEN_KEY, next.length ? JSON.stringify(next) : null)
+  return next
+}
+
 /** The holdings a rebuild neither sells nor buys more of, so the list names them: those
  * that could not be priced, and (in lists made before every left-out holding was sold)
  * those too small a part of the portfolio for an order. Money-market funds are the cash
