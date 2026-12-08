@@ -3,6 +3,7 @@ import { getPicksRecord } from '../api/endpoints'
 import type {
   EquityPoint,
   PicksBenchmark,
+  PicksScope,
   PicksListStats,
   PicksRecord,
   RiskStats,
@@ -163,11 +164,19 @@ function points(record: PicksRecord): EquityPoint[] {
  * The chosen lists measured together: how many beat the benchmark, their average excess
  * return, the record's return, its chart, and its risk.
  */
-export function PicksRecordPanel({ ids, benchmark }: { ids: string[]; benchmark: PicksBenchmark }) {
+export function PicksRecordPanel({
+  ids,
+  benchmark,
+  scope = 'portfolio',
+}: {
+  ids: string[]
+  benchmark: PicksBenchmark
+  scope?: PicksScope
+}) {
   const sorted = [...ids].sort()
   const record = useQuery({
-    queryKey: ['picks', 'record', sorted, benchmark],
-    queryFn: () => getPicksRecord(sorted, benchmark),
+    queryKey: ['picks', 'record', sorted, benchmark, scope],
+    queryFn: () => getPicksRecord(sorted, benchmark, scope),
     enabled: sorted.length > 0,
   })
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark

@@ -263,6 +263,64 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await web.check()
 })
 
+test('a rebuild’s performance can count the whole portfolio or only Claude’s picks', async ({
+  page,
+}) => {
+  const scopes: string[] = []
+  // The test server has no price keys, so the lists come back priced here, as a rebuild.
+  await page.route('**/api/v1/picks/performance?*', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    scopes.push(new URL(route.request().url()).searchParams.get('scope') ?? '')
+    body.items = body.items.map((item: object) => ({ ...item, rebuild: true }))
+    return route.fulfill({ response, json: { ...body, notice: null } })
+  })
+  await page.route('**/api/v1/picks/*/performance?*', (route) => {
+    const scope = new URL(route.request().url()).searchParams.get('scope')
+    scopes.push(`one:${scope}`)
+    return route.fulfill({
+      json: {
+        id: '00000000-0000-0000-0000-000000000001',
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        start: '2026-11-20',
+        as_of: '2026-11-27',
+        ends_on: '2026-11-27',
+        ended: true,
+        total_return: scope === 'picks' ? 0.02 : 0.015,
+        benchmark_return: 0.01,
+        excess_return: scope === 'picks' ? 0.01 : 0.005,
+        picks: [],
+        series: [
+          { date: '2026-11-20', picks: 0, benchmark: 0 },
+          { date: '2026-11-27', picks: 0.02, benchmark: 0.01 },
+        ],
+        notice: null,
+        stats: null,
+        scope,
+        rebuild: true,
+        sales_return: -0.005,
+      },
+    })
+  })
+  await signIn(page)
+  await page.goto('/picks')
+
+  const card = page.locator('#picks-performance')
+  await expect(card.getByText('Sales added')).toBeVisible()
+  await expect(card.getByText('-0.5%', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Claude’s picks only' }).click()
+  await expect(card.getByText('Sales (left out)')).toBeVisible()
+  await expect(
+    page.locator('#saved-picks').getByRole('button', { name: 'Claude’s picks only' }),
+  ).toHaveAttribute('aria-pressed', 'true')
+  expect(scopes).toContain('one:picks')
+  expect(scopes).toContain('picks')
+
+  // Left as the other tests expect it.
+  await card.getByRole('button', { name: 'Whole portfolio' }).click()
+})
+
 test('what is entered follows the account to another browser', async ({ page, browser }) => {
   await page.goto('/picks')
   const saved = page.waitForResponse(

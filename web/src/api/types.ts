@@ -94,6 +94,8 @@ export type RiskStats = Schemas['RiskStats']
 export type PicksListStats = Schemas['PicksListStats']
 export type PicksRecord = Schemas['PicksRecord']
 export type PicksBenchmark = PicksPerformance['benchmark']
+/** What a rebuild's performance counts: everything held before it, or only Claude's picks. */
+export type PicksScope = NonNullable<PicksPerformance['scope']>
 export type PicksSummary = Schemas['PicksSummary']
 export type PicksPromptExport = Schemas['PicksPromptExport']
 export type PicksImport = Schemas['PicksImport']

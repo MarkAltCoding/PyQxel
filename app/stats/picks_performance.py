@@ -43,6 +43,7 @@ from app.models.picks import (
     PicksPerformance,
     PicksRecord,
     PicksResponse,
+    PicksScope,
     PickSell,
 )
 from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
@@ -131,13 +132,15 @@ def track(
     today: date,
     bars: dict[str, pd.DataFrame] | None = None,
     cash: pd.Series | None = None,
+    scope: PicksScope = "portfolio",
 ) -> PicksPerformance:
     """How ``picks`` have done, from ``closes`` (adjusted closes, a column per symbol and
     the benchmark's, indexed by date) and ``bars`` (each symbol's adjusted ``Open``,
     ``High``, ``Low``, and ``Close``, indexed by date, which the picks' orders are replayed
     on), up to ``today`` or the end of the holding period, with its risk measured against
-    ``cash`` (each day's Treasury bill return), as :func:`measure` does."""
-    return measure(picks, closes, benchmark, today, bars, cash)[0]
+    ``cash`` (each day's Treasury bill return), counting what ``scope`` says, as
+    :func:`measure` does."""
+    return measure(picks, closes, benchmark, today, bars, cash, scope)[0]
 
 
 def _kept_weights(picks: PicksResponse) -> dict[str, float]:
@@ -256,10 +259,12 @@ def measure(
     today: date,
     bars: dict[str, pd.DataFrame] | None = None,
     cash: pd.Series | None = None,
+    scope: PicksScope = "portfolio",
 ) -> tuple[PicksPerformance, pd.DataFrame]:
     """:func:`track`'s answer, and every trading day's gain since the start of the list
     (``picks``) and the benchmark (``benchmark``), unthinned, for a record of several
-    lists; the frame is empty when nothing could be priced."""
+    lists; the frame is empty when nothing could be priced. In the ``picks`` scope a
+    rebuild's sales are measured, for ``sales_return``, but left out of the return."""
     assert picks.id is not None
     start = start_day(picks.generated_at)
     finish = min(today, ends_on(picks))
@@ -398,6 +403,12 @@ def measure(
         if sales
         else 0.0
     )
+    sales_return = _finite(round(sold_total, 6)) if sales else None
+    if scope == "picks":
+        counted_sales: dict[str, pd.Series] = {}
+        sold_total = 0.0
+    else:
+        counted_sales = sales
     total = (
         round(sum(p.contribution or 0.0 for p in performances) + sold_total, 6)
         if priced_weight > 0
@@ -417,7 +428,7 @@ def measure(
             if priced_weight > 0
             else 1.0
         )
-        held_share = min(1.0, held_share + sum(sale_shares.values()))
+        held_share = min(1.0, held_share + sum(sale_shares[k] for k in counted_sales))
         entry = _entry_curve(bench, (bars or {}).get(benchmark), session, during)
         if entry is None or held_share >= 1:
             bench_growth = since_close
@@ -433,12 +444,12 @@ def measure(
             {p.symbol: p.weight / priced_weight for p in performances if p.gain is not None}
         )
         value = frame.fillna(1.0).mul(weights, axis=1).sum(axis=1) - 1
-        if sales:
-            sale_frame = pd.DataFrame(sales)
+        if counted_sales:
+            sale_frame = pd.DataFrame(counted_sales)
             sale_frame = sale_frame.reindex(frame.index.union(sale_frame.index))
             sale_frame = sale_frame.sort_index().ffill().fillna(1.0)
             value = value.reindex(sale_frame.index).ffill().fillna(0.0) + (sale_frame - 1).mul(
-                pd.Series(sale_shares), axis=1
+                pd.Series({k: sale_shares[k] for k in counted_sales}), axis=1
             ).sum(axis=1)
         joined = pd.DataFrame({"picks": value})
         if bench_growth is not None:
@@ -471,11 +482,15 @@ def measure(
             f"No prices for {listed(missing)}: the list's return counts the other picks, "
             "their weights scaled up to fill its share."
         )
-    if sales:
+    if sales and sales_return is not None:
         sold_names = listed(list(dict.fromkeys(key.split("#")[0] for key in sales)))
         notices.append(
             f"The holdings sold ({sold_names}) count from the close before the list until "
-            f"each sale, as the ones kept do: {sold_total * 100:+.2f} points of the return."
+            f"each sale, as the ones kept do: {sales_return * 100:+.2f} points of the return."
+            if scope == "portfolio"
+            else f"Only what Claude said to hold is counted: the holdings sold ({sold_names}) "
+            f"are left out. Counting them, as the whole portfolio does, would add "
+            f"{sales_return * 100:+.2f} points."
         )
     if unpriced_sales:
         notices.append(
@@ -502,6 +517,9 @@ def measure(
         series=series_points,
         notice=" ".join(notices) or None,
         stats=stats,
+        scope=scope,
+        rebuild=picks.context.rebuild,
+        sales_return=sales_return,
     )
     return result, joined
 
@@ -543,11 +561,12 @@ def record(
     measured: list[tuple[PicksPerformance, pd.DataFrame]],
     benchmark: PicksBenchmark,
     cash: pd.Series | None = None,
+    scope: PicksScope = "portfolio",
 ) -> PicksRecord:
     """The lists in ``measured`` (each :func:`measure`'s answer) as one record: how many
     beat the benchmark, their average excess return and its spread, and the risk of
     running them side by side (:func:`app.stats.picks_stats.blended_returns`) beside the
-    benchmark's on the same days."""
+    benchmark's on the same days. ``scope`` names what the lists were measured counting."""
     compared = [p.excess_return for p, _ in measured if p.excess_return is not None]
     curves = [daily_returns(g["picks"]) for _, g in measured if not g.empty and "picks" in g]
     benches = [
@@ -589,6 +608,7 @@ def record(
     return PicksRecord(
         benchmark=benchmark,
         benchmark_name=BENCHMARK_NAMES[benchmark],
+        scope=scope,
         lists=len(measured),
         measured=len(compared),
         beat_benchmark=sum(1 for excess in compared if excess > 0),

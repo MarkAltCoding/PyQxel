@@ -1,7 +1,7 @@
 // What Claude's Picks are tailored to, as the form holds it, kept with the account so it
 // need not be entered again; and the shared names of the picks' queries.
 
-import type { PicksBenchmark, PicksProfile } from '../api/types'
+import type { PicksBenchmark, PicksProfile, PicksScope } from '../api/types'
 import { listed, shortDate } from './format'
 import { readStored, writeStored } from './storage'
 
@@ -272,4 +272,20 @@ export function storedPicksBenchmark(): PicksBenchmark {
 
 export function storePicksBenchmark(benchmark: PicksBenchmark): void {
   writeStored(BENCHMARK_KEY, benchmark === 'SPY' ? null : benchmark)
+}
+
+/** What a rebuild's performance counts, as the choice shows it. */
+export const PICKS_SCOPES: { value: PicksScope; label: string }[] = [
+  { value: 'portfolio', label: 'Whole portfolio' },
+  { value: 'picks', label: 'Claude’s picks only' },
+]
+
+const SCOPE_KEY = 'pyqxel.picksScope'
+
+export function storedPicksScope(): PicksScope {
+  return readStored(SCOPE_KEY) === 'picks' ? 'picks' : 'portfolio'
+}
+
+export function storePicksScope(scope: PicksScope): void {
+  writeStored(SCOPE_KEY, scope === 'portfolio' ? null : scope)
 }

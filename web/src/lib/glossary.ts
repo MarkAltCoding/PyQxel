@@ -1295,6 +1295,17 @@ const entries = {
     note: 'An unfilled pick counts as cash. A pick that cannot be priced is left out, and the others are scaled up.',
     more: 'In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
   },
+  picksScope: {
+    title: 'What a rebuild counts',
+    what: 'Whole portfolio: everything you held before a rebuild counts from the last close, kept or sold. Claude’s picks only: just what Claude said to hold; the holdings sold are left out.',
+    note: 'Whole portfolio is the fairer measure: no choice of what to sell can flatter it.',
+    more: 'Lists that did not rebuild a portfolio measure the same either way. The gap between the two is what the sales did, shown as Sales added.',
+  },
+  picksSalesReturn: {
+    title: 'Sales added',
+    what: 'What the holdings a rebuild sold did between the last close before the list and each sale, as points of the list’s return.',
+    note: 'Counted in Whole portfolio, left out of Claude’s picks only.',
+  },
   picksBenchmarkReturn: {
     title: 'Benchmark’s return',
     what: 'The benchmark fund’s return over the same days, dividends included: SPY (S&P 500), QQQ (Nasdaq-100), DIA (Dow), IWM (small caps), or VTI (whole market).',

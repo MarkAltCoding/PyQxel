@@ -180,6 +180,7 @@ from app.models.picks import (
     PicksRequest,
     PicksResponse,
     PicksBenchmark,
+    PicksScope,
     PicksPerformance,
     PicksUniverse,
     SavedPicks,
@@ -3040,6 +3041,15 @@ Benchmark = Annotated[
     ),
 ]
 
+Scope = Annotated[
+    PicksScope,
+    Query(
+        description="What a rebuild counts: ``portfolio``, everything held before it, kept "
+        "or sold, from the last close before the list (a sale up to its fill); ``picks``, "
+        "only what Claude said to hold, the holdings sold left out."
+    ),
+]
+
 
 async def _closes(
     lists: list[PicksResponse], benchmark: str
@@ -3077,6 +3087,7 @@ async def read_saved_picks(
     user: CurrentUser,
     benchmark: Benchmark = "SPY",
     limit: Annotated[int, Query(ge=1, le=MAX_TRACKED_LISTS)] = MAX_TRACKED_LISTS,
+    scope: Scope = "portfolio",
 ) -> SavedPicksList:
     """Return your stored lists of picks, newest first, each with its gain or loss since it
     was made and the benchmark's over the same days.
@@ -3087,6 +3098,7 @@ async def read_saved_picks(
     what was already held, kept or sold, counts from that close too. Each is held in
     Claude's weights without rebalancing, until its holding period ends; after that its
     record stays as it was then. The benchmark's money goes in when the list's does.
+    ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.
     Prices come from your keys, as on the Portfolio page, and from your stored price
     history. When nothing can be priced the lists are still returned,
     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
@@ -3102,7 +3114,8 @@ async def read_saved_picks(
             closes, bars = await _closes(lists, benchmark)
             today = market_today()
             performances = {
-                str(picks.id): track(picks, closes, benchmark, today, bars) for picks in lists
+                str(picks.id): track(picks, closes, benchmark, today, bars, scope=scope)
+                for picks in lists
             }
         except DataFetchError as exc:
             logger.info("Saved picks could not be priced: %s", exc)
@@ -3129,11 +3142,13 @@ async def read_saved_picks(
                 total_return=None if found is None else found.total_return,
                 benchmark_return=None if found is None else found.benchmark_return,
                 excess_return=None if found is None else found.excess_return,
+                rebuild=picks.context.rebuild,
             )
         )
     return SavedPicksList(
         benchmark=benchmark,
         benchmark_name=BENCHMARK_NAMES[benchmark],
+        scope=scope,
         items=items,
         notice=notice,
     )
@@ -3145,7 +3160,11 @@ async def read_saved_picks(
     summary="How a stored list of picks has done",
 )
 async def read_picks_performance(
-    picks_id: UUID, session: Session, user: CurrentUser, benchmark: Benchmark = "SPY"
+    picks_id: UUID,
+    session: Session,
+    user: CurrentUser,
+    benchmark: Benchmark = "SPY",
+    scope: Scope = "portfolio",
 ) -> PicksPerformance:
     """Return each pick's gain or loss since the list was made, the list's, and the
     benchmark's, with a point for each trading day, measured as for ``/performance``
@@ -3166,7 +3185,7 @@ async def read_picks_performance(
         closes, bars = await _closes([picks], benchmark)
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return track(picks, closes, benchmark, market_today(), bars, await _cash([picks]))
+    return track(picks, closes, benchmark, market_today(), bars, await _cash([picks]), scope)
 
 
 async def _cash(lists: list[PicksResponse]) -> pd.Series | None:
@@ -3216,8 +3235,10 @@ async def read_picks_record(
         raise upstream_error(exc) from exc
     cash = await _cash(lists)
     today = market_today()
-    measured = [measure(picks, closes, body.benchmark, today, bars, cash) for picks in lists]
-    return record(measured, body.benchmark, cash)
+    measured = [
+        measure(picks, closes, body.benchmark, today, bars, cash, body.scope) for picks in lists
+    ]
+    return record(measured, body.benchmark, cash, body.scope)
 
 
 @router.post(

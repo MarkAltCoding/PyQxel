@@ -13450,6 +13450,34 @@
             "title": "Picks",
             "type": "array"
           },
+          "rebuild": {
+            "default": false,
+            "description": "Whether the list rebuilt a portfolio, so the two scopes can differ.",
+            "title": "Rebuild",
+            "type": "boolean"
+          },
+          "sales_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the holdings a rebuild sold added to the return, as a decimal: their move from the last close before the list to each sale, counted in the ``portfolio`` scope and left out of ``picks``; null when nothing was sold.",
+            "title": "Sales Return"
+          },
+          "scope": {
+            "default": "portfolio",
+            "description": "What was counted: see ``PicksScope``.",
+            "enum": [
+              "portfolio",
+              "picks"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "series": {
             "description": "Each trading day's gain since the start.",
             "items": {
@@ -13741,6 +13769,16 @@
               }
             ]
           },
+          "scope": {
+            "default": "portfolio",
+            "description": "What each rebuild counted: see ``PicksScope``.",
+            "enum": [
+              "portfolio",
+              "picks"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "series": {
             "description": "The record's and the benchmark's gain, by day.",
             "items": {
@@ -13798,6 +13836,16 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "scope": {
+            "default": "portfolio",
+            "description": "What each rebuild counts: see ``PicksScope``.",
+            "enum": [
+              "portfolio",
+              "picks"
+            ],
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
@@ -18403,6 +18451,12 @@
             "title": "Model",
             "type": "string"
           },
+          "rebuild": {
+            "default": false,
+            "description": "Whether the list rebuilt a portfolio, so the two scopes can differ.",
+            "title": "Rebuild",
+            "type": "boolean"
+          },
           "risk_tolerance": {
             "anyOf": [
               {
@@ -18483,6 +18537,16 @@
             ],
             "description": "Why some lists have no performance, if any.",
             "title": "Notice"
+          },
+          "scope": {
+            "default": "portfolio",
+            "description": "What each rebuild counts: see ``PicksScope``.",
+            "enum": [
+              "portfolio",
+              "picks"
+            ],
+            "title": "Scope",
+            "type": "string"
           }
         },
         "required": [
@@ -25616,7 +25680,7 @@
     },
     "/api/v1/picks/performance": {
       "get": {
-        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
+        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
         "operationId": "read_saved_picks_api_v1_picks_performance_get",
         "parameters": [
           {
@@ -25648,6 +25712,22 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "portfolio",
+              "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+              "enum": [
+                "portfolio",
+                "picks"
+              ],
+              "title": "Scope",
+              "type": "string"
             }
           }
         ],
@@ -26053,6 +26133,22 @@
                 "VTI"
               ],
               "title": "Benchmark",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "portfolio",
+              "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+              "enum": [
+                "portfolio",
+                "picks"
+              ],
+              "title": "Scope",
               "type": "string"
             }
           }

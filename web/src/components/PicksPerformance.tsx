@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksPerformance, getSavedPicks } from '../api/endpoints'
-import type { EquityPoint, PicksBenchmark, PicksPerformance } from '../api/types'
+import type { EquityPoint, PicksBenchmark, PicksPerformance, PicksScope } from '../api/types'
 
 type PickPerformance = NonNullable<PicksPerformance['picks']>[number]
 import { ChartCard, Legend } from '../charts/ChartCard'
@@ -9,7 +9,7 @@ import { EquityChart, EquityTable } from '../charts/EquityChart'
 import { useChartTheme } from '../charts/theme'
 import { dateTime, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
-import { PICKS_BENCHMARKS, PICKS_LIST_KEY } from '../lib/picks'
+import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES } from '../lib/picks'
 import { MAX_RECORD_LISTS, quickChoices, toggled } from '../lib/picksRecord'
 import { ListStats, PicksRecordPanel } from './PicksStats'
 import { InfoTip } from './InfoTip'
@@ -42,6 +42,28 @@ export function BenchmarkChoice({
   return <Segmented label={label} value={value} options={PICKS_BENCHMARKS} onChange={onChange} />
 }
 
+/** Whether a rebuild's performance counts everything held before it or only Claude's
+ * picks, with what that means. */
+export function ScopeChoice({
+  value,
+  onChange,
+}: {
+  value: PicksScope
+  onChange: (scope: PicksScope) => void
+}) {
+  return (
+    <span className="heading-with-info">
+      <Segmented
+        label="What a rebuild's performance counts"
+        value={value}
+        options={PICKS_SCOPES}
+        onChange={onChange}
+      />
+      <InfoTip topic="picksScope" />
+    </span>
+  )
+}
+
 /** A list's gain since it was made, as the backtest's equity chart draws it. */
 function points(performance: PicksPerformance): EquityPoint[] {
   return (performance.series ?? []).map((point) => ({
@@ -65,15 +87,19 @@ export function PicksPerformanceCard({
   id,
   benchmark,
   onBenchmark,
+  scope,
+  onScope,
 }: {
   id: string
   benchmark: PicksBenchmark
   onBenchmark: (benchmark: PicksBenchmark) => void
+  scope: PicksScope
+  onScope: (scope: PicksScope) => void
 }) {
   const theme = useChartTheme()
   const query = useQuery({
-    queryKey: ['picks', 'performance', id, benchmark],
-    queryFn: () => getPicksPerformance(id, benchmark),
+    queryKey: ['picks', 'performance', id, benchmark, scope],
+    queryFn: () => getPicksPerformance(id, benchmark, scope),
   })
   const data = query.data
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
@@ -88,11 +114,14 @@ export function PicksPerformanceCard({
           : undefined
       }
       actions={
-        <BenchmarkChoice
-          label="Compare these picks with"
-          value={benchmark}
-          onChange={onBenchmark}
-        />
+        <>
+          {data?.rebuild && <ScopeChoice value={scope} onChange={onScope} />}
+          <BenchmarkChoice
+            label="Compare these picks with"
+            value={benchmark}
+            onChange={onBenchmark}
+          />
+        </>
       }
       loading={query.isLoading}
       refreshing={query.isFetching && !query.isLoading}
@@ -148,6 +177,14 @@ export function PicksPerformanceCard({
                 value={signedPercent(data.excess_return)}
                 className={tone(data.excess_return)}
               />
+              {data.sales_return != null && (
+                <Stat
+                  label={scope === 'picks' ? 'Sales (left out)' : 'Sales added'}
+                  info="picksSalesReturn"
+                  value={signedPercent(data.sales_return)}
+                  className={tone(data.sales_return)}
+                />
+              )}
               <Stat
                 label={data.ended ? 'Tracked until (ended)' : 'Tracked until'}
                 info="picksTracking"
@@ -218,6 +255,8 @@ export function SavedPicksCard({
   onDelete,
   benchmark,
   onBenchmark,
+  scope,
+  onScope,
 }: {
   /** The list shown above, marked in the table. */
   openedId: string | null
@@ -225,10 +264,12 @@ export function SavedPicksCard({
   onDelete: (id: string) => void
   benchmark: PicksBenchmark
   onBenchmark: (benchmark: PicksBenchmark) => void
+  scope: PicksScope
+  onScope: (scope: PicksScope) => void
 }) {
   const saved = useQuery({
-    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark],
-    queryFn: () => getSavedPicks(benchmark),
+    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark, scope],
+    queryFn: () => getSavedPicks(benchmark, scope),
   })
   const items = saved.data?.items ?? []
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
@@ -246,11 +287,14 @@ export function SavedPicksCard({
           <h2>Saved Claude’s Picks</h2>
           <InfoTip topic="savedPicks" />
         </div>
-        <BenchmarkChoice
-          label="Compare saved picks with"
-          value={benchmark}
-          onChange={onBenchmark}
-        />
+        <div className="filter-row">
+          {items.some((item) => item.rebuild) && <ScopeChoice value={scope} onChange={onScope} />}
+          <BenchmarkChoice
+            label="Compare saved picks with"
+            value={benchmark}
+            onChange={onBenchmark}
+          />
+        </div>
       </div>
       {saved.error !== null && <ErrorNotice error={saved.error} />}
       {saved.data?.notice && <Notice tone="warning">{saved.data.notice}</Notice>}
@@ -389,7 +433,7 @@ export function SavedPicksCard({
               </button>
             ))}
           </div>
-          <PicksRecordPanel ids={selected} benchmark={benchmark} />
+          <PicksRecordPanel ids={selected} benchmark={benchmark} scope={scope} />
         </div>
       )}
     </section>

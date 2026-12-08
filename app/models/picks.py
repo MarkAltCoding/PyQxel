@@ -945,6 +945,13 @@ BENCHMARK_NAMES: dict[str, str] = {
 }
 """Each benchmark's name as the app shows it."""
 
+PicksScope = Literal["portfolio", "picks"]
+"""What a rebuild's performance counts. ``portfolio``: everything held before the rebuild,
+from the last close before the list, whether Claude kept it or sold it (a sale counts up
+to its fill), so no choice of what to sell can flatter the return. ``picks``: only what
+Claude said to hold, its picks, the holdings sold left out. The two are the same for a
+list that did not rebuild a portfolio."""
+
 
 class PickPerformance(BaseModel):
     """How one pick has done since the list was made."""
@@ -1079,6 +1086,19 @@ class PicksPerformance(BaseModel):
     stats: PicksListStats | None = Field(
         default=None, description="Its risk, and how many picks beat the benchmark."
     )
+    scope: PicksScope = Field(
+        default="portfolio", description="What was counted: see ``PicksScope``."
+    )
+    rebuild: bool = Field(
+        default=False,
+        description="Whether the list rebuilt a portfolio, so the two scopes can differ.",
+    )
+    sales_return: float | None = Field(
+        default=None,
+        description="What the holdings a rebuild sold added to the return, as a decimal: "
+        "their move from the last close before the list to each sale, counted in the "
+        "``portfolio`` scope and left out of ``picks``; null when nothing was sold.",
+    )
 
 
 class PicksRecordRequest(BaseModel):
@@ -1090,6 +1110,9 @@ class PicksRecordRequest(BaseModel):
         description="The lists, up to 20, from ``/picks/performance``.",
     )
     benchmark: PicksBenchmark = Field(default="SPY", description="What to measure them against.")
+    scope: PicksScope = Field(
+        default="portfolio", description="What each rebuild counts: see ``PicksScope``."
+    )
 
 
 class PicksRecord(BaseModel):
@@ -1098,6 +1121,9 @@ class PicksRecord(BaseModel):
 
     benchmark: PicksBenchmark
     benchmark_name: str
+    scope: PicksScope = Field(
+        default="portfolio", description="What each rebuild counted: see ``PicksScope``."
+    )
     lists: int = Field(ge=0, description="Lists chosen.")
     measured: int = Field(ge=0, description="Of them, those with a return and the benchmark's.")
     beat_benchmark: int = Field(ge=0, description="Of those measured, those that beat it.")
@@ -1131,6 +1157,10 @@ class SavedPicks(PicksSummary):
     total_return: float | None = None
     benchmark_return: float | None = None
     excess_return: float | None = None
+    rebuild: bool = Field(
+        default=False,
+        description="Whether the list rebuilt a portfolio, so the two scopes can differ.",
+    )
 
 
 class SavedPicksList(BaseModel):
@@ -1138,6 +1168,9 @@ class SavedPicksList(BaseModel):
 
     benchmark: PicksBenchmark
     benchmark_name: str
+    scope: PicksScope = Field(
+        default="portfolio", description="What each rebuild counts: see ``PicksScope``."
+    )
     items: list[SavedPicks]
     notice: str | None = Field(
         default=None, description="Why some lists have no performance, if any."

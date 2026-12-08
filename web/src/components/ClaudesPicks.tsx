@@ -22,6 +22,7 @@ import type {
   FirstPassResult,
   ClaudePick,
   PicksBenchmark,
+  PicksScope,
   PicksContext,
   PicksRequest,
   PicksResponse,
@@ -67,6 +68,8 @@ import {
   storedPicksBenchmark,
   storedPicksForm,
   storePicksBenchmark,
+  storedPicksScope,
+  storePicksScope,
   storePicksForm,
   type PicksForm,
   type PicksKinds,
@@ -183,6 +186,11 @@ export function ClaudesPicks() {
   const chooseBenchmark = (next: PicksBenchmark) => {
     setBenchmark(next)
     storePicksBenchmark(next)
+  }
+  const [scope, setScope] = useState<PicksScope>(storedPicksScope)
+  const chooseScope = (next: PicksScope) => {
+    setScope(next)
+    storePicksScope(next)
   }
   const earlier = useQuery({
     queryKey: ['picks', opened],
@@ -902,7 +910,13 @@ export function ClaudesPicks() {
       </section>
 
       {!writing && shown?.id && (
-        <PicksPerformanceCard id={shown.id} benchmark={benchmark} onBenchmark={chooseBenchmark} />
+        <PicksPerformanceCard
+          id={shown.id}
+          benchmark={benchmark}
+          onBenchmark={chooseBenchmark}
+          scope={scope}
+          onScope={chooseScope}
+        />
       )}
 
       <SavedPicksCard
@@ -914,6 +928,8 @@ export function ClaudesPicks() {
         onDelete={(id) => void remove(id)}
         benchmark={benchmark}
         onBenchmark={chooseBenchmark}
+        scope={scope}
+        onScope={chooseScope}
       />
 
       <PicksSchedule request={() => request(false)} />

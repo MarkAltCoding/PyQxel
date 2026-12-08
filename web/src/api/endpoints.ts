@@ -74,6 +74,7 @@ import type {
   NewsResponse,
   PicksImport,
   PicksBenchmark,
+  PicksScope,
   PicksList,
   PicksPerformance,
   PicksRecord,
@@ -424,14 +425,20 @@ export const deletePortfolioReview = (id: string) =>
 export const listPicks = () => api<PicksList>(`${V1}/picks`, { query: { limit: 20 } })
 export const getPicks = (id: string) => api<PicksResponse>(`${V1}/picks/${id}`)
 /** The stored lists of picks, newest first, each with how it has done against ``benchmark``. */
-export const getSavedPicks = (benchmark: PicksBenchmark) =>
-  api<SavedPicksList>(`${V1}/picks/performance`, { query: { benchmark } })
+export const getSavedPicks = (benchmark: PicksBenchmark, scope: PicksScope = 'portfolio') =>
+  api<SavedPicksList>(`${V1}/picks/performance`, { query: { benchmark, scope } })
 /** How one stored list of picks has done, pick by pick and day by day. */
-export const getPicksPerformance = (id: string, benchmark: PicksBenchmark) =>
-  api<PicksPerformance>(`${V1}/picks/${id}/performance`, { query: { benchmark } })
+export const getPicksPerformance = (
+  id: string,
+  benchmark: PicksBenchmark,
+  scope: PicksScope = 'portfolio',
+) => api<PicksPerformance>(`${V1}/picks/${id}/performance`, { query: { benchmark, scope } })
 /** Several stored lists of picks measured together as one record. */
-export const getPicksRecord = (ids: string[], benchmark: PicksBenchmark) =>
-  api<PicksRecord>(`${V1}/picks/record`, { method: 'POST', body: { ids, benchmark } })
+export const getPicksRecord = (
+  ids: string[],
+  benchmark: PicksBenchmark,
+  scope: PicksScope = 'portfolio',
+) => api<PicksRecord>(`${V1}/picks/record`, { method: 'POST', body: { ids, benchmark, scope } })
 export const deletePicks = (id: string) => api<void>(`${V1}/picks/${id}`, { method: 'DELETE' })
 export const streamPicks = (body: PicksRequest, signal: AbortSignal) =>
   send(`${V1}/picks/stream`, { method: 'POST', body, signal })

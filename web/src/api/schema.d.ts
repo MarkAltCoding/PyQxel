@@ -1542,6 +1542,7 @@ export interface paths {
      *     what was already held, kept or sold, counts from that close too. Each is held in
      *     Claude's weights without rebalancing, until its holding period ends; after that its
      *     record stays as it was then. The benchmark's money goes in when the list's does.
+     *     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out.
      *     Prices come from your keys, as on the Portfolio page, and from your stored price
      *     history. When nothing can be priced the lists are still returned,
      *     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
@@ -9728,6 +9729,24 @@ export interface components {
       /** Picks */
       picks?: components['schemas']['PickPerformance'][]
       /**
+       * Rebuild
+       * @description Whether the list rebuilt a portfolio, so the two scopes can differ.
+       * @default false
+       */
+      rebuild?: boolean
+      /**
+       * Sales Return
+       * @description What the holdings a rebuild sold added to the return, as a decimal: their move from the last close before the list to each sale, counted in the ``portfolio`` scope and left out of ``picks``; null when nothing was sold.
+       */
+      sales_return?: number | null
+      /**
+       * Scope
+       * @description What was counted: see ``PicksScope``.
+       * @default portfolio
+       * @enum {string}
+       */
+      scope?: 'portfolio' | 'picks'
+      /**
        * Series
        * @description Each trading day's gain since the start.
        */
@@ -9868,6 +9887,13 @@ export interface components {
       notice?: string | null
       picks?: components['schemas']['RiskStats'] | null
       /**
+       * Scope
+       * @description What each rebuild counted: see ``PicksScope``.
+       * @default portfolio
+       * @enum {string}
+       */
+      scope?: 'portfolio' | 'picks'
+      /**
        * Series
        * @description The record's and the benchmark's gain, by day.
        */
@@ -9895,6 +9921,13 @@ export interface components {
        * @description The lists, up to 20, from ``/picks/performance``.
        */
       ids: string[]
+      /**
+       * Scope
+       * @description What each rebuild counts: see ``PicksScope``.
+       * @default portfolio
+       * @enum {string}
+       */
+      scope?: 'portfolio' | 'picks'
     }
     /**
      * PicksReport
@@ -12314,6 +12347,12 @@ export interface components {
       id: string
       /** Model */
       model: string
+      /**
+       * Rebuild
+       * @description Whether the list rebuilt a portfolio, so the two scopes can differ.
+       * @default false
+       */
+      rebuild?: boolean
       /** Risk Tolerance */
       risk_tolerance?: string | null
       /**
@@ -12343,6 +12382,13 @@ export interface components {
        * @description Why some lists have no performance, if any.
        */
       notice?: string | null
+      /**
+       * Scope
+       * @description What each rebuild counts: see ``PicksScope``.
+       * @default portfolio
+       * @enum {string}
+       */
+      scope?: 'portfolio' | 'picks'
     }
     /**
      * SavedState
@@ -16426,6 +16472,8 @@ export interface operations {
         /** @description The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market. */
         benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
         limit?: number
+        /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
+        scope?: 'portfolio' | 'picks'
       }
       header?: never
       path?: never
@@ -16650,6 +16698,8 @@ export interface operations {
       query?: {
         /** @description The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market. */
         benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
+        /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
+        scope?: 'portfolio' | 'picks'
       }
       header?: never
       path: {

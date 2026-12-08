@@ -315,6 +315,18 @@ def test_a_rebuild_counts_what_was_held_from_the_close_whether_kept_or_sold() ->
     from_close = (0.5 + 0.25 * 0.4) / 0.9 + 0.2
     bench = from_close * (412 / 400) + (1 - from_close) * (412 / 402) - 1
     assert result.benchmark_return == pytest.approx(bench, abs=1e-6)
+    assert result.rebuild and result.sales_return == pytest.approx(sold)
+
+    # Counting only what Claude said to hold leaves the sale out, of the benchmark too.
+    only = track(picks, WITH_OLD, "SPY", date(2026, 11, 19), bars, scope="picks")
+
+    assert only.scope == "picks" and only.sales_return == pytest.approx(sold)
+    assert only.total_return == pytest.approx(expected - sold, abs=1e-6)
+    assert only.series[-1].picks == pytest.approx(expected - sold, abs=1e-6)
+    assert "left out" in (only.notice or "")
+    held = (0.5 + 0.25 * 0.4) / 0.9
+    bench = held * (412 / 400) + (1 - held) * (412 / 402) - 1
+    assert only.benchmark_return == pytest.approx(bench, abs=1e-6)
 
 
 def test_a_sell_limit_fills_at_the_limit_or_at_market_after_it_is_canceled() -> None:
