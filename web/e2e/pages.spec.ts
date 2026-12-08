@@ -13,6 +13,8 @@ const PAGES = [
   { path: '/screener/picks', heading: 'Claude’s Picks' },
   { path: '/screener/refresh', heading: 'Refresh Schedule' },
   { path: '/settings', heading: 'Settings' },
+  { path: '/settings/billing', heading: 'Settings' },
+  { path: '/settings/account', heading: 'Settings' },
   { path: '/privacy', heading: 'Privacy Policy' },
   { path: '/terms', heading: 'Terms of Service' },
   { path: '/refunds', heading: 'Refund Policy' },
@@ -74,8 +76,8 @@ test('the Settings link is marked while Settings is open, like the other tabs', 
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible()
 
   // The top bar's button on a computer, the tab bar's tab on a phone: whichever shows.
-  const settings = page.locator('header a[href="/settings"]:visible')
-  const markets = page.locator('header a[href="/markets"]:visible')
+  const settings = page.locator('header.topbar a[href="/settings"]:visible')
+  const markets = page.locator('header.topbar a[href="/markets"]:visible')
   await expect(settings).toHaveClass(/active/)
   const look = (link: typeof settings) =>
     link.evaluate((el) => {

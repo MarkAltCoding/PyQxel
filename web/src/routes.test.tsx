@@ -377,7 +377,7 @@ describe('deleting the account', () => {
       '/api/v1/auth/signout': () => new Response(null, { status: 204 }),
       '/api/v1/auth/providers': () => json([]),
     })
-    const router = renderAt('/settings')
+    const router = renderAt('/settings/account')
 
     const button = await screen.findByRole('button', { name: 'Delete account' })
     expect(button).toBeDisabled()
@@ -409,7 +409,7 @@ describe('deleting the account', () => {
       '/api/v1/me': () => json(ACCOUNT),
       '/api/v1/auth/providers': () => json([]),
     })
-    renderAt('/settings')
+    renderAt('/settings/account')
 
     const button = await screen.findByRole('button', { name: 'Delete account' })
     await userEvent.type(screen.getByLabelText(/Type me@example.com to confirm/), 'me@example.com')
@@ -442,10 +442,24 @@ describe('admin settings', () => {
   it('are hidden when the server sends none', async () => {
     window.localStorage.setItem('pyqxel.apiKey', 'pq_mine')
     serve({ '/api/v1/me': () => json(ACCOUNT) })
-    renderAt('/settings')
+    renderAt('/settings/billing')
 
-    expect(await screen.findByRole('heading', { name: 'Delete Account' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'AI Spending Limits' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Admin Settings' })).toBeNull()
+  })
+
+  it('move a link to a card, or Stripe’s return, to the tab that holds it', async () => {
+    window.localStorage.setItem('pyqxel.apiKey', 'pq_mine')
+    serve({ '/api/v1/me': () => json(ACCOUNT) })
+    const router = renderAt('/settings?billing=canceled#billing')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/billing'))
+    expect(router.state.location.search).toBe('?billing=canceled')
+    expect(router.state.location.hash).toBe('#billing')
+
+    await router.navigate('/settings#delete-account')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/account'))
+    expect(await screen.findByRole('heading', { name: 'Delete Account' })).toBeInTheDocument()
   })
 
   const ADMIN = {
@@ -470,7 +484,7 @@ describe('admin settings', () => {
         return json({ ...admin, admin: { ...settings, own_restricted_sources: true } })
       },
     })
-    renderAt('/settings')
+    renderAt('/settings/billing')
 
     const mine = await screen.findByRole('checkbox', { name: /for my own requests/ })
     expect(screen.queryByText(/yfinance/)).toBeNull()
@@ -497,7 +511,7 @@ describe('admin settings', () => {
         return json({ ...admin, admin: { ...ADMIN, restricted_sources: false } })
       },
     })
-    renderAt('/settings')
+    renderAt('/settings/billing')
 
     const sources = await screen.findByRole('checkbox', {
       name: /not cleared for a paid product, for every account/,
@@ -522,7 +536,7 @@ describe('admin settings', () => {
         return json({ ...admin, admin: { ...off, own_restricted_sources: true } })
       },
     })
-    renderAt('/settings')
+    renderAt('/settings/billing')
 
     const mine = await screen.findByRole('checkbox', {
       name: /not cleared for a paid product, for my own requests/,
@@ -545,7 +559,7 @@ describe('admin settings', () => {
         return json({ ...admin, admin: { ...ADMIN, style_factors: false } })
       },
     })
-    renderAt('/settings')
+    renderAt('/settings/billing')
 
     const models = await screen.findByRole('checkbox', { name: /size, value, and momentum/ })
     expect(models).toBeChecked()

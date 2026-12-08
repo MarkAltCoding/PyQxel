@@ -503,58 +503,6 @@ main {
   font-size: 0.88rem;
 }
 
-/* Settings: its sections as links, beside the cards on a wide screen and above them on a
-   narrow one, so a long page stays easy to find one's way around. */
-.settings-layout {
-  display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
-  align-items: start;
-  gap: 24px;
-}
-
-.settings-nav {
-  position: sticky;
-  top: 76px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.settings-nav a {
-  padding: 6px 10px;
-  border-radius: var(--radius-small);
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  font-weight: 500;
-}
-
-.settings-nav a:hover {
-  background: var(--surface-sunken);
-  color: var(--text-primary);
-  text-decoration: none;
-}
-
-@media (max-width: 900px) {
-  .settings-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .settings-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .settings-nav a {
-    padding: 4px 12px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-size: 0.85rem;
-  }
-}
-
 /* ── Cards ── */
 .card {
   background: var(--surface);

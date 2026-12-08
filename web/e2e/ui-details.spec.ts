@@ -125,7 +125,7 @@ test('the Stock page explains EWMA when it stands in for GARCH, and GARCH when u
     }
     return route.fulfill({ json: estimate(model === 'garch' ? 'garch' : 'ewma') })
   })
-  await page.goto('/stocks/ALFA')
+  await page.goto('/stocks/ALFA/risk')
   const load = page.getByRole('button', { name: 'Load', exact: true })
   const card = page.locator('#volatility')
   await expect(load.or(card)).toBeVisible({ timeout: 15_000 })
@@ -387,7 +387,7 @@ test('the Stock page compares the stock with its peers, and fits a phone', async
 })
 
 test('Settings says which version of PyQxel this is', async ({ page }, info) => {
-  await page.goto('/settings')
+  await page.goto('/settings/account')
   const version = page.locator('#app-version')
   await expect(version).toHaveText(/^PyQxel \d+\.\d+\.\d+/)
   // The server here is this build, so no separate server version is shown.
@@ -576,4 +576,23 @@ test('a card can be minimized to its heading, stays so, and opens again', async 
   await card.getByRole('heading', { name: 'Market Data, by Kind' }).click()
   await expect(card.getByRole('button', { name: 'Minimize Market Data, by Kind' })).toBeVisible()
   await expect(card.locator('.coverage-list')).toBeVisible()
+})
+
+test('the Stock page is split into tabs, and a link to a card opens its tab', async ({ page }) => {
+  await page.goto('/stocks/ALFA#volatility')
+  const load = page.getByRole('button', { name: 'Load', exact: true })
+  const card = page.locator('#volatility')
+  await expect(load.or(card)).toBeVisible({ timeout: 15_000 })
+  if (await load.isVisible()) await load.click()
+  await expect(page).toHaveURL(/\/stocks\/ALFA\/risk#volatility$/)
+  await expect(page.locator('#price')).toHaveCount(0)
+
+  const tabs = page.getByRole('navigation', { name: 'ALFA pages' })
+  await tabs.getByRole('link', { name: 'Overview' }).click()
+  await expect(page.locator('#price')).toBeVisible()
+  await expect(page.locator('#volatility')).toHaveCount(0)
+  await tabs.getByRole('link', { name: 'AI Report' }).click()
+  await expect(page.locator('#ai-report')).toBeVisible()
+  // The gate's answer holds for the whole stock, so no tab asks again.
+  await expect(load).toHaveCount(0)
 })

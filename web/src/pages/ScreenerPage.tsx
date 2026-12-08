@@ -309,7 +309,7 @@ export function ScreenerPage() {
 
       {nightly.data?.enabled && refreshShortfall && (
         <Notice tone="warning">
-          {refreshShortfall} <Link to="/settings#billing">Add credit in Settings</Link>.
+          {refreshShortfall} <Link to="/settings/billing#billing">Add credit in Settings</Link>.
         </Notice>
       )}
       {status.data?.last_error && (

@@ -23,7 +23,7 @@ test('a sign-in revoked from another device leaves no keys behind', async ({
     localStorage.setItem('pyqxel.adviceNoticeAccepted', '2026-11-11T00:00:00Z')
     localStorage.setItem('pyqxel.providerKeys', JSON.stringify({ finnhub: 'a-finnhub-key' }))
   }, key)
-  await page.goto('/settings')
+  await page.goto('/settings/account')
   await expect(page.locator('#sign-ins')).toBeVisible()
   await expect.poll(() => stored(page, 'pyqxel.saved.owner')).not.toBeNull()
 

@@ -24,7 +24,7 @@ export function RefreshSchedulePage() {
           <h1>Refresh Schedule</h1>
           <div className="subtitle">
             When your own screener is rebuilt from your keys. It is paid for under{' '}
-            <Link to="/settings#billing">Billing</Link> in Settings.
+            <Link to="/settings/billing#billing">Billing</Link> in Settings.
           </div>
         </div>
         <ScreenerTabs />

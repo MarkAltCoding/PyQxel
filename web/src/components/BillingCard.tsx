@@ -158,7 +158,7 @@ export function BillingCard() {
       {place === 'website' && (
         <Notice>
           Add credit or change automatic top-ups on the{' '}
-          <a href={apiUrl('/settings#billing')} target="_blank" rel="noopener noreferrer">
+          <a href={apiUrl('/settings/billing#billing')} target="_blank" rel="noopener noreferrer">
             PyQxel website
           </a>
           , signed in with the same account.

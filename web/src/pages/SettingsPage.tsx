@@ -1,17 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { APP_VERSION } from '../lib/appVersion'
-import { Link } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   deleteAccount,
   deleteStoredPrices,
   getAccount,
-  getBilling,
   getUsage,
   updateAdminSettings,
   updateLimits,
 } from '../api/endpoints'
-import { BILLING_QUERY_KEY } from '../lib/billing'
 import type {
   Account,
   AdminSettings,
@@ -237,110 +235,121 @@ export function SettingsPage() {
       .finally(() => void queryClient.invalidateQueries())
   }
 
+  const { pathname, search, hash } = useLocation()
+  const navigate = useNavigate()
+  const tab = tabOf(pathname)
+  // A link to a card on another tab (/settings#billing, from Stripe or an older version),
+  // or Stripe's return to /settings?billing=…, moves to the tab that holds it.
+  useEffect(() => {
+    const wanted = new URLSearchParams(search).has('billing') ? 'billing' : CARD_TABS[hash.slice(1)]
+    if (wanted !== undefined && wanted !== tab)
+      void navigate(`${TAB_PATHS[wanted]}${search}${hash}`, { replace: true })
+  }, [tab, search, hash, navigate])
+  const data = account.data
+
   return (
     <div className="stack">
       <header className="page-header">
         <div>
           <h1>Settings</h1>
           <div className="subtitle">
-            {account.data
-              ? `${account.data.email} · member since ${shortDate(account.data.created_at)}`
-              : 'Your account'}
+            {data ? `${data.email} · member since ${shortDate(data.created_at)}` : 'Your account'}
           </div>
         </div>
+        <nav className="subtabs" aria-label="Settings pages">
+          <NavLink to="/settings" end>
+            Keys
+          </NavLink>
+          <NavLink to="/settings/billing">Spending</NavLink>
+          <NavLink to="/settings/account">Account</NavLink>
+        </nav>
       </header>
       {account.error !== null && <ErrorNotice error={account.error} />}
-      {account.data && (
-        <div className="settings-layout">
-          <SettingsNav admin={Boolean(account.data.admin)} />
-          <div className="stack">
-            <FeatureSummary account={account.data} />
-            <Card
-              title="Provider Keys"
-              id="provider-keys"
-              className="card stack"
-              style={{ gap: 16 }}
-            >
-              <div>
-                <h2>Provider Keys</h2>
-                <ReadMore more="They go with each of your requests and are never stored on PyQxel’s server, so no one else, not even whoever runs PyQxel, can read them, unless you turn on the nightly screener refresh. Add them on each device you use; signing out, or this sign-in being revoked or expiring, removes them from this browser.">
-                  Each key pays its provider for your own use, and stays in this browser.
-                </ReadMore>
-              </div>
-              {PROVIDERS.map((provider) => (
-                <KeyForm
-                  key={provider.account}
-                  provider={provider}
-                  account={account.data}
-                  onChanged={onKeysChanged}
-                  report={reportOf(provider.account)}
-                  onPlan={(plan) => choosePlan(provider.account, plan)}
-                />
-              ))}
-              {usage.error !== null && <ErrorNotice error={usage.error} />}
-            </Card>
-            <DataCoverage account={account.data} />
-            <UsageSettings usage={usage.data} />
-            <section id="nightly-refresh" className="card link-card">
-              <div>
-                <h2>Nightly Screener Refresh</h2>
-                <p className="subtitle">
-                  Rebuilds your own screener from your keys each night. It is set up on the
-                  Screener’s Refresh Schedule tab and paid for under Billing below.
-                </p>
-              </div>
-              <Link className="button" to="/screener/refresh">
-                Open Refresh Schedule
-              </Link>
-            </section>
-            <BillingCard />
-            <LimitsForm account={account.data} onSaved={onSaved} />
-            {account.data.admin && (
-              <AdminSettingsForm admin={account.data.admin} onSaved={onSaved} />
-            )}
-            <TwoFactorCard />
-            <SignInsCard />
-            <DeleteAccount email={account.data.email} />
-            <AppVersion server={account.data.server_version} />
-          </div>
-        </div>
+      {data && tab === 'keys' && (
+        <>
+          <FeatureSummary account={data} />
+          <Card title="Provider Keys" id="provider-keys" className="card stack" style={{ gap: 16 }}>
+            <div>
+              <h2>Provider Keys</h2>
+              <ReadMore more="They go with each of your requests and are never stored on PyQxel’s server, so no one else, not even whoever runs PyQxel, can read them, unless you turn on the nightly screener refresh. Add them on each device you use; signing out, or this sign-in being revoked or expiring, removes them from this browser.">
+                Each key pays its provider for your own use, and stays in this browser.
+              </ReadMore>
+            </div>
+            {PROVIDERS.map((provider) => (
+              <KeyForm
+                key={provider.account}
+                provider={provider}
+                account={data}
+                onChanged={onKeysChanged}
+                report={reportOf(provider.account)}
+                onPlan={(plan) => choosePlan(provider.account, plan)}
+              />
+            ))}
+            {usage.error !== null && <ErrorNotice error={usage.error} />}
+          </Card>
+          <DataCoverage account={data} />
+          <UsageSettings usage={usage.data} />
+          <section id="nightly-refresh" className="card link-card">
+            <div>
+              <h2>Nightly Screener Refresh</h2>
+              <p className="subtitle">
+                Rebuilds your own screener from your keys each night. It is set up on the Screener’s
+                Refresh Schedule tab and paid for under <Link to="/settings/billing">Billing</Link>.
+              </p>
+            </div>
+            <Link className="button" to="/screener/refresh">
+              Open Refresh Schedule
+            </Link>
+          </section>
+        </>
+      )}
+      {data && tab === 'billing' && (
+        <>
+          <BillingCard />
+          <LimitsForm account={data} onSaved={onSaved} />
+          {data.admin && <AdminSettingsForm admin={data.admin} onSaved={onSaved} />}
+        </>
+      )}
+      {data && tab === 'account' && (
+        <>
+          <TwoFactorCard />
+          <SignInsCard />
+          <DeleteAccount email={data.email} />
+          <AppVersion server={data.server_version} />
+        </>
       )}
     </div>
   )
 }
 
-/** Every card on the page, in order, as links: the page is long, so the sections stay in
- * reach beside it on a wide screen and in a row above it on a narrow one. */
-const SECTIONS: { id: string; label: string; admin?: boolean }[] = [
-  { id: 'key-coverage', label: 'What Works' },
-  { id: 'provider-keys', label: 'Provider Keys' },
-  { id: 'data-coverage', label: 'Data by Kind' },
-  { id: 'plan-usage', label: 'Plan Limits' },
-  { id: 'nightly-refresh', label: 'Screener Refresh' },
-  { id: 'billing', label: 'Billing' },
-  { id: 'ai-limits', label: 'AI Limits' },
-  { id: 'admin', label: 'Admin', admin: true },
-  { id: 'two-factor', label: 'Two-Factor Sign-In' },
-  { id: 'sign-ins', label: 'Signed-In Devices' },
-  { id: 'delete-account', label: 'Delete Account' },
-]
+/** The page's tabs: keys and what they cover, what is paid and spent, and the account's
+ * security. Each is a child route of /settings, so moving between them keeps the page. */
+type SettingsTab = 'keys' | 'billing' | 'account'
 
-function SettingsNav({ admin }: { admin: boolean }) {
-  // The Billing card shows only on a server that bills; its link follows it.
-  const billing = useQuery({ queryKey: BILLING_QUERY_KEY, queryFn: getBilling })
-  const shown = SECTIONS.filter(
-    (section) =>
-      (admin || !section.admin) && (section.id !== 'billing' || billing.data?.enabled === true),
-  )
-  return (
-    <nav className="settings-nav" aria-label="Settings sections">
-      {shown.map((section) => (
-        <a key={section.id} href={`#${section.id}`}>
-          {section.label}
-        </a>
-      ))}
-    </nav>
-  )
+const TAB_PATHS: Record<SettingsTab, string> = {
+  keys: '/settings',
+  billing: '/settings/billing',
+  account: '/settings/account',
+}
+
+function tabOf(pathname: string): SettingsTab {
+  const path = pathname.replace(/\/+$/, '')
+  return path === TAB_PATHS.billing ? 'billing' : path === TAB_PATHS.account ? 'account' : 'keys'
+}
+
+/** Which tab holds each card, so a link to a card (…#billing) finds it wherever it is. */
+const CARD_TABS: Record<string, SettingsTab> = {
+  'key-coverage': 'keys',
+  'provider-keys': 'keys',
+  'data-coverage': 'keys',
+  'plan-usage': 'keys',
+  'nightly-refresh': 'keys',
+  billing: 'billing',
+  'ai-limits': 'billing',
+  admin: 'billing',
+  'two-factor': 'account',
+  'sign-ins': 'account',
+  'delete-account': 'account',
 }
 
 function FeatureSummary({ account }: { account: Account }) {

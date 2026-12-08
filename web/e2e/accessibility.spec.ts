@@ -13,6 +13,8 @@ const PAGES = [
   '/picks/new',
   '/screener/refresh',
   '/settings',
+  '/settings/billing',
+  '/settings/account',
   '/privacy',
   '/terms',
   '/refunds',

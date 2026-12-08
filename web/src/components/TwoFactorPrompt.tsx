@@ -41,7 +41,7 @@ export function TwoFactorPrompt() {
           className="button primary"
           onClick={() => {
             answer(false)
-            navigate('/settings#two-factor')
+            navigate('/settings/account#two-factor')
           }}
         >
           Set up

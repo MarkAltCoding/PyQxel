@@ -225,7 +225,7 @@ export function NightlyRefreshCard({
       {data?.available && shortfall && (
         <Notice tone="warning">
           {data.enabled ? 'Your refresh is paused. ' : ''}
-          {shortfall} <Link to="/settings#billing">Billing</Link>
+          {shortfall} <Link to="/settings/billing#billing">Billing</Link>
         </Notice>
       )}
       {data && !data.available && (

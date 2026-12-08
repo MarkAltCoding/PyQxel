@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getAccount, getFactors, getHistory, getTicker, getVolatility } from '../api/endpoints'
@@ -66,6 +66,29 @@ async function loadVolatility(symbol: string, period: Period): Promise<Volatilit
     }
     throw error
   }
+}
+
+/** A stock's tabs: its price and figures, its risk models, what is said and done about
+ * the company, and Claude's report. */
+type StockTab = 'overview' | 'risk' | 'news' | 'report'
+
+function tabOf(pathname: string): StockTab {
+  const last = pathname.replace(/\/+$/, '').split('/').at(-1)
+  return last === 'risk' || last === 'news' || last === 'report' ? last : 'overview'
+}
+
+/** Which tab holds each card, so a link to a card (…#news) finds it wherever it is. */
+const CARD_TABS: Record<string, StockTab> = {
+  price: 'overview',
+  fund: 'overview',
+  metrics: 'overview',
+  peers: 'overview',
+  factors: 'risk',
+  volatility: 'risk',
+  news: 'news',
+  signals: 'news',
+  'alternative-data': 'news',
+  'ai-report': 'report',
 }
 
 export function StockPage() {
@@ -135,6 +158,20 @@ function StockDetails({ symbol }: { symbol: string }) {
   // company's market cap and earnings.
   const fundType = info?.quote_type
   const isFund = fundType === 'ETF' || fundType === 'MUTUALFUND'
+  const mutualFund = fundType === 'MUTUALFUND'
+
+  // The page's tabs are child routes, so the gate's answer and the loaded data stay as
+  // one moves between them; a card's data is fetched only when its tab is opened.
+  const base = `/stocks/${encodeURIComponent(symbol)}`
+  const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const tab = tabOf(pathname)
+  // A link to a card on another tab (…#ai-report) moves to the tab that holds it.
+  useEffect(() => {
+    const wanted = CARD_TABS[hash.slice(1)]
+    if (wanted !== undefined && wanted !== tab)
+      void navigate(`${base}${wanted === 'overview' ? '' : `/${wanted}`}${hash}`, { replace: true })
+  }, [tab, hash, base, navigate])
   const bars = history.data?.bars ?? []
   const first = bars[0]?.close
   const last = bars.at(-1)?.close
@@ -173,7 +210,18 @@ function StockDetails({ symbol }: { symbol: string }) {
               .join(' · ') || (ticker.isLoading ? 'Loading…' : '')}
           </div>
         </div>
-        <Segmented label="Period" value={period} options={PERIODS} onChange={setPeriod} />
+        {/* The period sets the charts and figures of these two tabs alone. */}
+        {(tab === 'overview' || tab === 'risk') && (
+          <Segmented label="Period" value={period} options={PERIODS} onChange={setPeriod} />
+        )}
+        <nav className="subtabs" aria-label={`${symbol} pages`}>
+          <NavLink to={base} end>
+            Overview
+          </NavLink>
+          <NavLink to={`${base}/risk`}>Risk</NavLink>
+          {!mutualFund && <NavLink to={`${base}/news`}>News and Signals</NavLink>}
+          <NavLink to={`${base}/report`}>AI Report</NavLink>
+        </nav>
       </header>
 
       {ticker.error !== null && <ErrorNotice error={ticker.error} />}
@@ -190,151 +238,161 @@ function StockDetails({ symbol }: { symbol: string }) {
         </Notice>
       )}
 
-      <div className="stats">
-        <Stat info="price" label="Price" value={money(info?.price, currency)} />
-        {isFund ? (
-          <Stat
-            info="notForFunds"
-            label="Market cap"
-            value="Not for funds"
-            detail="See net assets below"
-          />
-        ) : (
-          <Stat info="marketCap" label="Market cap" value={compact(info?.market_cap)} />
-        )}
-        <Stat
-          info="periodReturn"
-          label={`Return, ${period.toUpperCase()}`}
-          value={signedPercent(periodReturn)}
-          className={tone(periodReturn)}
-          detail={bars.length ? `Since ${shortDate(bars[0]?.timestamp.slice(0, 10))}` : undefined}
-        />
-        <Stat
-          info="volatilityNow"
-          label="Volatility now"
-          value={percent(volatility.data?.estimate.fit.current_volatility)}
-          detail="Annualized, conditional"
-        />
-        <Stat
-          info="marketBeta"
-          label="Market beta"
-          value={number(
-            factors.data?.fit.exposures.find((row) => row.factor === 'Mkt-RF')?.estimate,
-          )}
-          detail={factors.data ? `R² ${percent(factors.data.fit.r_squared, 0)}` : undefined}
-        />
-      </div>
-
-      <ChartCard
-        id="price"
-        info="priceChart"
-        title="Price"
-        subtitle={`Adjusted closes, ${interval === '1d' ? 'daily' : 'weekly'} · Ctrl + scroll to zoom`}
-        loading={history.isLoading}
-        refreshing={history.isPlaceholderData}
-        error={history.error ?? undefined}
-        chart={bars.length > 0 && <PriceChart bars={bars} currency={currency} />}
-        table={<PriceTable bars={bars} currency={currency} />}
-        empty="No price history."
-        footer={history.data?.notice && <Notice tone="warning">{history.data.notice}</Notice>}
-      />
-
-      <div className="grid-2">
-        <FactorCard
-          regression={factors.data}
-          loading={factors.isLoading}
-          refreshing={factors.isPlaceholderData}
-          error={factors.error}
-          model={factorModel}
-          onModel={setFactorModel}
-          marketOnly={marketOnly}
-        />
-        <ChartCard
-          id="volatility"
-          info="volatilityChart"
-          title="Volatility"
-          subtitle={
-            volatility.data ? (
-              <>
-                <span className="heading-with-info">
-                  {volatility.data.estimate.fit.model === 'garch' ? 'GARCH(1,1)' : 'EWMA'}
-                  <InfoTip
-                    topic={
-                      volatility.data.estimate.fit.model === 'garch' ? 'garchModel' : 'ewmaModel'
-                    }
-                  />
-                </span>{' '}
-                fitted on {volatilityPeriod.toUpperCase()}, annualized, with a{' '}
-                {volatility.data.estimate.fit.forecast.length}-day forecast
-              </>
-            ) : (
-              'Annualized conditional volatility'
-            )
-          }
-          loading={volatility.isLoading}
-          refreshing={volatility.isPlaceholderData}
-          error={volatility.error ?? undefined}
-          legend={
-            <Legend
-              items={[
-                { label: 'Fitted', color: theme.series1 },
-                { label: 'Forecast', color: theme.series1, shape: 'dashed' },
-              ]}
+      {tab === 'overview' && (
+        <div className="stats">
+          <Stat info="price" label="Price" value={money(info?.price, currency)} />
+          {isFund ? (
+            <Stat
+              info="notForFunds"
+              label="Market cap"
+              value="Not for funds"
+              detail="See net assets below"
             />
-          }
-          chart={
-            volatility.data && (
-              <VolatilityChart
-                fit={volatility.data.estimate.fit}
-                since={bars[0]?.timestamp.slice(0, 10)}
-              />
-            )
-          }
-          table={volatility.data && <VolatilityTable fit={volatility.data.estimate.fit} />}
-          footer={
-            volatility.data && (
-              <VolatilityFooter
-                estimate={volatility.data.estimate}
-                fellBack={volatility.data.fellBack}
-              />
-            )
-          }
+          ) : (
+            <Stat info="marketCap" label="Market cap" value={compact(info?.market_cap)} />
+          )}
+          <Stat
+            info="periodReturn"
+            label={`Return, ${period.toUpperCase()}`}
+            value={signedPercent(periodReturn)}
+            className={tone(periodReturn)}
+            detail={bars.length ? `Since ${shortDate(bars[0]?.timestamp.slice(0, 10))}` : undefined}
+          />
+          <Stat
+            info="volatilityNow"
+            label="Volatility now"
+            value={percent(volatility.data?.estimate.fit.current_volatility)}
+            detail="Annualized, conditional"
+          />
+          <Stat
+            info="marketBeta"
+            label="Market beta"
+            value={number(
+              factors.data?.fit.exposures.find((row) => row.factor === 'Mkt-RF')?.estimate,
+            )}
+            detail={factors.data ? `R² ${percent(factors.data.fit.r_squared, 0)}` : undefined}
+          />
+        </div>
+      )}
+
+      {tab === 'overview' && (
+        <ChartCard
+          id="price"
+          info="priceChart"
+          title="Price"
+          subtitle={`Adjusted closes, ${interval === '1d' ? 'daily' : 'weekly'} · Ctrl + scroll to zoom`}
+          loading={history.isLoading}
+          refreshing={history.isPlaceholderData}
+          error={history.error ?? undefined}
+          chart={bars.length > 0 && <PriceChart bars={bars} currency={currency} />}
+          table={<PriceTable bars={bars} currency={currency} />}
+          empty="No price history."
+          footer={history.data?.notice && <Notice tone="warning">{history.data.notice}</Notice>}
         />
-      </div>
-
-      {isFund && <FundCard symbol={symbol} />}
-
-      {/* Finnhub's free plan has no news or metrics for mutual funds, which trade only with
-      the fund itself. */}
-      {kindKnown && fundType !== 'MUTUALFUND' && (
-        <NewsCard key={`news-${symbol}`} symbol={symbol} />
       )}
 
-      {!kindKnown ? null : isFund ? (
-        <section id="signals" className="card">
-          <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
-            <span>
-              Analyst ratings, earnings, insider trades, lobbying, government contracts, and patents
-              describe a single company, so they do not apply to {symbol}, a fund. Its holdings each
-              have their own: open one from the list above.
-            </span>
-            <InfoTip topic="notForFunds" />
-          </p>
-        </section>
-      ) : (
-        <SignalsCard symbol={symbol} currency={currency} />
+      {tab === 'risk' && (
+        <div className="grid-2">
+          <FactorCard
+            regression={factors.data}
+            loading={factors.isLoading}
+            refreshing={factors.isPlaceholderData}
+            error={factors.error}
+            model={factorModel}
+            onModel={setFactorModel}
+            marketOnly={marketOnly}
+          />
+          <ChartCard
+            id="volatility"
+            info="volatilityChart"
+            title="Volatility"
+            subtitle={
+              volatility.data ? (
+                <>
+                  <span className="heading-with-info">
+                    {volatility.data.estimate.fit.model === 'garch' ? 'GARCH(1,1)' : 'EWMA'}
+                    <InfoTip
+                      topic={
+                        volatility.data.estimate.fit.model === 'garch' ? 'garchModel' : 'ewmaModel'
+                      }
+                    />
+                  </span>{' '}
+                  fitted on {volatilityPeriod.toUpperCase()}, annualized, with a{' '}
+                  {volatility.data.estimate.fit.forecast.length}-day forecast
+                </>
+              ) : (
+                'Annualized conditional volatility'
+              )
+            }
+            loading={volatility.isLoading}
+            refreshing={volatility.isPlaceholderData}
+            error={volatility.error ?? undefined}
+            legend={
+              <Legend
+                items={[
+                  { label: 'Fitted', color: theme.series1 },
+                  { label: 'Forecast', color: theme.series1, shape: 'dashed' },
+                ]}
+              />
+            }
+            chart={
+              volatility.data && (
+                <VolatilityChart
+                  fit={volatility.data.estimate.fit}
+                  since={bars[0]?.timestamp.slice(0, 10)}
+                />
+              )
+            }
+            table={volatility.data && <VolatilityTable fit={volatility.data.estimate.fit} />}
+            footer={
+              volatility.data && (
+                <VolatilityFooter
+                  estimate={volatility.data.estimate}
+                  fellBack={volatility.data.fellBack}
+                />
+              )
+            }
+          />
+        </div>
       )}
 
-      {kindKnown && fundType !== 'MUTUALFUND' && (
-        <MetricsCard symbol={symbol} currency={currency} fund={isFund} />
+      {tab === 'overview' && (
+        <>
+          {isFund && <FundCard symbol={symbol} />}
+          {/* Finnhub's free plan has no news or metrics for mutual funds, which trade only
+          with the fund itself. */}
+          {kindKnown && !mutualFund && (
+            <MetricsCard symbol={symbol} currency={currency} fund={isFund} />
+          )}
+          {/* A fund holds companies rather than competing with them, so it has no peers. */}
+          {kindKnown && !isFund && <PeersCard symbol={symbol} />}
+        </>
       )}
 
-      {/* A fund holds companies rather than competing with them, so it has no peers. */}
-      {kindKnown && !isFund && <PeersCard symbol={symbol} />}
+      {tab === 'news' && (
+        <>
+          {kindKnown && !mutualFund && <NewsCard key={`news-${symbol}`} symbol={symbol} />}
+          {!kindKnown ? null : isFund ? (
+            <section id="signals" className="card">
+              <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
+                <span>
+                  Analyst ratings, earnings, insider trades, lobbying, government contracts, and
+                  patents describe a single company, so they do not apply to {symbol}, a fund. Its
+                  holdings each have their own: open one from the Overview.
+                </span>
+                <InfoTip topic="notForFunds" />
+              </p>
+            </section>
+          ) : (
+            <>
+              <SignalsCard symbol={symbol} currency={currency} />
+              <AlternativeCard symbol={symbol} />
+            </>
+          )}
+        </>
+      )}
 
-      {kindKnown && !isFund && <AlternativeCard symbol={symbol} />}
-
-      <AnalysisPanel key={symbol} symbol={symbol} />
+      {tab === 'report' && <AnalysisPanel key={symbol} symbol={symbol} />}
     </div>
   )
 }

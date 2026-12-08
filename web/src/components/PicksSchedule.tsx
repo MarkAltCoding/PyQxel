@@ -123,7 +123,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
       )}
       {data?.available && shortfall && (
         <Notice tone="warning">
-          {shortfall} <Link to="/settings#billing">Billing</Link>
+          {shortfall} <Link to="/settings/billing#billing">Billing</Link>
         </Notice>
       )}
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>

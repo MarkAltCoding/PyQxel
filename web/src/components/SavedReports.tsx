@@ -99,7 +99,7 @@ export function SavedReports({
                     </td>
                     {scope === 'all' && (
                       <td>
-                        <Link to={`/stocks/${item.symbol}#ai-report`}>{item.symbol}</Link>
+                        <Link to={`/stocks/${item.symbol}/report#ai-report`}>{item.symbol}</Link>
                       </td>
                     )}
                     <td>{KIND_NAMES[item.kind]}</td>

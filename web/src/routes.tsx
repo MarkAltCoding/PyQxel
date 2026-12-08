@@ -48,7 +48,12 @@ export const routes = [
         ),
         children: [
           { path: '/', element: <HomePage /> },
-          { path: '/stocks/:symbol', lazy: page(() => import('./pages/StockPage'), 'StockPage') },
+          {
+            // Its tabs are children, so the page stays mounted between them.
+            path: '/stocks/:symbol',
+            lazy: page(() => import('./pages/StockPage'), 'StockPage'),
+            children: [{ index: true }, { path: 'risk' }, { path: 'news' }, { path: 'report' }],
+          },
           { path: '/markets', lazy: page(() => import('./pages/MarketsPage'), 'MarketsPage') },
           {
             path: '/portfolio',
@@ -68,7 +73,12 @@ export const routes = [
             path: '/screener/refresh',
             lazy: page(() => import('./pages/RefreshSchedulePage'), 'RefreshSchedulePage'),
           },
-          { path: '/settings', lazy: page(() => import('./pages/SettingsPage'), 'SettingsPage') },
+          {
+            // Its tabs are children, so the page stays mounted between them.
+            path: '/settings',
+            lazy: page(() => import('./pages/SettingsPage'), 'SettingsPage'),
+            children: [{ index: true }, { path: 'billing' }, { path: 'account' }],
+          },
           { path: '*', element: <NotFoundPage /> },
         ],
       },
