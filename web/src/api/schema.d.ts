@@ -8862,6 +8862,35 @@ export interface components {
       weight: number
     }
     /**
+     * PickAlternative
+     * @description Another candidate to buy with a pick's money when the pick runs away from its buy
+     *     order: it opens at or above ``switch_above`` before the order fills, or the order is
+     *     canceled unfilled. It is bought at market at that session's open, or at the next
+     *     session's open after the order's last session.
+     */
+    PickAlternative: {
+      /**
+       * Name
+       * @description The company's or fund's name.
+       */
+      name: string
+      /**
+       * Reason
+       * @description Why it is the next best use of the same money, in a sentence.
+       */
+      reason: string
+      /**
+       * Switch Above
+       * @description The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead; above both the pick's price and its limit. Null to switch only when the order is canceled unfilled.
+       */
+      switch_above?: number | null
+      /**
+       * Symbol
+       * @description Ticker of a candidate in the table that is not among the picks and not held.
+       */
+      symbol: string
+    }
+    /**
      * PickCandidate
      * @description A security the screener offered Claude, with the measures it led on.
      */
@@ -9142,6 +9171,8 @@ export interface components {
        * @enum {string}
        */
       if_unfilled: 'skip' | 'buy_at_market'
+      /** @description For a limit or stop_limit order, another candidate to buy with the same money if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order. */
+      instead?: components['schemas']['PickAlternative'] | null
       /**
        * Limit Price
        * @description The most to pay per share, in the security's currency; required for limit and stop_limit orders, null for market orders.
@@ -9227,6 +9258,11 @@ export interface components {
        * @enum {string}
        */
       status?: 'held' | 'waiting' | 'not_filled' | 'sold' | 'unpriced'
+      /**
+       * Switched To
+       * @description The alternative bought with its money in its place (its order's ``instead``), when the pick ran away before its order filled; its prices and gain are then the alternative's.
+       */
+      switched_to?: string | null
       /** Symbol */
       symbol: string
       /**

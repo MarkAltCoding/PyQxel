@@ -2386,6 +2386,13 @@ def moved_order(order: PickOrder | None, ratio: float) -> PickOrder | None:
             "stop_price": scaled(order.stop_price),
             "stop_loss": scaled(order.stop_loss),
             "take_profit": scaled(order.take_profit),
+            "instead": (
+                None
+                if order.instead is None
+                else order.instead.model_copy(
+                    update={"switch_above": scaled(order.instead.switch_above)}
+                )
+            ),
         }
     )
 
@@ -2418,7 +2425,9 @@ def with_orders(
         if context.holding_until is not None
         else first + timedelta(weeks=context.horizon_weeks)
     )
-    picks = settle_orders(report.picks, prices, first, max(first, last))
+    # An alternative may be any priced candidate but a pick, or a holding a rebuild sells.
+    held = [h.symbol for h in context.holdings] if context.rebuild else []
+    picks = settle_orders(report.picks, prices, first, max(first, last), held)
     profile = context.profile
     if profile.sell_at_end:
         picks = [pick.model_copy(update={"sell_at_end": True}) for pick in picks]
@@ -3072,9 +3081,9 @@ def scope_of(picks_id: UUID | None, scope: PicksScope, other: Collection[UUID]) 
 async def _closes(
     lists: list[PicksResponse], benchmark: str
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """Daily adjusted closes of every pick and sale in ``lists`` and the benchmark, back to just
-    before the oldest list, leaving out what cannot be priced, and each one's daily bars,
-    which the picks' orders are replayed on.
+    """Daily adjusted closes of every pick, alternative, and sale in ``lists`` and the
+    benchmark, back to just before the oldest list, leaving out what cannot be priced, and
+    each one's daily bars, which the picks' orders are replayed on.
 
     Raises:
         DataFetchError: If nothing at all can be priced.
@@ -3085,6 +3094,13 @@ async def _closes(
     symbols = list(
         dict.fromkeys(
             [pick.symbol for picks in lists for pick in picks.report.picks]
+            # An alternative is priced too, for a pick that ran away from its order.
+            + [
+                pick.order.instead.symbol
+                for picks in lists
+                for pick in picks.report.picks
+                if pick.order is not None and pick.order.instead is not None
+            ]
             + [sell.symbol.upper() for picks in lists for sell in picks.report.sells]
             + [benchmark]
         )

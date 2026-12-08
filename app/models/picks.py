@@ -641,6 +641,27 @@ class PicksContext(BaseModel):
     notice: str | None = Field(default=None, description="Anything missing from the data.")
 
 
+class PickAlternative(BaseModel):
+    """Another candidate to buy with a pick's money when the pick runs away from its buy
+    order: it opens at or above ``switch_above`` before the order fills, or the order is
+    canceled unfilled. It is bought at market at that session's open, or at the next
+    session's open after the order's last session."""
+
+    symbol: str = Field(
+        description="Ticker of a candidate in the table that is not among the picks and "
+        "not held."
+    )
+    name: str = Field(description="The company's or fund's name.")
+    reason: str = Field(description="Why it is the next best use of the same money, in a sentence.")
+    switch_above: float | None = Field(
+        default=None,
+        description="The pick's price, in its currency, at or above which (when it opens "
+        "there, or is quoted there before the open) its buy order is canceled and this is "
+        "bought instead; above both the pick's price and its limit. Null to switch only "
+        "when the order is canceled unfilled.",
+    )
+
+
 class PickOrder(BaseModel):
     """How to buy one pick at a typical US broker, and how to guard it once bought.
 
@@ -677,6 +698,12 @@ class PickOrder(BaseModel):
     if_unfilled: Literal["skip", "buy_at_market"] = Field(
         description="The contingency when the order never fills: ``skip`` keeps the money "
         "in cash; ``buy_at_market`` buys at the next session's open after it is canceled."
+    )
+    instead: PickAlternative | None = Field(
+        default=None,
+        description="For a limit or stop_limit order, another candidate to buy with the "
+        "same money if the pick runs away before the order fills; it takes the place of "
+        "if_unfilled. Null for none, and always null for a market order.",
     )
     stop_loss: float | None = Field(
         default=None,
@@ -986,6 +1013,12 @@ class PickPerformance(BaseModel):
     )
     sold_by: Literal["stop_loss", "take_profit"] | None = Field(
         default=None, description="Which order sold it."
+    )
+    switched_to: str | None = Field(
+        default=None,
+        description="The alternative bought with its money in its place (its order's "
+        "``instead``), when the pick ran away before its order filled; its prices and "
+        "gain are then the alternative's.",
     )
     note: str | None = Field(
         default=None, description="What happened to its orders, in a sentence."

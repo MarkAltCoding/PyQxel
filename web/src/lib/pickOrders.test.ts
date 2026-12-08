@@ -48,6 +48,20 @@ describe('orderSteps', () => {
     expect(steps[5]).toMatch(/Dec 31, 2026/)
   })
 
+  it('switches to the backup when the pick jumps or never fills', () => {
+    const order = {
+      ...PICK.order!,
+      instead: { symbol: 'BETA', name: 'Beta', reason: 'Nearly as good.', switch_above: 103 },
+    }
+    const steps = orderSteps({ ...PICK, order }, 10_000, 100, null)
+
+    const step = steps.find((s) => /BETA/.test(s)) ?? ''
+    expect(step).toMatch(/at or above \$103\.00, cancel the orders and buy BETA/)
+    expect(step).toMatch(/about \$2,500\) at market at the open instead/)
+    expect(step).toMatch(/If it never fills, buy BETA/)
+    expect(steps.some((s) => /keep the money in cash/.test(s))).toBe(false)
+  })
+
   it('buys less than a share with daily limits alone, and guards it with alerts', () => {
     const steps = orderSteps({ ...PICK, weight: 0.005 }, 10_000, 100, null)
 

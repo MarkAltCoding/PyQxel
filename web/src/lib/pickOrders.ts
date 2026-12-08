@@ -1,6 +1,6 @@
 // The orders behind a pick of Claude's, written as the steps to follow at a broker: which
 // order ticket to fill in, at what prices, how long to leave it open, what to do if it
-// never fills, and the orders that guard the shares once they are bought.
+// never fills or runs away (another candidate to buy instead), and the orders that guard the shares once they are bought.
 //
 // The account is assumed to be at Fidelity, the steps follow its rules, and the page says
 // so. Whole shares take every order type: market, limit, stop-limit, stop-loss, good 'til
@@ -130,7 +130,19 @@ export function orderSteps(
     }
   }
 
-  if (order.order_type !== 'market') {
+  const instead = order.order_type !== 'market' ? order.instead : null
+  if (instead) {
+    const same =
+      inDollars && wanted !== null && wanted > 0
+        ? `the same money (about ${money(wanted, 'USD', 0)})`
+        : 'the same money'
+    const buy = `buy ${instead.symbol} with ${same} at market`
+    steps.push(
+      instead.switch_above
+        ? `Do not chase ${pick.symbol} if it jumps: each morning before the open while the order waits, check its quote. If it is at or above ${money(instead.switch_above)}, cancel the order${sizes && sizes.fraction > 0 ? 's' : ''} and ${buy} at the open instead. If it never fills, ${buy} at the next session’s open. ${instead.reason}`
+        : `If it never fills, ${buy} at the next session’s open instead. ${instead.reason}`,
+    )
+  } else if (order.order_type !== 'market') {
     steps.push(
       order.if_unfilled === 'buy_at_market'
         ? `If it never fills, buy at market at the next session’s open instead: owning ${pick.symbol} matters more here than the price.`

@@ -1423,6 +1423,7 @@ const entries = {
     title: 'Orders',
     what: 'What the pick’s orders would have done. Bought: filled at “Bought at”. Order open: still waiting. Not filled: canceled, so its money stayed cash. Sold early: a stop or target sold it.',
     note: 'A limit counts as filled when the day’s low reached it; a stop-loss is watched from the day after buying.',
+    more: '“Bought … instead” means the pick jumped before its order filled, or never filled, so its backup was bought with the same money, at that day’s open.',
   },
   refreshCoverage: {
     title: 'Fetched by your refresh',

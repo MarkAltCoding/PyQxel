@@ -16,6 +16,10 @@ out. The replay takes the conservative reading where a bar allows two:
   was made during a session, at that session's close, the nearest price daily bars give.
 - An order not filled by its last session is canceled. Its contingency then either keeps
   the money in cash or buys at the next session's open.
+- An order with an alternative (``instead``) switches to it at the open of the first
+  session that opens at or above its ``switch_above`` before the order fills, or at the
+  next session's open after the order is canceled unfilled: the money is then measured in
+  the alternative, bought at that open, in place of the contingency.
 - Once bought, the stop-loss and profit target are watched from the next session on, since
   a bar cannot say whether the fill came before the day's low or after it. A session that
   reaches both sells at the stop-loss, unless it opened above the target. A gap through
@@ -29,11 +33,12 @@ so the order's prices are scaled by the same factor before they are compared.
 import math
 from dataclasses import dataclass
 from datetime import date, timedelta
+from collections.abc import Collection, Mapping
 from typing import Literal
 
 import pandas as pd
 
-from app.models.picks import Pick, PickOrder, PickSell
+from app.models.picks import Pick, PickAlternative, PickOrder, PickSell
 from app.stats.schedule import is_trading_day
 
 FAR_FROM_PRICE: float = 0.5
@@ -68,14 +73,44 @@ def _sane(value: float | None, price: float | None) -> float | None:
     return round(value, 2) if value >= 1 else round(value, 4)
 
 
+def settle_alternative(
+    instead: PickAlternative | None,
+    order_type: str,
+    price: float | None,
+    limit: float | None,
+    choices: Collection[str],
+) -> PickAlternative | None:
+    """A pick's alternative made usable: kept only for a limit or stop-limit order and
+    only when it names one of ``choices`` (candidates that are neither picks nor held);
+    its ``switch_above`` kept only when it is a sane price above both the pick's
+    ``price`` and its ``limit``, else ``None`` (the switch then waits for the order to be
+    canceled unfilled)."""
+    if instead is None or order_type == "market":
+        return None
+    symbol = instead.symbol.strip().upper()
+    if symbol not in choices:
+        return None
+    switch = _sane(instead.switch_above, price)
+    floor = max(value for value in (price, limit, 0.0) if value is not None)
+    if switch is not None and switch <= floor:
+        switch = None
+    return instead.model_copy(update={"symbol": symbol, "switch_above": switch})
+
+
 def settle_order(
-    order: PickOrder | None, price: float | None, first_session: date, last_session: date
+    order: PickOrder | None,
+    price: float | None,
+    first_session: date,
+    last_session: date,
+    choices: Collection[str] = (),
 ) -> PickOrder:
     """``order`` made consistent and dated: a limit without a usable price becomes a
     market order, a stop-limit without a stop a limit, a stop-loss above the purchase or a
     target below it is dropped, a good-'til-canceled order is kept open no longer than the
     holding period, and ``cancel_after`` names its last session. A pick given no order
     gets a market order, the simplest to follow. ``price`` is the latest price Claude saw.
+    An alternative to buy instead is kept as :func:`settle_alternative` allows, from
+    ``choices``, and then takes the place of ``if_unfilled``.
     """
     if order is None:
         order = PickOrder(order_type="market", time_in_force="day", if_unfilled="skip")
@@ -109,13 +144,15 @@ def settle_order(
         tif = "gtc"
         good_for = max(1, order.good_for_days or 10)
         cancel_after = min(sessions_after(first_session, good_for), last_session)
+    instead = settle_alternative(order.instead, kind, price, limit, choices)
     return PickOrder(
         order_type=kind,
         limit_price=limit,
         stop_price=stop,
         time_in_force=tif,
         good_for_days=good_for,
-        if_unfilled="skip" if kind == "market" else order.if_unfilled,
+        if_unfilled="skip" if kind == "market" or instead is not None else order.if_unfilled,
+        instead=instead,
         stop_loss=stop_loss,
         take_profit=take_profit,
         cancel_after=cancel_after,
@@ -123,19 +160,26 @@ def settle_order(
 
 
 def settle_orders(
-    picks: list[Pick], prices: dict[str, float], first_session: date, last_session: date
+    picks: list[Pick],
+    prices: Mapping[str, float],
+    first_session: date,
+    last_session: date,
+    held: Collection[str] = (),
 ) -> list[Pick]:
-    """Every pick with its order settled by :func:`settle_order`."""
-    return [
-        pick.model_copy(
-            update={
-                "order": settle_order(
-                    pick.order, prices.get(pick.symbol), first_session, last_session
-                )
-            }
+    """Every pick with its order settled by :func:`settle_order`, an alternative to buy
+    instead chosen from the priced candidates (``prices``) that are neither picks nor
+    ``held``, nor already another pick's alternative."""
+    taken = {pick.symbol.upper() for pick in picks} | {symbol.upper() for symbol in held}
+    settled: list[Pick] = []
+    for pick in picks:
+        choices = {symbol.upper() for symbol in prices} - taken
+        order = settle_order(
+            pick.order, prices.get(pick.symbol), first_session, last_session, choices
         )
-        for pick in picks
-    ]
+        if order.instead is not None:
+            taken.add(order.instead.symbol)
+        settled.append(pick.model_copy(update={"order": order}))
+    return settled
 
 
 def settle_sell(
@@ -181,10 +225,47 @@ class Replay:
     sold_by: str | None = None
     exit_price: float | None = None
     note: str | None = None
+    switched_to: str | None = None
+    """The alternative bought in the pick's place, when it ran away from its order."""
 
 
 def _money(value: float) -> str:
     return f"${value:,.2f}"
+
+
+def _switched(
+    order: PickOrder,
+    alternative: pd.DataFrame | None,
+    index: pd.Index,
+    day: date,
+    why: str,
+) -> Replay | None:
+    """The pick's money put in its alternative (``order.instead``) at the open of ``day``,
+    from ``alternative``'s bars, as a curve on ``index`` (the pick's sessions): 1 before
+    ``day``. ``None`` when the alternative has no bar on or after ``day``."""
+    assert order.instead is not None
+    if alternative is None:
+        return None
+    after = alternative[alternative.index >= pd.Timestamp(day)].dropna(subset=["Close"])
+    if after.empty:
+        return None
+    opened = after["Open"].iloc[0]
+    paid = float(after["Close"].iloc[0] if pd.isna(opened) else opened)
+    if paid <= 0:
+        return None
+    curve = after["Close"] / paid
+    # On the pick's sessions: 1 before the switch, the alternative's last close after it.
+    value = curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
+    symbol = order.instead.symbol
+    return Replay(
+        status="held",
+        value=value,
+        filled_on=pd.Timestamp(after.index[0]).date(),
+        fill_price=paid,
+        note=f"{why}, so {symbol} was bought instead at the open on "
+        f"{pd.Timestamp(after.index[0]):%b %-d}, {_money(paid)}.",
+        switched_to=symbol,
+    )
 
 
 def replay(
@@ -194,10 +275,14 @@ def replay(
     finish: date,
     scale: float = 1.0,
     during_session: bool = False,
+    alternative: pd.DataFrame | None = None,
 ) -> Replay | None:
     """Replay ``order`` on ``bars`` (``Open``, ``High``, ``Low``, ``Close``, indexed by
-    date) from ``first_session`` to ``finish``, with its prices times ``scale``. ``None``
-    when there are no bars in that time."""
+    date) from ``first_session`` to ``finish``, with its prices times ``scale``. With an
+    alternative (``order.instead``) and its bars in ``alternative``, a pick that opens at
+    or above its ``switch_above`` before the order fills, or whose order is canceled
+    unfilled, has its money put in the alternative at that open. ``None`` when there are
+    no bars in that time."""
     window = bars[
         (bars.index >= pd.Timestamp(first_session)) & (bars.index <= pd.Timestamp(finish))
     ].dropna(subset=["Close"])
@@ -211,6 +296,10 @@ def replay(
     limit = None if order.limit_price is None else order.limit_price * scale
     stop = None if order.stop_price is None else order.stop_price * scale
     cancel_after = order.cancel_after or first_session
+    instead = order.instead if order.order_type != "market" else None
+    switch = (
+        None if instead is None or instead.switch_above is None else instead.switch_above * scale
+    )
 
     fill_at: int | None = None
     price: float | None = None
@@ -218,6 +307,17 @@ def replay(
     for i, day in enumerate(days):
         if day > cancel_after:
             break
+        if switch is not None and opens[i] >= switch:
+            switched = _switched(
+                order,
+                alternative,
+                window.index,
+                day,
+                f"It opened at {_money(opens[i] / scale)} on {day:%b %-d}, at or above "
+                f"{_money(switch / scale)}, before its order filled",
+            )
+            if switched is not None:
+                return switched
         if order.order_type == "market":
             fill_at, price = i, closes[i] if during_session else opens[i]
             break
@@ -245,6 +345,16 @@ def replay(
                 else "The buy order never filled, so the money stayed in cash."
             )
             return Replay(status=status, value=pd.Series(1.0, index=window.index), note=note)
+        if instead is not None:
+            switched = _switched(
+                order,
+                alternative,
+                window.index,
+                days[after],
+                f"The buy order did not fill by {cancel_after:%b %-d}",
+            )
+            if switched is not None:
+                return switched
         if order.if_unfilled == "skip":
             return Replay(
                 status="not_filled",

@@ -298,7 +298,9 @@ def measure(
             # prices, set against the day's price, the same way.
             then = seen.get(pick.symbol)
             scale = base / then if then else 1.0
-            played = replay(pick.order, frame, session, finish, scale, during)
+            instead = pick.order.instead
+            other = None if instead is None else (bars or {}).get(instead.symbol)
+            played = replay(pick.order, frame, session, finish, scale, during, other)
             if played is not None:
                 value = played.value
                 status = played.status
@@ -324,23 +326,32 @@ def measure(
                 growth[pick.symbol] = value
                 from_close[pick.symbol] = held
                 last_value = float(value.iloc[-1])
+                if played.switched_to is not None:
+                    # Bought in the pick's place: the prices are the alternative's own.
+                    paid = played.fill_price
+                    start_price = None if paid is None else round(paid, 4)
+                    latest_price = (
+                        None if paid is None else round(paid * float(played.value.iloc[-1]), 4)
+                    )
+                else:
+                    start_price = None if bought is None else round(bought / scale, 4)
+                    latest_price = (
+                        None
+                        if latest is None
+                        else round((played.exit_price if played.exit_price else latest) / scale, 4)
+                    )
                 performances.append(
                     PickPerformance(
                         symbol=pick.symbol,
                         weight=pick.weight,
-                        start_price=None if bought is None else round(bought / scale, 4),
-                        latest_price=(
-                            None
-                            if latest is None
-                            else round(
-                                (played.exit_price if played.exit_price else latest) / scale, 4
-                            )
-                        ),
+                        start_price=start_price,
+                        latest_price=latest_price,
                         gain=round(last_value - 1, 6),
                         status=status,  # type: ignore[arg-type]
                         filled_on=played.filled_on,
                         sold_on=played.sold_on,
                         sold_by=played.sold_by,  # type: ignore[arg-type]
+                        switched_to=played.switched_to,
                         note=note,
                     )
                 )

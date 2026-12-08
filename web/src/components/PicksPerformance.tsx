@@ -223,7 +223,12 @@ export function PicksPerformanceCard({
                 <tbody>
                   {(data.picks ?? []).map((pick) => (
                     <tr key={pick.symbol}>
-                      <td>{pick.symbol}</td>
+                      <td>
+                        {pick.symbol}
+                        {pick.switched_to && (
+                          <span className="muted"> → bought {pick.switched_to} instead</span>
+                        )}
+                      </td>
                       <td className="num">{percent(pick.weight, 0)}</td>
                       <td className="num">{money(pick.start_price)}</td>
                       <td className="num">{money(pick.latest_price)}</td>

@@ -11497,6 +11497,45 @@
         "title": "PickAllocation",
         "type": "object"
       },
+      "PickAlternative": {
+        "description": "Another candidate to buy with a pick's money when the pick runs away from its buy\norder: it opens at or above ``switch_above`` before the order fills, or the order is\ncanceled unfilled. It is bought at market at that session's open, or at the next\nsession's open after the order's last session.",
+        "properties": {
+          "name": {
+            "description": "The company's or fund's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it is the next best use of the same money, in a sentence.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "switch_above": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pick's price, in its currency, at or above which (when it opens there, or is quoted there before the open) its buy order is canceled and this is bought instead; above both the pick's price and its limit. Null to switch only when the order is canceled unfilled.",
+            "title": "Switch Above"
+          },
+          "symbol": {
+            "description": "Ticker of a candidate in the table that is not among the picks and not held.",
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "name",
+          "reason"
+        ],
+        "title": "PickAlternative",
+        "type": "object"
+      },
       "PickCandidate": {
         "description": "A security the screener offered Claude, with the measures it led on.",
         "properties": {
@@ -12258,6 +12297,17 @@
             "title": "If Unfilled",
             "type": "string"
           },
+          "instead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PickAlternative"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a limit or stop_limit order, another candidate to buy with the same money if the pick runs away before the order fills; it takes the place of if_unfilled. Null for none, and always null for a market order."
+          },
           "limit_price": {
             "anyOf": [
               {
@@ -12451,6 +12501,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "switched_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The alternative bought with its money in its place (its order's ``instead``), when the pick ran away before its order filled; its prices and gain are then the alternative's.",
+            "title": "Switched To"
           },
           "symbol": {
             "title": "Symbol",

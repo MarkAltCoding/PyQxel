@@ -862,7 +862,23 @@ fill at once like a market order) or far below it. time_in_force is day (cancele
 that session's close) or gtc with good_for_days, the sessions to leave it open, a small \
 share of the holding period (one to three sessions for a hold of weeks, up to ten for a \
 year). if_unfilled is the contingency when it never fills: buy_at_market when owning the \
-pick matters more than the price, skip to keep the money in cash. Add a stop_loss (a \
+pick matters more than the price, skip to keep the money in cash. For a limit or \
+stop_limit order, you may instead name another candidate in instead, to buy with the \
+same money if the pick runs away before its order fills, so the money is invested \
+without chasing the pick. Give one for every limit and stop_limit pick when the holding \
+period is three months or less, where a jump eats much of the expected gain and a \
+missed buy leaves the money idle for most of the period; for a longer one, prefer \
+buy_at_market when owning the pick matters, and give an alternative only where a \
+candidate is nearly as good. Choose it from the table: a candidate you nearly picked, \
+not among the picks, not held, and not another pick's alternative, that serves the same \
+role (the same sector or kind of exposure, at a like risk), and say why in its reason. \
+Set switch_above at the pick's price where buying it would be chasing: about one to two \
+typical day's moves above the table's price (above the limit, and above a stop_limit's \
+limit), so a gap up at the open or before it switches to the alternative. The person \
+checks the quote before each open while the order waits; when the pick is at or above \
+switch_above, they cancel its order and buy the alternative at market, and when the \
+order is canceled unfilled, they buy the alternative at the next open. With an \
+alternative, if_unfilled is skip. Leave instead null for a market order. Add a stop_loss (a \
 sell stop below the purchase) where the risk tolerance or a short hold calls for one, \
 set beyond the stock's normal swings (two to three typical weekly moves under the price, \
 a typical week being about the annual volatility divided by 7) so noise does not trigger \
