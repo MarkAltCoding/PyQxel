@@ -141,23 +141,37 @@ function MarketsDetails() {
               the size chosen, IPOs, and market holidays
             </div>
           </div>
-          <div className="filter-row">
+        </div>
+        <div className="filter-row card-filters">
+          <div className="field">
+            <span>Show</span>
             <MultiToggle label="Events" values={kinds} options={KINDS} onChange={setKinds} />
-            {kinds.includes('earnings') && (
-              <Segmented label="Market cap" value={side} options={SIZE_SIDES} onChange={setSide} />
-            )}
-            {kinds.includes('earnings') && (
-              <PresetOrCustom
-                label="Companies reporting, by market cap"
-                presets={SIZES}
-                value={size}
-                onChange={setSize}
-                min={MIN_CAP_BILLIONS}
-                max={MAX_CAP_BILLIONS}
-                unit="$ billions"
-                scale={1e9}
-              />
-            )}
+          </div>
+          {kinds.includes('earnings') && (
+            <div className="field">
+              <span>Earnings of companies worth</span>
+              <div className="filter-row">
+                <Segmented
+                  label="Market cap"
+                  value={side}
+                  options={SIZE_SIDES}
+                  onChange={setSide}
+                />
+                <PresetOrCustom
+                  label="Companies reporting, by market cap"
+                  presets={SIZES}
+                  value={size}
+                  onChange={setSize}
+                  min={MIN_CAP_BILLIONS}
+                  max={MAX_CAP_BILLIONS}
+                  unit="$ billions"
+                  scale={1e9}
+                />
+              </div>
+            </div>
+          )}
+          <div className="field">
+            <span>Window</span>
             <PresetOrCustom
               label="Window"
               presets={WINDOWS}
@@ -170,7 +184,11 @@ function MarketsDetails() {
           </div>
         </div>
         {calendar.error !== null && <ErrorNotice error={calendar.error} />}
-        {calendar.data?.notice && <Notice tone="warning">{calendar.data.notice}</Notice>}
+        {calendar.data?.notice && (
+          <div style={{ marginBottom: 14 }}>
+            <Notice tone="warning">{calendar.data.notice}</Notice>
+          </div>
+        )}
         {calendar.data ? (
           <CalendarList calendar={calendar.data} kinds={kinds} />
         ) : (
@@ -275,7 +293,10 @@ function MarketNewsCard({
             {order === 'importance' ? ', the most market-moving first' : ', newest first'}
           </div>
         </div>
-        <div className="filter-row">
+      </div>
+      <div className="filter-row card-filters">
+        <div className="field">
+          <span>Categories</span>
           <MultiToggle
             label="News categories"
             values={categories}
@@ -285,18 +306,21 @@ function MarketNewsCard({
               onCategories(next)
             }}
           />
-          <span className="control-with-info">
-            <Segmented
-              label="Order"
-              value={order}
-              options={NEWS_ORDERS}
-              onChange={(next) => {
-                setPage(1)
-                setOrder(next)
-              }}
-            />
+        </div>
+        <div className="field">
+          <span className="heading-with-info">
+            Order
             <InfoTip topic="marketNewsOrder" />
           </span>
+          <Segmented
+            label="Order"
+            value={order}
+            options={NEWS_ORDERS}
+            onChange={(next) => {
+              setPage(1)
+              setOrder(next)
+            }}
+          />
         </div>
       </div>
       {categories.length === 0 ? (

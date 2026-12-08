@@ -240,195 +240,219 @@ export function CrossSectionalBacktest() {
 
   return (
     <>
-      <form id="ranking-form" className="card stack" style={{ gap: 14 }} onSubmit={submit}>
-        <label className="field">
-          <span>Universe ({symbols.length} symbols)</span>
-          <textarea
-            rows={2}
-            spellCheck={false}
-            placeholder="Tickers separated by spaces or commas, e.g. XLK XLF XLE"
-            value={form.symbols}
-            onChange={(event) => setSymbols(event.target.value)}
-          />
-          {invalid.length > 0 && <small>Not ticker symbols: {invalid.join(', ')}</small>}
-          {tooMany && <small>At most {MAX_SYMBOLS} symbols can be ranked at once.</small>}
-        </label>
-        <div className="filter-row">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              className="button ghost small"
-              onClick={() => setSymbols(preset.symbols.join(' '))}
-            >
-              {preset.label}
-            </button>
-          ))}
-          {saved.map((portfolio) => (
-            <button
-              key={portfolio.portfolio}
-              type="button"
-              className="button ghost small"
-              disabled={holdings.isPending}
-              onClick={() => holdings.mutate(portfolio.portfolio)}
-            >
-              {saved.length > 1 ? portfolio.name : 'My holdings'}
-            </button>
-          ))}
+      <Card
+        as="form"
+        title="Ranking Setup"
+        id="ranking-form"
+        className="card stack"
+        style={{ gap: 14 }}
+        onSubmit={submit}
+      >
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h2>Ranking Setup</h2>
+            <div className="subtitle">
+              Rank a list of tickers by a signal, hold the leaders, and see how it would have done.
+            </div>
+          </div>
         </div>
-        {holdings.error !== null && <ErrorNotice error={holdings.error} />}
-        <div className="filter-row">
+        <fieldset className="form-group">
+          <legend>Tickers to rank</legend>
           <label className="field">
-            <span>Rank by</span>
-            <select
-              value={form.signal}
-              onChange={(event) => set('signal', event.target.value as RankingSignalType)}
-            >
-              {SIGNALS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+            <span>Universe ({symbols.length} symbols)</span>
+            <textarea
+              rows={2}
+              spellCheck={false}
+              placeholder="Tickers separated by spaces or commas, e.g. XLK XLF XLE"
+              value={form.symbols}
+              onChange={(event) => setSymbols(event.target.value)}
+            />
+            {invalid.length > 0 && <small>Not ticker symbols: {invalid.join(', ')}</small>}
+            {tooMany && <small>At most {MAX_SYMBOLS} symbols can be ranked at once.</small>}
           </label>
-          {(form.signal === 'momentum' || form.signal === 'risk_adjusted_momentum') && (
-            <>
+          <div className="filter-row">
+            {PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="button ghost small"
+                onClick={() => setSymbols(preset.symbols.join(' '))}
+              >
+                {preset.label}
+              </button>
+            ))}
+            {saved.map((portfolio) => (
+              <button
+                key={portfolio.portfolio}
+                type="button"
+                className="button ghost small"
+                disabled={holdings.isPending}
+                onClick={() => holdings.mutate(portfolio.portfolio)}
+              >
+                {saved.length > 1 ? portfolio.name : 'My holdings'}
+              </button>
+            ))}
+          </div>
+          {holdings.error !== null && <ErrorNotice error={holdings.error} />}
+        </fieldset>
+        <fieldset className="form-group">
+          <legend>How to rank and hold</legend>
+          <div className="filter-row">
+            <label className="field">
+              <span>Rank by</span>
+              <select
+                value={form.signal}
+                onChange={(event) => set('signal', event.target.value as RankingSignalType)}
+              >
+                {SIGNALS.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(form.signal === 'momentum' || form.signal === 'risk_adjusted_momentum') && (
+              <>
+                <NumberField
+                  label="Lookback (bars)"
+                  value={form.lookback}
+                  onChange={(v) => set('lookback', v)}
+                  min={20}
+                  max={756}
+                />
+                <NumberField
+                  label="Skip (bars)"
+                  value={form.skip}
+                  onChange={(v) => set('skip', v)}
+                  min={0}
+                  max={126}
+                />
+              </>
+            )}
+            {form.signal === 'reversal' && (
               <NumberField
                 label="Lookback (bars)"
-                value={form.lookback}
-                onChange={(v) => set('lookback', v)}
-                min={20}
-                max={756}
-              />
-              <NumberField
-                label="Skip (bars)"
-                value={form.skip}
-                onChange={(v) => set('skip', v)}
-                min={0}
+                value={form.reversalLookback}
+                onChange={(v) => set('reversalLookback', v)}
+                min={2}
                 max={126}
               />
-            </>
+            )}
+            {(form.signal === 'trend' || form.signal === 'low_volatility') && (
+              <NumberField
+                label="Window (bars)"
+                value={form.window}
+                onChange={(v) => set('window', v)}
+                min={form.signal === 'trend' ? 5 : 10}
+                max={form.signal === 'trend' ? 500 : 504}
+              />
+            )}
+            <label className="field">
+              <span>Rebalance</span>
+              <select
+                value={form.rebalance}
+                onChange={(event) => set('rebalance', event.target.value as Form['rebalance'])}
+              >
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Hold</span>
+              <select
+                value={form.legSize}
+                onChange={(event) => set('legSize', event.target.value as Form['legSize'])}
+              >
+                <option value="count">Top stocks</option>
+                <option value="quantile">Top share</option>
+              </select>
+            </label>
+            {form.legSize === 'count' ? (
+              <NumberField
+                label="Stocks per leg"
+                value={form.topN}
+                onChange={(v) => set('topN', v)}
+                min={1}
+                max={Math.max(1, maxLeg)}
+              />
+            ) : (
+              <NumberField
+                label="Share per leg (%)"
+                value={form.quantile}
+                onChange={(v) => set('quantile', v)}
+                min={1}
+                max={form.longShort ? 50 : 100}
+              />
+            )}
+            <label className="field">
+              <span>Weights</span>
+              <select
+                value={form.weighting}
+                onChange={(event) => set('weighting', event.target.value as Form['weighting'])}
+              >
+                <option value="equal">Equal</option>
+                <option value="inverse_volatility">Inverse volatility</option>
+              </select>
+            </label>
+          </div>
+          {signal && (
+            <p className="disclaimer" style={{ margin: '8px 0 0' }}>
+              {signal.about}{' '}
+              {form.longShort
+                ? 'The same number of the lowest-ranked stocks are shorted, so the portfolio is dollar-neutral.'
+                : ''}
+            </p>
           )}
-          {form.signal === 'reversal' && (
+        </fieldset>
+        <fieldset className="form-group">
+          <legend>Test conditions</legend>
+          <div className="filter-row">
+            <label className="field">
+              <span>History</span>
+              <select
+                value={form.period}
+                onChange={(event) => set('period', event.target.value as Form['period'])}
+              >
+                <option value="2y">2 years</option>
+                <option value="5y">5 years</option>
+                <option value="10y">10 years</option>
+                <option value="max">All</option>
+              </select>
+            </label>
             <NumberField
-              label="Lookback (bars)"
-              value={form.reversalLookback}
-              onChange={(v) => set('reversalLookback', v)}
-              min={2}
-              max={126}
+              label="Trading cost (bps)"
+              value={form.costBps}
+              onChange={(v) => set('costBps', v)}
+              min={0}
+              max={500}
             />
-          )}
-          {(form.signal === 'trend' || form.signal === 'low_volatility') && (
-            <NumberField
-              label="Window (bars)"
-              value={form.window}
-              onChange={(v) => set('window', v)}
-              min={form.signal === 'trend' ? 5 : 10}
-              max={form.signal === 'trend' ? 500 : 504}
-            />
-          )}
-          <label className="field">
-            <span>Rebalance</span>
-            <select
-              value={form.rebalance}
-              onChange={(event) => set('rebalance', event.target.value as Form['rebalance'])}
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.longShort}
+                onChange={(event) => set('longShort', event.target.checked)}
+              />
+              Short the bottom ranks too
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.cashInterest}
+                onChange={(event) => set('cashInterest', event.target.checked)}
+              />
+              Earn T-bill interest on cash
+            </label>
+            <button
+              type="submit"
+              className="button primary"
+              disabled={tooFew || tooMany || invalid.length > 0 || run.isPending}
+              style={{ marginLeft: 'auto' }}
             >
-              <option value="weekly">Weekly</option>
-              <option value="monthly">Monthly</option>
-              <option value="quarterly">Quarterly</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>Hold</span>
-            <select
-              value={form.legSize}
-              onChange={(event) => set('legSize', event.target.value as Form['legSize'])}
-            >
-              <option value="count">Top stocks</option>
-              <option value="quantile">Top share</option>
-            </select>
-          </label>
-          {form.legSize === 'count' ? (
-            <NumberField
-              label="Stocks per leg"
-              value={form.topN}
-              onChange={(v) => set('topN', v)}
-              min={1}
-              max={Math.max(1, maxLeg)}
-            />
-          ) : (
-            <NumberField
-              label="Share per leg (%)"
-              value={form.quantile}
-              onChange={(v) => set('quantile', v)}
-              min={1}
-              max={form.longShort ? 50 : 100}
-            />
-          )}
-          <label className="field">
-            <span>Weights</span>
-            <select
-              value={form.weighting}
-              onChange={(event) => set('weighting', event.target.value as Form['weighting'])}
-            >
-              <option value="equal">Equal</option>
-              <option value="inverse_volatility">Inverse volatility</option>
-            </select>
-          </label>
-        </div>
-        <div className="filter-row">
-          <label className="field">
-            <span>History</span>
-            <select
-              value={form.period}
-              onChange={(event) => set('period', event.target.value as Form['period'])}
-            >
-              <option value="2y">2 years</option>
-              <option value="5y">5 years</option>
-              <option value="10y">10 years</option>
-              <option value="max">All</option>
-            </select>
-          </label>
-          <NumberField
-            label="Trading cost (bps)"
-            value={form.costBps}
-            onChange={(v) => set('costBps', v)}
-            min={0}
-            max={500}
-          />
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={form.longShort}
-              onChange={(event) => set('longShort', event.target.checked)}
-            />
-            Short the bottom ranks too
-          </label>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={form.cashInterest}
-              onChange={(event) => set('cashInterest', event.target.checked)}
-            />
-            Earn T-bill interest on cash
-          </label>
-          <button
-            type="submit"
-            className="button primary"
-            disabled={tooFew || tooMany || invalid.length > 0 || run.isPending}
-            style={{ marginLeft: 'auto' }}
-          >
-            {run.isPending ? 'Running…' : `Backtest ${symbols.length} symbols`}
-          </button>
-        </div>
-        {signal && (
-          <p className="disclaimer">
-            {signal.about}{' '}
-            {form.longShort
-              ? 'The same number of the lowest-ranked stocks are shorted, so the portfolio is dollar-neutral.'
-              : ''}
-          </p>
-        )}
+              {run.isPending ? 'Running…' : `Backtest ${symbols.length} symbols`}
+            </button>
+          </div>
+        </fieldset>
         {run.error !== null && shortHistoryMessage(run.error) !== null && (
           <ShortHistoryNotice
             message={shortHistoryMessage(run.error)!}
@@ -439,7 +463,7 @@ export function CrossSectionalBacktest() {
         {run.error !== null && shortHistoryMessage(run.error) === null && (
           <ErrorNotice error={run.error} />
         )}
-      </form>
+      </Card>
 
       {run.data && <UniverseResult result={run.data} refreshing={run.isPending} />}
     </>

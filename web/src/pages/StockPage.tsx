@@ -11,6 +11,7 @@ import { useChartTheme } from '../charts/theme'
 import { VolatilityChart, VolatilityTable } from '../charts/VolatilityChart'
 import { AlternativeCard } from '../components/AlternativeCard'
 import { AnalysisPanel } from '../components/AnalysisPanel'
+import { TabPanel } from '../components/TabPanel'
 import { FundCard } from '../components/FundCard'
 import { MetricsCard } from '../components/MetricsCard'
 import { NewsCard } from '../components/NewsCard'
@@ -161,7 +162,8 @@ function StockDetails({ symbol }: { symbol: string }) {
   const mutualFund = fundType === 'MUTUALFUND'
 
   // The page's tabs are child routes, so the gate's answer and the loaded data stay as
-  // one moves between them; a card's data is fetched only when its tab is opened.
+  // one moves between them; a card's data is fetched when its tab is first opened, and
+  // the tab is kept after, so a report being written goes on in another tab.
   const base = `/stocks/${encodeURIComponent(symbol)}`
   const { pathname, hash } = useLocation()
   const navigate = useNavigate()
@@ -238,7 +240,7 @@ function StockDetails({ symbol }: { symbol: string }) {
         </Notice>
       )}
 
-      {tab === 'overview' && (
+      <TabPanel active={tab === 'overview'}>
         <div className="stats">
           <Stat info="price" label="Price" value={money(info?.price, currency)} />
           {isFund ? (
@@ -273,9 +275,9 @@ function StockDetails({ symbol }: { symbol: string }) {
             detail={factors.data ? `R² ${percent(factors.data.fit.r_squared, 0)}` : undefined}
           />
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'overview' && (
+      <TabPanel active={tab === 'overview'}>
         <ChartCard
           id="price"
           info="priceChart"
@@ -289,9 +291,9 @@ function StockDetails({ symbol }: { symbol: string }) {
           empty="No price history."
           footer={history.data?.notice && <Notice tone="warning">{history.data.notice}</Notice>}
         />
-      )}
+      </TabPanel>
 
-      {tab === 'risk' && (
+      <TabPanel active={tab === 'risk'}>
         <div className="grid-2">
           <FactorCard
             regression={factors.data}
@@ -354,9 +356,9 @@ function StockDetails({ symbol }: { symbol: string }) {
             }
           />
         </div>
-      )}
+      </TabPanel>
 
-      {tab === 'overview' && (
+      <TabPanel active={tab === 'overview'}>
         <>
           {isFund && <FundCard symbol={symbol} />}
           {/* Finnhub's free plan has no news or metrics for mutual funds, which trade only
@@ -367,9 +369,9 @@ function StockDetails({ symbol }: { symbol: string }) {
           {/* A fund holds companies rather than competing with them, so it has no peers. */}
           {kindKnown && !isFund && <PeersCard symbol={symbol} />}
         </>
-      )}
+      </TabPanel>
 
-      {tab === 'news' && (
+      <TabPanel active={tab === 'news'}>
         <>
           {kindKnown && !mutualFund && <NewsCard key={`news-${symbol}`} symbol={symbol} />}
           {!kindKnown ? null : isFund ? (
@@ -390,9 +392,11 @@ function StockDetails({ symbol }: { symbol: string }) {
             </>
           )}
         </>
-      )}
+      </TabPanel>
 
-      {tab === 'report' && <AnalysisPanel key={symbol} symbol={symbol} />}
+      <TabPanel active={tab === 'report'}>
+        <AnalysisPanel key={symbol} symbol={symbol} />
+      </TabPanel>
     </div>
   )
 }

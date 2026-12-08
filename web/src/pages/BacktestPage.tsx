@@ -737,356 +737,390 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
 
   return (
     <>
-      <form id="backtest-form" className="card stack" style={{ gap: 14 }} onSubmit={submit}>
-        <div className="filter-row">
-          {across && (
-            <div className="field" style={{ width: 220 }}>
-              <span>Add a ticker</span>
-              <SearchBox
-                label="Add a ticker"
-                clearOnSelect
-                placeholder="Ticker or company"
-                onSelect={addTicker}
-              />
+      <Card
+        as="form"
+        title="Backtest Setup"
+        id="backtest-form"
+        className="card stack"
+        style={{ gap: 14 }}
+        onSubmit={submit}
+      >
+        <div className="card-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h2>Backtest Setup</h2>
+            <div className="subtitle">
+              {across
+                ? 'Name the tickers in your code, then run it on their past prices.'
+                : 'What to trade and how, then a run on past prices to see how it would have done.'}
             </div>
-          )}
-          {!across && (
-            <div className="field" style={{ width: 220 }}>
-              <span>Symbol</span>
-              <SearchBox
-                label="Symbol"
-                placeholder={form.symbol || 'Ticker or company'}
-                onSelect={(symbol) => {
-                  set('symbol', symbol)
-                  if (form.extraSymbols.includes(symbol)) {
-                    setExtraSymbols(form.extraSymbols.filter((extra) => extra !== symbol))
+          </div>
+        </div>
+        <fieldset className="form-group">
+          <legend>{across ? 'Tickers' : 'What to trade'}</legend>
+          <div className="filter-row">
+            {across && (
+              <div className="field" style={{ width: 220 }}>
+                <span>Add a ticker</span>
+                <SearchBox
+                  label="Add a ticker"
+                  clearOnSelect
+                  placeholder="Ticker or company"
+                  onSelect={addTicker}
+                />
+              </div>
+            )}
+            {!across && (
+              <div className="field" style={{ width: 220 }}>
+                <span>Symbol</span>
+                <SearchBox
+                  label="Symbol"
+                  placeholder={form.symbol || 'Ticker or company'}
+                  onSelect={(symbol) => {
+                    set('symbol', symbol)
+                    if (form.extraSymbols.includes(symbol)) {
+                      setExtraSymbols(form.extraSymbols.filter((extra) => extra !== symbol))
+                    }
+                  }}
+                />
+              </div>
+            )}
+            {custom && !across && (
+              <div className="field" style={{ width: 220 }}>
+                <span>Also trade</span>
+                <SearchBox
+                  label="Also trade"
+                  clearOnSelect
+                  placeholder={
+                    form.extraSymbols.length + 1 >= MAX_CUSTOM_SYMBOLS
+                      ? `At most ${MAX_CUSTOM_SYMBOLS} symbols`
+                      : 'Ticker or company'
                   }
-                }}
-              />
-            </div>
-          )}
-          {custom && !across && (
-            <div className="field" style={{ width: 220 }}>
-              <span>Also trade</span>
-              <SearchBox
-                label="Also trade"
-                clearOnSelect
-                placeholder={
-                  form.extraSymbols.length + 1 >= MAX_CUSTOM_SYMBOLS
-                    ? `At most ${MAX_CUSTOM_SYMBOLS} symbols`
-                    : 'Ticker or company'
-                }
-                onSelect={(symbol) => {
-                  if (
-                    symbol !== form.symbol &&
-                    !form.extraSymbols.includes(symbol) &&
-                    form.extraSymbols.length + 1 < MAX_CUSTOM_SYMBOLS
-                  ) {
-                    setExtraSymbols([...form.extraSymbols, symbol])
-                  }
-                }}
-              />
-            </div>
-          )}
-          {!across && (
-            <label className="field">
-              <span>Strategy</span>
-              <select
-                value={form.type}
-                onChange={(event) => {
-                  const choice = event.target.value as StrategyChoice
-                  set('type', choice)
-                  // Python starts downloading while the code is being written.
-                  if (choice === 'custom') runnerFor(form.language).warm()
-                }}
-              >
-                {GROUPS.map((group) => (
-                  <optgroup key={group} label={group}>
-                    {STRATEGIES.filter((s) => s.group === group).map((s) => (
-                      <option key={s.value} value={s.value}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                <optgroup label="Custom">
-                  <option value="custom">Custom code (Python or C++)</option>
-                </optgroup>
-              </select>
-            </label>
-          )}
-          {form.type === 'sma_crossover' && (
-            <>
-              <NumberField
-                label="Fast (bars)"
-                value={form.fast}
-                onChange={(v) => set('fast', v)}
-                min={2}
-                max={250}
-              />
-              <NumberField
-                label="Slow (bars)"
-                value={form.slow}
-                onChange={(v) => set('slow', v)}
-                min={3}
-                max={500}
-              />
-            </>
-          )}
-          {(form.type === 'time_series_momentum' || form.type === 'dual_momentum') && (
-            <>
-              <NumberField
-                label="Lookback (bars)"
-                value={form.lookback}
-                onChange={(v) => set('lookback', v)}
-                min={5}
-                max={756}
-              />
-              <NumberField
-                label="Skip (bars)"
-                value={form.skip}
-                onChange={(v) => set('skip', v)}
-                min={0}
-                max={126}
-              />
-            </>
-          )}
-          {form.type === 'mean_reversion' && (
-            <>
-              <NumberField
-                label="Window (bars)"
-                value={form.window}
-                onChange={(v) => set('window', v)}
-                min={5}
-                max={250}
-              />
-              <NumberField
-                label="Entry z"
-                value={form.entryZ}
-                onChange={(v) => set('entryZ', v)}
-                min={0.1}
-                max={5}
-                step={0.1}
-              />
-              <NumberField
-                label="Exit z"
-                value={form.exitZ}
-                onChange={(v) => set('exitZ', v)}
-                min={0}
-                max={5}
-                step={0.1}
-              />
-            </>
-          )}
-          {form.type === 'dual_momentum' && (
-            <label className="field" style={{ width: 120 }}>
-              <span>Benchmark</span>
-              <input
-                type="text"
-                required
-                pattern="[A-Za-z0-9.\-^=]{1,15}"
-                value={form.benchmark}
-                onChange={(event) => set('benchmark', event.target.value.toUpperCase())}
-              />
-            </label>
-          )}
-          {form.type === 'rsi' && (
-            <>
-              <NumberField
-                label="RSI period (bars)"
-                value={form.rsiPeriod}
-                onChange={(v) => set('rsiPeriod', v)}
-                min={2}
-                max={100}
-              />
-              <NumberField
-                label="Oversold"
-                value={form.oversold}
-                onChange={(v) => set('oversold', v)}
-                min={1}
-                max={49}
-              />
-              <NumberField
-                label="Overbought"
-                value={form.overbought}
-                onChange={(v) => set('overbought', v)}
-                min={51}
-                max={99}
-              />
-            </>
-          )}
-          {form.type === 'bollinger_bands' && (
-            <>
+                  onSelect={(symbol) => {
+                    if (
+                      symbol !== form.symbol &&
+                      !form.extraSymbols.includes(symbol) &&
+                      form.extraSymbols.length + 1 < MAX_CUSTOM_SYMBOLS
+                    ) {
+                      setExtraSymbols([...form.extraSymbols, symbol])
+                    }
+                  }}
+                />
+              </div>
+            )}
+            {!across && (
               <label className="field">
-                <span>Mode</span>
+                <span>Strategy</span>
                 <select
-                  value={form.bandMode}
-                  onChange={(event) => set('bandMode', event.target.value as Form['bandMode'])}
+                  value={form.type}
+                  onChange={(event) => {
+                    const choice = event.target.value as StrategyChoice
+                    set('type', choice)
+                    // Python starts downloading while the code is being written.
+                    if (choice === 'custom') runnerFor(form.language).warm()
+                  }}
                 >
-                  <option value="reversion">Reversion</option>
-                  <option value="breakout">Breakout</option>
+                  {GROUPS.map((group) => (
+                    <optgroup key={group} label={group}>
+                      {STRATEGIES.filter((s) => s.group === group).map((s) => (
+                        <option key={s.value} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                  <optgroup label="Custom">
+                    <option value="custom">Custom code (Python or C++)</option>
+                  </optgroup>
                 </select>
               </label>
-              <NumberField
-                label="Window (bars)"
-                value={form.window}
-                onChange={(v) => set('window', v)}
-                min={5}
-                max={250}
-              />
-              <NumberField
-                label="Band width (σ)"
-                value={form.numStd}
-                onChange={(v) => set('numStd', v)}
-                min={0.1}
-                max={5}
-                step={0.1}
-              />
-            </>
+            )}
+          </div>
+          {about && (
+            <p className="disclaimer" style={{ margin: '8px 0 0' }}>
+              {about}
+            </p>
           )}
-          {form.type === 'donchian_breakout' && (
-            <>
-              <NumberField
-                label="Entry (bars)"
-                value={form.channelEntry}
-                onChange={(v) => set('channelEntry', v)}
-                min={5}
-                max={250}
-              />
-              <NumberField
-                label="Exit (bars)"
-                value={form.channelExit}
-                onChange={(v) => set('channelExit', v)}
-                min={2}
-                max={250}
-              />
-            </>
-          )}
-          {form.type === 'volatility_targeting' && (
-            <>
-              <NumberField
-                label="Target vol (%)"
-                value={form.targetVolatility}
-                onChange={(v) => set('targetVolatility', v)}
-                min={1}
-                max={100}
-              />
-              <NumberField
-                label="Window (bars)"
-                value={form.window}
-                onChange={(v) => set('window', v)}
-                min={5}
-                max={252}
-              />
-              <NumberField
-                label="Max leverage"
-                value={form.maxLeverage}
-                onChange={(v) => set('maxLeverage', v)}
-                min={0.1}
-                max={2}
-                step={0.1}
-              />
-              <NumberField
-                label="Rebalance at (%)"
-                value={form.rebalance}
-                onChange={(v) => set('rebalance', v)}
-                min={0}
-                max={100}
-              />
-            </>
-          )}
-          {form.type === 'macd' && (
-            <>
-              <NumberField
-                label="Fast (bars)"
-                value={form.macdFast}
-                onChange={(v) => set('macdFast', v)}
-                min={2}
-                max={100}
-              />
-              <NumberField
-                label="Slow (bars)"
-                value={form.macdSlow}
-                onChange={(v) => set('macdSlow', v)}
-                min={3}
-                max={250}
-              />
-              <NumberField
-                label="Signal (bars)"
-                value={form.macdSignal}
-                onChange={(v) => set('macdSignal', v)}
-                min={2}
-                max={100}
-              />
-            </>
-          )}
-        </div>
-        <div className="filter-row">
-          <label className="field">
-            <span>History</span>
-            <select
-              value={form.period}
-              onChange={(event) => set('period', event.target.value as Form['period'])}
-            >
-              <option value="1y">1 year</option>
-              <option value="2y">2 years</option>
-              <option value="5y">5 years</option>
-              <option value="10y">10 years</option>
-              <option value="max">All</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>Bars</span>
-            <select
-              value={form.interval}
-              onChange={(event) => set('interval', event.target.value as Form['interval'])}
-            >
-              <option value="1d">Daily</option>
-              <option value="1wk">Weekly</option>
-            </select>
-          </label>
-          <NumberField
-            label="Trading cost (bps)"
-            value={form.costBps}
-            onChange={(v) => set('costBps', v)}
-            min={0}
-            max={500}
-          />
-          {form.type !== 'custom' && !LONG_ONLY.has(form.type) && (
+        </fieldset>
+        {/* Left out (by CSS) when the strategy has no settings of its own. */}
+        <fieldset className="form-group">
+          <legend>Strategy settings</legend>
+          <div className="filter-row">
+            {form.type === 'sma_crossover' && (
+              <>
+                <NumberField
+                  label="Fast (bars)"
+                  value={form.fast}
+                  onChange={(v) => set('fast', v)}
+                  min={2}
+                  max={250}
+                />
+                <NumberField
+                  label="Slow (bars)"
+                  value={form.slow}
+                  onChange={(v) => set('slow', v)}
+                  min={3}
+                  max={500}
+                />
+              </>
+            )}
+            {(form.type === 'time_series_momentum' || form.type === 'dual_momentum') && (
+              <>
+                <NumberField
+                  label="Lookback (bars)"
+                  value={form.lookback}
+                  onChange={(v) => set('lookback', v)}
+                  min={5}
+                  max={756}
+                />
+                <NumberField
+                  label="Skip (bars)"
+                  value={form.skip}
+                  onChange={(v) => set('skip', v)}
+                  min={0}
+                  max={126}
+                />
+              </>
+            )}
+            {form.type === 'mean_reversion' && (
+              <>
+                <NumberField
+                  label="Window (bars)"
+                  value={form.window}
+                  onChange={(v) => set('window', v)}
+                  min={5}
+                  max={250}
+                />
+                <NumberField
+                  label="Entry z"
+                  value={form.entryZ}
+                  onChange={(v) => set('entryZ', v)}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                />
+                <NumberField
+                  label="Exit z"
+                  value={form.exitZ}
+                  onChange={(v) => set('exitZ', v)}
+                  min={0}
+                  max={5}
+                  step={0.1}
+                />
+              </>
+            )}
+            {form.type === 'dual_momentum' && (
+              <label className="field" style={{ width: 120 }}>
+                <span>Benchmark</span>
+                <input
+                  type="text"
+                  required
+                  pattern="[A-Za-z0-9.\-^=]{1,15}"
+                  value={form.benchmark}
+                  onChange={(event) => set('benchmark', event.target.value.toUpperCase())}
+                />
+              </label>
+            )}
+            {form.type === 'rsi' && (
+              <>
+                <NumberField
+                  label="RSI period (bars)"
+                  value={form.rsiPeriod}
+                  onChange={(v) => set('rsiPeriod', v)}
+                  min={2}
+                  max={100}
+                />
+                <NumberField
+                  label="Oversold"
+                  value={form.oversold}
+                  onChange={(v) => set('oversold', v)}
+                  min={1}
+                  max={49}
+                />
+                <NumberField
+                  label="Overbought"
+                  value={form.overbought}
+                  onChange={(v) => set('overbought', v)}
+                  min={51}
+                  max={99}
+                />
+              </>
+            )}
+            {form.type === 'bollinger_bands' && (
+              <>
+                <label className="field">
+                  <span>Mode</span>
+                  <select
+                    value={form.bandMode}
+                    onChange={(event) => set('bandMode', event.target.value as Form['bandMode'])}
+                  >
+                    <option value="reversion">Reversion</option>
+                    <option value="breakout">Breakout</option>
+                  </select>
+                </label>
+                <NumberField
+                  label="Window (bars)"
+                  value={form.window}
+                  onChange={(v) => set('window', v)}
+                  min={5}
+                  max={250}
+                />
+                <NumberField
+                  label="Band width (σ)"
+                  value={form.numStd}
+                  onChange={(v) => set('numStd', v)}
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                />
+              </>
+            )}
+            {form.type === 'donchian_breakout' && (
+              <>
+                <NumberField
+                  label="Entry (bars)"
+                  value={form.channelEntry}
+                  onChange={(v) => set('channelEntry', v)}
+                  min={5}
+                  max={250}
+                />
+                <NumberField
+                  label="Exit (bars)"
+                  value={form.channelExit}
+                  onChange={(v) => set('channelExit', v)}
+                  min={2}
+                  max={250}
+                />
+              </>
+            )}
+            {form.type === 'volatility_targeting' && (
+              <>
+                <NumberField
+                  label="Target vol (%)"
+                  value={form.targetVolatility}
+                  onChange={(v) => set('targetVolatility', v)}
+                  min={1}
+                  max={100}
+                />
+                <NumberField
+                  label="Window (bars)"
+                  value={form.window}
+                  onChange={(v) => set('window', v)}
+                  min={5}
+                  max={252}
+                />
+                <NumberField
+                  label="Max leverage"
+                  value={form.maxLeverage}
+                  onChange={(v) => set('maxLeverage', v)}
+                  min={0.1}
+                  max={2}
+                  step={0.1}
+                />
+                <NumberField
+                  label="Rebalance at (%)"
+                  value={form.rebalance}
+                  onChange={(v) => set('rebalance', v)}
+                  min={0}
+                  max={100}
+                />
+              </>
+            )}
+            {form.type === 'macd' && (
+              <>
+                <NumberField
+                  label="Fast (bars)"
+                  value={form.macdFast}
+                  onChange={(v) => set('macdFast', v)}
+                  min={2}
+                  max={100}
+                />
+                <NumberField
+                  label="Slow (bars)"
+                  value={form.macdSlow}
+                  onChange={(v) => set('macdSlow', v)}
+                  min={3}
+                  max={250}
+                />
+                <NumberField
+                  label="Signal (bars)"
+                  value={form.macdSignal}
+                  onChange={(v) => set('macdSignal', v)}
+                  min={2}
+                  max={100}
+                />
+              </>
+            )}
+          </div>
+        </fieldset>
+        <fieldset className="form-group">
+          <legend>Test conditions</legend>
+          <div className="filter-row">
+            <label className="field">
+              <span>History</span>
+              <select
+                value={form.period}
+                onChange={(event) => set('period', event.target.value as Form['period'])}
+              >
+                <option value="1y">1 year</option>
+                <option value="2y">2 years</option>
+                <option value="5y">5 years</option>
+                <option value="10y">10 years</option>
+                <option value="max">All</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Bars</span>
+              <select
+                value={form.interval}
+                onChange={(event) => set('interval', event.target.value as Form['interval'])}
+              >
+                <option value="1d">Daily</option>
+                <option value="1wk">Weekly</option>
+              </select>
+            </label>
+            <NumberField
+              label="Trading cost (bps)"
+              value={form.costBps}
+              onChange={(v) => set('costBps', v)}
+              min={0}
+              max={500}
+            />
+            {form.type !== 'custom' && !LONG_ONLY.has(form.type) && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={form.allowShort}
+                  onChange={(event) => set('allowShort', event.target.checked)}
+                />
+                Short instead of flat
+              </label>
+            )}
             <label className="checkbox">
               <input
                 type="checkbox"
-                checked={form.allowShort}
-                onChange={(event) => set('allowShort', event.target.checked)}
+                checked={form.cashInterest}
+                onChange={(event) => set('cashInterest', event.target.checked)}
               />
-              Short instead of flat
+              Earn T-bill interest on cash
             </label>
-          )}
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={form.cashInterest}
-              onChange={(event) => set('cashInterest', event.target.checked)}
-            />
-            Earn T-bill interest on cash
-          </label>
-          <button
-            type="submit"
-            className="button primary"
-            disabled={Boolean(blocked) || run.isPending}
-            style={{ marginLeft: 'auto' }}
-          >
-            {run.isPending
-              ? custom
-                ? phase
-                : 'Running…'
-              : blocked
-                ? 'Backtest'
-                : across && symbols.length > 3
-                  ? `Backtest ${symbols.length} tickers`
-                  : `Backtest ${symbols.join(' + ')}`}
-          </button>
-        </div>
+            <button
+              type="submit"
+              className="button primary"
+              disabled={Boolean(blocked) || run.isPending}
+              style={{ marginLeft: 'auto' }}
+            >
+              {run.isPending
+                ? custom
+                  ? phase
+                  : 'Running…'
+                : blocked
+                  ? 'Backtest'
+                  : across && symbols.length > 3
+                    ? `Backtest ${symbols.length} tickers`
+                    : `Backtest ${symbols.join(' + ')}`}
+            </button>
+          </div>
+        </fieldset>
         {across && (
           <div className="stack" style={{ gap: 8 }}>
             <div
@@ -1155,7 +1189,6 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             ))}
           </div>
         )}
-        {about && <p className="disclaimer">{about}</p>}
         {run.error !== null && shortHistoryMessage(run.error) !== null && (
           <ShortHistoryNotice
             message={shortHistoryMessage(run.error)!}
@@ -1169,7 +1202,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
         {run.error !== null &&
           !(run.error instanceof StrategyRunError) &&
           shortHistoryMessage(run.error) === null && <ErrorNotice error={run.error} />}
-      </form>
+      </Card>
 
       {opened.error !== null && <ErrorNotice error={opened.error} />}
       {custom ? (

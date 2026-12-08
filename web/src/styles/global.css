@@ -892,6 +892,33 @@ select:disabled {
   }
 }
 
+/* A card's filters, in a labeled row under its title rather than squeezed beside it. */
+.card-filters {
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+
+/* ── A long form's fields in labeled groups, each a quiet heading over its row ── */
+.form-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form-group > legend {
+  padding: 0;
+  margin-bottom: 8px;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+/* A group whose fields depend on a choice, with none for this one, is left out. */
+.form-group:has(> .filter-row:empty) {
+  display: none;
+}
+
 /* ── Pages within a tab: a strip of links, the open one underlined in the accent ── */
 .subtabs {
   display: flex;

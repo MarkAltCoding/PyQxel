@@ -5,6 +5,8 @@ const PAGES = [
   { path: '/', heading: 'Research a Security' },
   { path: '/markets', heading: 'Markets' },
   { path: '/portfolio', heading: 'Portfolio' },
+  { path: '/portfolio/risk', heading: 'Portfolio' },
+  { path: '/portfolio/review', heading: 'Portfolio' },
   { path: '/backtest', heading: 'Backtest' },
   { path: '/screener', heading: 'Screener' },
   { path: '/picks', heading: 'Claude’s Picks' },

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   fitCopula,
@@ -28,6 +28,7 @@ import { SavedSimulations } from '../components/SavedSimulations'
 import { SearchBox } from '../components/SearchBox'
 import { PresetOrCustom } from '../components/PresetOrCustom'
 import { Segmented } from '../components/Segmented'
+import { TabPanel } from '../components/TabPanel'
 import { Stat } from '../components/Stat'
 import { listed, money, number, percent, signedPercent, tone } from '../lib/format'
 import { readStored, writeStored } from '../lib/storage'
@@ -127,6 +128,31 @@ const toRows = (data: HoldingsResponse | undefined): Row[] =>
     shares: String(holding.shares),
   }))
 
+/** The page's tabs: the holdings themselves, the risk models run on them, and Claude's
+ * review of them. */
+type PortfolioTab = 'holdings' | 'risk' | 'review'
+
+const TAB_PATHS: Record<PortfolioTab, string> = {
+  holdings: '/portfolio',
+  risk: '/portfolio/risk',
+  review: '/portfolio/review',
+}
+
+function tabOf(pathname: string): PortfolioTab {
+  const path = pathname.replace(/\/+$/, '')
+  return path === TAB_PATHS.risk ? 'risk' : path === TAB_PATHS.review ? 'review' : 'holdings'
+}
+
+/** Which tab holds each card, so a link to a card (…#ai-review) finds it wherever it is. */
+const CARD_TABS: Record<string, PortfolioTab> = {
+  holdings: 'holdings',
+  'late-listings': 'risk',
+  simulation: 'risk',
+  comovement: 'risk',
+  'ai-review': 'review',
+  'claudes-picks': 'review',
+}
+
 export function PortfolioPage() {
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<PortfolioNumber>(storedPortfolio)
@@ -209,6 +235,18 @@ export function PortfolioPage() {
     return { value, label: `${summary?.name ?? `Portfolio ${value}`}${unsaved}` }
   })
 
+  // The page's tabs are child routes, so unsaved edits, a simulation on screen, and a
+  // review being written stay as one moves between them (TabPanel keeps each tab).
+  const { pathname, hash } = useLocation()
+  const navigate = useNavigate()
+  const tab = tabOf(pathname)
+  // A link to a card on another tab (…#simulation) moves to the tab that holds it.
+  useEffect(() => {
+    const wanted = CARD_TABS[hash.slice(1)]
+    if (wanted !== undefined && wanted !== tab)
+      void navigate(`${TAB_PATHS[wanted]}${hash}`, { replace: true })
+  }, [tab, hash, navigate])
+
   return (
     <div className="stack">
       <header className="page-header">
@@ -229,6 +267,13 @@ export function PortfolioPage() {
             setSelected(next)
           }}
         />
+        <nav className="subtabs" aria-label="Portfolio pages">
+          <NavLink to="/portfolio" end>
+            Holdings
+          </NavLink>
+          <NavLink to="/portfolio/risk">Risk</NavLink>
+          <NavLink to="/portfolio/review">AI Review</NavLink>
+        </nav>
       </header>
 
       {!gate.allowed ? (
@@ -238,155 +283,162 @@ export function PortfolioPage() {
         />
       ) : (
         <>
-          <Card title={savedName} id="holdings" aria-busy={holdings.isPlaceholderData}>
-            <div className="card-header">
-              <div>
-                <h2>{savedName}</h2>
-                <div className="subtitle">
-                  Valued at the latest prices · {money(loaded?.total_value)} in total
+          <TabPanel active={tab === 'holdings'}>
+            <Card title={savedName} id="holdings" aria-busy={holdings.isPlaceholderData}>
+              <div className="card-header">
+                <div>
+                  <h2>{savedName}</h2>
+                  <div className="subtitle">
+                    Valued at the latest prices · {money(loaded?.total_value)} in total
+                  </div>
+                </div>
+                <div className="filter-row">
+                  <input
+                    type="text"
+                    aria-label="Portfolio name"
+                    maxLength={MAX_NAME_LENGTH}
+                    style={{ width: 180 }}
+                    value={name}
+                    aria-invalid={!name.trim()}
+                    onChange={(event) => edit({ name: event.target.value })}
+                  />
+                  {/* Kept in place while hidden, so it does not shift the row on the first edit. */}
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={discard}
+                    disabled={!dirty}
+                    aria-hidden={!dirty || undefined}
+                    style={dirty ? undefined : { visibility: 'hidden' }}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={!dirty || invalid || save.isPending}
+                    onClick={() => save.mutate()}
+                  >
+                    {save.isPending ? 'Saving…' : 'Save'}
+                  </button>
                 </div>
               </div>
-              <div className="filter-row">
-                <input
-                  type="text"
-                  aria-label="Portfolio name"
-                  maxLength={MAX_NAME_LENGTH}
-                  style={{ width: 180 }}
-                  value={name}
-                  aria-invalid={!name.trim()}
-                  onChange={(event) => edit({ name: event.target.value })}
-                />
-                {/* Kept in place while hidden, so it does not shift the row on the first edit. */}
-                <button
-                  type="button"
-                  className="button ghost"
-                  onClick={discard}
-                  disabled={!dirty}
-                  aria-hidden={!dirty || undefined}
-                  style={dirty ? undefined : { visibility: 'hidden' }}
-                >
-                  Discard
-                </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={!dirty || invalid || save.isPending}
-                  onClick={() => save.mutate()}
-                >
-                  {save.isPending ? 'Saving…' : 'Save'}
-                </button>
-              </div>
-            </div>
-            {holdings.error !== null && <ErrorNotice error={holdings.error} />}
-            {save.error !== null && <ErrorNotice error={save.error} />}
-            {summary && <AccountSettingsFields key={summary.portfolio} summary={summary} />}
-            <HoldingsTable
-              rows={rows}
-              holdings={loaded?.holdings ?? []}
-              totalValue={loaded?.total_value}
-              dirty={dirty}
-              onShares={(symbol, shares) =>
-                edit({ rows: rows.map((r) => (r.symbol === symbol ? { ...r, shares } : r)) })
-              }
-              onRemove={(symbol) => edit({ rows: rows.filter((r) => r.symbol !== symbol) })}
-              highlight={highlight}
-            />
-            {rows.length === 0 && !holdings.isLoading && (
-              <div className="empty">No holdings yet. Add your first one below.</div>
-            )}
-            <div className="filter-row" style={{ marginTop: 14 }}>
-              <div style={{ flex: 1, maxWidth: 360 }}>
-                <SearchBox
-                  clearOnSelect
-                  label="Add a holding"
-                  placeholder={
-                    rows.length >= MAX_HOLDINGS
-                      ? `At most ${MAX_HOLDINGS} holdings`
-                      : 'Add a holding'
-                  }
-                  onSelect={(symbol) => {
-                    if (rows.some((row) => row.symbol === symbol)) {
-                      setHighlight({ symbol })
-                      return
-                    }
-                    if (rows.length >= MAX_HOLDINGS) return
-                    edit({ rows: [...rows, { symbol, shares: '' }] })
-                  }}
-                />
-              </div>
-              <span className="muted">
-                {rows.length} of {MAX_HOLDINGS} holdings
-                {dirty ? ' · Enter share counts, then save.' : ''}
-                {dropped.length > 0 &&
-                  ` Saving removes ${listed(dropped.map((row) => row.symbol))}, set to 0 shares.`}
-              </span>
-            </div>
-            {/* Shown while editing too: it is about the saved holdings, and hiding it on the
-                first edit made the page jump. */}
-            {loaded?.notice && (
-              <div style={{ marginTop: 12 }}>
-                <Notice tone="warning">{loaded.notice}</Notice>
-              </div>
-            )}
-          </Card>
-
-          <Card title="Late Listings" id="late-listings">
-            <div className="card-header" style={{ marginBottom: 0 }}>
-              <div>
-                <div className="heading-with-info">
-                  <h2>Late Listings</h2>
-                  <InfoTip topic="historyCut" />
-                </div>
-                <div className="subtitle">
-                  Leave out a recent listing when it would cut more than this from the other
-                  holdings’ history.
-                </div>
-              </div>
-              <PresetOrCustom
-                label="Most history a late listing may cost"
-                presets={HISTORY_CUTS}
-                value={historyCut}
-                onChange={(next) => {
-                  writeStored(HISTORY_CUT_KEY, String(next))
-                  setHistoryCut(next)
-                }}
-                min={1}
-                max={99}
-                unit="% of history"
+              {holdings.error !== null && <ErrorNotice error={holdings.error} />}
+              {save.error !== null && <ErrorNotice error={save.error} />}
+              {summary && <AccountSettingsFields key={summary.portfolio} summary={summary} />}
+              <HoldingsTable
+                rows={rows}
+                holdings={loaded?.holdings ?? []}
+                totalValue={loaded?.total_value}
+                dirty={dirty}
+                onShares={(symbol, shares) =>
+                  edit({ rows: rows.map((r) => (r.symbol === symbol ? { ...r, shares } : r)) })
+                }
+                onRemove={(symbol) => edit({ rows: rows.filter((r) => r.symbol !== symbol) })}
+                highlight={highlight}
               />
-            </div>
-          </Card>
+              {rows.length === 0 && !holdings.isLoading && (
+                <div className="empty">No holdings yet. Add your first one below.</div>
+              )}
+              <div className="filter-row" style={{ marginTop: 14 }}>
+                <div style={{ flex: 1, maxWidth: 360 }}>
+                  <SearchBox
+                    clearOnSelect
+                    label="Add a holding"
+                    placeholder={
+                      rows.length >= MAX_HOLDINGS
+                        ? `At most ${MAX_HOLDINGS} holdings`
+                        : 'Add a holding'
+                    }
+                    onSelect={(symbol) => {
+                      if (rows.some((row) => row.symbol === symbol)) {
+                        setHighlight({ symbol })
+                        return
+                      }
+                      if (rows.length >= MAX_HOLDINGS) return
+                      edit({ rows: [...rows, { symbol, shares: '' }] })
+                    }}
+                  />
+                </div>
+                <span className="muted">
+                  {rows.length} of {MAX_HOLDINGS} holdings
+                  {dirty ? ' · Enter share counts, then save.' : ''}
+                  {dropped.length > 0 &&
+                    ` Saving removes ${listed(dropped.map((row) => row.symbol))}, set to 0 shares.`}
+                </span>
+              </div>
+              {/* Shown while editing too: it is about the saved holdings, and hiding it on the
+                first edit made the page jump. */}
+              {loaded?.notice && (
+                <div style={{ marginTop: 12 }}>
+                  <Notice tone="warning">{loaded.notice}</Notice>
+                </div>
+              )}
+            </Card>
+          </TabPanel>
 
-          <SimulationCard
-            key={`simulation-${portfolio}`}
-            maxHistoryCut={asFraction(historyCut)}
-            holdings={priced.map((h) => ({ symbol: h.symbol, weight: h.weight! }))}
-            initialValue={loaded?.total_value ?? 0}
-            stale={dirty || holdings.isPlaceholderData}
-          />
-          <CopulaCard
-            symbols={priced.map((h) => h.symbol)}
-            maxHistoryCut={asFraction(historyCut)}
-            stale={dirty || holdings.isPlaceholderData}
-          />
-          <PortfolioReviewCard
-            key={`review-${portfolio}`}
-            portfolio={portfolio}
-            hasHoldings={priced.length > 0}
-            portfolios={portfolios.data?.portfolios ?? []}
-            stale={dirty || holdings.isPlaceholderData}
-          />
-          <section id="claudes-picks" className="card link-card">
-            <div>
-              <h2>Claude’s Picks</h2>
-              <p className="subtitle">
-                What Claude would buy from your screener. The review above can weigh them.
-              </p>
-            </div>
-            <Link className="button" to="/picks">
-              Open Claude’s Picks
-            </Link>
-          </section>
+          <TabPanel active={tab === 'risk'}>
+            <Card title="Late Listings" id="late-listings">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div>
+                  <div className="heading-with-info">
+                    <h2>Late Listings</h2>
+                    <InfoTip topic="historyCut" />
+                  </div>
+                  <div className="subtitle">
+                    Leave out a recent listing when it would cut more than this from the other
+                    holdings’ history.
+                  </div>
+                </div>
+                <PresetOrCustom
+                  label="Most history a late listing may cost"
+                  presets={HISTORY_CUTS}
+                  value={historyCut}
+                  onChange={(next) => {
+                    writeStored(HISTORY_CUT_KEY, String(next))
+                    setHistoryCut(next)
+                  }}
+                  min={1}
+                  max={99}
+                  unit="% of history"
+                />
+              </div>
+            </Card>
+
+            <SimulationCard
+              key={`simulation-${portfolio}`}
+              maxHistoryCut={asFraction(historyCut)}
+              holdings={priced.map((h) => ({ symbol: h.symbol, weight: h.weight! }))}
+              initialValue={loaded?.total_value ?? 0}
+              stale={dirty || holdings.isPlaceholderData}
+            />
+            <CopulaCard
+              symbols={priced.map((h) => h.symbol)}
+              maxHistoryCut={asFraction(historyCut)}
+              stale={dirty || holdings.isPlaceholderData}
+            />
+          </TabPanel>
+
+          <TabPanel active={tab === 'review'}>
+            <PortfolioReviewCard
+              key={`review-${portfolio}`}
+              portfolio={portfolio}
+              hasHoldings={priced.length > 0}
+              portfolios={portfolios.data?.portfolios ?? []}
+              stale={dirty || holdings.isPlaceholderData}
+            />
+            <section id="claudes-picks" className="card link-card">
+              <div>
+                <h2>Claude’s Picks</h2>
+                <p className="subtitle">
+                  What Claude would buy from your screener. The review above can weigh them.
+                </p>
+              </div>
+              <Link className="button" to="/picks">
+                Open Claude’s Picks
+              </Link>
+            </section>
+          </TabPanel>
         </>
       )}
     </div>

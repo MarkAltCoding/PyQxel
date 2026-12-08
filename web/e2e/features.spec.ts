@@ -149,6 +149,10 @@ test('a portfolio is set as a Roth IRA, and several are reviewed each with its o
   await expect(page.getByRole('combobox', { name: 'Account type' })).toHaveValue('roth_ira')
   await expect(page.getByLabel('Room left to contribute this year, in dollars')).toHaveValue('100')
 
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   const review = page.locator('#ai-review')
   await review.getByRole('button', { name: 'Several together', exact: true }).click()
   await expect(review.getByRole('checkbox', { name: /Portfolio 1/ })).toBeChecked()
@@ -165,6 +169,10 @@ test('a portfolio is set as a Roth IRA, and several are reviewed each with its o
 
   // Left as the other tests expect it.
   await review.getByRole('button', { name: 'This portfolio' }).click()
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'Holdings' })
+    .click()
   await page.getByRole('combobox', { name: 'Account type' }).selectOption('')
   await page.getByRole('button', { name: 'Remove CHARL' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -572,6 +580,10 @@ test('the portfolio review keeps every review in its saved ones', async ({ page 
   await signIn(page)
   await page.goto('/portfolio')
   await openPortfolio(page, 1)
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   const review = page.locator('#ai-review')
   await review.getByText(/^Saved reviews/).click()
   await expect(review.getByText('No reviews yet.')).toBeVisible()
@@ -599,6 +611,10 @@ test('the portfolio links to Claude’s Picks, which the review can weigh', asyn
   await signIn(page)
   await page.goto('/portfolio')
   await openPortfolio(page, 1)
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   await page.locator('#ai-review').getByText('Tailor the plan to your goals (optional)').click()
   await expect(
     page.locator('#ai-review').getByRole('checkbox', {
@@ -1002,6 +1018,10 @@ test('a review can be offered screener candidates, narrowed, with the wait in vi
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
   await signIn(page)
   await page.goto('/portfolio')
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   const review = page.locator('#ai-review')
   // How long gathering takes is in view without opening the options.
   await expect(review.getByRole('combobox', { name: 'Wait for more data' })).toBeVisible()
@@ -1059,6 +1079,10 @@ test('a review can weigh the whole screener for its candidates, in two steps out
   await signIn(page)
   await page.goto('/portfolio')
   await openPortfolio(page, 1)
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   const review = page.locator('#ai-review')
   const offer = review.getByRole('checkbox', { name: 'Suggest buys from the screener' })
   await offer.check()

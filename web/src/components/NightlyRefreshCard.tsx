@@ -254,8 +254,9 @@ export function NightlyRefreshCard({
             className="disclaimer"
             style={{ margin: 0, flexBasis: '100%' }}
           >
-            To turn this on, add a Finnhub key under Provider keys above. Finnhub’s free plan is
-            enough: it lists the stocks and ETFs and supplies their metrics.
+            To turn this on, add a Finnhub key in <Link to="/settings#provider-keys">Settings</Link>
+            . Finnhub’s free plan is enough: it lists the stocks and ETFs and supplies their
+            metrics.
           </p>
         )}
         <label className="field" style={{ width: 150 }}>

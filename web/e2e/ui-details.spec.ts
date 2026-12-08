@@ -147,6 +147,10 @@ test('the Stock page explains EWMA when it stands in for GARCH, and GARCH when u
 
 test('outside Claude is easy to find, and says why to use it', async ({ page }) => {
   await openSeededPortfolio(page)
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
   const way = page.locator('#ai-review .external-claude summary')
   await expect(way).toContainText('Use Claude outside the app, without API costs')
   await expect(way).toContainText('no Anthropic key needed')
@@ -544,7 +548,7 @@ test('saved stock reports and simulations are listed and can be deleted', async 
     simulations = []
     return route.fulfill({ status: 204 })
   })
-  await page.goto('/portfolio')
+  await page.goto('/portfolio/risk')
   const card = page.locator('#simulation')
   await card.getByText(/^Saved simulations/).click()
   await expect(card.getByText('Student t copula')).toBeVisible()
@@ -585,12 +589,12 @@ test('the Stock page is split into tabs, and a link to a card opens its tab', as
   await expect(load.or(card)).toBeVisible({ timeout: 15_000 })
   if (await load.isVisible()) await load.click()
   await expect(page).toHaveURL(/\/stocks\/ALFA\/risk#volatility$/)
-  await expect(page.locator('#price')).toHaveCount(0)
+  await expect(page.locator('#price')).toBeHidden()
 
   const tabs = page.getByRole('navigation', { name: 'ALFA pages' })
   await tabs.getByRole('link', { name: 'Overview' }).click()
   await expect(page.locator('#price')).toBeVisible()
-  await expect(page.locator('#volatility')).toHaveCount(0)
+  await expect(page.locator('#volatility')).toBeHidden()
   await tabs.getByRole('link', { name: 'AI Report' }).click()
   await expect(page.locator('#ai-report')).toBeVisible()
   // The gate's answer holds for the whole stock, so no tab asks again.

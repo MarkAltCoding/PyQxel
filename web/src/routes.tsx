@@ -56,8 +56,10 @@ export const routes = [
           },
           { path: '/markets', lazy: page(() => import('./pages/MarketsPage'), 'MarketsPage') },
           {
+            // Its tabs are children, so the page stays mounted between them.
             path: '/portfolio',
             lazy: page(() => import('./pages/PortfolioPage'), 'PortfolioPage'),
+            children: [{ index: true }, { path: 'risk' }, { path: 'review' }],
           },
           { path: '/backtest', lazy: page(() => import('./pages/BacktestPage'), 'BacktestPage') },
           { path: '/screener', lazy: page(() => import('./pages/ScreenerPage'), 'ScreenerPage') },

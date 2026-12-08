@@ -7,6 +7,8 @@ const PAGES = [
   '/',
   '/markets',
   '/portfolio',
+  '/portfolio/risk',
+  '/portfolio/review',
   '/backtest',
   '/screener',
   '/picks',
