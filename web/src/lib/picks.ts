@@ -1,7 +1,13 @@
 // What Claude's Picks are tailored to, as the form holds it, kept with the account so it
 // need not be entered again; and the shared names of the picks' queries.
 
-import type { PicksBenchmark, PicksProfile, PicksScope } from '../api/types'
+import type {
+  PicksBenchmark,
+  PicksHolding,
+  PicksProfile,
+  PicksReport,
+  PicksScope,
+} from '../api/types'
 import { listed, shortDate } from './format'
 import { readStored, writeStored } from './storage'
 
@@ -323,4 +329,23 @@ export function withListScope(
 ): string[] {
   const rest = others.filter((other) => other !== id)
   return next === scope ? rest : [...rest, id]
+}
+
+/** The holdings a rebuild neither sells nor buys more of, so the list names them: those
+ * that could not be priced, and (in lists made before every left-out holding was sold)
+ * those too small a part of the portfolio for an order. Money-market funds are the cash
+ * and are never listed. */
+export function keptHoldings(
+  report: Pick<PicksReport, 'picks' | 'sells'>,
+  holdings: readonly PicksHolding[],
+): { unpriced: string[]; small: string[] } {
+  const named = new Set([
+    ...report.picks.map((pick) => pick.symbol),
+    ...(report.sells ?? []).map((sell) => sell.symbol),
+  ])
+  const left = holdings.filter((holding) => !holding.money_market && !named.has(holding.symbol))
+  return {
+    unpriced: left.filter((holding) => holding.value == null).map((holding) => holding.symbol),
+    small: left.filter((holding) => holding.value != null).map((holding) => holding.symbol),
+  }
 }

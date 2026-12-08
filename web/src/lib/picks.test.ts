@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { PicksHolding, PicksReport } from '../api/types'
 import {
   DEFAULT_PICKS_FORM,
   horizonLabel,
@@ -6,6 +7,7 @@ import {
   horizonWeeks,
   oldPricesAdvice,
   horizonProblem,
+  keptHoldings,
   profileOf,
   storedPicksForm,
   storePicksForm,
@@ -97,5 +99,24 @@ describe('oldPricesAdvice', () => {
     const long = oldPricesAdvice('2026-12-04', 4, horizonWeeks({ years: 1, months: 0, weeks: 0 }))
     expect(long?.refresh).toBe(false)
     expect(oldPricesAdvice('2026-12-04', 10, 52)?.refresh).toBe(true)
+  })
+})
+
+describe('keptHoldings', () => {
+  it('names the holdings a rebuild neither sells nor picks, apart from the cash', () => {
+    const holding = (symbol: string, value: number | null, money_market = false) =>
+      ({ symbol, shares: 1, accounts: [], value, money_market }) as PicksHolding
+    const report = {
+      picks: [{ symbol: 'KEEP' }],
+      sells: [{ symbol: 'GONE' }],
+    } as unknown as Pick<PicksReport, 'picks' | 'sells'>
+    const kept = keptHoldings(report, [
+      holding('KEEP', 500),
+      holding('GONE', 400),
+      holding('URA', null),
+      holding('ZTS', 20),
+      holding('SPAXX', 100, true),
+    ])
+    expect(kept).toEqual({ unpriced: ['URA'], small: ['ZTS'] })
   })
 })

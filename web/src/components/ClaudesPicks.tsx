@@ -53,7 +53,16 @@ import {
 import { Segmented } from './Segmented'
 import { WaitingNote } from './WaitingNote'
 import { AiProgressDetail, WebSources } from './WebSearch'
-import { compact, dateTime, money, number, percent, shortDate, signedPercent } from '../lib/format'
+import {
+  compact,
+  dateTime,
+  listed,
+  money,
+  number,
+  percent,
+  shortDate,
+  signedPercent,
+} from '../lib/format'
 import { keepExport, keptExport } from '../lib/exportedPrompts'
 import type { InfoKey } from '../lib/glossary'
 import {
@@ -87,6 +96,7 @@ import { providerKeys } from '../lib/providerKeys'
 import { badgeTone } from '../lib/tones'
 import { accountTypeLabel, CAPPED_ACCOUNT_TYPES, UNTAXED_SALES } from '../lib/accounts'
 import { picksAskedFor } from '../lib/askedFor'
+import { keptHoldings } from '../lib/picks'
 import {
   accountOrders,
   orderSteps,
@@ -1414,6 +1424,7 @@ function PicksReportView({
   const amount = rebuilt ? context.portfolio_value : context.profile.amount
   const holdings = new Map((context.holdings ?? []).map((holding) => [holding.symbol, holding]))
   const sells = report.sells ?? []
+  const kept = rebuilt ? keptHoldings(report, context.holdings ?? []) : { unpriced: [], small: [] }
   const shownUnits: PicksUnits = amount ? units : 'percent'
   // Planned for each account: the orders are listed by account, above the picks.
   const byAccount = plannedByAccount(report, context)
@@ -1474,6 +1485,20 @@ function PicksReportView({
                 bought before then.
               </p>
             </div>
+          )}
+          {(kept.unpriced.length > 0 || kept.small.length > 0) && (
+            <p className="disclaimer">
+              Kept as they are:{' '}
+              {[
+                kept.unpriced.length > 0 &&
+                  `${listed(kept.unpriced)}, which could not be priced, so the plan could not size a sale`,
+                kept.small.length > 0 &&
+                  `${listed(kept.small)}, too small a part of the portfolio for an order`,
+              ]
+                .filter(Boolean)
+                .join('; ')}
+              . Sell or keep them as you choose.
+            </p>
           )}
           <ol className="pick-list">
             {report.picks.map((pick, index) => (

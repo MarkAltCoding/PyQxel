@@ -154,6 +154,32 @@ def test_every_holding_below_its_target_is_sold_or_trimmed_sells_first() -> None
     assert sells[2].target_weight == 0.2
 
 
+def test_a_small_holding_left_out_of_the_picks_is_still_sold() -> None:
+    # TINY is under the half-percent least trim, but it is not a pick, so leaving it out
+    # would keep it with no word in the plan; NUDGE is a pick trimmed by too little to
+    # be worth an order.
+    context = _context(
+        [
+            _holding("NUDGE", 10, 5_020.0, weight=0.502, price=502.0),
+            _holding("TINY", 1, 30.0, weight=0.003, price=30.0),
+        ]
+    )
+    report = PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=[_pick("NUDGE", 0.5), _pick("NEW", 0.5)],
+        sells=[],
+    )
+
+    sells = with_sells(report, context).sells
+
+    assert [(s.symbol, s.action, s.target_weight) for s in sells] == [("TINY", "sell", 0.0)]
+
+
 def test_a_list_that_rebuilds_nothing_has_no_sells() -> None:
     report = PicksReport(
         headline="h",

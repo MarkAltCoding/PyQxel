@@ -2428,7 +2428,8 @@ def with_orders(
 
 
 SELL_TOLERANCE: float = 0.005
-"""Least change in a holding's weight, half a percent of the portfolio, worth an order."""
+"""Least trim of a holding's weight, half a percent of the portfolio, worth an order; a
+holding that is not among the picks is sold whatever its size."""
 
 SPLIT_UNUSABLE: str = (
     "Claude did not say which account each pick goes in, so this is one combined plan for "
@@ -2546,10 +2547,11 @@ def _sell(
 ) -> PickSell | None:
     """The sell or trim of a holding at ``weight`` (its share of the money now) down to
     ``target``, by Claude's order ``given`` where there is one, else at market; ``None``
-    when the change is too small to be worth an order."""
-    if weight - target <= SELL_TOLERANCE:
-        return None
+    when a trim is too small to be worth an order. A holding that is not among the picks
+    is always sold, however small, so no holding is left out of the plan unmentioned."""
     action: Literal["sell", "trim"] = "sell" if target <= 0 else "trim"
+    if weight <= 0 or (action == "trim" and weight - target <= SELL_TOLERANCE):
+        return None
     sell = given or PickSell(
         symbol=symbol,
         name=symbol,
