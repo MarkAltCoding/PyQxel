@@ -5009,6 +5009,11 @@ export interface components {
        */
       notices?: string[]
       /**
+       * Offers
+       * @description Where freed money may go besides cash: candidates and alternatives not held, and the picks still held, each priced fresh.
+       */
+      offers?: components['schemas']['CheckOffer'][]
+      /**
        * Picks Id
        * Format: uuid
        */
@@ -5061,9 +5066,20 @@ export interface components {
     }
     /**
      * CheckHolding
-     * @description One pick as it stands now, had the run's plan and every earlier check been followed.
+     * @description One pick, or one buy an earlier check suggested, as it stands now, had the run's plan
+     *     and every earlier check been followed.
      */
     CheckHolding: {
+      /**
+       * Bought After
+       * @description For a check's buy: the trading day the check read.
+       */
+      bought_after?: string | null
+      /**
+       * Filled On
+       * @description For a check's buy: when it filled.
+       */
+      filled_on?: string | null
       /**
        * Gain
        * @description Its gain since the start, as a decimal, dividends counted.
@@ -5088,6 +5104,13 @@ export interface components {
        * @description Its share of the run's money now, as a decimal: what is still held, at the latest price.
        */
       share: number
+      /**
+       * Source
+       * @description A pick of the list, or a buy an earlier check suggested.
+       * @default pick
+       * @enum {string}
+       */
+      source?: 'pick' | 'check_buy'
       /**
        * Start Weight
        * @description Its share of the money at the start.
@@ -5136,6 +5159,32 @@ export interface components {
        * @description Whether any market data key is stored for them.
        */
       stored: boolean
+    }
+    /**
+     * CheckOffer
+     * @description A security a check may put freed money in, priced fresh.
+     */
+    CheckOffer: {
+      /**
+       * Alternative To
+       * @description The pick that named it as its alternative, if one did.
+       */
+      alternative_to?: string | null
+      /**
+       * Kind
+       * @description ``candidate``: one of the run's candidates or a pick's named alternative, not held; ``add_to_pick``: a pick still held.
+       * @enum {string}
+       */
+      kind: 'candidate' | 'add_to_pick'
+      /** Name */
+      name?: string | null
+      /**
+       * Price
+       * @description Its latest close.
+       */
+      price?: number | null
+      /** Symbol */
+      symbol: string
     }
     /**
      * CheckPromptExport

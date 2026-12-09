@@ -3220,11 +3220,12 @@ def scope_of(picks_id: UUID | None, scope: PicksScope, other: Collection[UUID]) 
 
 
 async def _closes(
-    lists: list[PicksResponse], benchmark: str
+    lists: list[PicksResponse], benchmark: str, extra: Sequence[str] = ()
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """Daily adjusted closes of every pick, alternative, and sale in ``lists`` and the
-    benchmark, back to just before the oldest list, leaving out what cannot be priced, and
-    each one's daily bars, which the picks' orders are replayed on.
+    """Daily adjusted closes of every pick, alternative, and sale in ``lists``, of
+    ``extra`` (a check's candidates and buys), and of the benchmark, back to just before
+    the oldest list, leaving out what cannot be priced, and each one's daily bars, which
+    the picks' orders are replayed on.
 
     Raises:
         DataFetchError: If nothing at all can be priced.
@@ -3243,6 +3244,7 @@ async def _closes(
                 if pick.order is not None and pick.order.instead is not None
             ]
             + [sell.symbol.upper() for picks in lists for sell in picks.report.sells]
+            + [symbol.upper() for symbol in extra]
             + [benchmark]
         )
     )

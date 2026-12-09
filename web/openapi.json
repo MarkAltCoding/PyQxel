@@ -3277,6 +3277,14 @@
             "title": "Notices",
             "type": "array"
           },
+          "offers": {
+            "description": "Where freed money may go besides cash: candidates and alternatives not held, and the picks still held, each priced fresh.",
+            "items": {
+              "$ref": "#/components/schemas/CheckOffer"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
           "picks_id": {
             "format": "uuid",
             "title": "Picks Id",
@@ -3377,8 +3385,34 @@
         "type": "object"
       },
       "CheckHolding": {
-        "description": "One pick as it stands now, had the run's plan and every earlier check been followed.",
+        "description": "One pick, or one buy an earlier check suggested, as it stands now, had the run's plan\nand every earlier check been followed.",
         "properties": {
+          "bought_after": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a check's buy: the trading day the check read.",
+            "title": "Bought After"
+          },
+          "filled_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a check's buy: when it filled.",
+            "title": "Filled On"
+          },
           "gain": {
             "anyOf": [
               {
@@ -3442,6 +3476,16 @@
             "minimum": 0.0,
             "title": "Share",
             "type": "number"
+          },
+          "source": {
+            "default": "pick",
+            "description": "A pick of the list, or a buy an earlier check suggested.",
+            "enum": [
+              "pick",
+              "check_buy"
+            ],
+            "title": "Source",
+            "type": "string"
           },
           "start_weight": {
             "description": "Its share of the money at the start.",
@@ -3554,6 +3598,65 @@
           "stored"
         ],
         "title": "CheckKeys",
+        "type": "object"
+      },
+      "CheckOffer": {
+        "description": "A security a check may put freed money in, priced fresh.",
+        "properties": {
+          "alternative_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The pick that named it as its alternative, if one did.",
+            "title": "Alternative To"
+          },
+          "kind": {
+            "description": "``candidate``: one of the run's candidates or a pick's named alternative, not held; ``add_to_pick``: a pick still held.",
+            "enum": [
+              "candidate",
+              "add_to_pick"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its latest close.",
+            "title": "Price"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind"
+        ],
+        "title": "CheckOffer",
         "type": "object"
       },
       "CheckPromptExport": {

@@ -19,7 +19,13 @@ from app.db.session import get_sessionmaker
 from app.db.users import User, ai_usage
 from app.jobs import checks as job
 from app.main import app
-from app.models.checks import CheckAdvice, CheckContext, CheckFlag, ClaudeCheckReport
+from app.models.checks import (
+    CheckAdvice,
+    CheckBuy,
+    CheckContext,
+    CheckFlag,
+    ClaudeCheckReport,
+)
 from app.models.research import AnalysisDelta
 from tests.test_api import _sse_events
 from tests.test_picks import PICKS, screener  # noqa: F401
@@ -43,8 +49,12 @@ def sources(monkeypatch: pytest.MonkeyPatch) -> None:
     """Prices for the list's picks and one news event, with no network."""
     days = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=5)
 
-    async def closes(lists: Any, benchmark: str) -> tuple[pd.DataFrame, dict[str, Any]]:
-        symbols = [p.symbol for p in lists[0].report.picks] + [benchmark]
+    async def closes(
+        lists: Any, benchmark: str, extra: Any = ()
+    ) -> tuple[pd.DataFrame, dict[str, Any]]:
+        symbols = list(
+            dict.fromkeys([p.symbol for p in lists[0].report.picks] + list(extra) + [benchmark])
+        )
         frame = pd.DataFrame({s: [10.0, 10.0, 10.0, 10.0, 10.0] for s in symbols}, index=days)
         bars = {
             s: pd.DataFrame(
@@ -153,3 +163,40 @@ def test_a_check_is_refused_once_the_period_ended(
     assert client.post(f"{PICKS}/{picks_id}/checks/claude/stream", json={}).status_code == 409
     assert client.post(f"{PICKS}/{picks_id}/checks/claude/prompt", json={}).status_code == 409
     assert UUID(picks_id) and storage is not None
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_checks_buys_are_kept_from_the_offers_sized_and_settled(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    seen: list[CheckContext] = []
+
+    async def stream(context: CheckContext, *, client: Any) -> AsyncIterator[object]:
+        seen.append(context)
+        held = [h for h in context.state.holdings if h.status == "held"]
+        add = next(o for o in context.offers if o.kind == "add_to_pick")
+        report = ClaudeCheckReport(
+            summary="Sell one, add to another.",
+            advice=[CheckAdvice(symbol=held[0].symbol, action="sell", reason="Broke.")],
+            buys=[
+                CheckBuy(symbol=add.symbol, kind="candidate", weight=5.0 / 10, reason="Fair."),
+                CheckBuy(symbol="NOTOFFERED", kind="candidate", weight=0.1, reason="No."),
+            ],
+        )
+        yield Written(output=report, model="claude-opus-5-5")
+
+    monkeypatch.setattr(route, "stream_check", stream)
+    picks_id = _list()
+
+    events = _sse_events(client.post(f"{PICKS}/{picks_id}/checks/claude/stream", json={}).text)
+
+    result: dict[str, Any] = events[-1][1]  # type: ignore[assignment]
+    context = seen[0]
+    freed = context.state.cash + next(h.share for h in context.state.holdings if h.status == "held")
+    assert [b["symbol"] for b in result["buys"]] == [
+        next(o for o in context.offers if o.kind == "add_to_pick").symbol
+    ]
+    buy = result["buys"][0]
+    assert buy["kind"] == "add_to_pick", "the kind the offer has"
+    assert buy["weight"] <= round(freed, 4) + 1e-4, "no more than the money freed"
+    assert buy["order"]["order_type"] == "market", "given no order, a market buy"

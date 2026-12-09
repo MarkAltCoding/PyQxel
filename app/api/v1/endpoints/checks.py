@@ -59,7 +59,7 @@ from app.models.picks import PicksBenchmark, PicksResponse
 from app.models.security_facts import ScreenerFacts
 from app.stats.picks import screener_facts
 from app.models.research import AnalysisDelta, AnalysisStreamError
-from app.stats.check_state import check_state
+from app.stats.check_state import check_offers, check_state, offered_symbols
 from app.stats.picks_performance import ends_on, start_day
 
 logger = logging.getLogger(__name__)
@@ -233,16 +233,19 @@ async def _figures(
 ) -> tuple[list[ScreenerFacts], date]:
     """The holdings' company figures from the newer of the run's saved context and the
     latest screener universe, and the day they are from."""
-    saved = {stock.symbol: stock for stock in picks.securities if stock.symbol in symbols}
+    facts: dict[str, ScreenerFacts] = {
+        c.symbol.upper(): c for c in picks.context.candidates if c.symbol.upper() in symbols
+    }
+    facts.update({s.symbol: screener_facts(s) for s in picks.securities if s.symbol in symbols})
+    as_of = start_day(picks.generated_at)
     universe = await visible_universe(session)
     if universe is not None and universe.refreshed_at is not None:
         if universe.refreshed_at > picks.generated_at:
             fresh = await universe_stocks(session, universe, symbols)
             if fresh:
-                saved.update(fresh)
-                facts = [screener_facts(stock) for stock in saved.values()]
-                return facts, universe.prices_as_of or universe.refreshed_at.date()
-    return [screener_facts(stock) for stock in saved.values()], start_day(picks.generated_at)
+                facts.update({symbol: screener_facts(s) for symbol, s in fresh.items()})
+                as_of = universe.prices_as_of or universe.refreshed_at.date()
+    return [facts[symbol] for symbol in symbols if symbol in facts], as_of
 
 
 async def check_context(
@@ -263,7 +266,9 @@ async def check_context(
     earlier = await checks_of(session, user_id, picks_id)
     today = market_today()
     try:
-        closes, bars = await _closes([picks], CHECK_BENCHMARK)
+        # Fresh prices for what the money may go into, and for earlier checks' buys.
+        extra = offered_symbols(picks) + [buy.symbol for check in earlier for buy in check.buys]
+        closes, bars = await _closes([picks], CHECK_BENCHMARK, extra)
     except DataFetchError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     state = check_state(picks, closes, CHECK_BENCHMARK, today, bars, earlier)
@@ -276,7 +281,10 @@ async def check_context(
         today,
         state.ends_on,
     )
-    figures, as_of = await _figures(session, picks, held)
+    offers = check_offers(picks, state, closes, today)
+    figures, as_of = await _figures(
+        session, picks, list(dict.fromkeys(held + [offer.symbol for offer in offers]))
+    )
     return CheckContext(
         picks_id=picks_id,
         today=today,
@@ -287,6 +295,7 @@ async def check_context(
         flagged=[flag for check in earlier if check.kind == "automatic" for flag in check.flags],
         figures=figures,
         figures_as_of=as_of,
+        offers=offers,
         additional_context=(request.extra_context or "").strip() or None,
         notices=notices,
     )
@@ -325,6 +334,7 @@ async def _save(
             model=model,
             effort=effort,
             advice=report.advice,
+            buys=report.buys,
         )
 
 

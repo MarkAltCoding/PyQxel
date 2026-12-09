@@ -167,10 +167,18 @@ HoldingStatus = Literal["held", "waiting", "not_filled", "sold", "unpriced", "ch
 
 
 class CheckHolding(BaseModel):
-    """One pick as it stands now, had the run's plan and every earlier check been followed."""
+    """One pick, or one buy an earlier check suggested, as it stands now, had the run's plan
+    and every earlier check been followed."""
 
     symbol: str
     name: str | None = None
+    source: Literal["pick", "check_buy"] = Field(
+        default="pick", description="A pick of the list, or a buy an earlier check suggested."
+    )
+    bought_after: date | None = Field(
+        default=None, description="For a check's buy: the trading day the check read."
+    )
+    filled_on: date | None = Field(default=None, description="For a check's buy: when it filled.")
     status: HoldingStatus
     start_weight: float = Field(ge=0, le=1, description="Its share of the money at the start.")
     share: float = Field(
@@ -200,6 +208,21 @@ class EarlierAdvice(BaseModel):
     reason: str
     sold_on: date | None = Field(default=None, description="The open it sold at, once it has.")
     price: float | None = Field(default=None, description="The price it sold at.")
+
+
+class CheckOffer(BaseModel):
+    """A security a check may put freed money in, priced fresh."""
+
+    symbol: str
+    name: str | None = None
+    kind: Literal["candidate", "add_to_pick"] = Field(
+        description="``candidate``: one of the run's candidates or a pick's named "
+        "alternative, not held; ``add_to_pick``: a pick still held."
+    )
+    price: float | None = Field(default=None, description="Its latest close.")
+    alternative_to: str | None = Field(
+        default=None, description="The pick that named it as its alternative, if one did."
+    )
 
 
 class CheckState(BaseModel):
@@ -253,6 +276,11 @@ class CheckContext(BaseModel):
         "context and the latest screener universe.",
     )
     figures_as_of: date | None = None
+    offers: list[CheckOffer] = Field(
+        default_factory=list,
+        description="Where freed money may go besides cash: candidates and alternatives not "
+        "held, and the picks still held, each priced fresh.",
+    )
     additional_context: str | None = None
     notices: list[str] = Field(default_factory=list, description="What could not be read.")
     notice: str | None = Field(
@@ -261,12 +289,17 @@ class CheckContext(BaseModel):
 
 
 class ClaudeCheckReport(BaseModel):
-    """Claude's answer to a check: keep, trim, or sell each holding, with a reason. The
-    money a sale or trim frees is held as cash."""
+    """Claude's answer to a check: keep, trim, or sell each holding, with a reason, and
+    what to buy with the money a sale or trim frees, else hold it as cash."""
 
     summary: str = Field(description="The check in two or three sentences.")
     advice: list[CheckAdvice] = Field(
         description="One entry for each holding still held, in the order given."
+    )
+    buys: list[CheckBuy] = Field(
+        default_factory=list,
+        description="What to buy with the money the sales and trims free, from the offers; "
+        "empty to hold it as cash.",
     )
     data_limitations: list[str] = Field(
         default_factory=list, description="What the data given cannot show."
