@@ -1965,6 +1965,43 @@ table.data.sign-ins td:first-child {
   overflow-wrap: anywhere;
 }
 
+.check-advice-list {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.check-advice summary {
+  cursor: pointer;
+}
+
+/* The run's checks controls: the automatic switch and "Run a check", side by side,
+   wrapping on a phone; the button's options open below them. */
+.run-check-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  min-width: 0;
+}
+
+.run-check {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.run-check-options {
+  max-width: min(32rem, 100%);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  overflow-wrap: anywhere;
+}
+
 .report-tablist {
   display: flex;
   gap: 2px;

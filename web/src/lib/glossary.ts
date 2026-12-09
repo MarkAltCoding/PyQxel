@@ -1104,8 +1104,18 @@ const entries = {
   },
   savedChecks: {
     title: 'Saved checks',
-    what: 'Every check of this list, newest first: its day, whether it was automatic (no AI) or written by Claude, and what it flagged.',
+    what: 'Every check of this list, newest first: its day, whether it was automatic (no AI) or written by Claude, with its model and effort, and what it flagged or advised.',
     note: 'An automatic check is kept only on evenings something was flagged. Checks advise; PyQxel never trades.',
+  },
+  claudeCheck: {
+    title: 'Claude check',
+    what: 'Claude reads each holding’s latest news, filings, and earnings against what would prove the pick wrong, and advises keep, trim, or sell.',
+    note: 'It starts from what you would hold had you followed the plan and every earlier check. A trim or sale is for the next open, and its money is held as cash. Uses your Anthropic key, or copy the prompt to run it outside the app.',
+  },
+  checkAdvice: {
+    title: 'Check advice',
+    what: 'Keep: the case still holds. Trim: sell down to the share shown. Sell: what would prove it wrong has happened.',
+    note: 'Advice only; PyQxel never trades. Click a line for the reason.',
   },
   picksScheduleWebSearch: {
     title: 'Web search on scheduled picks',

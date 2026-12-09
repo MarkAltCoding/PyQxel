@@ -2,6 +2,9 @@
 import { api, ApiError, send } from './client'
 import type {
   AutomaticChecksStatus,
+  CheckPromptExport,
+  ClaudeCheckImport,
+  PicksCheck,
   PicksChecks,
   Account,
   ApiKeyInfo,
@@ -331,6 +334,15 @@ export const setAutomaticChecks = (id: string, enabled: boolean, storeKeys = fal
 export const dismissCheck = (id: string, checkId: string) =>
   api<void>(`${V1}/picks/${id}/checks/${checkId}/seen`, { method: 'POST' })
 /** The keys automatic checks run on, and how many lists have them on. */
+/** Streams a Claude check of a list: keep, trim, or sell each holding still held. */
+export const streamClaudeCheck = (id: string, signal: AbortSignal) =>
+  send(`${V1}/picks/${id}/checks/claude/stream`, { method: 'POST', body: {}, signal })
+/** The prompt a Claude check would send, to run it outside the app. */
+export const exportCheckPrompt = (id: string) =>
+  api<CheckPromptExport>(`${V1}/picks/${id}/checks/claude/prompt`, { method: 'POST', body: {} })
+/** Saves a check Claude wrote outside the app, from the exported prompt's context. */
+export const importClaudeCheck = (id: string, body: ClaudeCheckImport) =>
+  api<PicksCheck>(`${V1}/picks/${id}/checks/claude/import`, { method: 'POST', body })
 export const getCheckKeys = () => api<AutomaticChecksStatus>(`${V1}/picks/checks/keys`)
 export const getPortfolios = () => api<PortfolioList>(`${V1}/portfolio/portfolios`)
 export const getHoldings = (portfolio: number) =>

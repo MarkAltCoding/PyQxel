@@ -40,6 +40,7 @@ import {
   PicksSourcesCard,
 } from './PicksFormCards'
 import { AutomaticChecksSwitch } from './PicksChecks'
+import { RunCheckButton } from './PicksClaudeCheck'
 import { PicksRun, type RunTab } from './PicksRun'
 import { WaitingNote } from './WaitingNote'
 import { AiProgressDetail } from './WebSearch'
@@ -123,6 +124,8 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // The shown list's section, which a link to #picks-performance or #checks opens.
   const { hash } = useLocation()
   const [runTab, setRunTab] = useState<RunTab>(() => tabOfHash(hash))
+  // Bumped by the automatic check's notice to open the "Run a check" options.
+  const [checkAsked, setCheckAsked] = useState(0)
   // A new link's hash, followed during render rather than in an effect.
   const [linkedHash, setLinkedHash] = useState(hash)
   if (hash !== linkedHash) {
@@ -408,7 +411,16 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
                       Show in the screener
                     </Link>
                   )}
-                  {shown?.id && <AutomaticChecksSwitch id={shown.id} />}
+                  {shown?.id && (
+                    <div className="run-check-controls">
+                      <AutomaticChecksSwitch id={shown.id} />
+                      <RunCheckButton
+                        id={shown.id}
+                        openSignal={checkAsked}
+                        onDone={() => setRunTab('checks')}
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -423,6 +435,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
               response={shown}
               tab={runTab}
               onTab={setRunTab}
+              onCheck={() => setCheckAsked((count) => count + 1)}
               onDelete={shown.id ? remove : undefined}
               extra={extra}
               onExtra={setExtra}

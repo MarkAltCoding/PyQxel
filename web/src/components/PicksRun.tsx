@@ -26,6 +26,7 @@ export function PicksRun({
   response,
   tab,
   onTab,
+  onCheck,
   onDelete,
   extra,
   onExtra,
@@ -43,6 +44,8 @@ export function PicksRun({
   response: PicksResponse
   tab: RunTab
   onTab: (tab: RunTab) => void
+  /** Opens the "Run a check" options, from the automatic check's notice. */
+  onCheck?: () => void
   onDelete?: (id: string) => void
   /** The next picks' additional context, which the handoff can be added to. */
   extra: string
@@ -88,7 +91,7 @@ export function PicksRun({
   )
   return (
     <div className="stack" style={{ gap: 12 }}>
-      {id && <ChecksNotice id={id} onOpen={() => onTab('checks')} />}
+      {id && <ChecksNotice id={id} onOpen={() => onTab('checks')} onCheck={onCheck} />}
       {tabs.length > 1 && (
         <div role="tablist" aria-label="Parts of this list" className="run-tablist">
           {tabs.map((item, index) => (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { dismissCheck, getCheckKeys, setAutomaticChecks } from '../api/endpoints'
-import type { CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
+import type { CheckAdvice, CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
 import {
   checksKey,
   CHECK_KEYS_KEY,
@@ -10,7 +10,7 @@ import {
   unseenFlags,
   usePicksChecks,
 } from '../lib/checks'
-import { shortDate } from '../lib/format'
+import { percent, shortDate } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { providerKeys } from '../lib/providerKeys'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -143,7 +143,16 @@ export function AutomaticChecksSwitch({ id }: { id: string }) {
 
 /** One short notice on the run for the newest automatic check that flagged something and
  * has not been dismissed. */
-export function ChecksNotice({ id, onOpen }: { id: string; onOpen: () => void }) {
+export function ChecksNotice({
+  id,
+  onOpen,
+  onCheck,
+}: {
+  id: string
+  onOpen: () => void
+  /** Opens the "Run a check" options, which the notice suggests. */
+  onCheck?: () => void
+}) {
   const queryClient = useQueryClient()
   const checks = usePicksChecks(id)
   const flagged = unseenFlags(checks.data)
@@ -162,6 +171,11 @@ export function ChecksNotice({ id, onOpen }: { id: string; onOpen: () => void })
           <button type="button" className="button small" onClick={onOpen}>
             See the checks
           </button>
+          {onCheck && checks.data?.running && (
+            <button type="button" className="button ghost small" onClick={onCheck}>
+              Run a Claude check
+            </button>
+          )}
           <button
             type="button"
             className="button ghost small"
@@ -197,6 +211,35 @@ function FlagLine({ flag }: { flag: CheckFlag }) {
   )
 }
 
+const ACTION_LABELS: Record<CheckAdvice['action'], string> = {
+  keep: 'Keep',
+  trim: 'Trim',
+  sell: 'Sell',
+}
+
+/** One holding's advice: the action and where the money goes, the reason on click. */
+function AdviceLine({ advice }: { advice: CheckAdvice }) {
+  const tone = advice.action === 'sell' ? ' critical' : advice.action === 'trim' ? ' warning' : ''
+  const money =
+    advice.action === 'keep'
+      ? null
+      : advice.action === 'trim' && advice.target_weight != null
+        ? `to ${percent(advice.target_weight, 0)} at the next open; the rest to cash`
+        : 'at the next open; the money to cash'
+  return (
+    <li className="check-advice">
+      <details>
+        <summary>
+          <span className={`badge${tone}`}>{ACTION_LABELS[advice.action]}</span>{' '}
+          <strong>{advice.symbol}</strong>
+          {money && <span className="muted"> {money}</span>}
+        </summary>
+        <p style={{ margin: '4px 0 0' }}>{advice.reason}</p>
+      </details>
+    </li>
+  )
+}
+
 function CheckCard({ check }: { check: PicksCheck }) {
   return (
     <li className="check-card">
@@ -216,6 +259,19 @@ function CheckCard({ check }: { check: PicksCheck }) {
             <FlagLine key={flag.key} flag={flag} />
           ))}
         </ul>
+      )}
+      {(check.advice ?? []).length > 0 && (
+        <>
+          <span className="heading-with-info">
+            <span className="muted">Advice</span>
+            <InfoTip topic="checkAdvice" />
+          </span>
+          <ul className="check-advice-list" aria-label={`Advice of ${shortDate(check.market_day)}`}>
+            {(check.advice ?? []).map((advice) => (
+              <AdviceLine key={advice.symbol} advice={advice} />
+            ))}
+          </ul>
+        </>
       )}
       {check.notice && (
         <p className="disclaimer" style={{ margin: '6px 0 0' }}>
@@ -242,7 +298,7 @@ export function SavedChecks({ id }: { id: string }) {
         <p className="muted" style={{ margin: 0 }}>
           {data.automatic
             ? 'No checks kept yet: one is kept on each evening something is flagged.'
-            : 'No checks yet. Turn on automatic checks above to have this list checked each evening.'}
+            : 'No checks yet. Turn on automatic checks above, or run a Claude check.'}
         </p>
       )}
       {data && (data.checks ?? []).length > 0 && (
