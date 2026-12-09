@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Deploy PyQxel to Google Cloud Run: the API as a service that scales to zero, the
 # screener refresh as a job Cloud Scheduler runs after each US trading day, and users'
-# own nightly screener refreshes as a job the service starts when one is due, which
-# Cloud Scheduler has it check every hour.
+# own nightly screener refreshes, which the service starts when one is due, as Cloud
+# Scheduler has it check every hour: it sends their Finnhub requests in one-minute bursts,
+# on Scheduler's call each minute, and starts a job to finish them.
 #
 # Run from the repository root after the one-time setup under "Google Cloud Run" in
 # README.md, which creates the project and stores the secrets:
@@ -30,6 +31,12 @@
 #                             refresh is due; "" skips scheduling. The service checks and
 #                             starts the "$SERVICE-nightly" job only when one is. The job is
 #                             deployed only once the pyqxel-credentials-key secret exists
+#   NIGHTLY_BURSTS=true       run each refresh's Finnhub requests in one-minute bursts on
+#                             the service, which a fourth Scheduler job ("$SERVICE-nightly-
+#                             tick", every minute) drives, and the job only to finish them;
+#                             "false" runs each refresh whole in the job, as before, and
+#                             deletes the tick. Scheduler's free tier covers three jobs; the
+#                             fourth costs about $0.10 a month
 #   ADMIN_EMAIL               the owner's account email; kept when unset
 #   REFUND_REQUEST_EMAIL      where Settings' refund requests are emailed; PyQxel's
 #                             support inbox when unset; kept when unset
@@ -57,6 +64,7 @@ CORS_ORIGINS="${CORS_ORIGINS:-}"
 SCREENER_SCHEDULE="${SCREENER_SCHEDULE-30 20 * * 1-5}"
 SCREENER_FMP_REQUESTS_PER_MINUTE="${SCREENER_FMP_REQUESTS_PER_MINUTE:-300}"
 NIGHTLY_SCHEDULE="${NIGHTLY_SCHEDULE-7 * * * *}"
+NIGHTLY_BURSTS="${NIGHTLY_BURSTS:-true}"
 KEEP_WARM_SCHEDULE="${KEEP_WARM_SCHEDULE-*/10 * * * *}"
 GITHUB_CLIENT_ID="${GITHUB_CLIENT_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
@@ -250,10 +258,19 @@ for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL E
 done
 # The service starts the nightly job when a refresh is due, on Cloud Scheduler's hourly
 # call, which it accepts only from the scheduler's account.
+# With bursts, the service sends each refresh's Finnhub requests a minute at a time, and
+# bills them at its own rates, for the CPU and memory it is deployed with below; the job,
+# started with "finish", does the rest.
 service_env_vars="$env_vars"
+burst_vars=""
+nightly_args="-m,app.jobs.nightly"
+if [[ "$NIGHTLY_BURSTS" == true ]]; then
+    burst_vars="|NIGHTLY_BURSTS=true|NIGHTLY_SERVICE_CPUS=1|NIGHTLY_SERVICE_MEMORY_GIB=2"
+    nightly_args+=",finish"
+fi
 if [[ -n "$nightly_secret_flags" ]]; then
     service_env_vars+="|NIGHTLY_JOB=projects/$PROJECT_ID/locations/$REGION/jobs/$NIGHTLY_JOB"
-    service_env_vars+="|NIGHTLY_TRIGGER_CALLER=$SCHEDULER_ACCOUNT"
+    service_env_vars+="|NIGHTLY_TRIGGER_CALLER=$SCHEDULER_ACCOUNT$burst_vars"
 fi
 
 step "Deploying the $SERVICE service"
@@ -306,8 +323,10 @@ url="$(gc run services describe "$SERVICE" --region "$REGION" --format 'value(st
 
 if [[ -n "$nightly_secret_flags" ]]; then
     step "Deploying the $NIGHTLY_JOB job"
-    # Each user's refresh takes hours, paced by their own Finnhub plan; a run left
-    # unfinished after eight hours is taken to have stopped, so the timeout matches it.
+    # With bursts, the job only finishes refreshes, in minutes on free keys, or longer for
+    # a paid plan's thousands of price histories. Run whole, each user's refresh takes
+    # hours, paced by their own Finnhub plan. A run left unfinished after eight hours is
+    # taken to have stopped, so the timeout matches it.
     # It mostly waits on Finnhub, using about 3% of a CPU and 350 MiB for one user, so it
     # gets 1 GiB, with three users' refreshes at once to fit in it. It keeps a whole CPU:
     # Cloud Run refuses less than one for a job (December 2026: "Total cpu < 1 is not
@@ -319,8 +338,8 @@ if [[ -n "$nightly_secret_flags" ]]; then
         --service-account "$RUN_ACCOUNT" \
         --cpu 1 --memory 1Gi \
         --task-timeout 28800 --max-retries 0 \
-        --command python --args=-m,app.jobs.nightly \
-        --set-env-vars "$env_vars|NIGHTLY_REFRESH_CONCURRENCY=3|NIGHTLY_JOB_CPUS=1$nightly_billed" \
+        --command python --args="$nightly_args" \
+        --set-env-vars "$env_vars|NIGHTLY_REFRESH_CONCURRENCY=3|NIGHTLY_JOB_CPUS=1$nightly_billed$burst_vars" \
         --set-secrets "$nightly_secret_flags"
     # The service starts it, when a refresh is due.
     gc run jobs add-iam-policy-binding "$NIGHTLY_JOB" --region "$REGION" \
@@ -349,6 +368,29 @@ if [[ -n "$nightly_secret_flags" ]]; then
             --oidc-service-account-email "$SCHEDULER_ACCOUNT" \
             --oidc-token-audience pyqxel-nightly-trigger \
             --attempt-deadline 60s >/dev/null
+    fi
+
+    TICK_JOB="$SERVICE-nightly-tick"
+    if [[ -n "$NIGHTLY_SCHEDULE" && "$NIGHTLY_BURSTS" == true ]]; then
+        step "Sending refreshes' bursts: every minute"
+        # Each minute the service sends one burst of each refresh in progress and starts
+        # the job for those whose bursts are done; while none is in progress it answers
+        # from Redis without waking the database. The call carries an identity token for
+        # the scheduler's account, made for the tick alone, which the service checks; it
+        # needs no other access. A missed minute is simply the next one's.
+        action=create
+        if gc scheduler jobs describe "$TICK_JOB" --location "$REGION" >/dev/null 2>&1; then
+            action=update
+        fi
+        gc scheduler jobs "$action" http "$TICK_JOB" \
+            --location "$REGION" \
+            --schedule "* * * * *" --time-zone UTC \
+            --uri "$url/internal/nightly-tick" --http-method POST \
+            --oidc-service-account-email "$SCHEDULER_ACCOUNT" \
+            --oidc-token-audience pyqxel-nightly-tick \
+            --attempt-deadline 180s >/dev/null
+    elif gc scheduler jobs describe "$TICK_JOB" --location "$REGION" >/dev/null 2>&1; then
+        gc scheduler jobs delete "$TICK_JOB" --location "$REGION" >/dev/null
     fi
 fi
 

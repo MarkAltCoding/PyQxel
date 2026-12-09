@@ -333,3 +333,14 @@ def test_a_failed_job_start_is_reported_for_the_next_tick_to_retry(
     monkeypatch.setattr(internal, "run_job", refuse)
 
     assert client.post(TICK, headers=TICK_SIGNED).status_code == 502
+
+
+def test_the_deploy_script_schedules_the_tick_with_its_own_audience() -> None:
+    """Scheduler signs each call for the audience its route checks, and the job, with
+    bursts, only finishes them."""
+    script = open("deploy/cloud-run.sh").read()
+    assert f"--oidc-token-audience {internal.NIGHTLY_TRIGGER_AUDIENCE} " in script
+    assert f"--oidc-token-audience {internal.NIGHTLY_TICK_AUDIENCE} " in script
+    assert '--uri "$url/internal/nightly-tick"' in script
+    assert '--schedule "* * * * *"' in script
+    assert 'nightly_args+=",finish"' in script
