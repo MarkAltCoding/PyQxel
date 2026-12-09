@@ -1352,7 +1352,7 @@ def test_finnhub_fetches_price_histories_only_when_chosen_and_only_in_its_own_tu
         turns.append((live[0], symbol))
         return _history()
 
-    class Pacer(screener_metrics.RequestPacer):
+    class Pacer(RequestPacer):
         def __init__(self, per_minute: int) -> None:
             paces.append(per_minute)
             super().__init__(per_minute)

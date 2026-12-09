@@ -257,14 +257,14 @@ async def estimate(
                     requests[found[0]] += 1
                     symbols.setdefault(found[0], set()).add(symbol)
             elif kind in ("fund", "peers"):
-                cost = await (_fund_cost if kind == "fund" else _peers_cost)(symbol)
-                requests.update(cost)
-                for provider in cost:
+                costs = await (_fund_cost if kind == "fund" else _peers_cost)(symbol)
+                requests.update(costs)
+                for provider in costs:
                     symbols.setdefault(provider, set()).add(symbol)
             elif kind == "info":
-                cost = await _info_cost(symbol)
-                requests.update(cost)
-                for provider in cost:
+                costs = await _info_cost(symbol)
+                requests.update(costs)
+                for provider in costs:
                     symbols.setdefault(provider, set()).add(symbol)
     return requests, symbols, from_store
 

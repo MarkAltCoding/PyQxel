@@ -588,7 +588,8 @@ def test_a_free_finnhub_plans_refusal_leaves_a_fund_to_its_other_sources(
 
     monkeypatch.setattr(funds, "finnhub_key", lambda: "finnhub-key")
     monkeypatch.setattr(funds, "cached_get", refused)
-    found = asyncio.run(funds._finnhub_fund("VOO", notes := []))
+    notes: list[str] = []
+    found = asyncio.run(funds._finnhub_fund("VOO", notes))
     assert found is None and notes == []
 
 
