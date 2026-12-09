@@ -11,6 +11,7 @@ be supplied is left out with a notice rather than failing the rest.
 """
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 
@@ -27,6 +28,7 @@ from app.data.fetcher import (
 )
 from app.core.text import listed
 from app.data.finnhub import cached_get
+from app.data.sec_edgar import share_classes
 from app.models.alternative import (
     AlternativeRecords,
     GovernmentAward,
@@ -47,6 +49,8 @@ PATENT_DAYS: int = 365
 FILING_DAYS: int = 90
 """Days of SEC filings fetched."""
 PART_NAMES: tuple[str, ...] = ("lobbying", "government contracts", "patents", "SEC filings")
+MAX_SHARE_CLASSES: int = 2
+"""Other share classes asked, at most, when a company's own ticker has no records."""
 
 
 def _day(value: object) -> date | None:
@@ -312,10 +316,27 @@ async def fetch_alternative(
     async def without_key() -> None:
         raise ProviderNotConfiguredError("needs a Finnhub key")
 
+    siblings: list[str] | None = None
+
+    async def any_class[T](fetch: Callable[[str, date, Any], Awaitable[list[T]]]) -> list[T]:
+        """``fetch``'s records for ``symbol``, or, when it has none, for the first of the
+        company's other share classes that has some: Finnhub keeps Alphabet's patents and
+        lobbying under GOOGL alone, so GOOG's answer is empty."""
+        nonlocal siblings
+        found = await fetch(symbol, today, client)
+        if found:
+            return found
+        if siblings is None:
+            siblings = (await share_classes(symbol))[:MAX_SHARE_CLASSES]
+        for other in siblings:
+            if found := await fetch(other, today, client):
+                return found
+        return found
+
     results = await asyncio.gather(
-        fetch_lobbying(symbol, today, client) if keyed else without_key(),
-        fetch_contracts(symbol, today, client) if keyed else without_key(),
-        fetch_patents(symbol, today, client) if keyed else without_key(),
+        any_class(fetch_lobbying) if keyed else without_key(),
+        any_class(fetch_contracts) if keyed else without_key(),
+        any_class(fetch_patents) if keyed else without_key(),
         fetch_sec_filings(symbol, today, client),
         return_exceptions=True,
     )

@@ -134,7 +134,7 @@ def test_notice_counts_days_after_the_factor_data(monkeypatch: pytest.MonkeyPatc
     assert body["fit"]["end"] == "2026-08-31"
     assert body["fit"]["observations"] == 600
     assert body["notice"].endswith(
-        "currently end 2026-08-31, so the last 22 trading days of AAPL returns are not included."
+        "currently end Aug 31, 2026, so the last 22 trading days of AAPL returns are not included."
     )
 
 

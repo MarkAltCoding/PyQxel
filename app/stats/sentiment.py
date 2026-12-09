@@ -46,7 +46,8 @@ TONE_WORDS = _words(
     (r"buyback|repurchase|special dividend|partnership|expands?|breakthrough", 0.5),
     (r"profit(able)?|growth|grows|grew|momentum", 0.3),
     # Bad news for the shares.
-    (r"miss(es|ed)?|falls? short|short of (estimates|expectations)|disappoint\w*", -1.0),
+    # "Missed out on" is regret, not a missed estimate.
+    (r"miss(es|ed)?(?!\s+out\b)|falls? short|short of (estimates|expectations)|disappoint\w*", -1.0),
     (
         r"cuts? (its |full-year |annual )?(guidance|outlook|forecast|dividend)|lowers? "
         r"(guidance|outlook|forecast)|warns?|warning|profit warning",
@@ -80,6 +81,10 @@ NEGATION = re.compile(
 SATURATION: float = 2.0
 """Total weight read as wholly positive or negative."""
 
+CONFLICT_SHARE: float = 0.5
+"""How strong the weaker side's cues must be, as a share of the stronger side's, for an
+article to be read as neither good nor bad."""
+
 
 @lru_cache(maxsize=50_000)
 def headline_sentiment(headline: str, summary: str | None = None) -> float:
@@ -88,13 +93,20 @@ def headline_sentiment(headline: str, summary: str | None = None) -> float:
 
     Remembered for the last 50,000 articles, since a run of picks or a review labels the
     same articles several times and each takes dozens of pattern searches."""
-    total = 0.0
+    good = bad = 0.0
     for text, weight in ((headline, 1.0), (summary or "", 0.5)):
         for pattern, tone in TONE_WORDS:
             for match in pattern.finditer(text):
                 before = text[max(0, match.start() - 30) : match.start()]
-                total += weight * (-tone if NEGATION.search(before) else tone)
-    return max(-1.0, min(1.0, total / SATURATION))
+                signed = weight * (-tone if NEGATION.search(before) else tone)
+                if signed > 0:
+                    good += signed
+                else:
+                    bad -= signed
+    # Cues that pull about as hard both ways leave the tone unread, rather than a guess.
+    if min(good, bad) >= CONFLICT_SHARE * max(good, bad) > 0:
+        return 0.0
+    return max(-1.0, min(1.0, (good - bad) / SATURATION))
 
 
 def sentiment_label(score: float | None) -> Sentiment | None:

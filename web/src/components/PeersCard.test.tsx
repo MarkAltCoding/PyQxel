@@ -66,7 +66,7 @@ describe('PeersCard', () => {
     expect(headers.some((text) => text?.startsWith('P/E'))).toBe(true)
     expect(headers.some((text) => text?.startsWith('Beta'))).toBe(false)
     expect(within(table).getByText('This stock')).toBeTruthy()
-    expect(within(table).getByText('Finnhub, FMP')).toBeTruthy()
+    expect(within(table).getAllByText('Named as a competitor')).toHaveLength(2)
     expect(within(table).getByRole('link', { name: 'PEP' }).getAttribute('href')).toBe(
       '/stocks/PEP',
     )

@@ -721,6 +721,39 @@ def test_a_us_listings_52_week_range_comes_from_its_own_prices(
     assert (metrics["week_52_low"], metrics["week_52_high"]) == (290.0, 330.0)
 
 
+def test_missing_volume_and_enterprise_value_are_worked_out(
+    user: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A key that gives no average volume or enterprise value has them filled in: the
+    volume from three months of daily prices, the value as market cap plus debt less cash
+    from the filings."""
+    import pandas as pd
+
+    from app.api.v1.endpoints import metrics as metrics_route
+    from app.models.metrics import CompanyMetrics, KeyMetrics
+
+    async def fake(symbol: str) -> CompanyMetrics:
+        found = KeyMetrics(week_52_high=330.0, week_52_low=200.0, market_cap=1000.0)
+        return CompanyMetrics(symbol=symbol, metrics=found, peers=[])
+
+    async def history(symbol: str, period: str = "1y", interval: str = "1d") -> pd.DataFrame:
+        days = pd.date_range("2026-01-02", periods=100, freq="B")
+        volume = [1_000.0] * 37 + [2_000.0] * 63
+        return pd.DataFrame({"Close": [300.0] * 100, "Volume": volume}, index=days)
+
+    async def filed(symbol: str) -> Financials:
+        return sample_financials()
+
+    monkeypatch.setattr(metrics_route, "fetch_company_metrics", fake)
+    monkeypatch.setattr(metrics_route, "fetch_price_history", history)
+    monkeypatch.setattr(metrics_route, "fetch_financials", filed)
+
+    metrics = client.get("/api/v1/stocks/AAPL/metrics").json()["metrics"]
+
+    assert metrics["average_volume_3_month"] == 2_000.0
+    assert metrics["enterprise_value"] == 1_050.0  # 1,000 + 100 of debt - 50 of cash
+
+
 async def _no_filings(symbol: str) -> object:
     raise CompanyNotFoundError(f"No SEC registrant has {symbol}.")
 

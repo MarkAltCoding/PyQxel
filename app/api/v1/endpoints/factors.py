@@ -25,9 +25,9 @@ def _lag_notice(symbol: str, returns: pd.Series, factor_end: pd.Timestamp) -> st
         return None
     days = "trading day" if excluded == 1 else "trading days"
     return (
-        f"Fama-French factors are published monthly and currently end "
-        f"{factor_end.date()}, so the last {excluded} {days} of {symbol} returns are "
-        "not included."
+        f"Fama–French factors are published monthly and currently end "
+        f"{factor_end.strftime('%b')} {factor_end.day}, {factor_end.year}, so the last "
+        f"{excluded} {days} of {symbol} returns are not included."
     )
 
 

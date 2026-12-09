@@ -50,10 +50,13 @@ const COLUMNS: Column[] = [
   { label: 'Beta', info: 'beta', value: (r) => r.beta, show: (v) => number(v, 2) },
 ]
 
-const REASON_LABELS: Record<PeerReason, string> = {
-  finnhub: 'Finnhub',
-  fmp: 'FMP',
-  industry: 'Industry',
+/** Why a company is in the table, in plain words: in the same industry by the screener,
+ * named as a competitor by a data provider, or both. */
+function whyPeer(reasons: PeerReason[]): string {
+  const industry = reasons.includes('industry')
+  const named = reasons.some((reason) => reason !== 'industry')
+  if (industry && named) return 'Same industry, named as a competitor'
+  return industry ? 'Same industry' : named ? 'Named as a competitor' : ''
 }
 
 /** A stock beside a few competitors, with the figures that compare them. */
@@ -127,7 +130,7 @@ export function PeersCard({ symbol }: { symbol: string }) {
                       <td className="muted peer-why" data-label="Why">
                         {row.subject
                           ? 'This stock'
-                          : (row.reasons ?? []).map((reason) => REASON_LABELS[reason]).join(', ')}
+                          : whyPeer(row.reasons ?? [])}
                       </td>
                       {columns.map((column) => {
                         const value = column.value(row)

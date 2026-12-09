@@ -96,7 +96,12 @@ export function VolatilityChart({ fit, since }: { fit: Fit; since?: string }) {
                   color: theme.textSecondary,
                   formatter: `Long run ${percent(longRun)}`,
                   position: 'insideEndTop',
+                  // A backing of the card's own color, so the line never runs through it.
+                  backgroundColor: theme.surface,
+                  padding: [2, 4],
+                  borderRadius: 3,
                 },
+                z: 5,
                 data: [{ yAxis: longRun }],
               }
             : undefined,

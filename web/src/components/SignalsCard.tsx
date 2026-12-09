@@ -163,7 +163,9 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
           className={insiders ? tone(insiders.net_value) : undefined}
           detail={
             insiders
-              ? `Net · ${count(insiders.purchases, 'purchase')}, ${count(insiders.sales, 'sale')}`
+              ? insiders.purchases + insiders.sales === 0
+                ? 'No open-market buys or sells'
+                : `Net · ${count(insiders.purchases, 'purchase')}, ${count(insiders.sales, 'sale')}`
               : 'Unavailable'
           }
         />
@@ -176,7 +178,7 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
             sentiment == null
               ? signals.sources?.includes('finnhub') === false
                 ? 'Needs a Finnhub key'
-                : 'No insider trading this year'
+                : 'No open-market trades this year'
               : `MSPR, last ${count(recentSentiment.length, 'month')} · −100 to 100`
           }
         />

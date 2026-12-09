@@ -234,22 +234,6 @@ function MetricsBody({
           ))}
         </div>
       )}
-      {data.peers.length > 0 && (
-        <div>
-          <h3>Peers</h3>
-          <div className="filter-row">
-            {data.peers.map((peer) => (
-              <Link
-                key={peer}
-                to={`/stocks/${encodeURIComponent(peer.replace('.', '-'))}`}
-                className="badge"
-              >
-                {peer}
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }

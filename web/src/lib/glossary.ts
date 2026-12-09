@@ -59,8 +59,8 @@ const entries = {
   },
   peerReasons: {
     title: 'Why it is a peer',
-    what: 'Who names it: Finnhub or FMP list it as a competitor, or it is in the same industry and near in size in the screener.',
-    note: 'Named by more than one is a closer match.',
+    what: 'Same industry: in the stock’s industry and near its size in your screener. Named as a competitor: a data provider (Finnhub or FMP) lists it as a peer.',
+    note: 'Both reasons together make a closer match.',
   },
   notForFunds: {
     title: 'Does not apply to funds',
@@ -737,7 +737,7 @@ const entries = {
   },
   insiders: {
     title: 'Insider trades',
-    what: 'Shares executives and directors bought and sold on the open market, from their SEC filings.',
+    what: 'Shares executives and directors bought and sold on the open market, from their SEC filings. Grants, option exercises, and planned (Form 144) sales are not counted.',
     note: 'Insiders sell for many reasons, such as taxes; buying with their own money is the stronger signal.',
   },
   priceTarget: {
@@ -803,7 +803,7 @@ const entries = {
   priceChart: {
     title: 'Price chart',
     what: 'The closing price over time, adjusted for splits and dividends, so the line shows what an investor actually earned.',
-    note: 'Hold Ctrl (or ⌘) and scroll to zoom.',
+    note: 'Hold Ctrl and scroll, or pinch on a trackpad, to zoom.',
   },
   volatilityChart: {
     title: 'Volatility chart',

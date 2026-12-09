@@ -3,6 +3,7 @@
 import asyncio
 import logging
 
+import pandas as pd
 from fastapi import APIRouter
 
 from app.core.clock import market_today
@@ -37,6 +38,8 @@ async def get_metrics(symbol: Symbol) -> CompanyMetrics:
     ``peers`` lists companies Finnhub places in the same industry. For a foreign
     company's US listing, which Finnhub describes by its home listing abroad, the 52-week
     range is worked out from the US listing's own daily prices instead, without its dates.
+    A missing three-month average volume is worked out from the daily prices, and a
+    missing enterprise value from the filings.
 
     Fetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan
     covers US listings, and reused for six hours. Returns 403 without a valid Finnhub key,
@@ -59,15 +62,30 @@ async def get_metrics(symbol: Symbol) -> CompanyMetrics:
         filed = financials
     metrics = with_filed_figures(found_metrics.metrics, filed, market_today())
     result = found_metrics.model_copy(update={"metrics": metrics})
-    if metrics.week_52_high is None or metrics.week_52_low is None:
+    no_range = metrics.week_52_high is None or metrics.week_52_low is None
+    if no_range or metrics.average_volume_3_month is None:
         try:
-            found = price_range(await fetch_price_history(symbol, "1y"))
+            bars = await fetch_price_history(symbol, "1y")
         except DataFetchError as exc:
-            logger.info("No 52-week range for %s from its prices: %s", symbol, exc)
-            found = None
+            logger.info("No 52-week range or volume for %s from its prices: %s", symbol, exc)
+            bars = None
+        update: dict[str, float | None] = {}
+        found = price_range(bars) if bars is not None and no_range else None
         if found is not None:
-            metrics = metrics.model_copy(
-                update={"week_52_high": found.high, "week_52_low": found.low}
-            )
+            update |= {"week_52_high": found.high, "week_52_low": found.low}
+        if bars is not None and metrics.average_volume_3_month is None:
+            update["average_volume_3_month"] = average_volume(bars)
+        if update:
+            metrics = metrics.model_copy(update=update)
             result = result.model_copy(update={"metrics": metrics})
     return result
+
+
+def average_volume(bars: pd.DataFrame, days: int = 63) -> float | None:
+    """The average shares traded a day over the last ``days`` sessions (about three
+    months) of daily ``bars``; ``None`` when they give no volume."""
+    if "Volume" not in bars:
+        return None
+    volume = bars["Volume"].tail(days)
+    volume = volume[volume > 0]
+    return float(volume.mean()) if len(volume) >= days // 2 else None

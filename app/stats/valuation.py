@@ -173,11 +173,21 @@ def with_filed_figures(
     SEC financials have one; for other companies the two agree. A company whose filings
     report no capital expenditure and so no free cash flow, as banks and insurers do not,
     has no meaningful price to free cash flow either, so Finnhub's (5.4 for JPMorgan) is
-    dropped.
+    dropped. A missing enterprise value is worked out as market cap plus debt less cash,
+    when the filings are in dollars and report both.
     """
     if financials is None or not is_current(financials, today):
         return metrics
     update: dict[str, float | None] = {}
+    debt, cash = financials.total_debt, financials.cash
+    if (
+        metrics.enterprise_value is None
+        and metrics.market_cap is not None
+        and debt is not None
+        and cash is not None
+        and financials.currency.upper() == "USD"
+    ):
+        update["enterprise_value"] = metrics.market_cap + debt.value - cash.value
     revenue = financials.revenue
     if revenue is not None and revenue.ttm_growth is not None:
         update["revenue_growth_ttm"] = revenue.ttm_growth

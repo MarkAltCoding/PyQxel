@@ -191,3 +191,26 @@ def tidy_name(name: str) -> str:
             )
         )
     return " ".join(words)
+
+
+_GLUED_TAKEAWAYS = re.compile(r"^\s*key takeaways\s*:?\s*", re.IGNORECASE)
+_SPLIT_AMOUNT = re.compile(r"(\$\d[\d,]*)\. (\d)")
+_CUT_AT_ABBREVIATION = re.compile(
+    # A month, title, or "vs." never ends a sentence, nor, almost ever, a number of one
+    # to three digits ("about 13."); a year (four digits) or "Inc." may.
+    r"\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|Mr|Ms|Dr|vs|\d{1,3})\.$"
+)
+
+
+def tidy_summary(text: str) -> str:
+    """A publisher's news summary as a reader should see it: without a "Key Takeaways"
+    label glued to its first words, with dollar amounts a feed split in two ("$205. 26
+    billion") joined again, and, when the feed cut it off at an abbreviation or inside a
+    number ("at the Dec.", "about 13."), ended with an ellipsis rather than a false full
+    stop."""
+    text = _GLUED_TAKEAWAYS.sub("", text)
+    text = _SPLIT_AMOUNT.sub(r"\1.\2", text)
+    if _CUT_AT_ABBREVIATION.search(text):
+        text = text[:-1] + "…"
+    return text
+

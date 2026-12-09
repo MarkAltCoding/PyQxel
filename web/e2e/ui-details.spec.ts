@@ -383,7 +383,8 @@ test('the Stock page compares the stock with its peers, and fits a phone', async
   if (await load.isVisible()) await load.click()
 
   await expect(card.getByRole('link', { name: 'BRAVO' })).toBeVisible()
-  await expect(card.getByText('Finnhub, FMP')).toBeVisible()
+  await expect(card.getByText('Named as a competitor').first()).toBeVisible()
+  await expect(card.getByText('Same industry', { exact: true })).toBeVisible()
   await expect(card.getByRole('button', { name: 'About Peers' })).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   await card.screenshot({ path: info.outputPath('peers.png') })

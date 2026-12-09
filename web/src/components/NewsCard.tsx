@@ -43,7 +43,7 @@ export function NewsCard({ symbol }: { symbol: string }) {
   // Newest lists only the articles about the company; Most important ranks those that only
   // mention it last.
   const all = data?.articles ?? []
-  const mentions = order === 'newest' ? all.filter((a) => a.about_company === false).length : 0
+  const mentions = all.filter((a) => a.about_company === false).length
   const articles = sortNews(
     order === 'newest' ? all.filter((a) => a.about_company !== false) : all,
     order,
@@ -59,7 +59,7 @@ export function NewsCard({ symbol }: { symbol: string }) {
       title="News"
       subtitle={
         overview
-          ? `Last two weeks from ${DATA_PROVIDER_NAMES[data.provider ?? 'finnhub']} · ${overview.total_articles} articles`
+          ? `Last two weeks from ${DATA_PROVIDER_NAMES[data.provider ?? 'finnhub']} · ${overview.total_articles.toLocaleString('en-US')} articles about ${symbol}`
           : 'Last two weeks of company news'
       }
       loading={news.isLoading}
@@ -145,9 +145,13 @@ export function NewsCard({ symbol }: { symbol: string }) {
                 </span>
                 {mentions > 0 && (
                   <p className="muted">
-                    {mentions === 1
-                      ? `1 article that only mentions ${symbol} is left out.`
-                      : `${mentions} articles that only mention ${symbol} are left out.`}
+                    {order === 'newest'
+                      ? mentions === 1
+                        ? `1 article that only mentions ${symbol} is left out.`
+                        : `${mentions.toLocaleString('en-US')} articles that only mention ${symbol} are left out.`
+                      : mentions === 1
+                        ? `Listed after the rest: 1 article that only mentions ${symbol}, not counted above.`
+                        : `Listed after the rest: ${mentions.toLocaleString('en-US')} articles that only mention ${symbol}, not counted above.`}
                   </p>
                 )}
                 <p className="muted heading-with-info">

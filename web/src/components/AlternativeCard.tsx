@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getAlternative } from '../api/endpoints'
 import type { AlternativeData } from '../api/types'
-import { compact, shortDate } from '../lib/format'
+import { compact, listed, shortDate } from '../lib/format'
 import { ErrorNotice, Notice } from './Notice'
 import { Stat } from './Stat'
 import { safeUrl } from '../lib/safeUrl'
@@ -191,7 +191,7 @@ function Body({ data }: { data: AlternativeData }) {
           <h3>Recent SEC filings</h3>
           {data.filings.length ? (
             <ul className="news-list">
-              {data.filings.map((filing, index) => (
+              {groupFilings(data.filings).map(({ first: filing, count }, index) => (
                 <li key={`${filing.form}-${filing.filed}-${index}`}>
                   {filing.url ? (
                     <a href={safeUrl(filing.url)} target="_blank" rel="noopener noreferrer">
@@ -200,6 +200,7 @@ function Body({ data }: { data: AlternativeData }) {
                   ) : (
                     `Form ${filing.form}`
                   )}
+                  {count > 1 && <span className="muted"> × {count}</span>}
                   <div className="news-meta">
                     {[FORM_NAMES[filing.form], shortDate(filing.filed)].filter(Boolean).join(' · ')}
                   </div>
@@ -215,9 +216,28 @@ function Body({ data }: { data: AlternativeData }) {
   )
 }
 
+/** The filings by form in words, the three commonest named and the rest counted:
+ * "39 Form 4, 7 Form 144, 3 Form 8-K, and 10 others". */
 function formSummary(data: AlternativeData): string | undefined {
-  const counts = Object.entries(data.filing_counts ?? {}).slice(0, 3)
-  return counts.length ? counts.map(([form, n]) => `${n} × ${form}`).join(', ') : undefined
+  const all = Object.entries(data.filing_counts ?? {}).sort((a, b) => b[1] - a[1])
+  if (all.length === 0) return undefined
+  const named = all.slice(0, 3).map(([form, n]) => `${n} Form ${form}`)
+  const rest = all.slice(3).reduce((sum, [, n]) => sum + n, 0)
+  return listed(rest > 0 ? [...named, `${rest} ${rest === 1 ? 'other' : 'others'}`] : named)
+}
+
+type Filing = AlternativeData['filings'][number]
+
+/** Filings of one form on one day, as a company files many Form 4s at once, so a run of
+ * them takes one line. */
+function groupFilings(filings: Filing[]): { first: Filing; count: number }[] {
+  const groups: { first: Filing; count: number }[] = []
+  for (const filing of filings) {
+    const last = groups.at(-1)
+    if (last && last.first.form === filing.form && last.first.filed === filing.filed) last.count++
+    else groups.push({ first: filing, count: 1 })
+  }
+  return groups
 }
 
 /** An award's description, which agencies often file in capitals, shortened to a line. */

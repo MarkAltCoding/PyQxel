@@ -92,3 +92,13 @@ def test_reading_takes_both_sides(monkeypatch: pytest.MonkeyPatch) -> None:
     # Each company's good and bad news is read even past the total.
     assert asked == [["https://example.com/0", "https://example.com/m", "https://example.com/3"]]
     assert read[0][3].text == "text" and read[0][1].text is None
+
+
+def test_regret_and_mixed_cues_are_not_read_as_bad_news() -> None:
+    """"Missed out on" is not a missed estimate, and cues that pull about as hard both ways
+    leave an article unread rather than tagged."""
+    assert sentiment_label(
+        headline_sentiment("Warren Buffett Admitted He Missed Out on Investing in Google Early")
+    ) == "neutral"
+    assert headline_sentiment("Shares fell after it beat estimates") == 0.0
+    assert sentiment_label(headline_sentiment("Apple misses estimates")) == "negative"

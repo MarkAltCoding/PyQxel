@@ -2,7 +2,14 @@ import { useEffect, useState } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
-import { getAccount, getFactors, getHistory, getTicker, getVolatility } from '../api/endpoints'
+import {
+  getAccount,
+  getFactors,
+  getHistory,
+  getMetrics,
+  getTicker,
+  getVolatility,
+} from '../api/endpoints'
 import type { FactorRegression, VolatilityEstimate } from '../api/types'
 import { ChartCard, Legend } from '../charts/ChartCard'
 import { FactorChart, FactorTable } from '../charts/FactorChart'
@@ -174,6 +181,15 @@ function StockDetails({ symbol }: { symbol: string }) {
     if (wanted !== undefined && wanted !== tab)
       void navigate(`${base}${wanted === 'overview' ? '' : `/${wanted}`}${hash}`, { replace: true })
   }, [tab, hash, base, navigate])
+  // The market beta fitted here, or, when the fit fails, the one the data provider
+  // reports (Key Metrics' own, from the same cached request).
+  const fittedBeta = factors.data?.fit.exposures.find((row) => row.factor === 'Mkt-RF')?.estimate
+  const reportedBeta = useQuery({
+    queryKey: ['metrics', symbol],
+    queryFn: () => getMetrics(symbol),
+    enabled: factors.isError && kindKnown && !mutualFund,
+    retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+  })
   const bars = history.data?.bars ?? []
   const first = bars[0]?.close
   const last = bars.at(-1)?.close
@@ -263,16 +279,32 @@ function StockDetails({ symbol }: { symbol: string }) {
           <Stat
             info="volatilityNow"
             label="Volatility now"
-            value={percent(volatility.data?.estimate.fit.current_volatility)}
-            detail="Annualized, conditional"
+            value={volatility.isLoading ? '…' : percent(volatility.data?.estimate.fit.current_volatility)}
+            detail={
+              volatility.isLoading
+                ? 'Measuring…'
+                : volatility.error
+                  ? 'Could not be measured'
+                  : 'Annualized, conditional'
+            }
           />
           <Stat
             info="marketBeta"
             label="Market beta"
-            value={number(
-              factors.data?.fit.exposures.find((row) => row.factor === 'Mkt-RF')?.estimate,
-            )}
-            detail={factors.data ? `R² ${percent(factors.data.fit.r_squared, 0)}` : undefined}
+            value={
+              factors.isLoading
+                ? '…'
+                : number(fittedBeta ?? (factors.error ? reportedBeta.data?.metrics.beta : null))
+            }
+            detail={
+              factors.isLoading
+                ? 'Measuring…'
+                : factors.data
+                  ? `R² ${percent(factors.data.fit.r_squared, 0)}`
+                  : reportedBeta.data?.metrics.beta != null
+                    ? 'As the data provider reports it'
+                    : 'Could not be measured'
+            }
           />
         </div>
       </TabPanel>
@@ -282,7 +314,7 @@ function StockDetails({ symbol }: { symbol: string }) {
           id="price"
           info="priceChart"
           title="Price"
-          subtitle={`Adjusted closes, ${interval === '1d' ? 'daily' : 'weekly'} · Ctrl + scroll to zoom`}
+          subtitle={`Adjusted closes, ${interval === '1d' ? 'daily' : 'weekly'} · Ctrl + scroll or pinch to zoom`}
           loading={history.isLoading}
           refreshing={history.isPlaceholderData}
           error={history.error ?? undefined}
@@ -445,7 +477,13 @@ function FactorCard(props: {
                 info="alpha"
                 label="Alpha"
                 value={signedPercent(fit.alpha.estimate, 1)}
-                detail={`Annualized · t ${number(fit.alpha.t_stat)}`}
+                detail={
+                  <span title={`t = ${number(fit.alpha.t_stat)}`}>
+                    {Math.abs(fit.alpha.t_stat ?? 0) >= 2
+                      ? 'A year, clearly different from zero'
+                      : 'A year, not clearly different from zero'}
+                  </span>
+                }
               />
               <Stat
                 info="rSquared"

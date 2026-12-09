@@ -281,6 +281,24 @@ async def company_name(symbol: str) -> str | None:
     return next((name for ticker, name in listed if ticker in wanted and name), None)
 
 
+async def share_classes(symbol: str) -> list[str]:
+    """The company's other tickers the SEC lists under ``symbol``'s CIK, in the SEC's own
+    order (its main class first: GOOGL before GOOG), as Finnhub keeps some records under
+    one class alone; empty when there are none or the list cannot be read."""
+    symbol = symbol.strip().upper().replace(".", "-")
+    try:
+        async with edgar_client() as client:
+            with edgar_errors("the SEC's list of tickers"):
+                ciks, listed = await _tickers(client)
+    except FilingFetchError as exc:
+        logger.info("No share classes for %s: %s", symbol, exc)
+        return []
+    cik = ciks.get(symbol)
+    if cik is None:
+        return []
+    return [ticker for ticker, _ in listed if ciks.get(ticker) == cik and ticker != symbol]
+
+
 async def cik_for(symbol: str, client: httpx2.AsyncClient) -> int:
     """Return the SEC CIK registered for ``symbol``."""
     mapping, _ = await _tickers(client)

@@ -4,7 +4,9 @@ and the news an analysis is written from."""
 from datetime import date, datetime
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
+
+from app.core.text import tidy_summary
 
 NewsProvider = Literal["finnhub", "alpha_vantage", "tiingo", "fmp", "eodhd"]
 
@@ -70,6 +72,12 @@ class NewsArticle(BaseModel):
         description="positive from 0.15 up, negative from -0.15 down, otherwise neutral; "
         "null where not scored.",
     )
+
+    @field_validator("summary")
+    @classmethod
+    def _tidy(cls, summary: str | None) -> str | None:
+        """Tidy what feeds mangle in a summary (:func:`~app.core.text.tidy_summary`)."""
+        return None if summary is None else tidy_summary(summary) or None
 
 
 class CompanyNews(BaseModel):
