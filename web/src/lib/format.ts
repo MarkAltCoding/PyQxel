@@ -5,9 +5,17 @@ const DASH = '—'
 const missing = (value: number | null | undefined): value is null | undefined =>
   value === null || value === undefined || !Number.isFinite(value)
 
+/** Whether a decimal shown as a percent to `digits` places reads as zero, as -0.00001
+ * does at one place: "0.0%". */
+function roundsToZero(value: number, digits: number): boolean {
+  return Math.abs(value * 100) < 0.5 * 10 ** -digits
+}
+
 export function percent(value: number | null | undefined, digits = 1): string {
   if (missing(value)) return DASH
-  const text = (value * 100).toLocaleString('en-US', {
+  // A value a hair below zero would read "-0.0%".
+  const shown = roundsToZero(value, digits) ? 0 : value
+  const text = (shown * 100).toLocaleString('en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   })
@@ -17,7 +25,7 @@ export function percent(value: number | null | undefined, digits = 1): string {
 export function signedPercent(value: number | null | undefined, digits = 1): string {
   if (missing(value)) return DASH
   const text = percent(value, digits)
-  return value > 0 ? `+${text}` : text
+  return value > 0 && !roundsToZero(value, digits) ? `+${text}` : text
 }
 
 export function number(value: number | null | undefined, digits = 2): string {
@@ -77,6 +85,15 @@ export function shortDate(value: string | null | undefined): string {
   })
 }
 
+/** A calendar day's opening ("2026-12-07") as "Dec 7 open": a point measured at the open,
+ * not the close a bare date stands for. */
+export function dayOpen(value: string): string {
+  const date = new Date(`${value.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(date.getTime())) return value
+  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return `${day} open`
+}
+
 export function dateTime(value: string | null | undefined): string {
   if (!value) return DASH
   const date = new Date(value)
@@ -124,9 +141,11 @@ export function timeAgo(value: string | null | undefined, now: Date = new Date()
   })
 }
 
-/** "+" / "-" class names for values whose sign is good or bad news. */
-export function tone(value: number | null | undefined): 'up' | 'down' | undefined {
-  if (missing(value) || value === 0) return undefined
+/** "+" / "-" class names for values whose sign is good or bad news. A value that reads as
+ * zero where it is shown, a decimal under half the last of `digits` percent places, as
+ * `signedPercent` shows it, gets no color. */
+export function tone(value: number | null | undefined, digits = 1): 'up' | 'down' | undefined {
+  if (missing(value) || roundsToZero(value, digits)) return undefined
   return value > 0 ? 'up' : 'down'
 }
 

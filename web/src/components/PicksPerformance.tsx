@@ -7,7 +7,7 @@ type PickPerformance = NonNullable<PicksPerformance['picks']>[number]
 import { ChartCard, Legend } from '../charts/ChartCard'
 import { EquityChart, EquityTable } from '../charts/EquityChart'
 import { useChartTheme } from '../charts/theme'
-import { dateTime, money, percent, shortDate, signedPercent, tone } from '../lib/format'
+import { dateTime, dayOpen, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/picks'
 import { MAX_RECORD_LISTS, idleText, quickChoices, toggled } from '../lib/picksRecord'
@@ -71,7 +71,13 @@ function points(performance: PicksPerformance): EquityPoint[] {
   })) as EquityPoint[]
 }
 
-function trackingNote(performance: { ended: boolean; ends_on: string }): string {
+function trackingNote(performance: {
+  ended: boolean
+  ends_on: string
+  next_open?: string | null
+}): string {
+  if (performance.next_open)
+    return `Period ended ${shortDate(performance.ends_on)}; measured to the ${dayOpen(performance.next_open)}`
   return performance.ended
     ? `Holding period ended ${shortDate(performance.ends_on)}; tracking stopped then`
     : `Tracked until ${shortDate(performance.ends_on)}, when the holding period ends`
@@ -173,6 +179,7 @@ export function PicksPerformanceCard({
             strategyLabel="Claude’s Picks"
             benchmarkLabel={data.benchmark_name}
             benchmarkShort={short}
+            lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
           />
         ) : undefined
       }
@@ -182,6 +189,7 @@ export function PicksPerformanceCard({
             points={points(data)}
             strategyLabel="Claude’s Picks"
             benchmarkLabel={data.benchmark_name}
+            lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
           />
         ) : undefined
       }

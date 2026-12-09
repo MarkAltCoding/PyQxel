@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearProviderKeys, setProviderKey } from '../lib/providerKeys'
 import { PicksPage } from './PicksPage'
 
+vi.mock('../charts/EChart', () => ({
+  EChart: ({ label }: { label: string }) => <div role="img" aria-label={label} />,
+}))
+
 const picks = (headline: string, overrides: Record<string, unknown> = {}) => ({
   id: '6f9619ff-8b86-d011-b42d-00c04fc964ff',
   report: {
@@ -400,5 +404,70 @@ describe('PicksPage', () => {
 
     expect(await screen.findByText('The latest.')).toBeInTheDocument()
     expect(calls.some((call) => call.key === `DELETE /api/v1/picks/${older}`)).toBe(true)
+  })
+
+  it('says a list measured to the next open is measured there, and labels that point', async () => {
+    // A one-week list made Nov 30, 2026: its period ended Dec 4, measured to the Dec 7 open.
+    const id = '22222222-2222-2222-2222-222222222222'
+    localStorage.setItem('pyqxel.picksNextOpen', JSON.stringify([id]))
+    serve({
+      ...STATUS,
+      'GET /api/v1/picks/latest': () =>
+        json(picks('A week of picks.', { id, generated_at: '2026-11-30T15:00:00Z' })),
+      [`GET /api/v1/picks/${id}/performance`]: (_init, url) =>
+        json({
+          id,
+          benchmark: 'SPY',
+          benchmark_name: 'S&P 500 (SPY)',
+          start: '2026-11-27',
+          as_of: '2026-12-07',
+          ends_on: '2026-12-04',
+          ended: true,
+          through_next_open: url.searchParams.get('through_next_open') === 'true',
+          next_open: '2026-12-07',
+          total_return: 0.012,
+          benchmark_return: 0.008,
+          excess_return: 0.004,
+          picks: [
+            {
+              symbol: 'NVDA',
+              weight: 0.6,
+              start_price: 140,
+              latest_price: 142,
+              gain: 0.02,
+              contribution: 0.012,
+            },
+            {
+              symbol: 'BND',
+              weight: 0.4,
+              start_price: 74,
+              latest_price: 74,
+              gain: -0.00001,
+              contribution: -0.000004,
+            },
+          ],
+          series: [
+            { date: '2026-11-27', picks: 0, benchmark: 0 },
+            { date: '2026-12-04', picks: 0.01, benchmark: 0.006 },
+            { date: '2026-12-07', picks: 0.012, benchmark: 0.008 },
+          ],
+        }),
+    })
+    renderPage()
+
+    expect(
+      await screen.findByText(/Period ended Dec 4, 2026; measured to the Dec 7 open/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/tracking stopped then/)).not.toBeInTheDocument()
+    const card = document.getElementById('picks-performance')!
+    const bnd = within(card).getByRole('cell', { name: 'BND' }).closest('tr')!
+    expect(within(bnd).getAllByText('0.0%')).toHaveLength(2)
+    expect(within(bnd).queryByText(/-0\.0%/)).not.toBeInTheDocument()
+    for (const cell of within(bnd).getAllByText('0.0%')) expect(cell).not.toHaveClass('down')
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Table' }))
+    expect(within(card).getByRole('cell', { name: 'Dec 7 open' })).toBeInTheDocument()
+    expect(within(card).queryByRole('cell', { name: 'Dec 7, 2026' })).not.toBeInTheDocument()
+    localStorage.removeItem('pyqxel.picksNextOpen')
   })
 })

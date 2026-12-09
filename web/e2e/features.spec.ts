@@ -379,6 +379,7 @@ test('one list can be measured to the next open, and its orders against market b
         series: [
           { date: '2026-11-20', picks: 0, benchmark: 0 },
           { date: '2026-11-27', picks: 0.02, benchmark: 0.01 },
+          ...(on ? [{ date: '2026-11-30', picks: 0.025, benchmark: 0.01 }] : []),
         ],
         notice: null,
         stats: null,
@@ -404,9 +405,15 @@ test('one list can be measured to the next open, and its orders against market b
   // Both screen widths share the seeded account, so start from a known choice.
   await box.uncheck()
   await expect(card.getByText('Tracked until (ended)')).toBeVisible()
+  await expect(card.getByText(/tracking stopped then/)).toBeVisible()
   await box.check()
   await expect(card.getByText('Tracked to the open of')).toBeVisible()
   expect(asked).toContain('on')
+  // Measured to the open, not stopped at the period's end, and that point named for it.
+  await expect(card.getByText(/measured to the Nov 30 open/)).toBeVisible()
+  await card.getByRole('button', { name: 'Table' }).click()
+  await expect(card.getByRole('cell', { name: 'Nov 30 open' })).toBeVisible()
+  await card.getByRole('button', { name: 'Chart' }).click()
 
   // Remembered for this list after a reload.
   await page.reload()

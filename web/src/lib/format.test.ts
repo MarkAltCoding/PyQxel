@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   compact,
   dateTime,
+  dayOpen,
   exchangeName,
   listed,
   marketDay,
@@ -37,6 +38,22 @@ describe('format', () => {
     expect(tone(0.1)).toBe('up')
     expect(tone(-0.1)).toBe('down')
     expect(tone(0)).toBeUndefined()
+  })
+
+  it('shows a value that rounds to zero as zero, without a sign or a color', () => {
+    expect(signedPercent(-0.00001)).toBe('0.0%')
+    expect(signedPercent(0.00001)).toBe('0.0%')
+    expect(percent(-0.0004)).toBe('0.0%')
+    expect(signedPercent(-0.0005)).toBe('-0.1%')
+    expect(signedPercent(-0.00001, 3)).toBe('-0.001%')
+    expect(tone(-0.00001)).toBeUndefined()
+    expect(tone(0.00049)).toBeUndefined()
+    expect(tone(-0.0005)).toBe('down')
+    expect(tone(-0.00001, 3)).toBe('down')
+  })
+
+  it('labels a point measured at the open', () => {
+    expect(dayOpen('2026-12-07')).toBe('Dec 7 open')
   })
 
   it('says how long ago a time was, then the date beyond a week', () => {
