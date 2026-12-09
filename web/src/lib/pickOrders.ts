@@ -72,10 +72,19 @@ export function orderSteps(
   const wanted = amount ? pick.weight * amount - held : null
   const end = endStep(pick, holdingUntil)
   if (rebuilding && amount && wanted !== null && wanted <= REBUILD_TOLERANCE * amount) {
+    const guards = exitOrders(order, pick.symbol)
+    // The list's exits guard what is kept, as the record counts them.
+    const guard =
+      guards.length === 1
+        ? `Keep ${guards[0]} on all your ${pick.symbol} shares, good 'til canceled: place it, or move one you already have to this price.`
+        : guards.length === 2
+          ? `Keep ${guards[0]}, and ${guards[1]}, on all your ${pick.symbol} shares, both good 'til canceled, as a one-cancels-the-other (OCO) order: place them, or move ones you already have to these prices.`
+          : null
     return [
       held > 0 && wanted < -REBUILD_TOLERANCE * amount
         ? `Keep the rest of your ${pick.symbol} once the trim above is done: no buy order.`
         : `Keep your ${pick.symbol} as it is: it is already at its weight, so no order.`,
+      ...(guard ? [guard] : []),
       ...(end ? [end] : []),
     ]
   }
@@ -154,20 +163,19 @@ export function orderSteps(
     )
   }
 
-  const exits: string[] = []
-  if (order.stop_loss)
-    exits.push(
-      `a sell stop order (a stop-loss) at ${money(order.stop_loss)}, which sells at the next price available if ${pick.symbol} falls that far (in a fast drop, possibly lower)`,
-    )
-  if (order.take_profit)
-    exits.push(`a sell limit order at ${money(order.take_profit)}, to take the gain`)
+  const exits = exitOrders(order, pick.symbol)
   const whole = !sizes || sizes.shares > 0
   const shares = sizes && sizes.fraction > 0 ? 'the whole shares' : 'the shares'
+  // Shares already held are guarded by the same exits as those bought.
+  const alsoHeld =
+    rebuilding && held > 0
+      ? ` Cover all your ${pick.symbol} shares, those you already held too, moving any exit already on them.`
+      : ''
   if (whole && exits.length === 1) {
-    steps.push(`Once ${shares} are bought, place ${exits[0]}, good 'til canceled.`)
+    steps.push(`Once ${shares} are bought, place ${exits[0]}, good 'til canceled.${alsoHeld}`)
   } else if (whole && exits.length === 2) {
     steps.push(
-      `Once ${shares} are bought, place ${exits[0]}, and ${exits[1]}, both good 'til canceled, as a one-cancels-the-other (OCO) order, so when one fills Fidelity cancels the other. (Entered with the buy, the three together are an OTOCO order.)`,
+      `Once ${shares} are bought, place ${exits[0]}, and ${exits[1]}, both good 'til canceled, as a one-cancels-the-other (OCO) order, so when one fills Fidelity cancels the other. (Entered with the buy, the three together are an OTOCO order.)${alsoHeld}`,
     )
   }
   if (exits.length > 0 && sizes && sizes.fraction > 0) {
@@ -182,6 +190,18 @@ export function orderSteps(
 
   if (end) steps.push(end)
   return steps
+}
+
+/** The sell orders that guard a pick once owned, described: its stop-loss and profit target. */
+function exitOrders(order: NonNullable<ClaudePick['order']>, symbol: string): string[] {
+  const exits: string[] = []
+  if (order.stop_loss)
+    exits.push(
+      `a sell stop order (a stop-loss) at ${money(order.stop_loss)}, which sells at the next price available if ${symbol} falls that far (in a fast drop, possibly lower)`,
+    )
+  if (order.take_profit)
+    exits.push(`a sell limit order at ${money(order.take_profit)}, to take the gain`)
+  return exits
 }
 
 function endStep(pick: ClaudePick, holdingUntil: string | null | undefined): string | null {

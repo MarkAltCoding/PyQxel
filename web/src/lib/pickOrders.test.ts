@@ -111,9 +111,20 @@ describe('rebuilding a portfolio', () => {
     expect(steps[0]).toMatch(/Buy 30 shares of ACME/)
   })
 
-  it('places no order for a holding already at its weight', () => {
+  it('places no buy order for a holding already at its weight', () => {
     const steps = orderSteps(PICK, 20_000, 100, null, { held: 5_000 })
-    expect(steps).toEqual(['Keep your ACME as it is: it is already at its weight, so no order.'])
+    expect(steps[0]).toBe('Keep your ACME as it is: it is already at its weight, so no order.')
+    const bare = { ...PICK, order: { ...PICK.order!, stop_loss: null, take_profit: null } }
+    expect(orderSteps(bare, 20_000, 100, null, { held: 5_000 })).toHaveLength(1)
+  })
+
+  it('keeps the list’s exits on a holding already at its weight, and on what was held', () => {
+    const guarded = { ...PICK, order: { ...PICK.order!, stop_loss: 90, take_profit: 120 } }
+    const kept = orderSteps(guarded, 20_000, 100, null, { held: 5_000 })
+    expect(kept[1]).toMatch(/^Keep a sell stop order \(a stop-loss\) at \$90\.00.*\$120\.00/)
+    expect(kept[1]).toMatch(/on all your ACME shares, both good 'til canceled/)
+    const topped = orderSteps(guarded, 20_000, 100, null, { held: 2_000 })
+    expect(topped.find((step) => step.includes('OCO'))).toMatch(/those you already held too/)
   })
 
   it('shows the buy as a share of the portfolio in percentages', () => {
