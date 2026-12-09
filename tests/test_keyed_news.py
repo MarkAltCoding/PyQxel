@@ -44,20 +44,27 @@ def _utc(hours_ago: float) -> str:
     return moment.isoformat(timespec="seconds")
 
 
-FMP_ARTICLES = [
-    {"symbol": "BRK.B", "publishedDate": _new_york(3), "publisher": "Reuters",
-     "title": "Berkshire buys more", "image": "", "site": "reuters.com",
-     "text": "<p>Berkshire said it bought more.</p>", "url": "https://reuters.com/a"},
-    {"symbol": "BRK.B", "publishedDate": _new_york(24 * 30), "publisher": "Reuters",
-     "title": "Too old", "site": "reuters.com", "text": "", "url": "https://reuters.com/b"},
-]  # fmt: skip
-EODHD_ARTICLES = [
-    {"date": _utc(2), "title": "Apple unveils new chips", "content": "Apple said " + "x " * 400,
-     "link": "https://www.example.com/a", "symbols": ["AAPL.US", "BRK-B.US"],
-     "tags": ["TECHNOLOGY"], "sentiment": {"polarity": 0.8, "neg": 0, "neu": 0.5, "pos": 0.5}},
-    {"date": _utc(1), "title": "Apple Unveils New Chips", "content": "Syndicated.",
-     "link": "https://example.org/b", "symbols": ["AAPL.US"], "sentiment": {}},
-]  # fmt: skip
+def _fmp_articles() -> list[dict[str, Any]]:
+    """FMP's answer, its times set when a test runs, not when the module loads, since a long
+    run would leave them hours older than written."""
+    return [
+        {"symbol": "BRK.B", "publishedDate": _new_york(3), "publisher": "Reuters",
+         "title": "Berkshire buys more", "image": "", "site": "reuters.com",
+         "text": "<p>Berkshire said it bought more.</p>", "url": "https://reuters.com/a"},
+        {"symbol": "BRK.B", "publishedDate": _new_york(24 * 30), "publisher": "Reuters",
+         "title": "Too old", "site": "reuters.com", "text": "", "url": "https://reuters.com/b"},
+    ]  # fmt: skip
+
+
+def _eodhd_articles() -> list[dict[str, Any]]:
+    """EODHD's answer, its times set when a test runs."""
+    return [
+        {"date": _utc(2), "title": "Apple unveils new chips", "content": "Apple said " + "x " * 400,
+         "link": "https://www.example.com/a", "symbols": ["AAPL.US", "BRK-B.US"],
+         "tags": ["TECHNOLOGY"], "sentiment": {"polarity": 0.8, "neg": 0, "neu": 0.5, "pos": 0.5}},
+        {"date": _utc(1), "title": "Apple Unveils New Chips", "content": "Syndicated.",
+         "link": "https://example.org/b", "symbols": ["AAPL.US"], "sentiment": {}},
+    ]  # fmt: skip
 
 
 def test_a_paid_fmp_plan_gives_a_companys_news_in_new_york_time(
@@ -67,7 +74,7 @@ def test_a_paid_fmp_plan_gives_a_companys_news_in_new_york_time(
 
     async def fake_fmp(path: str, params: dict[str, str], api_key: str, client: Any) -> Any:
         asked.append((path, params))
-        return FMP_ARTICLES
+        return _fmp_articles()
 
     monkeypatch.setattr(kept, "fmp_get", fake_fmp)
     _keys(fmp="f")
@@ -109,7 +116,7 @@ def test_eodhds_free_news_stands_in_after_fmps_refusal_with_its_sentiment(
     ) -> Any:
         asked.append(path)
         assert params["s"] == "AAPL.US"
-        return EODHD_ARTICLES
+        return _eodhd_articles()
 
     monkeypatch.setattr(kept, "fmp_get", fake_fmp)
     monkeypatch.setattr(kept, "eodhd_get", fake_eodhd)
@@ -130,7 +137,7 @@ def test_fmp_stands_in_for_market_news_but_deals(monkeypatch: pytest.MonkeyPatch
 
     async def fake_fmp(path: str, params: dict[str, str], api_key: str, client: Any) -> Any:
         asked.append(path)
-        return [{**FMP_ARTICLES[0], "symbol": None}]
+        return [{**_fmp_articles()[0], "symbol": None}]
 
     monkeypatch.setattr(kept, "fmp_get", fake_fmp)
     _keys(fmp="f")
