@@ -106,7 +106,9 @@ def fmp_metrics(metrics_payload: Any, ratios_payload: Any) -> KeyMetrics:
         current_ratio=_positive(r.get("currentRatioTTM")),
         quick_ratio=_positive(r.get("quickRatioTTM")),
         debt_to_equity=_number(r.get("debtToEquityRatioTTM")),
-        interest_coverage_ttm=_number(r.get("interestCoverageRatioTTM")),
+        # FMP answers 0 for a company that reports no interest expense (Apple), which
+        # would read as a company that cannot pay its interest.
+        interest_coverage_ttm=_number(r.get("interestCoverageRatioTTM")) or None,
     )
 
 

@@ -24,7 +24,8 @@ FMP_RATIOS = [
      "priceToEarningsRatioTTM": 39.3, "priceToEarningsGrowthRatioTTM": 1.92,
      "priceToBookRatioTTM": 46.0, "priceToSalesRatioTTM": 10.75,
      "priceToFreeCashFlowRatioTTM": 37.8, "debtToEquityRatioTTM": 0.715,
-     "dividendYieldTTM": 0.0039, "dividendPayoutRatioTTM": 0.15}
+     "dividendYieldTTM": 0.0039, "dividendPayoutRatioTTM": 0.15,
+     "interestCoverageRatioTTM": 0}
 ]  # fmt: skip
 
 
@@ -56,6 +57,8 @@ def test_fmps_free_metrics_stand_in_without_finnhub(monkeypatch: pytest.MonkeyPa
     assert metrics.market_cap == 5145125410000 and metrics.pe_ttm == 39.3
     assert metrics.gross_margin_ttm == 0.4879 and metrics.roe_ttm == 1.276
     assert metrics.dividend_yield == 0.0039 and metrics.debt_to_equity == 0.715
+    # A company with no interest expense gets no coverage, not a coverage of zero.
+    assert metrics.interest_coverage_ttm is None
 
 
 def test_a_paid_eodhd_plan_stands_in_after_fmps_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
