@@ -4891,7 +4891,7 @@ export interface components {
       international_fee_rate: number
       /**
        * Last 30 Days Runs
-       * @description Refreshes in the last 30 days.
+       * @description Refreshes in the last 30 days: those billed, or for an account that is never billed, those that finished.
        */
       last_30_days_runs: number
       /**

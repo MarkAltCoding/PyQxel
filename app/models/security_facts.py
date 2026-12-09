@@ -33,6 +33,7 @@ class ScreenerFacts(ScreenMetrics):
         """Names stored before :func:`~app.core.text.tidy_name` learned a rule are tidied
         as they are read, so the picks and their prompt show "Amazon.com Inc"."""
         return tidy_name(name)
+
     sector: str | None = None
     industry: str | None = None
     market_cap_rank: int | None = Field(

@@ -161,7 +161,7 @@ export const DATA_FEATURES: DataFeature[] = [
         freeIsFull: false,
         paid: 'Historian ($19.99 a month): no daily cap to speak of',
       },
-      { provider: 'alpha_vantage', free: 'end-of-day prices', freeIsFull: false },
+      { provider: 'alpha_vantage', free: 'end of day only, not live', freeIsFull: false },
     ],
   },
   {
@@ -382,4 +382,17 @@ export function coverage(feature: DataFeature, account: Account): Coverage {
   const covered = from.some((step) => step.free !== null)
   const level = full ? 'full' : covered ? 'partial' : 'none'
   return { level, from, next }
+}
+
+/** What one key gives for a kind of data, in a few words: "free plan, US listings ·
+ * paid: Starter (about $29 a month): every US stock", or "needs a paid plan: every US
+ * company's" where the paid plan alone gives it, without naming a paid plan twice. */
+export function stepText(step: { free: string | null; paid?: string }): {
+  main: string
+  paid: string | null
+} {
+  if (step.free) return { main: `free plan, ${step.free}`, paid: step.paid ?? null }
+  const rest = step.paid?.replace(/^a paid plan/, '') ?? ''
+  if (step.paid && rest !== step.paid) return { main: `needs a paid plan${rest}`, paid: null }
+  return { main: 'needs a paid plan', paid: step.paid ?? null }
 }

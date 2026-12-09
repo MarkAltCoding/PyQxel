@@ -133,7 +133,10 @@ class BillingStatus(BaseModel):
         "what Anthropic charges the Anthropic key for Claude's work."
     )
     last_30_days_usd: float = Field(description="What refreshes cost in the last 30 days.")
-    last_30_days_runs: int = Field(description="Refreshes in the last 30 days.")
+    last_30_days_runs: int = Field(
+        description="Refreshes in the last 30 days: those billed, or for an account that is "
+        "never billed, those that finished."
+    )
     entries: list[BillingEntry] = Field(description="The latest changes, newest first.")
     min_top_up_cents: int = Field(description="The smallest top-up, in cents.")
     max_top_up_cents: int = Field(description="The largest top-up, in cents.")

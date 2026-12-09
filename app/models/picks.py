@@ -468,6 +468,7 @@ class PicksCandidateRow(BaseModel):
     def _tidy_name(cls, name: str) -> str:
         """Names stored in capitals, or split ("Amazon Com Inc"), are tidied as read."""
         return tidy_name(name)
+
     added: bool = Field(description="Whether it is one of the tickers you added.")
 
 

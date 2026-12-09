@@ -1680,11 +1680,11 @@ const entries = {
 
   // ── Account ──
   aiRequestsHour: {
-    title: 'AI requests in the last hour',
+    title: 'AI requests, last hour',
     what: 'New AI reports, reviews, and assistant answers in the last hour, counted toward your hourly limit. Reused reports are free.',
   },
   aiRequestsDay: {
-    title: 'AI requests in the last day',
+    title: 'AI requests, last day',
     what: 'New AI requests in the last 24 hours, counted toward your daily limit.',
   },
   signIns: {
@@ -1702,7 +1702,7 @@ const entries = {
     note: 'Devices already signed in, and script keys, keep working. A recovery code signs in once if you lose your phone.',
   },
   requestsPerMinute: {
-    title: 'Requests per minute',
+    title: 'All requests a minute',
     what: 'How many requests your account may make to PyQxel each minute, which keeps the server responsive for everyone.',
   },
 

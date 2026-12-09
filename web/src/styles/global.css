@@ -1152,6 +1152,25 @@ table.data .muted {
   font-size: 14px;
 }
 
+/* The same columns on every key, so the tables line up one under another. */
+.usage-table {
+  table-layout: fixed;
+  min-width: 560px;
+}
+
+.usage-table .usage-limit {
+  width: 34%;
+}
+
+.usage-table .usage-left,
+.usage-table .usage-used {
+  width: 16%;
+}
+
+.usage-table td {
+  white-space: normal;
+}
+
 .usage-table td .note {
   font-size: 12px;
   white-space: normal;
@@ -3416,8 +3435,29 @@ li code {
 
 .coverage-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
+}
+
+summary.coverage-head {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.coverage-head::-webkit-details-marker {
+  display: none;
+}
+
+/* The same chevron as a card's, turned when the kind is open. */
+summary.coverage-head::after {
+  margin-left: auto;
+  color: var(--text-secondary);
+  content: '⌄';
+}
+
+details[open] > summary.coverage-head::after {
+  content: '⌃';
 }
 
 .coverage-sources {

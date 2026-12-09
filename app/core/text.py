@@ -223,4 +223,3 @@ def tidy_summary(text: str) -> str:
     if _CUT_AT_ABBREVIATION.search(text):
         text = text[:-1] + "…"
     return text
-

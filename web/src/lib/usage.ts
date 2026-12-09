@@ -73,7 +73,8 @@ const WINDOWS: Record<UsageLimit['window'], string> = {
 
 const UNITS: Record<UsageLimit['unit'], string> = {
   requests: 'requests',
-  calls: 'calls',
+  // EODHD says calls; the app says requests everywhere.
+  calls: 'requests',
   symbols: 'different symbols',
   bytes: 'of data',
   tokens: 'tokens',
@@ -115,6 +116,19 @@ export function resetTime(limit: UsageLimit): string {
   const time = clockTime(at)
   if (marketDay(at) === marketDay(new Date())) return time
   return `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: MARKET_TIME_ZONE })}, ${time}`
+}
+
+/** The limits worth a row: a per-minute limit of a thousand or more never binds a person's
+ * use (EODHD's 1,200 a minute), so it is left out. */
+export function shownLimits(limits: UsageLimit[]): UsageLimit[] {
+  return limits.filter(
+    (limit) => !(limit.window === 'minute' && limit.limit != null && limit.limit >= 1000),
+  )
+}
+
+/** Whether no limit is known yet, as for Anthropic until it has answered a request. */
+export function limitsUnknown(limits: UsageLimit[]): boolean {
+  return limits.length > 0 && limits.every((limit) => limit.limit == null)
 }
 
 /** The share of a limit left, from 0 to 1, or null when unknown. */

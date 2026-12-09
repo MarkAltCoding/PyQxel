@@ -3010,7 +3010,7 @@
             "type": "number"
           },
           "last_30_days_runs": {
-            "description": "Refreshes in the last 30 days.",
+            "description": "Refreshes in the last 30 days: those billed, or for an account that is never billed, those that finished.",
             "title": "Last 30 Days Runs",
             "type": "integer"
           },

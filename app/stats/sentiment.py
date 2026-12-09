@@ -47,7 +47,10 @@ TONE_WORDS = _words(
     (r"profit(able)?|growth|grows|grew|momentum", 0.3),
     # Bad news for the shares.
     # "Missed out on" is regret, not a missed estimate.
-    (r"miss(es|ed)?(?!\s+out\b)|falls? short|short of (estimates|expectations)|disappoint\w*", -1.0),
+    (
+        r"miss(es|ed)?(?!\s+out\b)|falls? short|short of (estimates|expectations)|disappoint\w*",
+        -1.0,
+    ),
     (
         r"cuts? (its |full-year |annual )?(guidance|outlook|forecast|dividend)|lowers? "
         r"(guidance|outlook|forecast)|warns?|warning|profit warning",

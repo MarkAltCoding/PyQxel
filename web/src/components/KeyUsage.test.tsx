@@ -36,7 +36,7 @@ const TIINGO: ProviderUsage = {
       source: 'pyqxel',
     },
   ],
-  note: "Tiingo does not report usage, so these figures count only PyQxel's own requests.",
+  note: "Counted by PyQxel; Tiingo doesn't report usage.",
 }
 
 describe('KeyUsage', () => {
@@ -51,7 +51,7 @@ describe('KeyUsage', () => {
     expect(within(rows[0]!).getByText('PyQxel’s count')).toBeInTheDocument()
     expect(within(rows[1]!).getByText('1.0 GB a month')).toBeInTheDocument()
     expect(within(rows[1]!).getByText('50 MB')).toBeInTheDocument()
-    expect(screen.getByText(/count only PyQxel's own requests/)).toBeInTheDocument()
+    expect(screen.getByText(/Counted by PyQxel/)).toBeInTheDocument()
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Plan' }), 'power')
     expect(onPlan).toHaveBeenCalledWith('power')

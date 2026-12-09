@@ -26,7 +26,7 @@ RESTRICTED_SOURCES: str = "restricted_sources"
 """Whether data sources not cleared for commercial use are used."""
 
 RESTRICTED_SOURCE_USES: tuple[str, ...] = (
-    "Ken French's data library (copyrighted, no license stated): the Fama-French and Carhart "
+    "Ken French's data library (copyrighted, no license stated): the Fama–French and Carhart "
     "factor models on the Stock, Backtest, and Portfolio pages, in AI reports, and in the "
     "screener's factor betas, which are then estimated from ETF prices on each user's own "
     "key (the five-factor model is unavailable), and the interest cash earns in backtests "

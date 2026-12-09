@@ -450,6 +450,19 @@ async def usage_since(session: AsyncSession, user_id: str, since: datetime) -> t
     return sum(-e.credit_micros + e.subscription_micros for e in entries), len(entries)
 
 
+async def refreshes_since(session: AsyncSession, user_id: str, since: datetime) -> int:
+    """How many of ``user_id``'s own refreshes finished since ``since``, billed or not: an
+    account that is never billed counts its refreshes here."""
+    runs = await session.scalars(
+        select(UserScreenerRunRecord.id).where(
+            UserScreenerRunRecord.user_id == user_id,
+            UserScreenerRunRecord.started_at >= since,
+            UserScreenerRunRecord.status == "succeeded",
+        )
+    )
+    return len(list(runs))
+
+
 async def due_auto_top_ups(session: AsyncSession, now: datetime) -> list[BillingAccountRecord]:
     """Accounts whose credit should be topped up now: automatic top-ups are on with a card
     saved, none is still processing or was tried in the last

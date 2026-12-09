@@ -29,6 +29,7 @@ import {
   DATA_PROVIDER_NAMES,
   hasKey,
   type DataProvider,
+  stepText,
 } from '../lib/keyCoverage'
 import { InfoTip } from '../components/InfoTip'
 import { ReadMore } from '../components/ReadMore'
@@ -434,31 +435,42 @@ function DataCoverage({ account }: { account: Account }) {
           const { level, from, next } = coverage(feature, account)
           return (
             <li key={feature.id}>
-              <div className="coverage-head">
-                <span className={`badge ${LEVELS[level].tone}`}>{LEVELS[level].label}</span>
-                <strong>{feature.name}</strong>
-              </div>
-              {from.length > 0 ? (
-                <ul className="coverage-sources">
-                  {from.map((step) => (
-                    <li key={step.provider}>
-                      <strong>{DATA_PROVIDER_NAMES[step.provider]}</strong>:{' '}
-                      {step.free ? `free plan, ${step.free}` : 'needs a paid plan'}
-                      {step.paid && <span className="muted"> · paid: {step.paid}</span>}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="muted">None of your keys covers it.</p>
-              )}
-              {next && (
-                <p className="coverage-next">
-                  Add {/^[AEIOU]/.test(DATA_PROVIDER_NAMES[next.provider]) ? 'an' : 'a'}{' '}
-                  {DATA_PROVIDER_NAMES[next.provider]} key:{' '}
-                  {next.free ? `its free plan gives ${next.free}` : 'it needs a paid plan'}
-                  {next.paid ? `; paid, ${next.paid}` : ''}.
-                </p>
-              )}
+              {/* One line a kind, opened for where it comes from and what would add more. */}
+              <details>
+                <summary className="coverage-head">
+                  <span className={`badge ${LEVELS[level].tone}`}>{LEVELS[level].label}</span>
+                  <strong>{feature.name}</strong>
+                  {from.length > 0 && (
+                    <span className="muted">
+                      {' '}
+                      from {listed(from.map((step) => DATA_PROVIDER_NAMES[step.provider]))}
+                    </span>
+                  )}
+                </summary>
+                {from.length > 0 ? (
+                  <ul className="coverage-sources">
+                    {from.map((step) => {
+                      const text = stepText(step)
+                      return (
+                        <li key={step.provider}>
+                          <strong>{DATA_PROVIDER_NAMES[step.provider]}</strong>: {text.main}
+                          {text.paid && <span className="muted"> · paid: {text.paid}</span>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                ) : (
+                  <p className="muted">None of your keys covers it.</p>
+                )}
+                {next && (
+                  <p className="coverage-next">
+                    Add {/^[AEIOU]/.test(DATA_PROVIDER_NAMES[next.provider]) ? 'an' : 'a'}{' '}
+                    {DATA_PROVIDER_NAMES[next.provider]} key:{' '}
+                    {next.free ? `its free plan gives ${next.free}` : 'it needs a paid plan'}
+                    {next.paid ? `; paid, ${next.paid}` : ''}.
+                  </p>
+                )}
+              </details>
             </li>
           )
         })}
@@ -578,7 +590,7 @@ function UsageSettings({ usage }: { usage: UsageResponse | undefined }) {
           Pages that spend your keys’ requests as soon as they open ask first.
         </ReadMore>
       </div>
-      <label className="filter-row" style={{ alignItems: 'center', gap: 10 }}>
+      <label className="filter-row" style={{ alignItems: 'center', gap: 10, flexWrap: 'nowrap' }}>
         <input
           type="checkbox"
           checked={asking === pages.length}
@@ -608,21 +620,27 @@ function UsageSettings({ usage }: { usage: UsageResponse | undefined }) {
           </label>
         ))}
       </div>
-      <div className="stats">
-        <Stat
-          info="storedPrices"
-          label="Stored prices"
-          value={stored ? `${stored.symbols.toLocaleString('en-US')} symbols` : '–'}
-          detail={stored ? bytes(stored.bytes) : undefined}
-        />
-      </div>
-      {stored && stored.histories > 0 && (
-        <div>
-          <button type="button" className="button ghost danger" onClick={() => setConfirming(true)}>
+      {/* Its own small row, apart from the warnings above. */}
+      <div className="filter-row stored-prices-row" style={{ alignItems: 'center' }}>
+        <span className="heading-with-info">
+          <span>
+            <strong>Stored prices:</strong>{' '}
+            {stored
+              ? `${stored.symbols.toLocaleString('en-US')} symbols, ${bytes(stored.bytes)}`
+              : '–'}
+          </span>
+          <InfoTip topic="storedPrices" />
+        </span>
+        {stored && stored.histories > 0 && (
+          <button
+            type="button"
+            className="button ghost danger small"
+            onClick={() => setConfirming(true)}
+          >
             Delete stored prices
           </button>
-        </div>
-      )}
+        )}
+      </div>
       {confirming && (
         <ConfirmDialog
           title="Delete your stored prices?"
@@ -643,6 +661,9 @@ function UsageSettings({ usage }: { usage: UsageResponse | undefined }) {
 function LimitsForm({ account, onSaved }: { account: Account; onSaved: (a: Account) => void }) {
   const [hour, setHour] = useState(String(account.limits.ai_requests_per_hour ?? ''))
   const [day, setDay] = useState(String(account.limits.ai_requests_per_day ?? ''))
+  const limitsChanged =
+    hour.trim() !== String(account.limits.ai_requests_per_hour ?? '') ||
+    day.trim() !== String(account.limits.ai_requests_per_day ?? '')
   const save = useMutation({
     mutationFn: () =>
       updateLimits({
@@ -673,31 +694,43 @@ function LimitsForm({ account, onSaved }: { account: Account; onSaved: (a: Accou
       <div className="stats">
         <Stat
           info="aiRequestsHour"
-          label="AI requests in the last hour"
+          label="AI requests, last hour"
           value={account.usage.last_hour}
         />
-        <Stat
-          info="aiRequestsDay"
-          label="AI requests in the last day"
-          value={account.usage.last_day}
-        />
+        <Stat info="aiRequestsDay" label="AI requests, last day" value={account.usage.last_day} />
         <Stat
           info="requestsPerMinute"
-          label="Requests per minute"
-          value={account.rate_limit_per_minute}
-          detail="Set by the server"
+          label="All requests a minute"
+          value={account.rate_limit_per_minute.toLocaleString('en-US')}
+          detail="Any request to PyQxel; set by the server"
         />
       </div>
       <div className="filter-row">
         <label className="field" style={{ width: 160 }}>
           <span>Per hour</span>
-          <input type="number" min={1} value={hour} onChange={(e) => setHour(e.target.value)} />
+          <input
+            type="number"
+            min={1}
+            placeholder="No cap"
+            value={hour}
+            onChange={(e) => setHour(e.target.value)}
+          />
         </label>
         <label className="field" style={{ width: 160 }}>
           <span>Per day</span>
-          <input type="number" min={1} value={day} onChange={(e) => setDay(e.target.value)} />
+          <input
+            type="number"
+            min={1}
+            placeholder="No cap"
+            value={day}
+            onChange={(e) => setDay(e.target.value)}
+          />
         </label>
-        <button type="submit" className="button primary" disabled={save.isPending}>
+        <button
+          type="submit"
+          className="button primary"
+          disabled={save.isPending || !limitsChanged}
+        >
           Save limits
         </button>
       </div>
@@ -745,47 +778,47 @@ function AdminSettingsForm({
           requests alone.
         </Notice>
       )}
-      <div className="disclaimer">
-        These sources are free to use, but their terms do not clearly allow use in a product people
-        pay for. Before charging for PyQxel, turn them off for every account, unless you have their
-        permission; you can keep them for your own requests, which is personal use. Turning them off
-        stops:
-        <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
-          {admin.restricted_source_uses.map((use) => (
-            <li key={use}>{use}</li>
-          ))}
-        </ul>
-        Pages then use a stand-in where there is one, and say so, or say the data is not available
-        here.
-      </div>
+      <ReadMore
+        className="disclaimer"
+        more={
+          <>
+            Before charging for PyQxel, turn them off for every account unless you have their
+            permission; your own requests are personal use. Off stops:
+            <ul style={{ margin: '6px 0 0', paddingLeft: 20 }}>
+              {admin.restricted_source_uses.map((use) => (
+                <li key={use}>{use}</li>
+              ))}
+            </ul>
+            Pages then use a stand-in where there is one, and say so.
+          </>
+        }
+      >
+        Free sources whose terms do not clearly allow a paid product.
+      </ReadMore>
       <AdminSwitch
         label="Estimate size, value, and momentum factors from ETFs, for every account"
         on={admin.style_factors}
         disabled={save.isPending}
         onChange={(on) => save.mutate({ style_factors: on })}
       />
-      <p className="disclaimer">
-        Matters only while Ken French’s data is not used. Then the market factor is estimated from
-        SPY over Treasury bills, which tracks it closely, and stays either way. On, the size, value
-        and momentum factors are also estimated from ETFs (IWM, IVV, IWD, IWF, MTUM), which only
-        roughly match the academic factors. Off, factor exposures, backtest attribution, AI reports,
-        and the screener use the market factor alone. Ken French’s data, where it is used, is not
-        affected.
-      </p>
+      <ReadMore
+        className="disclaimer"
+        more="The market factor comes from SPY over Treasury bills either way. On, size, value, and momentum come from ETFs (IWM, IVV, IWD, IWF, MTUM), a rough match; off, every fit uses the market factor alone."
+      >
+        Matters only while Ken French’s data is not used.
+      </ReadMore>
       <AdminSwitch
         label="Read publishers’ news pages on PyQxel’s server, for every account"
         on={admin.article_pages}
         disabled={save.isPending}
         onChange={(on) => save.mutate({ article_pages: on })}
       />
-      <p className="disclaimer">
-        Off, the articles that matter most are read by Anthropic’s web fetch tool on each user’s own
-        Anthropic key, and written up in Claude’s words, so PyQxel’s server never downloads a
-        publisher’s page. On, the server reads each page itself and gives Claude the article as
-        Markdown, free and fuller, but publishers’ terms often forbid automated reading for a
-        product people pay for. Your own requests read pages directly while either switch for data
-        sources not cleared for a paid product is on, whatever this says.
-      </p>
+      <ReadMore
+        className="disclaimer"
+        more="Off, Anthropic’s web fetch reads them on each user’s key, in Claude’s words. On, the server reads each page and gives Claude the article, free and fuller, though publishers’ terms often forbid it for a paid product. Your own requests read pages directly while either sources switch is on."
+      >
+        Off, PyQxel’s server never downloads a publisher’s page.
+      </ReadMore>
       {save.error !== null && <ErrorNotice error={save.error} />}
     </Card>
   )
@@ -803,7 +836,7 @@ function AdminSwitch({
   onChange: (on: boolean) => void
 }) {
   return (
-    <label className="filter-row" style={{ alignItems: 'center', gap: 10 }}>
+    <label className="filter-row" style={{ alignItems: 'center', gap: 10, flexWrap: 'nowrap' }}>
       <input
         type="checkbox"
         checked={on}

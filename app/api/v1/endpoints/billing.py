@@ -144,6 +144,9 @@ async def read_billing(user: CurrentUser, session: Session) -> BillingStatus:
         account = await billing.get_account(session, user.id)
         since = datetime.now(timezone.utc) - timedelta(days=30)
         spent, runs = await billing.usage_since(session, user.id, since)
+        if user.is_admin:
+            # Never billed, so its refreshes are counted from the runs themselves.
+            runs = await billing.refreshes_since(session, user.id, since)
         entries = await billing.recent_entries(session, user.id)
         expected = await billing.expected_run_micros(session, user.id)
     except SQLAlchemyError as exc:

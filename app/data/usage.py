@@ -643,12 +643,10 @@ def clear_usage_memory() -> None:
 # Reports for Settings.
 
 DAY_RESETS: dict[UsageProvider, str] = {
-    "tiingo": "Midnight US Eastern Standard Time, which is 1 AM during daylight saving time",
+    "tiingo": "Midnight Eastern Standard Time (1 AM ET in summer)",
     "eodhd": "Midnight GMT",
-    "fmp": "Once a day; FMP does not say when, so PyQxel counts from midnight UTC",
-    "alpha_vantage": (
-        "Once a day; Alpha Vantage does not say when, so PyQxel counts from midnight UTC"
-    ),
+    "fmp": "Once a day; counted from midnight UTC",
+    "alpha_vantage": "Once a day; counted from midnight UTC",
     "finnhub": "Midnight UTC",
 }
 
@@ -913,7 +911,6 @@ async def provider_report(
                     resets_at=None,
                     resets=f"Rolling: each day's use drops off {item.rolling_days} days later",
                     source="pyqxel",
-                    note=f"Counted over the last {item.rolling_days} days, as {name} counts it.",
                 )
             )
             continue
@@ -931,12 +928,9 @@ async def provider_report(
     note = None
     if source != "provider":
         note = (
-            f"{name} does not report usage, so these figures count only PyQxel's own "
-            f"requests on this key. Requests sent from elsewhere with the same key are not "
-            f"counted; {name}'s own dashboard shows them."
+            f"Counted by PyQxel; {name} doesn't report usage."
             if source == "pyqxel"
-            else f"{name} reports some of these figures; the ones marked as PyQxel's count "
-            "only PyQxel's own requests."
+            else "Figures marked PyQxel's count are PyQxel's own requests alone."
         )
     if plan is not None and not plan.verified:
         note = (note + " " if note else "") + (

@@ -142,7 +142,7 @@ async def test_a_tiingo_report_is_pyqxels_own_count_of_its_free_plan() -> None:
     assert limits["month", "symbols"].used == 2
     assert limits["month", "bytes"].used == 5_000
     assert all(limit.source == "pyqxel" for limit in report.limits)
-    assert "only PyQxel's own requests" in (report.note or "")
+    assert report.note == "Counted by PyQxel; Tiingo doesn't report usage."
     day_reset = limits["day", "requests"].resets_at
     assert day_reset is not None and day_reset.astimezone(UTC).hour == 5, "midnight EST"
 

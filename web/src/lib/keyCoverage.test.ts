@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Account } from '../api/types'
-import { coverage, DATA_FEATURES, type DataProvider } from './keyCoverage'
+import { coverage, DATA_FEATURES, stepText, type DataProvider } from './keyCoverage'
 
 const off = { configured: false, hint: null }
 const on = { configured: true, hint: '…abcd' }
@@ -72,5 +72,22 @@ describe('market data coverage', () => {
         each.id,
       ).toBe(true)
     }
+  })
+})
+
+describe('stepText', () => {
+  it('names a paid plan once', () => {
+    expect(stepText({ free: null, paid: 'a paid plan' })).toEqual({
+      main: 'needs a paid plan',
+      paid: null,
+    })
+    expect(stepText({ free: null, paid: 'a paid plan: every US company’s' })).toEqual({
+      main: 'needs a paid plan: every US company’s',
+      paid: null,
+    })
+    expect(stepText({ free: 'US listings', paid: 'Starter: more' })).toEqual({
+      main: 'free plan, US listings',
+      paid: 'Starter: more',
+    })
   })
 })

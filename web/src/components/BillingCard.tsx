@@ -153,7 +153,7 @@ export function BillingCard() {
         )
       )}
 
-      <BillingStats status={data} />
+      <BillingStats status={data} autoTopUpBelow={place === 'here' && !data.exempt} />
 
       {place === 'website' && (
         <Notice>
@@ -164,7 +164,8 @@ export function BillingCard() {
           , signed in with the same account.
         </Notice>
       )}
-      {place === 'here' && !data.closed_country && (
+      {/* An account that is never billed has nothing to pay. */}
+      {place === 'here' && !data.closed_country && !data.exempt && (
         <>
           <TopUp status={data} />
           <AutoTopUpChoice status={data} />
@@ -183,7 +184,14 @@ export function BillingCard() {
   )
 }
 
-function BillingStats({ status }: { status: BillingStatus }) {
+function BillingStats({
+  status,
+  autoTopUpBelow,
+}: {
+  status: BillingStatus
+  /** Whether the automatic top-ups section is shown below, so no tile repeats it. */
+  autoTopUpBelow: boolean
+}) {
   const days = creditDays(status)
   const subscription = status.subscription
   return (
@@ -204,9 +212,9 @@ function BillingStats({ status }: { status: BillingStatus }) {
         info="billingLast30Days"
         label="Last 30 days"
         value={smallMoney(status.last_30_days_usd)}
-        detail={`${status.last_30_days_runs.toLocaleString()} refreshes`}
+        detail={`${status.last_30_days_runs.toLocaleString()} ${status.last_30_days_runs === 1 ? 'refresh' : 'refreshes'}${status.exempt ? ', not billed' : ''}`}
       />
-      {!subscription && (
+      {!subscription && !autoTopUpBelow && !status.exempt && (
         <Stat
           info="billingAutoTopUp"
           label="Automatic top-ups"

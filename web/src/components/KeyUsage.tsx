@@ -1,6 +1,6 @@
 import type { ProviderUsage } from '../api/types'
 import { dateTime } from '../lib/format'
-import { amount, limitLabel, resetTime, shareLeft } from '../lib/usage'
+import { amount, limitLabel, limitsUnknown, resetTime, shareLeft, shownLimits } from '../lib/usage'
 import { InfoTip } from './InfoTip'
 
 /** A key's plan usage: each limit, what is used and left, when it resets, and who counted. */
@@ -12,7 +12,8 @@ export function KeyUsage({
   /** Called with the plan the user says the key is on. */
   onPlan: (plan: string) => void
 }) {
-  const limits = report.limits ?? []
+  const limits = shownLimits(report.limits ?? [])
+  const unknown = limitsUnknown(limits)
   const plans = report.plans ?? []
   return (
     <div className="stack key-usage" style={{ gap: 8 }}>
@@ -42,9 +43,16 @@ export function KeyUsage({
           )
         )}
       </div>
-      {limits.length > 0 && (
+      {unknown && <p className="disclaimer">Your limits appear after your next AI request.</p>}
+      {limits.length > 0 && !unknown && (
         <div className="table-wrap">
           <table className="data usage-table">
+            <colgroup>
+              <col className="usage-limit" />
+              <col className="usage-left" />
+              <col className="usage-used" />
+              <col className="usage-resets" />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">
@@ -95,7 +103,8 @@ export function KeyUsage({
                     </td>
                     <td className="resets">
                       {resetTime(limit)}
-                      <div className="muted note">{limit.resets}</div>
+                      {/* Said once: the time when it is known, with the rule beneath. */}
+                      {limit.resets_at && <div className="muted note">{limit.resets}</div>}
                     </td>
                   </tr>
                 )
