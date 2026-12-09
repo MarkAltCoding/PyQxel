@@ -1,0 +1,589 @@
+"""The nightly refresh run in one-minute bursts: a minute between bursts, one caller at a
+time, resuming after a crash, stopping partway for the user or their credit, Finnhub's
+limit partway, the finishing stage matching a refresh run whole, and that whole run kept
+as the fallback. A fake clock stands for the minutes between bursts."""
+
+import asyncio
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.credentials import ProviderKeys
+from app.data import screener_metrics
+from app.data.fetcher import FinnhubRateLimitError
+from app.data.screener_metrics import FINNHUB_RETRIES, FinnhubBurst, MetricKind
+from app.data.universe import RequestPacer
+from app.db import nightly as storage
+from app.db import refresh_progress
+from app.db.refresh_progress import BURST_LEASE, BURST_SPACING, STALLED_AFTER
+from app.db.session import get_sessionmaker
+from app.db.tables import (
+    RefreshProgressRecord,
+    StagedMetricRecord,
+    UserScreenerRunRecord,
+    UserScreenerStockRecord,
+)
+from app.db.users import User
+from app.jobs import nightly as job
+from app.models.nightly import NightlyRefreshSettings
+from app.models.schedule import RefreshSchedule
+from app.models.screener import ProviderScreenMetrics
+from tests.conftest import make_user
+from tests.test_nightly_refresh import FINNHUB, _opt_in, encryption, fakes  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("real_auth", "encryption")
+
+PER_BURST: int = 2
+"""Finnhub requests a burst may send in these tests, so five stocks take several bursts."""
+
+
+class Clock:
+    """A fake clock: sleeping moves it on at once."""
+
+    def __init__(self) -> None:
+        self.now = datetime.now(timezone.utc)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.now += timedelta(seconds=seconds)
+
+    def advance(self, seconds: float) -> datetime:
+        self.now += timedelta(seconds=seconds)
+        return self.now
+
+
+@pytest.fixture
+def seen(request: pytest.FixtureRequest) -> dict[str, list[str]]:
+    """The stored listings and fake providers of a refresh run whole (``fakes``), and what
+    they recorded being asked."""
+    found: dict[str, list[str]] = request.getfixturevalue("fakes")
+    return found
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    found = Clock()
+    monkeypatch.setattr(job, "_now", found)
+    monkeypatch.setattr(job, "_sleep", found.sleep)
+    return found
+
+
+Asked = list[tuple[datetime, MetricKind, list[str]]]
+
+
+@pytest.fixture
+def bursts(monkeypatch: pytest.MonkeyPatch, clock: Clock, seen: dict[str, list[str]]) -> Asked:
+    """Finnhub's metrics a burst at a time, from the same fakes a refresh run whole asks,
+    :data:`PER_BURST` a minute; return each burst's time, kind, and symbols asked."""
+    asked: Asked = []
+    monkeypatch.setattr(job, "finnhub_requests_per_minute", lambda key, share: PER_BURST)
+
+    async def burst(
+        symbols: Sequence[str], kind: MetricKind, allowance: int, retries: Mapping[str, int]
+    ) -> FinnhubBurst:
+        take = list(symbols[:allowance])
+        asked.append((clock.now, kind, take))
+        fetch = getattr(job, "fetch_screen_metrics" if kind == "stock" else "fetch_etf_metrics")
+        found = await fetch(take)
+        return FinnhubBurst(found=dict(found), done=take, retry=[], throttled=False)
+
+    monkeypatch.setattr(job, "fetch_metrics_burst", burst)
+    return asked
+
+
+def _bursts_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "nightly_bursts", True)
+
+
+def _start(clock: Clock) -> str:
+    """Start the due refresh in bursts; return its run's ID."""
+    assert asyncio.run(job.start_burst_runs(clock.now)) == 1
+    return _run_ids()[0]
+
+
+def _run_ids() -> list[str]:
+    async def read() -> list[str]:
+        async with get_sessionmaker()() as session:
+            return list(await session.scalars(select(UserScreenerRunRecord.id)))
+
+    return asyncio.run(read())
+
+
+def _run(run_id: str) -> UserScreenerRunRecord:
+    async def read() -> UserScreenerRunRecord:
+        async with get_sessionmaker()() as session:
+            found = await session.get(UserScreenerRunRecord, run_id)
+            assert found is not None
+            return found
+
+    return asyncio.run(read())
+
+
+def _progress(run_id: str) -> refresh_progress.Progress | None:
+    async def read() -> refresh_progress.Progress | None:
+        async with get_sessionmaker()() as session:
+            return await refresh_progress.load(session, run_id)
+
+    return asyncio.run(read())
+
+
+def _left_over() -> tuple[int, int]:
+    """Progress rows and staged metrics still stored."""
+
+    async def count() -> tuple[int, int]:
+        async with get_sessionmaker()() as session:
+            progress = len((await session.scalars(select(RefreshProgressRecord))).all())
+            staged = len((await session.scalars(select(StagedMetricRecord))).all())
+            return progress, staged
+
+    return asyncio.run(count())
+
+
+def _universe(user: User) -> list[dict[str, Any]]:
+    async def read() -> list[dict[str, Any]]:
+        async with get_sessionmaker()() as session:
+            rows = await session.scalars(
+                select(UserScreenerStockRecord)
+                .where(UserScreenerStockRecord.user_id == user.id)
+                .order_by(UserScreenerStockRecord.symbol)
+            )
+            return [
+                {
+                    column.name: getattr(row, column.name)
+                    for column in UserScreenerStockRecord.__table__.columns
+                    if column.name not in ("id", "user_id")
+                }
+                for row in rows
+            ]
+
+    return asyncio.run(read())
+
+
+def _burst(run_id: str, at: datetime) -> bool:
+    return asyncio.run(job.run_burst(run_id, at))
+
+
+def _until_done(run_id: str, clock: Clock) -> None:
+    """Send the run's bursts a minute apart until its Finnhub stages are done."""
+    for _ in range(50):
+        progress = _progress(run_id)
+        if progress is None or progress.stage not in refresh_progress.BURST_STAGES:
+            return
+        _burst(run_id, clock.advance(61))
+    raise AssertionError("The bursts never finished.")
+
+
+def _backdate_runs() -> None:
+    """Move every run a day back, so the user's refresh is due again today."""
+
+    async def move() -> None:
+        async with get_sessionmaker()() as session:
+            for run in await session.scalars(select(UserScreenerRunRecord)):
+                run.started_at = run.started_at - timedelta(days=1)
+            await session.commit()
+
+    asyncio.run(move())
+
+
+def _run_whole(user: User) -> None:
+    """Refresh ``user``'s universe whole, as before, so a later run in bursts has one to
+    keep, and make their refresh due again."""
+    assert asyncio.run(job.refresh_due_users()) == 1
+    _backdate_runs()
+
+
+# The finishing stage, and the fallback.
+
+
+def test_a_refresh_in_bursts_builds_what_one_run_whole_does(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = asyncio.run(make_user("other@example.com"))
+    _opt_in(other, custom=["SPY", "NOTREAL"])
+    metrics = getattr(job, "fetch_screen_metrics")
+    whole_stocks: list[str] = []
+
+    async def recorded(symbols: Iterable[str]) -> dict[str, ProviderScreenMetrics]:
+        asked = list(symbols)
+        whole_stocks.extend(asked)
+        return dict(await metrics(asked))
+
+    monkeypatch.setattr(job, "fetch_screen_metrics", recorded)
+    assert asyncio.run(job.refresh_due_users()) == 1
+    monkeypatch.setattr(job, "fetch_screen_metrics", metrics)
+    whole_run = _run(_run_ids()[0])
+    whole_asked = list(seen["etf_metrics"]), list(seen["histories"]), list(seen["quotes"])
+    for name in ("etf_metrics", "histories", "quotes"):
+        seen[name].clear()
+
+    _opt_in(user, custom=["SPY", "NOTREAL"])
+    _bursts_on(monkeypatch)
+    assert asyncio.run(job.refresh_due_users()) == 1
+
+    burst_run = _run(next(run_id for run_id in _run_ids() if run_id != whole_run.id))
+    assert _universe(user) == _universe(other)
+    assert (burst_run.status, burst_run.stocks, burst_run.priced, burst_run.prices_as_of) == (
+        whole_run.status,
+        whole_run.stocks,
+        whole_run.priced,
+        whole_run.prices_as_of,
+    )
+    assert burst_run.notes == whole_run.notes and burst_run.choice == whole_run.choice
+    assert burst_run.cost_micros is not None
+    # The same requests, in the same order: the stocks, then the ETFs, then the same
+    # histories and quotes.
+    assert (seen["etf_metrics"], seen["histories"], seen["quotes"]) == whole_asked
+    stocks = [symbol for _, kind, symbols in bursts if kind == "stock" for symbol in symbols]
+    assert stocks == whole_stocks == ["BIG", "DUAL", "MID", "NOPE", "TINY"]
+    # No burst sends more than its minute's allowance, and each starts a minute and a
+    # second after the last.
+    assert all(len(symbols) <= PER_BURST for _, _, symbols in bursts)
+    starts = sorted({moment for moment, _, _ in bursts})
+    assert all(later - earlier >= BURST_SPACING for earlier, later in zip(starts, starts[1:]))
+    assert _left_over() == (0, 0)
+
+
+def test_the_fallback_runs_the_refresh_whole_in_the_job(
+    user: User, seen: dict[str, list[str]], bursts: Asked
+) -> None:
+    _opt_in(user)
+    assert not get_settings().nightly_bursts
+
+    assert asyncio.run(job.refresh_due_users()) == 1
+
+    assert bursts == [] and _left_over() == (0, 0)
+    assert _run(_run_ids()[0]).status == "succeeded"
+
+
+def test_the_job_finishes_only_refreshes_whose_bursts_are_done(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    run_id = _start(clock)
+    _burst(run_id, clock.now)
+
+    assert asyncio.run(job.finish_ready_runs(clock.now)) == 0
+    assert _run(run_id).status == "running"
+
+    _until_done(run_id, clock)
+    progress = _progress(run_id)
+    assert progress is not None and progress.stage == "finishing"
+    # The bursts are done: no further burst is sent.
+    assert not _burst(run_id, clock.advance(61))
+    assert asyncio.run(job.finish_ready_runs(clock.now)) == 1
+    assert _run(run_id).status == "succeeded" and _left_over() == (0, 0)
+
+
+# Spacing and the lease.
+
+
+def test_bursts_are_a_minute_apart_and_one_caller_sends_each(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    run_id = _start(clock)
+    start = clock.now
+
+    assert _burst(run_id, start)
+    # Less than 61 seconds after the last burst started, nothing is sent.
+    assert not _burst(run_id, clock.advance(60))
+    assert len(bursts) == 1
+
+    async def two_callers(at: datetime) -> list[bool]:
+        return list(await asyncio.gather(job.run_burst(run_id, at), job.run_burst(run_id, at)))
+
+    assert sorted(asyncio.run(two_callers(clock.advance(1)))) == [False, True]
+    assert len(bursts) == 2
+
+    # A caller holding the lease keeps every other out until it runs out.
+    held_at = clock.advance(200)
+
+    async def hold() -> str | None:
+        async with get_sessionmaker()() as session:
+            return await refresh_progress.claim_burst(session, run_id, held_at)
+
+    assert asyncio.run(hold()) is not None
+    assert not _burst(run_id, clock.advance(61))
+    clock.now = held_at + BURST_LEASE
+    assert _burst(run_id, clock.now)
+    # One burst may ask about its last stocks and then its first ETFs, within its minute.
+    assert len({moment for moment, _, _ in bursts}) == 3
+    assert (
+        sum(len(symbols) for moment, _, symbols in bursts if moment == bursts[-1][0]) <= PER_BURST
+    )
+
+
+def test_a_crash_partway_resumes_from_the_last_burst_saved(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _opt_in(user)
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+    asked_before = [symbol for _, _, symbols in bursts for symbol in symbols]
+    working = getattr(job, "fetch_metrics_burst")
+
+    async def crash(*args: Any) -> FinnhubBurst:
+        await working(*args)
+        raise asyncio.CancelledError  # The instance shut down partway through the burst.
+
+    monkeypatch.setattr(job, "fetch_metrics_burst", crash)
+    crashed_at = clock.advance(61)
+    with pytest.raises(asyncio.CancelledError):
+        _burst(run_id, crashed_at)
+    lost = bursts[-1][2]
+    monkeypatch.setattr(job, "fetch_metrics_burst", working)
+
+    # Nothing it found was saved, and its lease holds others off until it runs out.
+    progress = _progress(run_id)
+    assert progress is not None and progress.remaining[: len(lost)] == lost
+    assert not _burst(run_id, crashed_at + timedelta(seconds=61))
+    clock.now = crashed_at + BURST_LEASE
+    assert _burst(run_id, clock.now)
+    assert bursts[-1][2] == lost
+
+    _until_done(run_id, clock)
+    asyncio.run(job.finish_ready_runs(clock.now))
+    asked = [symbol for _, kind, symbols in bursts if kind == "stock" for symbol in symbols]
+    # The crashed burst's stocks were asked again, and none was lost.
+    assert asked_before == ["BIG", "DUAL"] and lost == ["MID", "NOPE"]
+    assert asked == ["BIG", "DUAL", "MID", "NOPE", "MID", "NOPE", "TINY"]
+    assert _run(run_id).status == "succeeded"
+    assert {row["symbol"] for row in _universe(user)} == {"BIG", "DUAL", "MID", "SPY"}
+
+
+# Stopping partway.
+
+
+def test_turning_the_refresh_off_partway_stops_it_and_keeps_the_universe(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    _run_whole(user)
+    before = _universe(user)
+    run_id = _start_ids(clock)[0]
+    assert _burst(run_id, clock.now)
+    sent = len(bursts)
+
+    async def turn_off() -> None:
+        async with get_sessionmaker()() as session:
+            await storage.disable(session, user.id)
+
+    asyncio.run(turn_off())
+    assert _burst(run_id, clock.advance(61))
+
+    assert len(bursts) == sent  # Nothing more was sent.
+    run = _run(run_id)
+    assert run.status == "stopped" and "turned the nightly refresh off" in (run.error or "")
+    assert _universe(user) == before and _left_over() == (0, 0)
+
+
+def test_a_key_changed_partway_stops_the_refresh_before_it_is_used_again(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+
+    async def change_key() -> None:
+        async with get_sessionmaker()() as session:
+            await storage.enable(
+                session,
+                user.id,
+                NightlyRefreshSettings(
+                    refresh_time="00:00",
+                    time_zone="UTC",
+                    schedule=RefreshSchedule(frequency="nightly"),
+                ),
+                ProviderKeys(finnhub=SecretStr("another-finnhub-key-0000")),
+            )
+
+    asyncio.run(change_key())
+    sent = len(bursts)
+    assert _burst(run_id, clock.advance(61))
+
+    assert len(bursts) == sent
+    run = _run(run_id)
+    assert run.status == "stopped" and "Finnhub key was unticked or changed" in (run.error or "")
+    assert set(seen["finnhub_keys"]) == {FINNHUB}
+
+
+def test_a_refresh_stops_partway_when_its_cost_reaches_the_credit(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _opt_in(user)
+
+    async def budget(session: object, user_id: str) -> int:
+        return 1
+
+    monkeypatch.setattr(job, "run_budget", budget)
+    # Any time at all on the server costs more than the credit left.
+    monkeypatch.setattr(job, "burst_cost_micros", lambda seconds: 1_000 if seconds else 0)
+    run_id = _start(clock)
+
+    assert _burst(run_id, clock.now)
+    sent = len(bursts)
+    assert _burst(run_id, clock.advance(61))
+
+    assert len(bursts) == sent == 1
+    run = _run(run_id)
+    assert (run.status, run.error, run.cost_micros) == ("stopped", job.OUT_OF_CREDIT, 1_000)
+    assert _left_over() == (0, 0)
+
+
+def _start_ids(clock: Clock) -> list[str]:
+    """Start the due refresh in bursts; return the runs not yet finished."""
+    asyncio.run(job.start_burst_runs(clock.now))
+    return [run_id for run_id in _run_ids() if _run(run_id).status == "running"]
+
+
+# Finnhub's limit partway.
+
+
+def test_finnhubs_limit_partway_puts_the_symbol_back_and_slows_later_bursts(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _opt_in(user)
+    monkeypatch.setattr(job, "finnhub_requests_per_minute", lambda key, share: 100)
+    calls: list[list[str]] = []
+
+    async def limited(
+        symbols: Sequence[str], kind: MetricKind, allowance: int, retries: Mapping[str, int]
+    ) -> FinnhubBurst:
+        take = list(symbols[:allowance])
+        calls.append(take)
+        found = await getattr(job, "fetch_screen_metrics")(take[:1])
+        if len(calls) == 1:
+            # The first is answered, the second refused at the limit, the rest not sent.
+            return FinnhubBurst(found=dict(found), done=take[:1], retry=take[1:2], throttled=True)
+        return FinnhubBurst(
+            found=dict(await getattr(job, "fetch_screen_metrics")(take)),
+            done=take,
+            retry=[],
+            throttled=False,
+        )
+
+    monkeypatch.setattr(job, "fetch_metrics_burst", limited)
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+
+    progress = _progress(run_id)
+    assert progress is not None
+    assert progress.remaining == ["DUAL", "MID", "NOPE", "TINY"]
+    assert progress.retries == {"DUAL": 1}
+    assert progress.ceiling == screener_metrics.throttled_ceiling(100) == 70
+    assert _burst(run_id, clock.advance(61))
+    assert calls[1][0] == "DUAL"
+
+
+def test_a_burst_sends_no_more_than_its_allowance_and_stops_at_finnhubs_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[str] = []
+    paces: list[int] = []
+
+    class Pacer(RequestPacer):
+        def __init__(self, per_minute: int) -> None:
+            paces.append(per_minute)
+            super().__init__(per_minute)
+
+        async def wait(self) -> None:
+            return None
+
+    async def fake_get(path: str, params: dict[str, str], api_key: str, client: object) -> Any:
+        symbol = params["symbol"]
+        sent.append(symbol)
+        if symbol in ("B", "E"):
+            raise FinnhubRateLimitError("At the limit.", retry_after=30)
+        return {"metric": {"marketCapitalization": 1000.0}}
+
+    monkeypatch.setattr(screener_metrics, "RequestPacer", Pacer)
+    monkeypatch.setattr(screener_metrics, "finnhub_key", lambda: "a-finnhub-key")
+    monkeypatch.setattr(screener_metrics, "finnhub_get", fake_get)
+    monkeypatch.setattr(screener_metrics, "FINNHUB_WORKERS", 1)
+
+    first = asyncio.run(screener_metrics.fetch_metrics_burst(["A", "C", "D"], "stock", 2, {}))
+    assert sent == ["A", "C"] and first.done == ["A", "C"] and not first.throttled
+    assert paces == [screener_metrics.FINNHUB_BURST_PER_SECOND * 60]
+    assert screener_metrics.FINNHUB_BURST_PER_SECOND < 30
+
+    sent.clear()
+    limited = asyncio.run(screener_metrics.fetch_metrics_burst(["A", "B", "C"], "stock", 5, {}))
+    assert sent == ["A", "B"] and limited.throttled
+    assert (limited.done, limited.retry, list(limited.found)) == (["A"], ["B"], ["A"])
+
+    # Refused at the limit too often, a symbol is left out rather than asked again.
+    given_up = asyncio.run(
+        screener_metrics.fetch_metrics_burst(["E"], "etf", 5, {"E": FINNHUB_RETRIES})
+    )
+    assert given_up.done == ["E"] and given_up.retry == []
+
+
+# A run that stalls.
+
+
+def test_a_run_without_progress_for_half_an_hour_is_failed_and_the_universe_kept(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    _run_whole(user)
+    before = _universe(user)
+    run_id = _start_ids(clock)[0]
+    assert _burst(run_id, clock.now)
+    saved_at = clock.now
+
+    assert asyncio.run(job.end_stalled_runs(saved_at + STALLED_AFTER / 2)) == 0
+    assert asyncio.run(job.end_stalled_runs(saved_at + STALLED_AFTER)) == 1
+
+    run = _run(run_id)
+    assert run.status == "failed" and run.error == job.STALLED
+    assert _universe(user) == before and _left_over() == (0, 0)
+    # A refresh is due again, and starts over.
+    _backdate_runs()
+    assert asyncio.run(job.start_burst_runs(clock.now)) == 1
+
+
+def _staged_symbols(run_id: str) -> list[str]:
+    async def read() -> list[str]:
+        async with get_sessionmaker()() as session:
+            return sorted(
+                await session.scalars(
+                    select(StagedMetricRecord.symbol).where(StagedMetricRecord.run_id == run_id)
+                )
+            )
+
+    return asyncio.run(read())
+
+
+def test_each_burst_stages_what_it_found_until_the_run_finishes(
+    user: User, seen: dict[str, list[str]], bursts: Asked, clock: Clock
+) -> None:
+    _opt_in(user)
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+    # The first burst asked about BIG and DUAL; both had metrics.
+    assert _staged_symbols(run_id) == ["BIG", "DUAL"]
+    _until_done(run_id, clock)
+    assert _staged_symbols(run_id) == ["BIG", "DUAL", "MID", "SPY", "THIN", "TINY"]

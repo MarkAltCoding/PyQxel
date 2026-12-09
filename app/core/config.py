@@ -260,6 +260,15 @@ class Settings(BaseSettings):
         "every hour, which starts this job only when a refresh is due. Unset, as in "
         "development, that hourly call answers 404.",
     )
+    nightly_bursts: bool = Field(
+        default=False,
+        description="Whether nightly refreshes ask Finnhub in one-minute bursts, storing "
+        "their progress between bursts, rather than running whole in the nightly job, which "
+        "mostly waits on Finnhub's limit a minute. On, ``python -m app.jobs.nightly`` runs the "
+        "bursts itself, a minute apart, then finishes the refreshes (as on a laptop), and "
+        "``python -m app.jobs.nightly finish`` only finishes the refreshes whose bursts are "
+        "done. Off, every refresh runs whole in the job, as before.",
+    )
     nightly_trigger_caller: str | None = Field(
         default=None,
         description="The service account Cloud Scheduler signs its hourly call with; a call "

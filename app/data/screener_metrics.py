@@ -16,10 +16,10 @@ import asyncio
 import logging
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 import httpx2
 import pandas as pd
@@ -303,7 +303,6 @@ async def _paced_finnhub(
     queue: asyncio.Queue[str] = asyncio.Queue()
     for symbol in symbols:
         queue.put_nowait(symbol)
-    slowest = math.floor(FINNHUB_FREE_PER_MINUTE * FINNHUB_NIGHTLY_SHARE)
     pacer = RequestPacer(finnhub_requests_per_minute(api_key, FINNHUB_NIGHTLY_SHARE))
     # The most this refresh sends a minute, lowered each time Finnhub says it was too many.
     ceiling: float = float("inf")
@@ -324,7 +323,7 @@ async def _paced_finnhub(
             try:
                 payload = await finnhub_get(path, query, api_key, client)
             except FinnhubRateLimitError as exc:
-                ceiling = max(slowest, math.floor(pacer.per_minute * FINNHUB_THROTTLED_SHARE))
+                ceiling = throttled_ceiling(round(pacer.per_minute))
                 if attempt == FINNHUB_RETRIES:
                     logger.info("Finnhub stayed at its limit; %s is left out.", symbol)
                     return
@@ -411,6 +410,105 @@ async def all_in_dollars(
     rates["USD"] = 1.0
     converted = {symbol: in_dollars(metrics, rates) for symbol, metrics in asked.items()}
     return {symbol: metrics for symbol, metrics in converted.items() if metrics is not None}
+
+
+FINNHUB_BURST_PER_SECOND: int = 25
+"""The most Finnhub requests a burst starts in a second, under Finnhub's limit of 30 a
+second on every plan, so a minute's allowance goes out in seconds without passing it."""
+
+MetricKind = Literal["stock", "etf"]
+"""Whether a burst asks for a stock's basic financials or an ETF's."""
+
+
+@dataclass(frozen=True)
+class FinnhubBurst:
+    """What one burst of basic-financials requests found."""
+
+    found: dict[str, ProviderScreenMetrics]
+    """Metrics by symbol, for those Finnhub had them for, read but not yet in dollars."""
+    done: list[str]
+    """The symbols answered (with metrics or not), or given up on after
+    :data:`FINNHUB_RETRIES` refusals at the limit: none is asked again."""
+    retry: list[str]
+    """The symbols Finnhub refused at the minute's limit, to ask again next burst."""
+    throttled: bool
+    """Whether Finnhub answered that the minute's limit was reached, so the burst stopped
+    early and later bursts send fewer."""
+
+
+async def fetch_metrics_burst(
+    symbols: Sequence[str], kind: MetricKind, allowance: int, retries: Mapping[str, int]
+) -> FinnhubBurst:
+    """Ask Finnhub's basic financials about the first ``allowance`` of ``symbols``, on the
+    user's key: one minute's share of a nightly refresh run in bursts.
+
+    The requests start no faster than :data:`FINNHUB_BURST_PER_SECOND`, up to
+    :data:`FINNHUB_WORKERS` at once, in the order given. When Finnhub answers that the
+    minute's limit was reached anyway, no further request is sent: the symbol refused is
+    put back to ask in the next burst, a minute later, as the refresh run whole waits a
+    minute, unless ``retries`` shows it was refused :data:`FINNHUB_RETRIES` times
+    already, when it is left out. A stock Finnhub does not cover, or fails on, is left out.
+
+    Raises:
+        ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
+    """
+    api_key = finnhub_key()
+    if api_key is None:
+        raise ProviderNotConfiguredError("The nightly refresh needs your Finnhub key.")
+    parse = parse_screen_metrics if kind == "stock" else parse_etf_metrics
+    queue: asyncio.Queue[str] = asyncio.Queue()
+    for symbol in symbols[: max(allowance, 0)]:
+        queue.put_nowait(symbol)
+    pacer = RequestPacer(FINNHUB_BURST_PER_SECOND * 60)
+    found: dict[str, ProviderScreenMetrics] = {}
+    done: list[str] = []
+    retry: list[str] = []
+    throttled = False
+
+    async def one(symbol: str, client: httpx2.AsyncClient) -> None:
+        nonlocal throttled
+        await pacer.wait()
+        if throttled:
+            # Not sent: it waits in the queue for the next burst.
+            return
+        try:
+            payload = await finnhub_get(
+                "stock/metric", {"symbol": finnhub_symbol(symbol), "metric": "all"}, api_key, client
+            )
+        except FinnhubRateLimitError:
+            throttled = True
+            if retries.get(symbol, 0) >= FINNHUB_RETRIES:
+                logger.info("Finnhub stayed at its limit; %s is left out.", symbol)
+                done.append(symbol)
+            else:
+                retry.append(symbol)
+            return
+        except ProviderNotConfiguredError:
+            raise
+        except DataFetchError as exc:
+            logger.debug("No Finnhub metrics for %s: %s", symbol, exc)
+            done.append(symbol)
+            return
+        parsed = parse(payload)
+        if parsed is not None:
+            found[symbol] = parsed
+        done.append(symbol)
+
+    async def worker(client: httpx2.AsyncClient) -> None:
+        while not throttled and not queue.empty():
+            await one(queue.get_nowait(), client)
+
+    async with httpx2.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
+        await asyncio.gather(*(worker(client) for _ in range(FINNHUB_WORKERS)))
+    return FinnhubBurst(found=found, done=done, retry=retry, throttled=throttled)
+
+
+def throttled_ceiling(rate: int) -> int:
+    """The most a burst sends after Finnhub refused one sent at ``rate`` a minute: cut to
+    :data:`FINNHUB_THROTTLED_SHARE` of it, but never below the free plan's pace, as for a
+    refresh run whole."""
+    slowest = math.floor(FINNHUB_FREE_PER_MINUTE * FINNHUB_NIGHTLY_SHARE)
+    return max(slowest, math.floor(rate * FINNHUB_THROTTLED_SHARE))
 
 
 def parse_quote_price(payload: Any) -> float | None:
