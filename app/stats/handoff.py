@@ -42,7 +42,9 @@ def checks_text(checks: Sequence[PicksCheck]) -> str | None:
     ``web/src/lib/handoff.ts: checksText`` writes them; ``None`` when there are none."""
     lines: list[str] = []
     for check in sorted(checks, key=lambda item: item.created_at):
-        label = f"{_day(check.market_day)}, {'Claude' if check.kind == 'claude' else 'automatic'} check"
+        label = (
+            f"{_day(check.market_day)}, {'Claude' if check.kind == 'claude' else 'automatic'} check"
+        )
         for flag in check.flags:
             lines.append(f"- {label}: {flag.symbol}: {flag.title}")
         for advice in check.advice:
