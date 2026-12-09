@@ -129,7 +129,8 @@ people use the website and installed apps. Every change must keep it secure and 
 - The shell is zsh: an unquoted `$VAR` holding several words is not split into arguments.
 - Provider keys are never stored on the server, except, encrypted, for work a user opts
   in to that runs with no browser: the nightly refresh (market data keys only),
-  scheduled picks (the Anthropic key too), and automatic checks on picks (market data
+  scheduled picks (the Anthropic key too), a list of picks made in the background (the
+  Anthropic key too, deleted when the list ends), and automatic checks on picks (market data
   keys only, reusing the first two's when stored, else kept only with consent while a
   run has checks on). The browser sends them as `X-FMP-Key`,
   `X-Finnhub-Key`, `X-Alpha-Vantage-Key`, and `X-Anthropic-Key` on each request.

@@ -178,7 +178,16 @@ class DuePicks:
 
 
 def _keys(record: ScheduledPicksRecord) -> ProviderKeys:
-    plain = json.loads(decrypt_secret(record.credentials).get_secret_value())
+    return stored_keys(record.credentials)
+
+
+def stored_keys(credentials: str) -> ProviderKeys:
+    """The keys in ``credentials``, as :data:`STORED_KEYS` were encrypted together.
+
+    Raises:
+        ValueError: If they cannot be decrypted or are not in the expected form.
+    """
+    plain = json.loads(decrypt_secret(credentials).get_secret_value())
     if not isinstance(plain, dict):
         raise ValueError("The stored keys are not in the expected form.")
 

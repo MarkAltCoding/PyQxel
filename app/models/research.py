@@ -76,6 +76,11 @@ competitors. A run in the app waits only as long as leaves Claude's writing room
 the server's hour-long request limit (``RUN_SECONDS`` in the picks endpoint); a prompt
 taken outside the app may wait the whole time."""
 
+MAX_PICKS_WAIT_SECONDS: int = 7 * 3600
+"""Longest a list of Claude's Picks may wait: seven hours, so a list made in the
+background, in the nightly job, can gather everything a free plan allows for the whole
+screener. A request to the app waits only as long as its hour leaves room for."""
+
 WAIT_DESCRIPTION: str = (
     "How long, in seconds, you will wait beyond the first minute for more data where a "
     "provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a "

@@ -41,6 +41,7 @@ from app.db.tables import (
     IdentityRecord,
     NightlyRefreshRecord,
     ScheduledPicksRecord,
+    BackgroundPicksRecord,
     PicksCheckRecord,
     PicksCheckSettingsRecord,
     PicksRecord,
@@ -634,6 +635,11 @@ def _give_data(user: User) -> None:
                 )
             )
             session.add(
+                BackgroundPicksRecord(
+                    user_id=user.id, request={}, credentials="encrypted", created_at=now
+                )
+            )
+            session.add(
                 UserScreenerRunRecord(
                     id=f"run-{user.id}", user_id=user.id, started_at=now, status="succeeded"
                 )
@@ -813,6 +819,7 @@ def test_deleting_an_account_removes_everything_it_holds(
         "simulations": 0,
         "nightly_refreshes": 1,
         "scheduled_picks": 1,
+        "background_picks": 1,
         "user_screener_runs": 1,
         "user_screener_run_progress": 1,
         "user_screener_staged_metrics": 1,

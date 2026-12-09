@@ -147,6 +147,13 @@ export function PrivacyPage() {
             your account, deletes the stored keys at once.
           </p>
           <p>
+            A list of Claude’s Picks made in the background, which you ask for when gathering all
+            the data would take longer than the app can wait, stores your Anthropic key and your
+            market data keys on PyQxel’s server, encrypted, along with the list’s settings, only
+            until that list is made, fails, or is canceled. Then the keys are deleted. They are
+            decrypted only to make that list, and kept out of logs.
+          </p>
+          <p>
             Automatic checks on a list of Claude’s Picks, also off unless you turn them on, look at
             its prices, news, earnings dates, and SEC filings each trading evening while your
             browser is closed. They never use your Anthropic key. They use the market data keys the

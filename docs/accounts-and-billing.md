@@ -83,8 +83,9 @@ Google. The daily count and the hour-long stop after a failure are described in
   (`X-Anthropic-Key`, `X-Tiingo-Key`, `X-FMP-Key`, `X-EODHD-Key`, `X-Alpha-Vantage-Key`,
   `X-Finnhub-Key`); the server uses them for that request only and scrubs them from its logs.
   The only keys it stores are those of a user who turns on work that runs while the browser
-  is closed (the nightly refresh, scheduled picks), encrypted, and deleted when it is turned
-  off.
+  is closed (the nightly refresh, scheduled picks, automatic checks, or a list of picks made
+  in the background), encrypted, and deleted when it is turned off or, for a list made in
+  the background, when that list ends.
 * **Your work and your data are yours.** Backtests, reports, reviews, and picks are seen only
   by the account that made them. Data fetched on your keys is cached under a hash of the key
   that fetched it, so it is never served to anyone else's; only public data (SEC filings,

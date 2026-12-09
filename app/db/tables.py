@@ -766,6 +766,35 @@ class ScheduledPicksRecord(Base):
     """Why the last scheduled run made no picks; null when it did."""
 
 
+class BackgroundPicksRecord(Base):
+    """A user's latest list of Claude's Picks made in the background, one row per user.
+
+    A run that gathers all the data can take longer than a request to the app may last,
+    so it runs in the nightly job instead, while no browser need be open. ``credentials``
+    holds the user's Anthropic key and market data keys as JSON encrypted with
+    :func:`app.core.security.encrypt_secret`, from the moment it is asked for until it
+    finishes, when they are deleted (null). ``request`` is the picks request it makes.
+    """
+
+    __tablename__ = "background_picks"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    request: Mapped[dict[str, Any]] = mapped_column(JSON)
+    credentials: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The keys, encrypted, while the run is waiting or running; null once it ends."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    estimated_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """About how long the run was expected to take, from the wait's plan."""
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    picks_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    """The list it made, once made."""
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """Why it made no list; null when it did, or has not finished."""
+
+
 class PicksCheckSettingsRecord(Base):
     """A run's automatic-check setting, one row per list of picks that ever had it on.
 

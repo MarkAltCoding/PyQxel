@@ -88,7 +88,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_day
 from app.api.auth import uses_restricted_sources
-from app.api.v1.endpoints.picks import gather_candidates, make_scheduled_picks
+from app.api.v1.endpoints.picks import RUN_LIMIT, gather_candidates, make_scheduled_picks
 from app.api.v1.endpoints.research import check_ai_limits
 from app.core.cache import cache_get, cache_set, cache_shared
 from app.core.config import get_settings
@@ -151,6 +151,13 @@ from app.db.nightly import (
     start_run,
     stop_reason,
     user_etfs,
+)
+from app.db.background_picks import (
+    BACKGROUND_RUN_SECONDS,
+    DueBackgroundPicks,
+    claim_background,
+    due_background,
+    finish_background,
 )
 from app.db.scheduled_picks import (
     DuePicks,
@@ -1146,6 +1153,60 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     await usage.flush()
 
 
+async def run_background_picks(due: DueBackgroundPicks) -> None:
+    """Make one user's list asked for in the background, on the keys stored for it, with
+    as long as :data:`BACKGROUND_RUN_SECONDS` to gather all the data; record how it went
+    and delete the keys. A failure is recorded for the user to see, never raised. On a
+    server that bills, its time is charged at Cloud Run's rates, except to the owner's
+    account."""
+    async with get_sessionmaker()() as session:
+        if not await claim_background(session, due.user_id, datetime.now(timezone.utc)):
+            return
+        user = await get_user(session, due.user_id)
+    if user is None or due.keys.anthropic is None:
+        async with get_sessionmaker()() as session:
+            await finish_background(session, due.user_id, None, "No Anthropic key was stored.")
+        return
+    use_provider_keys(
+        replace(
+            due.keys,
+            restricted_sources=uses_restricted_sources(user),
+            admin=user.is_admin,
+            user_id=due.user_id,
+        )
+    )
+    limit = RUN_LIMIT.set(BACKGROUND_RUN_SECONDS)
+    clock = time.monotonic()
+    picks_id: str | None = None
+    error: str | None = None
+    try:
+        await check_ai_limits(user)
+        made = await make_scheduled_picks(user.id, due.request, due.keys.anthropic, handoff=False)
+        picks_id = None if made.id is None else str(made.id)
+    except HTTPException as exc:
+        error = f"The picks were not made: {exc.detail}"
+    except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
+        logger.warning("User %s's picks in the background failed: %s", due.user_id, exc)
+        error = f"The picks were not made: {exc or type(exc).__name__}"
+    finally:
+        RUN_LIMIT.reset(limit)
+    cost = run_cost_micros(time.monotonic() - clock)
+    async with get_sessionmaker()() as session:
+        await finish_background(session, due.user_id, picks_id, error)
+        if not user.is_admin:
+            await charge_usage(session, user.id, cost, None)
+    await usage.flush()
+
+
+async def run_background_picks_due() -> int:
+    """Make every list waiting to be made in the background, all at once; return how many
+    were started."""
+    async with get_sessionmaker()() as session:
+        waiting = await due_background(session)
+    await asyncio.gather(*(run_background_picks(item) for item in waiting))
+    return len(waiting)
+
+
 # Refreshes run in one-minute bursts (``NIGHTLY_BURSTS``).
 #
 # A refresh spends almost all its time waiting on Finnhub's limit a minute. Run in bursts,
@@ -1767,6 +1828,8 @@ async def finish_ready_runs(now: datetime | None = None) -> int:
             if token is not None and progress is not None:
                 claimed[progress.user_id] = (progress, token)
         picks = await due_picks(session, now, set(claimed))
+        # Found with the rest, so no other session opens while the refreshes write.
+        background = await due_background(session)
     slots = asyncio.Semaphore(get_settings().nightly_refresh_concurrency)
     clock = JobClock()
 
@@ -1787,7 +1850,9 @@ async def finish_ready_runs(now: datetime | None = None) -> int:
         asyncio.create_task(run_scheduled_picks(item, finishing.get(item.user_id)))
         for item in picks
     ]
-    await asyncio.gather(*finishing.values(), *picking)
+    await asyncio.gather(
+        *finishing.values(), *picking, *(run_background_picks(item) for item in background)
+    )
     return len(claimed)
 
 
@@ -1826,6 +1891,7 @@ async def refresh_due_users(now: datetime | None = None) -> int:
     async with get_sessionmaker()() as session:
         due = await due_refreshes(session, now)
         picks = await due_picks(session, now, {refresh.user_id for refresh in due})
+        background = await due_background(session)
     slots = asyncio.Semaphore(get_settings().nightly_refresh_concurrency)
     # The refreshes running at each moment share the job's CPU and memory, and its cost.
     clock = JobClock()
@@ -1841,7 +1907,9 @@ async def refresh_due_users(now: datetime | None = None) -> int:
         asyncio.create_task(run_scheduled_picks(item, refreshes.get(item.user_id)))
         for item in picks
     ]
-    await asyncio.gather(*refreshes.values(), *picking)
+    await asyncio.gather(
+        *refreshes.values(), *picking, *(run_background_picks(item) for item in background)
+    )
     return len(due)
 
 

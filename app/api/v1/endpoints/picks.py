@@ -8,13 +8,14 @@ given the latest picks as candidates for new investments.
 """
 
 import asyncio
+from contextvars import ContextVar
 import hashlib
 import logging
 import math
 import re
 import time
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
@@ -71,7 +72,8 @@ from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limi
 from app.api.v1.endpoints.stocks import upstream_error
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
-from app.core.security import CredentialsUnavailableError
+from app.core.cloud_run import JobStartError, run_job
+from app.core.security import CredentialsUnavailableError, encryption_available
 from app.data.alternative import fetch_company_filings
 from app.data.articles import with_article_texts
 from app.core.text import listed
@@ -97,7 +99,15 @@ from app.data.markets import fetch_earnings_calendar, uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
+from app.db.background_picks import (
+    BackgroundRunGoingError,
+    background_status,
+    cancel_background,
+    start_background,
+)
+from app.db.billing import PICKS_RUN_SECONDS, refresh_paid_for, run_cost_micros
 from app.db.checks import checks_of, claude_checks_of, start_for_new_list
+from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
     recent_picks,
@@ -153,6 +163,8 @@ from app.models.markets import EarningsEvent
 from app.models.news import CompanyNews
 from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.picks import (
+    BackgroundPicksRequest,
+    BackgroundPicksStatus,
     MAX_HORIZON_YEARS,
     WEEKS_PER_YEAR,
     Horizon,
@@ -196,7 +208,12 @@ from app.models.picks import (
     WaitPlan,
     WaitPlans,
 )
-from app.models.research import MAX_EXTRA_CONTEXT, AnalysisDelta, AnalysisStreamError
+from app.models.research import (
+    MAX_EXTRA_CONTEXT,
+    MAX_PICKS_WAIT_SECONDS,
+    AnalysisDelta,
+    AnalysisStreamError,
+)
 from app.models.screener import ScreenedStock
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, ReviewCandidates
 from app.models.stock import SYMBOL_PATTERN
@@ -321,6 +338,8 @@ class FetchPlan:
     """Finnhub requests the plan sends."""
     peers: int = 0
     """Stocks, the likeliest first, that get Finnhub's own list of their peers."""
+    full_minutes: int = 1
+    """Minutes of Finnhub's limit that gathering everything wanted would span."""
 
 
 PATIENCE_SLACK_SECONDS: float = 30.0
@@ -456,7 +475,16 @@ async def plan_requests(
             "add them all."
         )
     spent = per_minute * minutes - NEWS_MARGIN - left
-    return FetchPlan(news, calendar_days, signals, minutes, more, spent, peers)
+    return FetchPlan(
+        news,
+        calendar_days,
+        signals,
+        minutes,
+        more,
+        spent,
+        peers,
+        full_minutes=_minutes_for(whole, per_minute),
+    )
 
 
 async def wait_plans(
@@ -483,10 +511,11 @@ async def wait_plans(
     recent runs took."""
     total = min(sum(count for _, count in groups), most)
     per_minute, room = await _minute_room()
-    choices: list[WaitPlan] = []
-    gathered: tuple[int, ...] | None = None
     factor = await timing_factor(gather_stage(kind))
-    for wait in WAIT_CHOICES:
+
+    async def plan_for(wait: int) -> tuple[WaitPlan, tuple[int, ...], int]:
+        """What waiting ``wait`` seconds gathers, what it amounts to (to compare waits),
+        and the minutes gathering everything would take."""
         plan = await plan_requests(total, horizon_days, wait, signals_wanted, peers_wanted)
         headlines = headlines_each(plan.news)
         budget = article_budget(wait)
@@ -499,14 +528,7 @@ async def wait_plans(
             priority += news if name in priority_groups else 0
         top, each = article_shares(plan.news, priority, budget)
         read = articles_read(plan.news, priority, budget)
-        # A wait is worth offering only if it gathers more than every shorter one.
         amount = (plan.news, plan.signals, plan.calendar_days, read, plan.peers)
-        adds = gathered is None or any(a > b for a, b in zip(amount, gathered, strict=True))
-        gathered = (
-            amount
-            if gathered is None
-            else tuple(max(a, b) for a, b in zip(amount, gathered, strict=True))
-        )
         news_left, signals_left = plan.news, plan.signals
         planned: list[WaitGroupPlan] = []
         for name, count in groups:
@@ -524,36 +546,75 @@ async def wait_plans(
                     headlines_each=headlines if news else 0,
                 )
             )
-        choices.append(
-            WaitPlan(
-                wait_seconds=wait,
-                minutes=plan.minutes,
-                groups=planned,
-                articles=read,
-                headlines=headlines * plan.news,
-                market_articles=MARKET_ARTICLES_READ + DEAL_ARTICLES_READ,
-                market_headlines=PICKS_HEADLINES
-                + PICKS_DEAL_HEADLINES
-                + PICKS_FOREX_HEADLINES
-                + PICKS_CRYPTO_HEADLINES,
-                calendar_days=plan.calendar_days,
-                full_calendar_days=backdrop_days(horizon_days),
-                peer_lists=plan.peers,
-                complete=plan.more is None,
-                more=plan.more,
-                adds=adds,
-                estimated_seconds=round(
-                    gather_seconds(plan.requests, room, per_minute, read) * factor
-                ),
-            )
+        found = WaitPlan(
+            wait_seconds=wait,
+            minutes=plan.minutes,
+            groups=planned,
+            articles=read,
+            headlines=headlines * plan.news,
+            market_articles=MARKET_ARTICLES_READ + DEAL_ARTICLES_READ,
+            market_headlines=PICKS_HEADLINES
+            + PICKS_DEAL_HEADLINES
+            + PICKS_FOREX_HEADLINES
+            + PICKS_CRYPTO_HEADLINES,
+            calendar_days=plan.calendar_days,
+            full_calendar_days=backdrop_days(horizon_days),
+            peer_lists=plan.peers,
+            complete=plan.more is None,
+            more=plan.more,
+            estimated_seconds=round(gather_seconds(plan.requests, room, per_minute, read) * factor),
         )
+        return found, amount, plan.full_minutes
+
+    choices: list[WaitPlan] = []
+    gathered: tuple[int, ...] | None = None
+    full_minutes = 1
+    for wait in WAIT_CHOICES:
+        found, amount, full_minutes = await plan_for(wait)
+        # A wait is worth offering only if it gathers more than every shorter one.
+        adds = gathered is None or any(a > b for a, b in zip(amount, gathered, strict=True))
+        gathered = (
+            amount
+            if gathered is None
+            else tuple(max(a, b) for a, b in zip(amount, gathered, strict=True))
+        )
+        choices.append(found.model_copy(update={"adds": adds}))
+    full = await _full_plan(choices, full_minutes, plan_for)
     writing, search = await claude_seconds(kind, whole_screener)
     return WaitPlans(
         per_minute=per_minute,
         choices=choices,
         writing_seconds=writing,
         web_search_seconds=search,
+        full=full,
     )
+
+
+FULL_PLAN_TRIES: int = 5
+"""Minutes added, one at a time, past the estimate of the wait that gathers everything,
+should the estimate fall short (it counts requests, not the articles read)."""
+
+
+async def _full_plan(
+    choices: list[WaitPlan],
+    full_minutes: int,
+    plan_for: Callable[[int], Awaitable[tuple[WaitPlan, tuple[int, ...], int]]],
+) -> WaitPlan | None:
+    """The shortest wait that gathers everything: the first choice on offer that does,
+    else the wait of ``full_minutes`` of Finnhub's limit (one more for each try that falls
+    short), up to :data:`~app.models.research.MAX_PICKS_WAIT_SECONDS`; ``None`` when even
+    that leaves something out."""
+    complete = next((choice for choice in choices if choice.complete), None)
+    if complete is not None:
+        return complete
+    for extra in range(FULL_PLAN_TRIES):
+        wait = (full_minutes - 1 + extra) * 60
+        if wait > MAX_PICKS_WAIT_SECONDS:
+            return None
+        found, _, _ = await plan_for(wait)
+        if found.complete:
+            return found
+    return None
 
 
 GATHER_SECONDS: int = 20
@@ -565,6 +626,10 @@ allows, sent at once."""
 RUN_SECONDS: int = 3600
 """Longest one request may run: Cloud Run's request timeout (``--timeout`` in
 ``deploy/cloud-run.sh``), and a scheduled job's task timeout."""
+
+RUN_LIMIT: ContextVar[int] = ContextVar("RUN_LIMIT", default=RUN_SECONDS)
+"""The longest the current run may take: :data:`RUN_SECONDS` for a request or a scheduled
+run, longer for a list made in the background, which its job sets."""
 
 RUN_MARGIN_SECONDS: int = 240
 """Seconds kept free of the run's limit besides the wait, Claude's writing, and the web
@@ -581,15 +646,16 @@ async def fitting_wait(
     writes: bool,
 ) -> int:
     """The wait a run that began at ``started`` (on :func:`time.monotonic`'s clock) may
-    spend and still finish within :data:`RUN_SECONDS`: ``wait_seconds``, or less when the
-    first pass took long or Claude's writing (and the web search, when on) will, as recent
-    runs took them. A prompt taken outside the app (``writes`` false) leaves no room for
-    writing. The plan's notice says what a shortened wait left out."""
+    spend and still finish within :data:`RUN_LIMIT` (:data:`RUN_SECONDS` in a request):
+    ``wait_seconds``, or less when the first pass took long or Claude's writing (and the
+    web search, when on) will, as recent runs took them. A prompt taken outside the app
+    (``writes`` false) leaves no room for writing. The plan's notice says what a
+    shortened wait left out."""
     reserve = RUN_MARGIN_SECONDS + (time.monotonic() - started)
     if writes:
         writing, search = await claude_seconds(kind, whole_screener)
         reserve += writing + (search if web_search else 0)
-    return max(0, min(wait_seconds, int(RUN_SECONDS - reserve)))
+    return max(0, min(wait_seconds, int(RUN_LIMIT.get() - reserve)))
 
 
 async def _minute_room() -> tuple[int | None, int]:
@@ -622,6 +688,109 @@ def gather_seconds(requests: int, room: int, per_minute: int | None, articles: i
         later = math.ceil((requests - room) / per_minute)
         waiting = 30 + 60 * (later - 1)
     return GATHER_SECONDS + waiting + reading_seconds(articles)
+
+
+@router.get(
+    "/background",
+    response_model=BackgroundPicksStatus,
+    summary="Your list of picks being made in the background",
+)
+async def read_background_picks(user: CurrentUser, session: Session) -> BackgroundPicksStatus:
+    """Where your latest list made in the background stands: waiting for the job, running,
+    done (with the list's id), failed (with why), or canceled. Returns 503 when the
+    database is unavailable."""
+    try:
+        return await background_status(session, user.id, encryption_available())
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+@router.post(
+    "/background",
+    response_model=BackgroundPicksStatus,
+    summary="Make a list of picks in the background, gathering all the data",
+)
+async def make_background_picks(
+    user: CurrentUser, session: Session, body: Annotated[BackgroundPicksRequest, Body()]
+) -> BackgroundPicksStatus:
+    """Make a list of picks for ``body.request`` in the nightly job rather than in this
+    request, so it may wait as long as gathering all the data takes, up to seven hours,
+    where a request to the app stops at an hour. No browser need stay open: the list
+    joins your saved picks when it is done.
+
+    The Anthropic key and market data keys this request carries are stored, encrypted,
+    until the run ends, and then deleted. It is written on your Anthropic key, within your
+    AI limits; on a server that bills, the job's time is charged at cost, as a refresh is.
+
+    Returns 409 while another is waiting or running, 402 when billing is on and your credit
+    would not cover it, 422 without an Anthropic key, and 503 when this server cannot store
+    keys or the database is unavailable.
+    """
+    try:
+        expected = run_cost_micros(body.estimated_seconds or PICKS_RUN_SECONDS)
+        if not await refresh_paid_for(session, user.id, expected):
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail="A list made in the background runs in the nightly job, which needs "
+                "enough credit to cover it: add some in Settings.",
+            )
+        await start_background(
+            session, user.id, body.request, current_provider_keys(), body.estimated_seconds
+        )
+        found = await background_status(session, user.id, encryption_available())
+    except MissingAnthropicKeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        ) from exc
+    except BackgroundRunGoingError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except CredentialsUnavailableError as exc:
+        logger.error("Cannot store keys for picks in the background: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This server cannot store keys, so picks cannot be made in the background.",
+        ) from None
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    await start_background_job()
+    return found
+
+
+@router.delete(
+    "/background",
+    response_model=BackgroundPicksStatus,
+    summary="Cancel a list of picks waiting to be made in the background",
+)
+async def cancel_background_picks(user: CurrentUser, session: Session) -> BackgroundPicksStatus:
+    """Cancel your list waiting to be made in the background, deleting the stored keys at
+    once. One already running finishes. Returns 503 when the database is unavailable."""
+    try:
+        await cancel_background(session, user.id)
+        return await background_status(session, user.id, encryption_available())
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+async def start_background_job() -> None:
+    """Start the nightly job at once for a run just asked for, rather than at the next
+    hourly check; where the server has no job (as on a laptop), run it here instead. A
+    job that does not start is left to the hourly check, which starts it for any run
+    waiting."""
+    settings = get_settings()
+    if settings.nightly_job is None:
+        from app.jobs.nightly import run_background_picks_due
+
+        _background_tasks.add(task := asyncio.create_task(run_background_picks_due()))
+        task.add_done_callback(_background_tasks.discard)
+        return
+    try:
+        await run_job(settings.nightly_job)
+    except JobStartError as exc:
+        logger.warning("The job for picks in the background was not started: %s", exc)
+
+
+_background_tasks: set["asyncio.Task[int]"] = set()
+"""Background runs made in this process where there is no job, kept until done."""
 
 
 @router.post(
@@ -3844,18 +4013,21 @@ async def with_scheduled_handoff(
 
 
 async def make_scheduled_picks(
-    user_id: str, request: PicksRequest, api_key: SecretStr
+    user_id: str, request: PicksRequest, api_key: SecretStr, handoff: bool = True
 ) -> PicksResponse:
     """Make and store a list of picks for ``request`` with no browser open, as a schedule
     does, on the keys already set for the task (:func:`use_provider_keys`), with the
-    previous list's handoff worked in (:func:`with_scheduled_handoff`); return them.
+    previous list's handoff worked in (:func:`with_scheduled_handoff`) unless ``handoff``
+    is false, as for a list asked for in the app, whose request carries its own; return
+    them.
 
     Raises:
         HTTPException: When there is no screener to pick from (as the route would answer).
         AnalysisError: When Claude's answer cannot be used.
         sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
-    request = await with_scheduled_handoff(user_id, request)
+    if handoff:
+        request = await with_scheduled_handoff(user_id, request)
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
         context = await picks_context(session, user_id, request, api_key)

@@ -31,6 +31,7 @@ from app.core.cloud_run import JobStartError, run_job, verify_caller
 from app.core.config import get_settings
 from app.db import refresh_progress
 from app.db.nightly import any_due
+from app.db.background_picks import any_background_due
 from app.db.scheduled_picks import any_picks_due
 from app.db.session import get_sessionmaker
 from app.models.nightly import NightlyTickResponse, NightlyTriggerResponse
@@ -78,9 +79,13 @@ async def start_nightly_refresh(
                 if await refresh_progress.runs_in(session, refresh_progress.STAGES):
                     # In case the cache lost the mark while refreshes were in progress.
                     await nightly.mark_bursts_active()
-                due = await any_picks_due(session, now)
+                due = await any_picks_due(session, now) or await any_background_due(session)
             else:
-                due = await any_due(session, now) or await any_picks_due(session, now)
+                due = (
+                    await any_due(session, now)
+                    or await any_picks_due(session, now)
+                    or await any_background_due(session)
+                )
     except SQLAlchemyError as exc:
         logger.warning("The nightly check could not read the database: %s", exc)
         raise HTTPException(

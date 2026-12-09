@@ -24,7 +24,7 @@ from app.models.nightly import CUSTOM_SYMBOL_PATTERN, NightlyRefreshSettings
 from app.models.research import (
     EXTRA_CONTEXT_DESCRIPTION,
     MAX_EXTRA_CONTEXT,
-    MAX_WAIT_SECONDS,
+    MAX_PICKS_WAIT_SECONDS,
     WAIT_DESCRIPTION,
     WRITTEN_BY_DESCRIPTION,
 )
@@ -178,7 +178,9 @@ class PicksRequest(BaseModel):
         "same number of articles takes about a quarter of the room and none need be left "
         "out to keep the prompt within what Claude reads at once.",
     )
-    wait_seconds: int = Field(default=0, ge=0, le=MAX_WAIT_SECONDS, description=WAIT_DESCRIPTION)
+    wait_seconds: int = Field(
+        default=0, ge=0, le=MAX_PICKS_WAIT_SECONDS, description=WAIT_DESCRIPTION
+    )
     holdings_portfolios: list[int] = Field(
         default_factory=list,
         max_length=5,
@@ -375,6 +377,37 @@ class PicksScheduleSettings(BaseModel):
         except (ZoneInfoNotFoundError, ValueError) as exc:
             raise ValueError(f"Unknown time zone {self.time_zone!r}.") from exc
         return self
+
+
+BackgroundPicksState = Literal["none", "waiting", "running", "done", "failed", "canceled"]
+"""Where a list made in the background stands: none asked for, waiting for the job to start
+it, running, done (its list saved), failed, or canceled before it started."""
+
+
+class BackgroundPicksRequest(BaseModel):
+    """A list of picks to make in the background, gathering all the data however long that
+    takes, as a request to the app cannot: it runs in the nightly job."""
+
+    request: "PicksRequest"
+    estimated_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        description="About how long the whole run should take, from the wait's plan, shown "
+        "while it runs.",
+    )
+
+
+class BackgroundPicksStatus(BaseModel):
+    """The user's latest list made in the background, and where it stands."""
+
+    available: bool = Field(description="Whether this server can store keys to run one.")
+    state: BackgroundPicksState = "none"
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    estimated_seconds: int | None = None
+    picks_id: str | None = Field(default=None, description="The list it made, once done.")
+    error: str | None = Field(default=None, description="Why it made no list, if it failed.")
 
 
 class PicksScheduleStatus(BaseModel):
@@ -1494,6 +1527,13 @@ class WaitPlans(BaseModel):
         ge=0,
         description="About how long the web search takes when it is on, between gathering "
         "and writing. Null where not worked out.",
+    )
+    full: WaitPlan | None = Field(
+        default=None,
+        description="The shortest wait that gathers everything the keys allow, which may "
+        "be longer than any choice: past an hour, a list of picks can be made with it only "
+        "in the background (POST /picks/background). Null without a Finnhub key, when "
+        "waiting adds nothing, or when even seven hours would leave something out.",
     )
 
 
