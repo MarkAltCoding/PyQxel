@@ -46,6 +46,11 @@ BURST_LEASE: timedelta = timedelta(minutes=5)
 back; one that dies holding it lets the next caller resume once it runs out. The nightly
 job finishing a run renews it as it goes."""
 
+JOB_STARTING: str = "job-starting"
+"""The lease token of a run the service has started the nightly job to finish: only that
+job (or a later one) may claim it, so a tick in the minute the job takes to start does not
+start another (:func:`claim_for_job`)."""
+
 STALLED_AFTER: timedelta = timedelta(minutes=30)
 """How long a run may go without progress before it is ended as failed."""
 
@@ -161,14 +166,30 @@ async def claim_burst(session: AsyncSession, run_id: str, now: datetime) -> str 
 
 async def claim_finishing(session: AsyncSession, run_id: str, now: datetime) -> str | None:
     """Claim run ``run_id`` for its finishing stage, once its bursts are done and no other
-    caller holds it. Returns the lease's token, or ``None``."""
+    caller holds it but the job started for it (:data:`JOB_STARTING`). Returns the lease's
+    token, or ``None``."""
     return await _claim(
         session,
         run_id,
         RefreshProgressRecord.stage.in_(FINISHING_STAGES),
-        _lease_free(now),
+        or_(_lease_free(now), RefreshProgressRecord.lease_token == JOB_STARTING),
         lease_until=now + BURST_LEASE,
     )
+
+
+async def claim_for_job(session: AsyncSession, now: datetime) -> int:
+    """Mark every run whose bursts are done, and that no caller holds, as waiting for the
+    nightly job (:data:`JOB_STARTING`), for :data:`BURST_LEASE`; return how many, so the
+    caller starts the job once for them. Should the job not take them on, as when it failed
+    to start, the mark runs out and the next caller starts it again."""
+    result = await session.execute(
+        update(RefreshProgressRecord)
+        .where(RefreshProgressRecord.stage.in_(FINISHING_STAGES), _lease_free(now))
+        .values(lease_token=JOB_STARTING, lease_until=now + BURST_LEASE)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
 
 
 async def claim_stalled(session: AsyncSession, run_id: str, now: datetime) -> str | None:

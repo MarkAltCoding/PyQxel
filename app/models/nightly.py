@@ -257,6 +257,24 @@ class NightlyTriggerResponse(BaseModel):
     started: bool = Field(
         description="Whether a user's refresh was due, so the nightly refresh job was started."
     )
+    bursts_started: int = Field(
+        default=0,
+        description="Refreshes started in one-minute bursts, which the once-a-minute tick "
+        "carries on, when the server runs them that way.",
+    )
+
+
+class NightlyTickResponse(BaseModel):
+    """What Cloud Scheduler's once-a-minute tick did for the refreshes run in bursts."""
+
+    idle: bool = Field(description="Whether no refresh was in progress, so nothing was read.")
+    bursts: int = Field(default=0, description="Bursts sent.")
+    ended: int = Field(default=0, description="Refreshes ended for making no progress.")
+    job_started: bool = Field(
+        default=False,
+        description="Whether the nightly job was started to finish the refreshes whose "
+        "bursts are done.",
+    )
 
 
 RefreshSet = Literal[

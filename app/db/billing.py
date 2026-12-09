@@ -93,6 +93,19 @@ def run_cost_micros(seconds: float) -> int:
     return round(seconds * per_second * MICROS_PER_DOLLAR)
 
 
+def burst_cost_micros(seconds: float) -> int:
+    """What ``seconds`` of a nightly refresh's one-minute bursts cost on Cloud Run, in
+    millionths of a dollar: the service's CPU and memory at its request-billed rates. A
+    burst pays for its share of the time the bursts sent together took, as
+    :class:`app.jobs.nightly.JobClock` counts it."""
+    settings = get_settings()
+    per_second = (
+        settings.nightly_service_cpus * settings.service_cpu_second_usd
+        + settings.nightly_service_memory_gib * settings.service_gib_second_usd
+    )
+    return round(seconds * per_second * MICROS_PER_DOLLAR)
+
+
 def can_refresh(account: BillingAccountRecord | None, expected_micros: int = 1) -> bool:
     """Whether a run expected to cost ``expected_micros`` may start for ``account``: it has
     a subscription that bills usage, or credit that covers the run."""

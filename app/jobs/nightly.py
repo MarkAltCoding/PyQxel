@@ -90,6 +90,7 @@ from app.core.clock import market_day
 from app.api.auth import uses_restricted_sources
 from app.api.v1.endpoints.picks import gather_candidates, make_scheduled_picks
 from app.api.v1.endpoints.research import check_ai_limits
+from app.core.cache import cache_get, cache_set, cache_shared
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.core.security import CredentialsUnavailableError
@@ -125,6 +126,7 @@ from app.data.screener_metrics import (
 from app.data.universe import Listing
 from app.db.billing import (
     PICKS_RUN_SECONDS,
+    burst_cost_micros,
     charge_usage,
     refresh_paid_for,
     run_budget,
@@ -1172,12 +1174,6 @@ CHANGED_KEY: str = "changed"
 """Stands for a key the run started on that has since been changed, matching no key."""
 
 
-def burst_cost_micros(seconds: float) -> int:
-    """What ``seconds`` of a refresh's bursts cost on the server, in millionths of a dollar:
-    for now at the nightly job's rates (:func:`run_cost_micros`)."""
-    return run_cost_micros(seconds)
-
-
 def _key_ids(keys: ProviderKeys) -> dict[str, str]:
     """A one-way hash of each stored kind of key in ``keys``, never the key itself."""
     return {
@@ -1367,7 +1363,62 @@ async def start_burst_runs(now: datetime | None = None) -> int:
             await refresh_progress.create(
                 session, run_id, refresh.user_id, now, _key_ids(refresh.keys)
             )
+    if due:
+        await mark_bursts_active()
     return len(due)
+
+
+BURSTS_ACTIVE_KEY: str = "nightly:bursts-active"
+"""The cache key that says refreshes are in progress in bursts, so the once-a-minute tick
+reads the database; without it, the tick does nothing, and Neon's compute can sleep."""
+
+BURSTS_ACTIVE_SECONDS: float = 15 * 60
+"""How long the mark lasts unless renewed: each tick that finds work renews it, and the
+hourly check sets it again if it was lost while a refresh was in progress."""
+
+
+async def mark_bursts_active() -> None:
+    """Mark refreshes as in progress in bursts, for every instance's tick to see."""
+    await cache_set(BURSTS_ACTIVE_KEY, "1", BURSTS_ACTIVE_SECONDS)
+
+
+async def bursts_may_be_active() -> bool:
+    """Whether a tick should look in the database for work: refreshes were marked in
+    progress, or no shared cache answers to say they were not (without Redis, or while it
+    is down), so a refresh never stalls for want of the mark."""
+    return await cache_get(BURSTS_ACTIVE_KEY) is not None or not cache_shared()
+
+
+@dataclass(frozen=True)
+class Tick:
+    """What one tick did."""
+
+    idle: bool = False
+    """Whether it found no refresh in progress without reading the database."""
+    bursts: int = 0
+    """Bursts it sent."""
+    ended: int = 0
+    """Refreshes it ended for making no progress."""
+    finishing: int = 0
+    """Refreshes whose bursts are done, waiting for the nightly job it should start."""
+
+
+async def tick(now: datetime | None = None) -> Tick:
+    """The once-a-minute work of refreshes in bursts: end those that stalled, send a burst
+    of each that is due one, and mark those whose bursts are done as waiting for the
+    nightly job, which the caller starts once for them all. Nothing is read from the
+    database while no refresh is marked in progress (:func:`bursts_may_be_active`)."""
+    now = now or _now()
+    if not await bursts_may_be_active():
+        return Tick(idle=True)
+    ended = await end_stalled_runs(now)
+    sent = await run_bursts(now)
+    async with get_sessionmaker()() as session:
+        finishing = await refresh_progress.claim_for_job(session, now)
+        in_progress = await refresh_progress.runs_in(session, refresh_progress.STAGES)
+    if in_progress:
+        await mark_bursts_active()
+    return Tick(bursts=sent, ended=ended, finishing=finishing)
 
 
 def _add_usage(progress: Progress, sent: Mapping[str, int]) -> None:
@@ -1402,16 +1453,19 @@ async def _end_run(
     await usage.flush()
 
 
-async def run_burst(run_id: str, now: datetime | None = None) -> bool:
+async def run_burst(
+    run_id: str, now: datetime | None = None, clock: JobClock | None = None
+) -> bool:
     """Send one burst of run ``run_id``'s refresh at ``now``, if it is due one: claim the
     run (:func:`app.db.refresh_progress.claim_burst`), so a burst started less than
     :data:`BURST_SPACING` ago, or one another caller is sending, means nothing is sent;
     check that the user has not stopped the refresh and that its cost has not reached their
     credit; then send one minute's Finnhub allowance and store what came back.
 
-    A failure ends the run as failed, keeping the user's universe, as for a refresh run
-    whole; a database error leaves the run to the next burst once its lease runs out.
-    Return whether the run was claimed.
+    The burst's time is its share of the time the bursts sent beside it took (``clock``),
+    since they share the server. A failure ends the run as failed, keeping the user's
+    universe, as for a refresh run whole; a database error leaves the run to the next burst
+    once its lease runs out. Return whether the run was claimed.
     """
     now = now or _now()
     async with get_sessionmaker()() as session:
@@ -1455,18 +1509,22 @@ async def run_burst(run_id: str, now: datetime | None = None) -> bool:
             store_history=False,
         )
     )
-    started = time.monotonic()
+    clock = clock or JobClock()
+    counting = clock.start()
     staged: list[tuple[str, MetricKind, ProviderScreenMetrics]] = []
     with usage.track() as sent:
         try:
             await _advance(progress, run.choice, due, now, staged, sent)
         except Exception as exc:
-            progress.burst_seconds += time.monotonic() - started
+            progress.burst_seconds += clock.stop(counting)
             _add_usage(progress, sent)
             logger.warning("User %s's nightly refresh failed: %s", progress.user_id, exc)
             await _end_run(progress, str(exc) or type(exc).__name__)
             return True
-        progress.burst_seconds += time.monotonic() - started
+        except BaseException:
+            clock.stop(counting)
+            raise
+        progress.burst_seconds += clock.stop(counting)
         progress.bursts += 1
         _add_usage(progress, sent)
     async with get_sessionmaker()() as session:
@@ -1488,8 +1546,10 @@ async def run_bursts(now: datetime | None = None) -> int:
     now = now or _now()
     async with get_sessionmaker()() as session:
         run_ids = await refresh_progress.runs_in(session, BURST_STAGES)
+    # The bursts sent together share the server's time, and its cost.
+    clock = JobClock()
     results = await asyncio.gather(
-        *(asyncio.create_task(run_burst(run_id, now)) for run_id in run_ids),
+        *(asyncio.create_task(run_burst(run_id, now, clock)) for run_id in run_ids),
         return_exceptions=True,
     )
     for run_id, result in zip(run_ids, results, strict=True):

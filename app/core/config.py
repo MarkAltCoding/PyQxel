@@ -302,6 +302,28 @@ class Settings(BaseSettings):
         ge=0,
         description="What Cloud Run charges for one GiB-second of a job's memory, in dollars.",
     )
+    service_cpu_second_usd: float = Field(
+        default=0.000024,
+        ge=0,
+        description="What Cloud Run charges for one vCPU-second of the request-billed "
+        "service, in dollars (us-central1), from which a nightly refresh's one-minute "
+        "bursts are billed at cost.",
+    )
+    service_gib_second_usd: float = Field(
+        default=0.0000025,
+        ge=0,
+        description="What Cloud Run charges for one GiB-second of the service's memory, in "
+        "dollars.",
+    )
+    nightly_service_cpus: float = Field(
+        default=1.0,
+        gt=0,
+        description="The vCPUs the service runs with (deploy/cloud-run.sh), which a nightly "
+        "refresh's bursts are billed for.",
+    )
+    nightly_service_memory_gib: float = Field(
+        default=2.0, gt=0, description="The memory the service runs with, in GiB."
+    )
     nightly_job_cpus: float = Field(
         default=1.0, gt=0, description="The vCPUs the nightly job runs with (deploy/cloud-run.sh)."
     )

@@ -21,8 +21,10 @@ from app.data.universe import RequestPacer
 from app.db import nightly as storage
 from app.db import refresh_progress
 from app.db.refresh_progress import BURST_LEASE, BURST_SPACING, STALLED_AFTER
+from app.db.billing import burst_cost_micros
 from app.db.session import get_sessionmaker
 from app.db.tables import (
+    BillingAccountRecord,
     RefreshProgressRecord,
     StagedMetricRecord,
     UserScreenerRunRecord,
@@ -587,3 +589,77 @@ def test_each_burst_stages_what_it_found_until_the_run_finishes(
     assert _staged_symbols(run_id) == ["BIG", "DUAL"]
     _until_done(run_id, clock)
     assert _staged_symbols(run_id) == ["BIG", "DUAL", "MID", "SPY", "THIN", "TINY"]
+
+
+# Billing.
+
+
+def test_bursts_are_billed_at_the_services_request_rates() -> None:
+    settings = get_settings()
+    # A minute of the service's 1 vCPU and 2 GiB: 60 × (0.000024 + 2 × 0.0000025) dollars.
+    assert (settings.nightly_service_cpus, settings.nightly_service_memory_gib) == (1.0, 2.0)
+    assert burst_cost_micros(60) == 1_740
+    # A whole free-plan run's bursts, about 172 of 3 seconds, cost about 1.5 cents.
+    assert 14_000 < burst_cost_micros(172 * 3) < 16_000
+
+
+def _billing_account(user: User, credit: int) -> None:
+    async def add() -> None:
+        now = datetime.now(timezone.utc)
+        async with get_sessionmaker()() as session:
+            session.add(
+                BillingAccountRecord(
+                    user_id=user.id,
+                    stripe_customer_id=f"cus_{user.id}",
+                    credit_micros=credit,
+                    subscription_cancels=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await session.commit()
+
+    asyncio.run(add())
+
+
+def _credit(user: User) -> int:
+    async def read() -> int:
+        async with get_sessionmaker()() as session:
+            account = await session.get(BillingAccountRecord, user.id)
+            assert account is not None
+            return account.credit_micros
+
+    return asyncio.run(read())
+
+
+@pytest.mark.parametrize("owner", [False, True])
+def test_a_refresh_costs_its_bursts_and_its_share_of_the_finishing_job(
+    owner: bool,
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "nightly_billed", True)
+    if owner:
+        monkeypatch.setattr(get_settings(), "admin_email", user.email)
+    _billing_account(user, 1_000_000)
+    _opt_in(user)
+    seconds: list[float] = []
+
+    def bursts_cost(total: float) -> int:
+        seconds.append(total)
+        return 1_000
+
+    monkeypatch.setattr(job, "burst_cost_micros", bursts_cost)
+    monkeypatch.setattr(job, "run_cost_micros", lambda share: 7)
+    _bursts_on(monkeypatch)
+
+    assert asyncio.run(job.refresh_due_users()) == 1
+
+    run = _run(_run_ids()[0])
+    assert run.status == "succeeded" and run.cost_micros == 1_007
+    assert seconds[-1] > 0  # The bursts' time, at the service's rates.
+    # The owner, who pays the cloud bill, is never charged.
+    assert _credit(user) == (1_000_000 if owner else 1_000_000 - 1_007)

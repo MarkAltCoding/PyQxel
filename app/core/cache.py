@@ -196,6 +196,12 @@ async def cache_set(key: str, value: str, ttl_seconds: float) -> None:
         _trip("write", key, exc)
 
 
+def cache_shared() -> bool:
+    """Whether Redis is set and answering, so what one instance caches, every instance
+    reads; ``False`` without ``REDIS_URL`` or while Redis is left out after an error."""
+    return _get_client() is not None
+
+
 async def cache_increment(key: str, ttl_seconds: float) -> int | None:
     """Add one to the shared counter at ``key``, which expires ``ttl_seconds`` after its
     first count: one Redis command a count, and a second on the first, which sets the

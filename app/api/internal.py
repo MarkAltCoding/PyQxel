@@ -6,6 +6,12 @@ nightly refresh job only when some user's refresh is due, so the job does not st
 hour to find nothing to do (see :mod:`app.core.cloud_run`). On a server that bills, it
 first reports to Stripe the refreshes' cost that subscriptions bill
 (:func:`app.billing.stripe_api.report_usage`), so the job itself never needs Stripe's key.
+
+With ``NIGHTLY_BURSTS`` on, that hourly call starts the due refreshes in one-minute bursts
+instead (:func:`app.jobs.nightly.start_burst_runs`), and starts the job only for scheduled
+picks. ``POST /internal/nightly-tick``, called every minute, then sends each refresh's
+bursts and starts the job to finish those whose bursts are done
+(:func:`app.jobs.nightly.tick`). Each route checks a token made for its own audience.
 """
 
 import logging
@@ -20,16 +26,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.billing import stripe_api
 from app.core.cloud_run import JobStartError, run_job, verify_caller
 from app.core.config import get_settings
+from app.db import refresh_progress
 from app.db.nightly import any_due
 from app.db.scheduled_picks import any_picks_due
 from app.db.session import get_sessionmaker
-from app.models.nightly import NightlyTriggerResponse
+from app.models.nightly import NightlyTickResponse, NightlyTriggerResponse
 
 logger = logging.getLogger(__name__)
 
 NIGHTLY_TRIGGER_AUDIENCE: str = "pyqxel-nightly-trigger"
 """The audience Cloud Scheduler's identity token names (``--oidc-token-audience`` in
 ``deploy/cloud-run.sh``), so a token made for anything else is refused."""
+
+NIGHTLY_TICK_AUDIENCE: str = "pyqxel-nightly-tick"
+"""The audience of the once-a-minute tick's token, its own, so a token made for the hourly
+call cannot be used on it, nor the other way around."""
 
 router = APIRouter(prefix="/internal", include_in_schema=False)
 
@@ -45,13 +56,8 @@ async def start_nightly_refresh(
     Cloud Run does not start the job.
     """
     settings = get_settings()
-    if settings.nightly_job is None or settings.nightly_trigger_caller is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
-    scheme, _, token = (authorization or "").partition(" ")
-    if scheme.lower() != "bearer" or not await verify_caller(
-        token, NIGHTLY_TRIGGER_AUDIENCE, settings.nightly_trigger_caller
-    ):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not a recognized caller.")
+    job = await _check_caller(authorization, NIGHTLY_TRIGGER_AUDIENCE)
+    bursts_started = 0
     try:
         async with get_sessionmaker()() as session:
             if stripe_api.billing_enabled():
@@ -59,21 +65,95 @@ async def start_nightly_refresh(
                 # Before the due check, so a refresh the top-up pays for runs this hour.
                 await _top_up(session)
             now = datetime.now(timezone.utc)
-            due = await any_due(session, now) or await any_picks_due(session, now)
+            if settings.nightly_bursts:
+                from app.jobs import nightly
+
+                # The bursts start here, and the minute's tick carries them on; the job is
+                # started now only for scheduled picks.
+                bursts_started = await nightly.start_burst_runs(now)
+                if await refresh_progress.runs_in(session, refresh_progress.STAGES):
+                    # In case the cache lost the mark while refreshes were in progress.
+                    await nightly.mark_bursts_active()
+                due = await any_picks_due(session, now)
+            else:
+                due = await any_due(session, now) or await any_picks_due(session, now)
     except SQLAlchemyError as exc:
         logger.warning("The nightly check could not read the database: %s", exc)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The database cannot be read."
         ) from exc
     if not due:
-        return NightlyTriggerResponse(started=False)
+        return NightlyTriggerResponse(started=False, bursts_started=bursts_started)
+    await _start_job(job)
+    logger.info("A nightly refresh or scheduled picks are due, so the job was started.")
+    return NightlyTriggerResponse(started=True, bursts_started=bursts_started)
+
+
+@router.post("/nightly-tick", response_model=NightlyTickResponse)
+async def nightly_tick(
+    authorization: Annotated[str | None, Header()] = None,
+) -> NightlyTickResponse:
+    """Send one burst of each nightly refresh in progress that is due one, end those that
+    made no progress for half an hour, and start the nightly job to finish those whose
+    bursts are done. While no refresh is in progress, it answers from the cache alone,
+    without reading the database.
+
+    Answers 404 unless the server runs refreshes in bursts with a nightly job configured,
+    401 unless the call carries Cloud Scheduler's identity token made for this route, 503
+    when the database cannot be read, and 502 when Cloud Run does not start the job.
+    """
+    if not get_settings().nightly_bursts:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    job = await _check_caller(authorization, NIGHTLY_TICK_AUDIENCE)
+    from app.jobs import nightly
+
     try:
-        await run_job(settings.nightly_job)
+        done = await nightly.tick()
+    except SQLAlchemyError as exc:
+        logger.warning("The nightly tick could not read the database: %s", exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The database cannot be read."
+        ) from exc
+    if done.finishing:
+        await _start_job(job)
+        logger.info("%d refreshes' bursts are done, so the job was started.", done.finishing)
+    return NightlyTickResponse(
+        idle=done.idle, bursts=done.bursts, ended=done.ended, job_started=done.finishing > 0
+    )
+
+
+async def _check_caller(authorization: str | None, audience: str) -> str:
+    """The nightly job's name, once the call is shown to come from Cloud Scheduler's account
+    with a token made for ``audience``.
+
+    Raises:
+        HTTPException: 404 when the server has no nightly job configured, 401 when the
+            token is missing, not Google's, expired, or made for anyone or anything else.
+    """
+    settings = get_settings()
+    if settings.nightly_job is None or settings.nightly_trigger_caller is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+    scheme, _, token = (authorization or "").partition(" ")
+    if (
+        scheme.lower() != "bearer"
+        or not token
+        or not await verify_caller(token, audience, settings.nightly_trigger_caller)
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not a recognized caller.")
+    return settings.nightly_job
+
+
+async def _start_job(job: str) -> None:
+    """Start the nightly job.
+
+    Raises:
+        HTTPException: 502 when Cloud Run does not start it.
+    """
+    try:
+        await run_job(job)
     except JobStartError as exc:
         logger.warning("The nightly refresh job was not started: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The job was not started.") from exc
-    logger.info("A nightly refresh is due, so the job was started.")
-    return NightlyTriggerResponse(started=True)
 
 
 async def _top_up(session: AsyncSession) -> None:
