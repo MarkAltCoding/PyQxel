@@ -246,3 +246,33 @@ def test_a_converted_valuation_credits_the_rates_source() -> None:
         "European Central Bank's reference rate for Oct 30, 2026 (1.12 USD per EUR)" in note
         for note in fundamentals.valuation.notes
     )
+
+
+@pytest.mark.asyncio
+async def test_tiingos_free_rates_answer_before_alpha_vantage_either_way_round(
+    monkeypatch: pytest.MonkeyPatch, _fake_rates: list[tuple[str, str]]
+) -> None:
+    """Tiingo quotes the Taiwan dollar against the dollar (usdtwd), so one request asks
+    for both ways round and the inverse is taken; Alpha Vantage is not asked."""
+    asked: list[tuple[str, dict[str, str], str]] = []
+
+    async def fake_tiingo(
+        path: str, params: dict[str, str], api_key: str, client: Any = None
+    ) -> Any:
+        asked.append((path, params, api_key))
+        if "jpy" in params["tickers"]:
+            return []
+        return [{"ticker": "usdtwd", "midPrice": 32.0, "bidPrice": 31.99, "askPrice": 32.01}]
+
+    monkeypatch.setattr(exchange_rates, "tiingo_get", fake_tiingo)
+    use_provider_keys(ProviderKeys(tiingo=SecretStr("tiingo-key"), alpha_vantage=SecretStr("av")))
+
+    twd = await exchange_rates.fetch_sourced_exchange_rate("TWD")
+    assert twd.rate == pytest.approx(1 / 32.0) and twd.source == "Tiingo's latest rate"
+    assert asked == [("tiingo/fx/top", {"tickers": "twdusd,usdtwd"}, "tiingo-key")]
+    assert _fake_rates == []
+
+    # A pair Tiingo does not quote goes on to Alpha Vantage.
+    monkeypatch.setitem(RATES, ("JPY", "USD"), 0.0063)
+    assert await fetch_exchange_rate("JPY") == 0.0063
+    assert _fake_rates == [("JPY", "USD")]

@@ -11,9 +11,10 @@ which is in the public domain (the Board asks to be cited) and needs no key; it 
 released weekly, so its latest rate is up to a week old. Only a currency neither publishes
 is quoted by the providers whose keys the request carries: Financial Modeling Prep, on
 the user's FMP key or the screener's own while it refreshes (see
-:mod:`app.core.credentials`), then Alpha Vantage on the user's key. FMP quotes some
-pairs only one way round (``USDTWD`` but not ``TWDUSD``), so the inverse pair is tried
-too.
+:mod:`app.core.credentials`), then Tiingo's foreign exchange feed, which its free plan
+serves (tested December 9, 2026, for the Taiwan dollar and the yen), then Alpha Vantage
+on the user's key. FMP and Tiingo quote some pairs only one way round (``USDTWD`` but not
+``TWDUSD``), so the inverse pair is tried too.
 
 Every rate carries its source, which is named wherever the rate is shown. A provider's
 rate is reused for :data:`FRESH_SECONDS`, kept in process memory and, when ``REDIS_URL``
@@ -46,6 +47,7 @@ from app.data.fetcher import (
     available_providers,
     first_success,
     fmp_get,
+    tiingo_get,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,7 @@ ECB_MAX_BYTES: int = 64 * 1024
 
 PROVIDER_SOURCES: dict[Provider, str] = {
     "fmp": "Financial Modeling Prep's latest quote",
+    "tiingo": "Tiingo's latest rate",
     "alpha_vantage": "Alpha Vantage's latest rate",
     "finnhub": "Finnhub's latest quote",
 }
@@ -351,6 +354,27 @@ async def _fmp_rate(base: str, quote: str, api_key: str) -> float:
     raise SymbolNotFoundError(f"FMP has no {base}/{quote} exchange rate.")
 
 
+async def _tiingo_rate(base: str, quote: str, api_key: str) -> float:
+    """The latest ``quote`` per ``base`` rate from Tiingo's foreign exchange feed (the mid
+    of its latest bid and ask), asking for both ways of quoting the pair in one request.
+
+    Raises:
+        SymbolNotFoundError: If Tiingo quotes neither pair.
+    """
+    pair, inverse = f"{base}{quote}".lower(), f"{quote}{base}".lower()
+    payload: Any = await tiingo_get("tiingo/fx/top", {"tickers": f"{pair},{inverse}"}, api_key)
+    mids = {
+        str(row.get("ticker") or "").lower(): price
+        for row in (payload if isinstance(payload, list) else [])
+        if isinstance(row, dict) and (price := _positive(row.get("midPrice"))) is not None
+    }
+    if pair in mids:
+        return mids[pair]
+    if inverse in mids:
+        return 1.0 / mids[inverse]
+    raise SymbolNotFoundError(f"Tiingo has no {base}/{quote} exchange rate.")
+
+
 async def _alpha_vantage_rate(base: str, quote: str, api_key: str) -> float:
     """The latest ``quote`` per ``base`` rate from Alpha Vantage."""
     payload = await alpha_vantage_get(
@@ -422,6 +446,9 @@ async def fetch_sourced_exchange_rate(base: str, quote: str = "USD") -> Exchange
                 if provider == "fmp":
                     assert api_key is not None
                     rate = await _fmp_rate(base, quote, api_key)
+                elif provider == "tiingo":
+                    assert api_key is not None
+                    rate = await _tiingo_rate(base, quote, api_key)
                 else:
                     assert api_key is not None
                     rate = await _alpha_vantage_rate(base, quote, api_key)
