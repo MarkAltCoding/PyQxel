@@ -154,7 +154,10 @@ export function PrivacyPage() {
             if you agree when turning them on, your market data keys are stored on PyQxel’s server,
             encrypted, and decrypted only to check your picks; without them, only SEC filings are
             checked. What each check flags is kept with the list. Those stored keys are deleted once
-            no list has checks on, when you turn them off, or when you delete your account.
+            no list has checks on, when you turn them off, or when you delete your account. A Claude
+            check, which you run yourself, works like the other AI features: it uses the keys your
+            browser sends with that request, sends the list’s holdings and their news to Anthropic
+            on your Anthropic key, stores no key, and keeps its advice with the list.
           </p>
           <p>
             If you pay for the nightly refresh, you pay on Stripe’s pages, and your card or bank
