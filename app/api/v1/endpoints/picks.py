@@ -97,7 +97,7 @@ from app.data.markets import fetch_earnings_calendar, uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
-from app.db.checks import start_for_new_list
+from app.db.checks import checks_of, start_for_new_list
 from app.db.picks import (
     delete_picks,
     recent_picks,
@@ -225,7 +225,7 @@ from app.stats.picks_performance import (
     track,
 )
 from app.stats.competitors import with_competitors
-from app.stats.handoff import handoff_block, handoff_with_orders, with_handoff
+from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
 from app.stats.picks import (
     signal_facts,
     with_signal_facts,
@@ -3747,7 +3747,9 @@ async def with_scheduled_handoff(
             orders = track(previous, closes, HANDOFF_BENCHMARK, market_today(), bars).order_review
         except DataFetchError as exc:
             logger.info("The previous list's limit buys could not be replayed: %s", exc)
-    text = handoff_with_orders(previous.report.handoff, orders)
+    async with get_sessionmaker()() as session:
+        checks = await checks_of(session, user_id, previous.id) if previous.id else []
+    text = handoff_with_orders(previous.report.handoff, orders, checks_text(checks))
     if text is None:
         return request
     block = handoff_block(text, previous.generated_at)

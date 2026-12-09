@@ -1,8 +1,9 @@
-import type { PicksResponse } from '../api/types'
+import type { PicksCheck, PicksResponse } from '../api/types'
 import { picksAskedFor } from '../lib/askedFor'
 import { dateTime, listed, money, shortDate } from '../lib/format'
 import {
   handoffBlock,
+  checksText,
   handoffWithOrders,
   hasHandoff,
   withHandoff,
@@ -41,6 +42,7 @@ export function PicksReport({
   context: extra,
   onContext,
   orderReview,
+  checks,
   units,
   onUnits,
 }: {
@@ -51,6 +53,8 @@ export function PicksReport({
   onContext?: (text: string) => void
   /** How this list's limit buys went, as the performance replay says, for the handoff. */
   orderReview?: string | null
+  /** The list's checks, whose flags and advice the handoff carries. */
+  checks?: readonly PicksCheck[]
   /** Whether orders are shown in dollars or percentages. */
   units: PicksUnits
   onUnits: (units: PicksUnits) => void
@@ -75,6 +79,7 @@ export function PicksReport({
   const handoffText = handoffWithOrders(
     report.handoff,
     context.profile.recurring ? orderReview : null,
+    checksText(checks),
   )
   const handoff = handoffText ? handoffBlock(handoffText, response.generated_at) : null
   const tabs: Tab[] = [

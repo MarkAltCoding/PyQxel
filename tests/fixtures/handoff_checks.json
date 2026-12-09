@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "created_at": "2026-12-09T23:00:00Z",
+      "market_day": "2026-12-09",
+      "kind": "claude",
+      "flags": [],
+      "advice": [
+        {"symbol": "BIG", "action": "keep", "reason": "Its results beat."},
+        {"symbol": "CHEAP", "action": "sell", "reason": "Its guidance was cut."},
+        {"symbol": "STEADY", "action": "trim", "reason": "Too large now.", "target_weight": 0.1}
+      ],
+      "buys": []
+    },
+    {
+      "created_at": "2026-12-08T23:00:00Z",
+      "market_day": "2026-12-08",
+      "kind": "automatic",
+      "flags": [
+        {"kind": "stop_loss", "symbol": "CHEAP", "title": "Reached its stop-loss, $95.00", "key": "a"},
+        {"kind": "news", "symbol": "BIG", "title": "BIG wins a contract", "key": "b"}
+      ],
+      "advice": [],
+      "buys": []
+    }
+  ],
+  "text": "What checks on this list found, oldest first:\n- Dec 8, 2026, automatic check: CHEAP: Reached its stop-loss, $95.00\n- Dec 8, 2026, automatic check: BIG: BIG wins a contract\n- Dec 9, 2026, Claude check: BIG: keep. Its results beat.\n- Dec 9, 2026, Claude check: CHEAP: sell at the next open, the money held as cash. Its guidance was cut.\n- Dec 9, 2026, Claude check: STEADY: trim to 10% at the next open, the money held as cash. Too large now."
+}

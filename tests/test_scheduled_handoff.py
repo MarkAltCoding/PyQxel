@@ -2,19 +2,24 @@
 limit buys went, worked into the next list's additional context once its period ended."""
 
 import asyncio
+import json
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pandas as pd
 import pytest
 
 from app.api.v1.endpoints import picks as picks_route
 from app.data.fetcher import DataFetchError
+from app.models.checks import PicksCheck
 from app.models.picks import PicksRequest, PicksResponse
 from app.stats.handoff import (
     HANDOFF_END,
     ORDERS_HEADING,
+    checks_text,
     handoff_block,
     handoff_with_orders,
     with_handoff,
@@ -73,7 +78,11 @@ def _stored(monkeypatch: pytest.MonkeyPatch, lists: list[PicksResponse], review:
             raise review
         return pd.DataFrame(), {}
 
+    async def no_checks(session: Any, user_id: str, picks_id: Any) -> list[Any]:
+        return []
+
     monkeypatch.setattr(picks_route, "recent_picks", recent)
+    monkeypatch.setattr(picks_route, "checks_of", no_checks)
     monkeypatch.setattr(picks_route, "_closes", closes)
     monkeypatch.setattr(
         picks_route, "track", lambda *args, **kwargs: SimpleNamespace(order_review=review)
@@ -126,3 +135,42 @@ def test_a_list_for_another_period_or_without_prices_still_hands_on_its_note(
 
     _stored(monkeypatch, [_previous(recurring=False, handoff=None)], "- BIG filled.")
     assert asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after)) == WEEKLY
+
+
+def _fixture() -> dict[str, Any]:
+    path = Path(__file__).parent / "fixtures" / "handoff_checks.json"
+    return json.loads(path.read_text())
+
+
+def test_checks_are_written_into_the_handoff_as_the_web_writes_them() -> None:
+    # web/src/lib/handoff.test.ts reads the same fixture, so the two agree.
+    fixture = _fixture()
+    checks = [
+        PicksCheck.model_validate({"id": str(uuid4()), "picks_id": str(uuid4())} | item)
+        for item in fixture["checks"]
+    ]
+    assert checks_text(checks) == fixture["text"]
+    assert checks_text([]) is None
+    assert handoff_with_orders("Watch BIG.", None, fixture["text"]) == (
+        f"Watch BIG.\n\n{fixture['text']}"
+    )
+
+
+def test_a_scheduled_handoff_carries_the_last_lists_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, [_previous()], None)
+    fixture = _fixture()
+
+    async def checks(session: Any, user_id: str, picks_id: Any) -> list[PicksCheck]:
+        return [
+            PicksCheck.model_validate({"id": str(uuid4()), "picks_id": str(uuid4())} | item)
+            for item in fixture["checks"]
+        ]
+
+    monkeypatch.setattr(picks_route, "checks_of", checks)
+    after = datetime(2026, 12, 6, 14, tzinfo=timezone.utc)
+
+    request = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after))
+
+    assert request.extra_context is not None and fixture["text"] in request.extra_context

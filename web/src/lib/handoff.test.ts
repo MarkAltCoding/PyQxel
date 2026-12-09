@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { PicksCheck } from '../api/types'
+// The server's tests read the same fixture (tests/test_scheduled_handoff.py), so the
+// handoffs the app and scheduled picks write agree.
+import fixture from '../../../tests/fixtures/handoff_checks.json'
 import {
+  CHECKS_HEADING,
   HANDOFF_END,
   ORDERS_HEADING,
+  checksText,
   handoffBlock,
   handoffWithOrders,
   hasHandoff,
@@ -59,5 +65,14 @@ describe('the orders in a handoff', () => {
     expect(handoffWithOrders(null, orders)).toBe(`${ORDERS_HEADING}\n${orders}`)
     expect(handoffWithOrders('Keep ACME.', null)).toBe('Keep ACME.')
     expect(handoffWithOrders(' ', '')).toBeNull()
+  })
+})
+
+describe('checksText', () => {
+  it('writes the checks as the server does', () => {
+    expect(checksText(fixture.checks as unknown as PicksCheck[])).toBe(fixture.text)
+    expect(fixture.text.startsWith(CHECKS_HEADING)).toBe(true)
+    expect(checksText([])).toBeNull()
+    expect(handoffWithOrders('Watch BIG.', null, fixture.text)).toBe(`Watch BIG.\n\n${fixture.text}`)
   })
 })

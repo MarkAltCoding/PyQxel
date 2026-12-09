@@ -125,6 +125,7 @@ export function PicksRun({
           context={extra}
           onContext={onExtra}
           orderReview={orderReview}
+          checks={checks.data?.checks}
           units={units}
           onUnits={onUnits}
         />,

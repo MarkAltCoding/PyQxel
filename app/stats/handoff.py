@@ -8,10 +8,13 @@ finds and replaces the other's: a first line naming the list it came from, the n
 how its limit buys went, and a closing marker.
 """
 
+import math
 import re
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import date, datetime
 
 from app.core.clock import MARKET_ZONE
+from app.models.checks import PicksCheck
 
 HANDOFF_END: str = "[End of the handoff from Claude’s Picks]"
 """The closing line of a handoff block."""
@@ -19,15 +22,59 @@ HANDOFF_END: str = "[End of the handoff from Claude’s Picks]"
 ORDERS_HEADING: str = "How its limit buys went, as PyQxel replayed them on daily prices:"
 """The heading of the part of a handoff that says how the list's limit buys went."""
 
+CHECKS_HEADING: str = "What checks on this list found, oldest first:"
+"""The heading of the part of a handoff that lists its checks' flags and advice."""
+
 _HANDOFF_START = re.compile(r"^From Claude['’]s Picks of [^\n]*: its handoff for this list$", re.M)
 
 
-def handoff_with_orders(note: str | None, orders: str | None) -> str | None:
-    """A list's handoff ``note`` with ``orders``, how its limit buys went, after it; either
-    alone when the other is missing, or ``None`` when both are."""
+def _percent(share: float) -> int:
+    """``share`` as a whole percent, halves rounded up, as JavaScript's ``Math.round``."""
+    return math.floor(share * 100 + 0.5)
+
+
+def _day(day: date) -> str:
+    return f"{day:%b} {day.day}, {day.year}"
+
+
+def checks_text(checks: Sequence[PicksCheck]) -> str | None:
+    """Every flag and piece of advice of a list's ``checks``, oldest first, a line each, as
+    ``web/src/lib/handoff.ts: checksText`` writes them; ``None`` when there are none."""
+    lines: list[str] = []
+    for check in sorted(checks, key=lambda item: item.created_at):
+        label = f"{_day(check.market_day)}, {'Claude' if check.kind == 'claude' else 'automatic'} check"
+        for flag in check.flags:
+            lines.append(f"- {label}: {flag.symbol}: {flag.title}")
+        for advice in check.advice:
+            if advice.action == "keep":
+                what = "keep"
+            elif advice.action == "sell":
+                what = "sell at the next open, the money held as cash"
+            else:
+                weight = (
+                    f" to {_percent(advice.target_weight or 0)}%"
+                    if advice.target_weight is not None
+                    else ""
+                )
+                what = f"trim{weight} at the next open, the money held as cash"
+            lines.append(f"- {label}: {advice.symbol}: {what}. {advice.reason.strip()}")
+        for buy in check.buys:
+            lines.append(
+                f"- {label}: buy {buy.symbol}, {_percent(buy.weight)}% of the money. "
+                f"{buy.reason.strip()}"
+            )
+    return f"{CHECKS_HEADING}\n" + "\n".join(lines) if lines else None
+
+
+def handoff_with_orders(
+    note: str | None, orders: str | None, checks: str | None = None
+) -> str | None:
+    """A list's handoff ``note`` with ``orders``, how its limit buys went, and ``checks``
+    (:func:`checks_text`) after it; whichever are present, or ``None`` when none are."""
     parts = [
         (note or "").strip(),
         f"{ORDERS_HEADING}\n{orders.strip()}" if orders and orders.strip() else "",
+        (checks or "").strip(),
     ]
     text = "\n\n".join(part for part in parts if part)
     return text or None

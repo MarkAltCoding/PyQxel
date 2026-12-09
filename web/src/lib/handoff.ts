@@ -4,6 +4,7 @@
 // person pasted, and let the app find it again, to replace an older handoff or take this
 // one back out without touching the rest.
 
+import type { PicksCheck } from '../api/types'
 import { shortDate } from './format'
 
 /** The closing line of a handoff block. */
@@ -15,13 +16,55 @@ const HANDOFF_START = /^From Claude['’]s Picks of [^\n]*: its handoff for this
 /** The heading of the part of a handoff that says how the list's limit buys went. */
 export const ORDERS_HEADING = 'How its limit buys went, as PyQxel replayed them on daily prices:'
 
-/** A list's handoff `note` with `orders`, how its limit buys went, after it; either alone
- * when the other is missing, or null when both are. */
+/** The heading of the part of a handoff that lists its checks' flags and advice. */
+export const CHECKS_HEADING = 'What checks on this list found, oldest first:'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A date-only `YYYY-MM-DD` as "Dec 9, 2026", read as the date it names. */
+function day(iso: string): string {
+  const [year = 0, month = 1, date = 1] = iso.split('-').map(Number)
+  return `${MONTHS[month - 1]} ${date}, ${year}`
+}
+
+/** Every flag and piece of advice of a list's `checks`, oldest first, a line each, as the
+ * server's `stats/handoff.py: checks_text` writes them; null when there are none. */
+export function checksText(checks: readonly PicksCheck[] | null | undefined): string | null {
+  const lines: string[] = []
+  const ordered = [...(checks ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  for (const check of ordered) {
+    const label = `${day(check.market_day)}, ${check.kind === 'claude' ? 'Claude' : 'automatic'} check`
+    for (const flag of check.flags ?? []) lines.push(`- ${label}: ${flag.symbol}: ${flag.title}`)
+    for (const advice of check.advice ?? []) {
+      let what = 'keep'
+      if (advice.action === 'sell') what = 'sell at the next open, the money held as cash'
+      else if (advice.action === 'trim') {
+        const weight =
+          advice.target_weight != null ? ` to ${Math.round(advice.target_weight * 100)}%` : ''
+        what = `trim${weight} at the next open, the money held as cash`
+      }
+      lines.push(`- ${label}: ${advice.symbol}: ${what}. ${advice.reason.trim()}`)
+    }
+    for (const buy of check.buys ?? [])
+      lines.push(
+        `- ${label}: buy ${buy.symbol}, ${Math.round(buy.weight * 100)}% of the money. ${buy.reason.trim()}`,
+      )
+  }
+  return lines.length ? `${CHECKS_HEADING}\n${lines.join('\n')}` : null
+}
+
+/** A list's handoff `note` with `orders`, how its limit buys went, and `checks`
+ * (`checksText`) after it; whichever are present, or null when none are. */
 export function handoffWithOrders(
   note: string | null | undefined,
   orders: string | null | undefined,
+  checks?: string | null,
 ): string | null {
-  const parts = [note?.trim(), orders?.trim() ? `${ORDERS_HEADING}\n${orders.trim()}` : null]
+  const parts = [
+    note?.trim(),
+    orders?.trim() ? `${ORDERS_HEADING}\n${orders.trim()}` : null,
+    checks?.trim(),
+  ]
   const text = parts.filter(Boolean).join('\n\n')
   return text || null
 }
