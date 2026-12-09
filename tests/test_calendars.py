@@ -185,8 +185,8 @@ def test_holidays_and_early_closes_come_from_the_exchanges_rules() -> None:
     holidays = calendars.rule_holidays(date(2026, 11, 20), date(2027, 1, 5))
     assert [(holiday.date, holiday.name, holiday.trading_hours) for holiday in holidays] == [
         (date(2026, 11, 26), "Thanksgiving Day", None),
-        (date(2026, 11, 27), "Early close", "09:30-13:00"),
-        (date(2026, 12, 24), "Early close", "09:30-13:00"),
+        (date(2026, 11, 27), "Day after Thanksgiving", "09:30-13:00"),
+        (date(2026, 12, 24), "Christmas Eve", "09:30-13:00"),
         (date(2026, 12, 25), "Christmas Day", None),
         (date(2027, 1, 1), "New Year's Day", None),
     ]

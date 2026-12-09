@@ -14,6 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_today
 from app.api.v1.endpoints.stocks import upstream_error
@@ -41,7 +42,7 @@ from app.data.markets import (
     fetch_any_market_news,
     fetch_market_status,
 )
-from app.db.screener import market_caps, visible_universe
+from app.db.screener import load_listings, market_caps, stored_index_members, visible_universe
 from app.db.session import get_sessionmaker
 from app.models.markets import (
     EconomyContext,
@@ -71,20 +72,58 @@ PART_NAMES: tuple[str, ...] = ("earnings reports", "IPOs", "market holidays", "m
 async def _major(
     events: list[EarningsEvent], min_market_cap: float, max_market_cap: float | None = None
 ) -> list[EarningsEvent]:
+    """The major companies' reports among ``events``, as :func:`_sized_major` keeps them."""
+    return (await _sized_major(events, min_market_cap, max_market_cap))[0]
+
+
+async def _sized_major(
+    events: list[EarningsEvent], min_market_cap: float, max_market_cap: float | None = None
+) -> tuple[list[EarningsEvent], bool]:
     """The major companies' reports among ``events``, sized from the user's own screened
-    universe, else the shared one when it may be shown."""
+    universe, else the shared one when it may be shown.
+
+    With no universe to size them, a report without a revenue estimate (Alpha Vantage's
+    calendar gives none) cannot be sized; then the S&P 500's companies' reports are kept,
+    unsized, when no ceiling is asked for, so a calendar from Alpha Vantage alone is not
+    empty, and the second value is true. :data:`UNSIZED_NOTICE` says so."""
+    unsized: set[str] = set()
     try:
         async with get_sessionmaker()() as session:
             universe = await visible_universe(session)
-            caps = (
-                {}
-                if universe is None
-                else await market_caps(session, {event.symbol for event in events}, universe)
-            )
+            symbols = {event.symbol for event in events}
+            caps = {} if universe is None else await market_caps(session, symbols, universe)
+            if universe is None and max_market_cap is None:
+                unsized = await _sp500_symbols(
+                    session, {e.symbol for e in events if not e.revenue_estimate}
+                )
     except (SQLAlchemyError, OSError) as exc:
         logger.error("Could not read market caps for the earnings calendar: %s", exc)
         caps = {}
-    return major_earnings(events, caps, min_market_cap, max_market_cap)
+    major = major_earnings(events, caps, min_market_cap, max_market_cap)
+    kept = {event.symbol for event in major}
+    added = [e for e in events if e.symbol in unsized and e.symbol not in kept]
+    return sorted(major + added, key=lambda event: event.date), bool(added)
+
+
+UNSIZED_NOTICE: str = (
+    "Without a screener to size companies, the S&P 500's earnings reports are listed "
+    "whatever the size chosen: turn on the nightly screener refresh, or add a free Finnhub "
+    "key, to filter them by size."
+)
+"""Said when :func:`_major` kept reports it could not size."""
+
+
+async def _sp500_symbols(session: AsyncSession, symbols: set[str]) -> set[str]:
+    """Those of ``symbols`` whose companies the S&P 500 holds, from the index members and
+    SEC listings the screener's shared stage stores (public data, no key); empty when
+    none are stored."""
+    if not symbols:
+        return set()
+    members = await stored_index_members(session, "sp500")
+    if not members:
+        return set()
+    listings = await load_listings(session, symbols)
+    return {listing.symbol for listing, _ in listings if listing.cik in members}
 
 
 def _missing(name: str, error: BaseException) -> str:
@@ -105,10 +144,13 @@ async def _finnhub_parts(
     max_market_cap: float | None = None,
 ) -> tuple[list[Any], list[str]]:
     """Earnings, IPOs, holidays, and the market status, each ``None`` when Finnhub could
-    not supply it, and why. Only major companies' earnings reports are kept."""
+    not supply it, and why. Only major companies' earnings reports are kept; when some
+    could not be sized, the reasons end with :data:`UNSIZED_NOTICE`."""
     parts, missing = await _finnhub_raw_parts(start, end)
     if parts[0] is not None:
-        parts[0] = await _major(parts[0], min_market_cap, max_market_cap)
+        parts[0], unsized = await _sized_major(parts[0], min_market_cap, max_market_cap)
+        if unsized:
+            missing = [*missing, UNSIZED_NOTICE]
     return parts, missing
 
 
@@ -200,7 +242,9 @@ async def get_calendar(
     ``fomc`` lists the Federal Reserve's scheduled FOMC meetings, from its own calendar,
     for every account. ``earnings`` lists major companies' earnings reports (a market cap
     of $10 billion or more, or for companies outside the screened universe a quarterly
-    revenue estimate of $2 billion or more) and ``ipos`` the IPO calendar, from Finnhub,
+    revenue estimate of $2 billion or more; with no screener to size them and no estimate,
+    as from Alpha Vantage, the S&P 500's companies, unsized, and ``notice`` says so) and
+    ``ipos`` the IPO calendar, from Finnhub,
     else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
     market holidays and early closes, and ``status`` says whether the market is open,
     from Finnhub, else from the New York Stock Exchange's rules and hours.
@@ -221,8 +265,12 @@ async def get_calendar(
             "Earnings reports and IPOs come from your market data keys: add a Finnhub key "
             "(free), or an Alpha Vantage key, in Settings to see them."
         )
+    unsized = UNSIZED_NOTICE in missing
+    missing = [reason for reason in missing if reason != UNSIZED_NOTICE]
     if missing:
         notices.append(f"Left out: {'; '.join(missing)}.")
+    if unsized:
+        notices.append(UNSIZED_NOTICE)
     return MarketCalendar(
         start=start,
         end=end,

@@ -335,6 +335,16 @@ async def fetch_ipos_stand_in(start: date, end: date) -> tuple[list[IpoEvent], P
     return sorted(ipos, key=lambda ipo: ipo.date), provider
 
 
+def _early_close_name(day: date) -> str:
+    """The day an early close falls on, named as the calendar shows it beside "early
+    close": the day before Independence Day, the day after Thanksgiving, or Christmas Eve."""
+    if day.month == 7:
+        return "Day before Independence Day"
+    if day.month == 11:
+        return "Day after Thanksgiving"
+    return "Christmas Eve"
+
+
 def rule_holidays(start: date, end: date) -> list[MarketHoliday]:
     """The NYSE's holidays and early closes from ``start`` to ``end``, from its rules."""
     holidays = []
@@ -343,7 +353,7 @@ def rule_holidays(start: date, end: date) -> list[MarketHoliday]:
             MarketHoliday(date=day, name=name) for day, name in nyse_holiday_names(year).items()
         ]
         holidays += [
-            MarketHoliday(date=day, name="Early close", trading_hours=EARLY_CLOSE_HOURS)
+            MarketHoliday(date=day, name=_early_close_name(day), trading_hours=EARLY_CLOSE_HOURS)
             for day in early_closes(year)
         ]
     return sorted(

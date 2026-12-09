@@ -386,3 +386,30 @@ def test_reports_search_and_the_calendar_use_the_users_own_universe(user: User) 
     use_provider_keys(ProviderKeys(user_id="someone-else"))
     assert asyncio.run(research._peer_group("BIG")) is None
     use_provider_keys(ProviderKeys())
+
+
+def test_without_a_universe_the_sp500s_reports_are_listed_unsized(user: User) -> None:
+    """Alpha Vantage's calendar has no revenue estimates, so with no universe to size them,
+    the S&P 500's companies' reports are kept and the calendar says why; a ceiling keeps
+    none, since nothing says they are below it."""
+
+    async def store() -> None:
+        async with get_sessionmaker()() as session:
+            await screener_storage.replace_listings(
+                session,
+                [
+                    Listing(symbol="BIG", cik=1, name="Big Co", exchange="NYSE"),
+                    Listing(symbol="TINY", cik=2, name="Tiny Co", exchange="NYSE"),
+                ],
+                {},
+            )
+            await replace_index_members(session, "sp500", {1: 1}, date(2026, 9, 30))
+
+    asyncio.run(store())
+    use_provider_keys(ProviderKeys(user_id=user.id))
+    events = [EarningsEvent(symbol=s, date=date.today()) for s in ("TINY", "BIG")]
+
+    found, unsized = asyncio.run(markets._sized_major(events, min_market_cap=5e10))
+    assert [e.symbol for e in found] == ["BIG"] and unsized
+    found, unsized = asyncio.run(markets._sized_major(events, 1e10, max_market_cap=5e10))
+    assert found == [] and not unsized
