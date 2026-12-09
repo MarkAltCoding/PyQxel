@@ -633,7 +633,9 @@ export interface paths {
      *     ``fomc`` lists the Federal Reserve's scheduled FOMC meetings, from its own calendar,
      *     for every account. ``earnings`` lists major companies' earnings reports (a market cap
      *     of $10 billion or more, or for companies outside the screened universe a quarterly
-     *     revenue estimate of $2 billion or more) and ``ipos`` the IPO calendar, from Finnhub,
+     *     revenue estimate of $2 billion or more; with no screener to size them and no estimate,
+     *     as from Alpha Vantage, the S&P 500's companies, unsized, and ``notice`` says so) and
+     *     ``ipos`` the IPO calendar, from Finnhub,
      *     else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
      *     market holidays and early closes, and ``status`` says whether the market is open,
      *     from Finnhub, else from the New York Stock Exchange's rules and hours.
