@@ -7964,7 +7964,7 @@ export interface components {
       last_week_articles: number
       /**
        * Provider
-       * @description Where the articles came from: Finnhub or Alpha Vantage.
+       * @description Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.
        * @default finnhub
        * @enum {string}
        */
@@ -8099,7 +8099,7 @@ export interface components {
       overview: components['schemas']['NewsOverview']
       /**
        * Provider
-       * @description Where the articles came from: Finnhub or Alpha Vantage.
+       * @description Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.
        * @default finnhub
        * @enum {string}
        */

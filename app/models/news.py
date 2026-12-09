@@ -147,7 +147,8 @@ class NewsResponse(BaseModel):
         default=None, description="Says when the news is older than requested, if it is."
     )
     provider: NewsProvider = Field(
-        default="finnhub", description="Where the articles came from: Finnhub or Alpha Vantage."
+        default="finnhub",
+        description="Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
     )
 
 
@@ -208,7 +209,8 @@ class NewsContext(BaseModel):
         "window is.",
     )
     provider: NewsProvider = Field(
-        default="finnhub", description="Where the articles came from: Finnhub or Alpha Vantage."
+        default="finnhub",
+        description="Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
     )
     articles: list[NewsHeadline] = Field(
         description="The newest articles, newest first; empty when Finnhub has none."
