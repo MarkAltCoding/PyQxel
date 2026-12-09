@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from app.core.clock import market_today
 from app.core.cache import cache_get
 from app.core.credentials import current_provider_keys
-from app.data import alpha_vantage_news, fetcher, usage
+from app.data import alpha_vantage_news, fetcher, signals, usage
 from app.data.fetcher import (
     INTRADAY_INTERVALS,
     STORE_INTERVALS,
@@ -233,6 +233,18 @@ async def estimate(
             if await _feed_would_be_asked():
                 requests["alpha_vantage"] += 1
             continue
+        if kind == "signals":
+            # Each part Finnhub cannot give is asked of the other keys (app.data.signals).
+            free = (
+                None
+                if keys.finnhub is None
+                else fetcher.finnhub_minute_limit(keys.finnhub.get_secret_value())
+                == FREE_PER_MINUTE
+            )
+            for name in cleaned:
+                for stand_in, count in signals.stand_in_requests(name, free).items():
+                    requests[stand_in] += count
+                    symbols.setdefault(stand_in, set()).add(name)
         if kind in FINNHUB_COSTS:
             if keys.finnhub is None:
                 continue

@@ -88,7 +88,8 @@ from app.stats.evidence import (
     reading_seconds,
     report_articles,
 )
-from app.data.finnhub import fetch_company_metrics, fetch_signals, is_cached
+from app.data.finnhub import fetch_company_metrics, is_cached
+from app.data.signals import fetch_signals
 from app.data.peers import fetch_fmp_peers
 from app.data.fetcher import (
     finnhub_key,

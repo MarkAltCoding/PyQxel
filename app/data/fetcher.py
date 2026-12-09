@@ -25,7 +25,9 @@ as the broader :class:`DataFetchError`.
 """
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import logging
 import math
@@ -87,6 +89,9 @@ ALPHA_VANTAGE_TTL_SECONDS: dict[str, float] = {
     "CURRENCY_EXCHANGE_RATE": 60 * 60,
     "ETF_PROFILE": 24 * 60 * 60,
     "NEWS_SENTIMENT": 15 * 60,
+    "EARNINGS": 12 * 60 * 60,
+    "EARNINGS_CALENDAR": 6 * 60 * 60,
+    "IPO_CALENDAR": 6 * 60 * 60,
 }
 """How long each Alpha Vantage answer is reused, unknown symbols included. Its free plan
 allows 25 requests a day, so even quotes are kept a minute."""
@@ -96,11 +101,13 @@ ALPHA_VANTAGE_PLAN_TTL_SECONDS: float = 24 * 60 * 60
 """How long a key's plan is taken not to cover a premium function before asking again."""
 ALPHA_VANTAGE_FREE_FUNCTIONS: frozenset[str] = frozenset(
     {"GLOBAL_QUOTE", "SYMBOL_SEARCH", "TIME_SERIES_DAILY", "INCOME_STATEMENT",
-     "BALANCE_SHEET", "CASH_FLOW", "CURRENCY_EXCHANGE_RATE", "ETF_PROFILE"}
+     "BALANCE_SHEET", "CASH_FLOW", "CURRENCY_EXCHANGE_RATE", "ETF_PROFILE", "EARNINGS",
+     "EARNINGS_CALENDAR", "IPO_CALENDAR", "INSIDER_TRANSACTIONS"}
 )  # fmt: skip
 """Functions a free key may call, as checked against a free key in October 2026 (and
-``ETF_PROFILE`` on November 5, 2026); the company overview, adjusted daily bars, and every
-intraday series need a paid plan.
+``ETF_PROFILE`` on November 5, 2026; the earnings, the earnings and IPO calendars, and
+insider transactions on December 9, 2026); the company overview, adjusted daily bars, and
+every intraday series need a paid plan.
 Alpha Vantage answers an invalid key as if it asked for a premium function, so a premium
 refusal of one of these means a bad key."""
 ALPHA_VANTAGE_SPACING_SECONDS: float = 1.1
@@ -593,6 +600,18 @@ async def plan_hint(kind: DataKind, symbol: str) -> str:
 def finnhub_key() -> str | None:
     """The current user's Finnhub key, if they stored one."""
     key = current_provider_keys().finnhub
+    return None if key is None else key.get_secret_value()
+
+
+def fmp_key() -> str | None:
+    """The current user's Financial Modeling Prep key, if they stored one."""
+    key = current_provider_keys().fmp
+    return None if key is None else key.get_secret_value()
+
+
+def eodhd_key() -> str | None:
+    """The current user's EODHD key, if they stored one."""
+    key = current_provider_keys().eodhd
     return None if key is None else key.get_secret_value()
 
 
@@ -1459,6 +1478,22 @@ async def _alpha_vantage_slot() -> None:
         await asyncio.sleep(slot - now)
 
 
+def _alpha_vantage_payload(text: str) -> Any:
+    """An Alpha Vantage answer: its JSON, or, for a function that answers in CSV, its
+    lines as ``{"rows": [...]}`` (errors still come as JSON).
+
+    Raises:
+        ValueError: If the answer is neither.
+    """
+    try:
+        return json.loads(text)
+    except ValueError:
+        reader = csv.DictReader(io.StringIO(text))
+        if not reader.fieldnames or len(reader.fieldnames) < 2:
+            raise
+        return {"rows": [dict(row) for row in reader]}
+
+
 def _remember_alpha_vantage(key: str, text: str) -> None:
     """Keep an answer in memory, dropping the least recently used beyond the limit."""
     _alpha_vantage_memory[key] = (time.monotonic(), text)
@@ -1468,13 +1503,20 @@ def _remember_alpha_vantage(key: str, text: str) -> None:
 
 
 async def alpha_vantage_get(
-    function: str, params: dict[str, str], api_key: str, client: httpx2.AsyncClient | None = None
+    function: str,
+    params: dict[str, str],
+    api_key: str,
+    client: httpx2.AsyncClient | None = None,
+    *,
+    keep: bool = True,
 ) -> dict[str, Any]:
     """Call an Alpha Vantage function with the user's key, reusing recent answers.
 
     Answers, including those for unknown symbols, are cached in memory and Redis for
     :data:`ALPHA_VANTAGE_TTL_SECONDS`, tied to the key that fetched them
-    (:func:`key_scope`).
+    (:func:`key_scope`); with ``keep`` false, as for an answer too large to keep whole
+    that the caller keeps a part of, they are not. A function that answers in CSV, such
+    as ``EARNINGS_CALENDAR``, is returned as ``{"rows": [...]}``, one dict per line.
 
     Raises:
         SymbolNotFoundError: If Alpha Vantage has no data for the symbol.
@@ -1503,7 +1545,7 @@ async def alpha_vantage_get(
     entry = _alpha_vantage_memory.get(cache_key)
     if entry is not None and time.monotonic() - entry[0] <= ttl:
         text = entry[1]
-    if text is None:
+    if text is None and keep:
         text = await cache_get(cache_key)
         if text is not None:
             _remember_alpha_vantage(cache_key, text)
@@ -1531,7 +1573,7 @@ async def alpha_vantage_get(
                     "alpha_vantage", api_key, size=len(response.content), headers=response.headers
                 )
                 response.raise_for_status()
-                payload = response.json()
+                payload = _alpha_vantage_payload(response.text)
             except (httpx2.HTTPError, ValueError) as exc:
                 raise DataFetchError(f"Alpha Vantage {function} request failed: {exc}") from exc
             error = _alpha_vantage_error(payload, function, symbol, free)
@@ -1543,7 +1585,7 @@ async def alpha_vantage_get(
         if isinstance(error, AlphaVantageDailyLimitError):
             error.provider = "alpha_vantage"
             error.resets_at = await _remember(paused, ALPHA_VANTAGE_LIMIT_PAUSE_SECONDS)
-        if error is None or isinstance(error, SymbolNotFoundError):
+        if keep and (error is None or isinstance(error, SymbolNotFoundError)):
             text = json.dumps(payload)
             _remember_alpha_vantage(cache_key, text)
             await cache_set(cache_key, text, ttl)

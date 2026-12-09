@@ -3,7 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getSignals } from '../api/endpoints'
 import type { MarketSignals } from '../api/types'
-import { compact, money, number, percent, shortDate, signedPercent, tone } from '../lib/format'
+import {
+  compact,
+  listed,
+  money,
+  number,
+  percent,
+  shortDate,
+  signedPercent,
+  tone,
+} from '../lib/format'
+import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 import { Notice } from './Notice'
 import { Stat } from './Stat'
 import { Card } from '../components/Card'
@@ -29,7 +39,7 @@ const quarterName = (quarter: Quarter) =>
 
 /**
  * What analysts, earnings, and insiders say about a stock, from Finnhub on the account's
- * own key.
+ * own key and, for what it cannot give, the account's other keys.
  */
 export function SignalsCard({ symbol, currency }: { symbol: string; currency: string }) {
   const signals = useQuery({
@@ -46,15 +56,18 @@ export function SignalsCard({ symbol, currency }: { symbol: string; currency: st
         <div>
           <h2>Analysts, Earnings, and Insiders</h2>
           <div className="subtitle">
-            Analyst ratings, earnings against estimates, and insiders' open-market trades, from
-            Finnhub
+            Analyst ratings, earnings against estimates, and insiders' open-market trades, from{' '}
+            {data?.sources?.length
+              ? listed(data.sources.map((source) => DATA_PROVIDER_NAMES[source]))
+              : 'your market data keys'}
           </div>
         </div>
       </div>
       {noKey ? (
         <div className="empty">
-          Add a Finnhub key in <Link to="/settings">Settings</Link> to see analyst ratings, earnings
-          dates and insider trades here and give them to AI reports.
+          Add a Finnhub key (free), or a Financial Modeling Prep or Alpha Vantage key, in{' '}
+          <Link to="/settings">Settings</Link> to see analyst ratings, earnings dates, and insider
+          trades here and give them to AI reports.
         </div>
       ) : signals.error ? (
         <Notice tone="error">{(signals.error as Error).message}</Notice>
@@ -161,7 +174,9 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
           className={tone(sentiment)}
           detail={
             sentiment == null
-              ? 'No insider trading this year'
+              ? signals.sources?.includes('finnhub') === false
+                ? 'Needs a Finnhub key'
+                : 'No insider trading this year'
               : `MSPR, last ${count(recentSentiment.length, 'month')} · −100 to 100`
           }
         />

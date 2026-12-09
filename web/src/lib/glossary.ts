@@ -742,7 +742,7 @@ const entries = {
   },
   priceTarget: {
     title: 'Price target',
-    what: 'The average price analysts expect the stock to reach in about a year, with their lowest and highest. Only a paid Finnhub plan gives it.',
+    what: 'The average price analysts expect the stock to reach in about a year, with their lowest and highest. From FMP (free for large companies) or a paid Finnhub, EODHD, or Alpha Vantage plan.',
     good: 'Well above today’s price: analysts see room to rise.',
     note: 'Targets lean optimistic and trail the price, so treat them as opinion, not a forecast.',
   },

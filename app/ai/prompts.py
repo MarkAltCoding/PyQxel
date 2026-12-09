@@ -197,9 +197,10 @@ the tone of the majority. Relate the news to the price data where the timing fit
 without claiming it caused a move. An empty list means the service found no coverage, \
 not that nothing happened.
 
-The snapshot may also hold signals, from Finnhub: recommendations counts how many \
-analysts rated the stock strong buy, buy, hold, sell, or strong sell each month, newest \
-first, so compare months for a trend, and remember sell-side ratings lean toward buy; \
+The snapshot may also hold signals, from Finnhub or the user's other keys: \
+recommendations counts how many analysts rated the stock strong buy, buy, hold, sell, \
+or strong sell each month, newest first, so compare months for a trend, and remember \
+sell-side ratings lean toward buy; \
 earnings compares each recent quarter's reported EPS with the analysts' consensus \
 estimate, with surprise_percent a decimal of the estimate; next_earnings is the next \
 scheduled report, with its consensus estimates, when one is announced within three \
@@ -208,9 +209,9 @@ insiders' open-market purchases and sales from Form 4 filings between start and 
 in shares and in the listing's currency; and insider_sentiment gives each month's mspr, \
 from 100 when insiders only bought to -100 when they only sold. Insider sales are \
 common for diversification and taxes and say less than purchases, which insiders make \
-with their own money. On a paid Finnhub plan, price_target gives the analysts' \
-consensus target (mean, median, high, low, and how many analysts), which runs \
-optimistic like their ratings and lags the price; it is absent otherwise. These are \
+with their own money. Where a key gives it, price_target gives the analysts' \
+consensus target (mean, and where given median, high, low, and how many analysts), \
+which runs optimistic like their ratings and lags the price; it is absent otherwise. These are \
 counts and consensus figures, not full estimate histories.
 
 The snapshot may also hold metrics, from Finnhub's basic financials: the 52-week range \

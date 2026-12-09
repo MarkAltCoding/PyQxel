@@ -14,8 +14,8 @@ the user's FMP key or the screener's own while it refreshes (see
 :mod:`app.core.credentials`), then Tiingo's foreign exchange feed, which its free plan
 serves (tested December 9, 2026, for the Taiwan dollar and the yen), then EODHD's
 real-time quote of the pair, which its free plan also serves (one of its 20 calls a day),
-then Alpha Vantage on the user's key. FMP and Tiingo quote some pairs only one way round (``USDTWD`` but not
-``TWDUSD``), so the inverse pair is tried too.
+then Alpha Vantage on the user's key. FMP, Tiingo, and EODHD quote some pairs only one
+way round (``USDTWD`` but not ``TWDUSD``), so the inverse pair is tried too.
 
 Every rate carries its source, which is named wherever the rate is shown. A provider's
 rate is reused for :data:`FRESH_SECONDS`, kept in process memory and, when ``REDIS_URL``

@@ -409,12 +409,14 @@ def test_settings_lists_providers_in_the_servers_order() -> None:
     from app.data.funds import FUND_PROVIDERS
 
     from app.data.news import NEWS_PROVIDERS
+    from app.data.signals import SIGNALS_PROVIDERS
 
-    assert set(shown) == set(kinds) | {"funds", "news"}
+    assert set(shown) == set(kinds) | {"funds", "news", "signals"}
     for feature, kind in kinds.items():
         assert tuple(shown[feature]) == PROVIDER_ORDER[kind], feature
     assert tuple(shown["funds"]) == FUND_PROVIDERS
     assert tuple(shown["news"]) == NEWS_PROVIDERS
+    assert tuple(shown["signals"]) == SIGNALS_PROVIDERS
 
 
 @pytest.mark.asyncio

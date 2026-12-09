@@ -4292,7 +4292,7 @@
             "title": "Estimate"
           },
           "period": {
-            "description": "The quarter's end.",
+            "description": "The quarter's end, or, from Financial Modeling Prep, which gives no quarter, the day the results were reported.",
             "format": "date",
             "title": "Period",
             "type": "string"
@@ -9035,7 +9035,7 @@
                 "type": "null"
               }
             ],
-            "description": "Says which parts Finnhub could not supply, if any.",
+            "description": "Says which parts no key could supply, if any.",
             "title": "Notice"
           },
           "price_target": {
@@ -9047,7 +9047,7 @@
                 "type": "null"
               }
             ],
-            "description": "Analysts' consensus price target, in the listing's currency; null without a paid Finnhub plan, which alone gives it."
+            "description": "Analysts' consensus price target, in the listing's currency: from a paid Finnhub plan, Financial Modeling Prep (its free plan for large companies), or a paid EODHD or Alpha Vantage plan; null when none of the keys gives it."
           },
           "recommendations": {
             "description": "Monthly analyst rating counts, newest first; empty without coverage.",
@@ -9055,6 +9055,20 @@
               "$ref": "#/components/schemas/RecommendationMonth"
             },
             "title": "Recommendations",
+            "type": "array"
+          },
+          "sources": {
+            "description": "The providers that supplied any part, Finnhub first; the other keys fill in the parts Finnhub cannot give.",
+            "items": {
+              "enum": [
+                "finnhub",
+                "fmp",
+                "eodhd",
+                "alpha_vantage"
+              ],
+              "type": "string"
+            },
+            "title": "Sources",
             "type": "array"
           },
           "symbol": {
@@ -29040,7 +29054,7 @@
     },
     "/api/v1/stocks/{symbol}/signals": {
       "get": {
-        "description": "Return what analysts, earnings, and insiders say about ``symbol``, from Finnhub.\n\n``recommendations`` counts analysts' ratings by month, ``earnings`` compares the last\nquarters' reported EPS with the estimate, ``next_earnings`` gives the next report\nwithin three months, ``insiders`` totals the last 90 days of open-market purchases\nand sales filed on Form 4, the newest of which are listed in ``insider_trades``, and\n``insider_sentiment`` gives Finnhub's monthly share purchase ratio for the last year.\n\nFetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan\ncovers US companies, and reused for six hours. A part Finnhub cannot supply is left\nempty and named in ``notice``. Returns 403 without a valid Finnhub key.",
+        "description": "Return what analysts, earnings, and insiders say about ``symbol``.\n\n``recommendations`` counts analysts' ratings by month, ``earnings`` compares the last\nquarters' reported EPS with the estimate, ``next_earnings`` gives the next report\nwithin three months, ``insiders`` totals the last 90 days of open-market purchases\nand sales filed on Form 4, the newest of which are listed in ``insider_trades``, and\n``insider_sentiment`` gives Finnhub's monthly share purchase ratio for the last year.\n\nFetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan covers US\ncompanies, and reused for six hours. A part Finnhub cannot supply, or every part\nwithout a Finnhub key, comes from your other keys where they give it: Financial\nModeling Prep (ratings, earnings, and price target, free for large companies; insider\ntrades on a paid plan), Alpha Vantage (earnings and the next report date free, insider\ntrades free; ratings and price target on a paid plan), and EODHD (paid plans);\n``sources`` names who supplied any part. A part no key supplies is left empty and named\nin ``notice``. ``price_target`` is analysts' consensus target. Returns 403 without any\nkey that gives signals.",
         "operationId": "get_signals_api_v1_stocks__symbol__signals_get",
         "parameters": [
           {

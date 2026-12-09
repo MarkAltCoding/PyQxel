@@ -286,7 +286,9 @@ async def test_eodhds_free_quote_answers_a_pair_tiingo_cannot(
     pair it prices neither way goes on to Alpha Vantage."""
     asked: list[str] = []
 
-    async def fake_eodhd(path: str, params: dict[str, str], api_key: str, client: Any = None) -> Any:
+    async def fake_eodhd(
+        path: str, params: dict[str, str], api_key: str, client: Any = None
+    ) -> Any:
         asked.append(path)
         if path == "real-time/USDTWD.FOREX":
             return {"code": "USDTWD.FOREX", "close": 32.0}

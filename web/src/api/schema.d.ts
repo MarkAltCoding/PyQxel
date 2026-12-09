@@ -2957,7 +2957,7 @@ export interface paths {
     }
     /**
      * Analyst ratings, earnings, and insider trades
-     * @description Return what analysts, earnings, and insiders say about ``symbol``, from Finnhub.
+     * @description Return what analysts, earnings, and insiders say about ``symbol``.
      *
      *     ``recommendations`` counts analysts' ratings by month, ``earnings`` compares the last
      *     quarters' reported EPS with the estimate, ``next_earnings`` gives the next report
@@ -2965,9 +2965,15 @@ export interface paths {
      *     and sales filed on Form 4, the newest of which are listed in ``insider_trades``, and
      *     ``insider_sentiment`` gives Finnhub's monthly share purchase ratio for the last year.
      *
-     *     Fetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan
-     *     covers US companies, and reused for six hours. A part Finnhub cannot supply is left
-     *     empty and named in ``notice``. Returns 403 without a valid Finnhub key.
+     *     Fetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan covers US
+     *     companies, and reused for six hours. A part Finnhub cannot supply, or every part
+     *     without a Finnhub key, comes from your other keys where they give it: Financial
+     *     Modeling Prep (ratings, earnings, and price target, free for large companies; insider
+     *     trades on a paid plan), Alpha Vantage (earnings and the next report date free, insider
+     *     trades free; ratings and price target on a paid plan), and EODHD (paid plans);
+     *     ``sources`` names who supplied any part. A part no key supplies is left empty and named
+     *     in ``notice``. ``price_target`` is analysts' consensus target. Returns 403 without any
+     *     key that gives signals.
      */
     get: operations['get_signals_api_v1_stocks__symbol__signals_get']
     put?: never
@@ -5339,7 +5345,7 @@ export interface components {
       /**
        * Period
        * Format: date
-       * @description The quarter's end.
+       * @description The quarter's end, or, from Financial Modeling Prep, which gives no quarter, the day the results were reported.
        */
       period: string
       /** Quarter */
@@ -7623,16 +7629,21 @@ export interface components {
       next_earnings?: components['schemas']['EarningsDate'] | null
       /**
        * Notice
-       * @description Says which parts Finnhub could not supply, if any.
+       * @description Says which parts no key could supply, if any.
        */
       notice?: string | null
-      /** @description Analysts' consensus price target, in the listing's currency; null without a paid Finnhub plan, which alone gives it. */
+      /** @description Analysts' consensus price target, in the listing's currency: from a paid Finnhub plan, Financial Modeling Prep (its free plan for large companies), or a paid EODHD or Alpha Vantage plan; null when none of the keys gives it. */
       price_target?: components['schemas']['PriceTarget'] | null
       /**
        * Recommendations
        * @description Monthly analyst rating counts, newest first; empty without coverage.
        */
       recommendations: components['schemas']['RecommendationMonth'][]
+      /**
+       * Sources
+       * @description The providers that supplied any part, Finnhub first; the other keys fill in the parts Finnhub cannot give.
+       */
+      sources?: ('finnhub' | 'fmp' | 'eodhd' | 'alpha_vantage')[]
       /** Symbol */
       symbol: string
     }

@@ -216,6 +216,36 @@ export const DATA_FEATURES: DataFeature[] = [
     ],
   },
   {
+    id: 'signals',
+    name: 'Analyst ratings and price targets, earnings results and dates, and insider trades',
+    steps: [
+      {
+        provider: 'finnhub',
+        free: 'ratings, earnings, report dates, and insider trades of any US company',
+        freeIsFull: true,
+        paid: 'a paid plan: the analysts’ price target',
+      },
+      {
+        provider: 'fmp',
+        free: 'ratings, earnings, report dates, and the price target of large US companies',
+        freeIsFull: false,
+        paid: 'a paid plan: every US company, and insider trades',
+      },
+      {
+        provider: 'alpha_vantage',
+        free: 'earnings, report dates, and insider trades of any US company',
+        freeIsFull: false,
+        paid: 'Premium (from $49.99 a month): current ratings and the price target',
+      },
+      {
+        provider: 'eodhd',
+        free: null,
+        freeIsFull: false,
+        paid: 'Fundamentals or All-In-One: ratings, the price target, earnings, and insider trades',
+      },
+    ],
+  },
+  {
     id: 'news',
     name: 'Company and market news, for the Stock and Markets pages and Claude’s reports',
     steps: [

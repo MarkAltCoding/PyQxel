@@ -1,9 +1,14 @@
-"""Schemas for what analysts, earnings, and insiders say about a company, from Finnhub."""
+"""Schemas for what analysts, earnings, and insiders say about a company, from Finnhub
+and, for what it cannot give, the user's other keys."""
 
 from datetime import date
 from datetime import date as Day
+from typing import Literal
 
 from pydantic import BaseModel, Field
+
+SignalsProvider = Literal["finnhub", "fmp", "eodhd", "alpha_vantage"]
+"""A provider that can supply part of a stock's signals."""
 
 
 class RecommendationMonth(BaseModel):
@@ -25,7 +30,10 @@ class RecommendationMonth(BaseModel):
 class EarningsSurprise(BaseModel):
     """Reported earnings per share for one quarter against the analysts' estimate."""
 
-    period: date = Field(description="The quarter's end.")
+    period: date = Field(
+        description="The quarter's end, or, from Financial Modeling Prep, which gives no "
+        "quarter, the day the results were reported."
+    )
     year: int | None = None
     quarter: int | None = None
     actual: float | None = None
@@ -129,8 +137,9 @@ class MarketSignals(BaseModel):
     )
     price_target: PriceTarget | None = Field(
         default=None,
-        description="Analysts' consensus price target, in the listing's currency; null "
-        "without a paid Finnhub plan, which alone gives it.",
+        description="Analysts' consensus price target, in the listing's currency: from a "
+        "paid Finnhub plan, Financial Modeling Prep (its free plan for large companies), "
+        "or a paid EODHD or Alpha Vantage plan; null when none of the keys gives it.",
     )
     insider_window: tuple[date, date] | None = Field(
         default=None,
@@ -138,7 +147,12 @@ class MarketSignals(BaseModel):
         description="The days insider trades were fetched for; null when they could not be.",
     )
     notice: str | None = Field(
-        default=None, description="Says which parts Finnhub could not supply, if any."
+        default=None, description="Says which parts no key could supply, if any."
+    )
+    sources: list[SignalsProvider] = Field(
+        default_factory=list,
+        description="The providers that supplied any part, Finnhub first; the other keys "
+        "fill in the parts Finnhub cannot give.",
     )
 
 

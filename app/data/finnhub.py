@@ -20,6 +20,7 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, TypeVar
 
@@ -427,13 +428,27 @@ def _positive(value: object) -> float | None:
     return number if number is not None and number > 0 else None
 
 
-async def fetch_signals(
-    symbol: str, today: date, client: httpx2.AsyncClient | None = None
-) -> MarketSignals:
-    """Analyst ratings, earnings results and dates, and insider trades for ``symbol``.
+@dataclass
+class SignalParts:
+    """Finnhub's answer for each part of a stock's signals: a part it could not give is
+    ``None`` (an empty list is an answer: nothing to report), with the reason in
+    ``reasons``, under the part's name in :data:`PART_NAMES`."""
 
-    Every open-market insider trade of the last :data:`INSIDER_DAYS` is listed, and
-    ``insiders`` is left for :func:`app.stats.signals.summarize_signals` to total.
+    recommendations: list[RecommendationMonth] | None
+    earnings: list[EarningsSurprise] | None
+    next_earnings: EarningsDate | None
+    next_earnings_known: bool
+    insider_trades: list[InsiderTrade] | None
+    insider_sentiment: list[InsiderSentimentMonth] | None
+    price_target: PriceTarget | None
+    reasons: dict[str, str]
+    abroad_hint: str | None = None
+
+
+async def fetch_signal_parts(
+    symbol: str, today: date, client: httpx2.AsyncClient | None = None
+) -> SignalParts:
+    """Each part of :func:`fetch_signals` as Finnhub answers it, with why a part is missing.
 
     Raises:
         ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
@@ -457,26 +472,53 @@ async def fetch_signals(
     (recommendations, a), (earnings, b), (next_earnings, c), (trades, d), (sentiment, e) = (
         _part(name, result) for name, result in zip(PART_NAMES, results)
     )
-    missing = [reason for reason in (a, b, c, d, e) if reason]
-    notice = None
-    refused = all(isinstance(result, ProviderPlanError) for result in results)
-    if refused and (
-        hint := await finnhub_abroad_hint(symbol, "analyst ratings, earnings, and insider trades")
-    ):
+    reasons = {name: reason for name, reason in zip(PART_NAMES, (a, b, c, d, e)) if reason}
+    hint = None
+    if all(isinstance(result, ProviderPlanError) for result in results):
         # Every part refused for a listing abroad: one reason, not five.
-        notice = hint
-    elif missing:
-        notice = f"Left out: {'; '.join(missing)}."
-    return MarketSignals(
-        symbol=symbol,
-        recommendations=recommendations or [],
-        earnings=earnings or [],
+        hint = await finnhub_abroad_hint(symbol, "analyst ratings, earnings, and insider trades")
+    return SignalParts(
+        recommendations=recommendations,
+        earnings=earnings,
         next_earnings=next_earnings,
-        insider_trades=trades or [],
-        insider_sentiment=sentiment or [],
+        next_earnings_known=c is None,
+        insider_trades=trades,
+        insider_sentiment=sentiment,
         price_target=None if isinstance(target, BaseException) else target,
-        insider_window=(None if trades is None else (today - timedelta(days=INSIDER_DAYS), today)),
+        reasons=reasons,
+        abroad_hint=hint,
+    )
+
+
+async def fetch_signals(
+    symbol: str, today: date, client: httpx2.AsyncClient | None = None
+) -> MarketSignals:
+    """Analyst ratings, earnings results and dates, and insider trades for ``symbol``, from
+    Finnhub alone (:func:`app.data.signals.fetch_signals` fills its gaps from other keys).
+
+    Every open-market insider trade of the last :data:`INSIDER_DAYS` is listed, and
+    ``insiders`` is left for :func:`app.stats.signals.summarize_signals` to total.
+
+    Raises:
+        ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
+    """
+    parts = await fetch_signal_parts(symbol, today, client)
+    notice = parts.abroad_hint or (
+        f"Left out: {'; '.join(parts.reasons.values())}." if parts.reasons else None
+    )
+    return MarketSignals(
+        symbol=symbol.strip().upper(),
+        recommendations=parts.recommendations or [],
+        earnings=parts.earnings or [],
+        next_earnings=parts.next_earnings,
+        insider_trades=parts.insider_trades or [],
+        insider_sentiment=parts.insider_sentiment or [],
+        price_target=parts.price_target,
+        insider_window=(
+            None if parts.insider_trades is None else (today - timedelta(days=INSIDER_DAYS), today)
+        ),
         notice=notice,
+        sources=["finnhub"],
     )
 
 
