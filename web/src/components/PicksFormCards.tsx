@@ -181,7 +181,8 @@ export function PicksGoalCard({
           />
         </label>
       </div>
-      <div className="filter-row" style={{ marginTop: 12 }}>
+      {/* The plan's switches, one to a line. */}
+      <div className="stack" style={{ marginTop: 12, gap: 0 }}>
         <span className="heading-with-info">
           <label className="checkbox">
             <input
@@ -208,18 +209,18 @@ export function PicksGoalCard({
             <InfoTip topic="picksRecurring" />
           </span>
         )}
+        {!form.sellAtEnd && form.recurring && holdingsHint && (
+          <p className="disclaimer" style={{ margin: '0 0 4px' }}>
+            For the next list to follow this one’s handoff, let it see the portfolio you buy these
+            picks in, under Money and Accounts.
+          </p>
+        )}
+        <AutomaticChecksOption
+          checked={form.automaticChecks}
+          onChange={(automaticChecks) => change({ automaticChecks })}
+          disabled={writing}
+        />
       </div>
-      {!form.sellAtEnd && form.recurring && holdingsHint && (
-        <p className="disclaimer" style={{ margin: '4px 0 0' }}>
-          For the next list to follow this one’s handoff, let it see the portfolio you buy these
-          picks in, under Money and Accounts.
-        </p>
-      )}
-      <AutomaticChecksOption
-        checked={form.automaticChecks}
-        onChange={(automaticChecks) => change({ automaticChecks })}
-        disabled={writing}
-      />
     </Card>
   )
 }
@@ -287,7 +288,7 @@ export function PicksMoneyCard({
         ) : (
           <fieldset className="picks-untaxed">
             <legend className="heading-with-info">
-              <span className="disclaimer">Sales aren’t taxed in</span>
+              <span className="disclaimer">Treat as tax-free for these picks (like an IRA)</span>
               <InfoTip topic="picksUntaxedAccount" />
             </legend>
             <div className="filter-row">

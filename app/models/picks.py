@@ -11,7 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
-from app.core.text import listed
+from app.core.text import listed, tidy_name
 from app.models.first_pass import (
     DEFAULT_SHORTLIST,
     MAX_SHORTLIST,
@@ -462,6 +462,12 @@ class PicksCandidateRow(BaseModel):
     asset_type: AssetType = "stock"
     sector: str | None = None
     lenses: list[str] = Field(description="The measures it led the screener on.")
+
+    @field_validator("name")
+    @classmethod
+    def _tidy_name(cls, name: str) -> str:
+        """Names stored in capitals, or split ("Amazon Com Inc"), are tidied as read."""
+        return tidy_name(name)
     added: bool = Field(description="Whether it is one of the tickers you added.")
 
 

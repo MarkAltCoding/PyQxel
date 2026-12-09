@@ -53,7 +53,7 @@ export function AutomaticChecksOption({
   const status = useQuery({ queryKey: CHECK_KEYS_KEY, queryFn: getCheckKeys, enabled: checked })
   const note = checked ? keysNote(status.data?.keys, status.data?.available) : null
   return (
-    <div className="stack" style={{ gap: 4, marginTop: 12 }}>
+    <div className="stack" style={{ gap: 4 }}>
       <span className="heading-with-info">
         <label className="checkbox">
           <input

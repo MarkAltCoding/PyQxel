@@ -4,8 +4,9 @@ in the security's sector, how its sector looks, and its recent news and SEC fili
 
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from app.core.text import tidy_name
 from app.models.news import NewsHeadline
 from app.models.screener import AssetType, ScreenMetrics
 
@@ -25,6 +26,13 @@ class ScreenerFacts(ScreenMetrics):
     name: str
     asset_type: AssetType = "stock"
     exchange: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _tidy_name(cls, name: str) -> str:
+        """Names stored before :func:`~app.core.text.tidy_name` learned a rule are tidied
+        as they are read, so the picks and their prompt show "Amazon.com Inc"."""
+        return tidy_name(name)
     sector: str | None = None
     industry: str | None = None
     market_cap_rank: int | None = Field(

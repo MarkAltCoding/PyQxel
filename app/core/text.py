@@ -151,6 +151,10 @@ STATE_TAG: re.Pattern[str] = re.compile(r"\s*/[A-Z]{2,3}/?\s*$")
 /DE/"."""
 
 
+SPLIT_DOT_COM: re.Pattern[str] = re.compile(r"(?<=[A-Za-z]) Com(?= Inc\b| Corp\b|,|$)")
+"""A web address split in two in a name already in normal case ("Amazon Com Inc")."""
+
+
 def _tidy_part(part: str, first: bool) -> str:
     """One letters-only part of a name in capitals, in normal case."""
     if part in SPELLED:
@@ -175,13 +179,19 @@ def tidy_name(name: str) -> str:
     """A company's or fund's name written in capitals, as the SEC and some providers give
     them ("MICROSOFT CORP"), in normal case ("Microsoft Corp"), keeping acronyms such as
     "S&P", "PLC", and "ETF". A name with any lower-case letter is left as it is."""
-    if not name or any(character.islower() for character in name):
+    if not name:
         return name
+    if any(character.islower() for character in name):
+        return SPLIT_DOT_COM.sub(".com", name)
     name = STATE_TAG.sub("", name)
     words = []
     for index, word in enumerate(name.split(" ")):
         if any(character.isdigit() or character == "&" for character in word):
             words.append(word)
+            continue
+        # A web address the SEC splits in two ("AMAZON COM INC") is joined again.
+        if word == "COM" and words and words[-1].isalpha():
+            words[-1] += ".com"
             continue
         words.append(
             re.sub(

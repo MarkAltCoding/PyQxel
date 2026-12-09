@@ -133,7 +133,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
         </Notice>
       )}
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-        <label className="checkbox" style={{ minWidth: 230 }}>
+        <label className="checkbox" style={{ minWidth: 260 }}>
           <input
             type="checkbox"
             checked={shown.weeklyOn}
@@ -142,7 +142,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
           />
           Every week, to hold for a week
         </label>
-        <label className="field" style={{ width: 150 }}>
+        <label className="field" style={{ width: 240, maxWidth: '100%' }}>
           <span>On</span>
           <select
             value={shown.weekday}
@@ -168,7 +168,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
         </label>
       </div>
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-        <label className="checkbox" style={{ minWidth: 230 }}>
+        <label className="checkbox" style={{ minWidth: 260 }}>
           <input
             type="checkbox"
             checked={shown.monthlyOn}
@@ -253,7 +253,14 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
             Turn off and delete the stored keys
           </button>
         )}
-        {!hasKey && <span className="disclaimer">Add an Anthropic key in Settings first.</span>}
+        {!hasKey ? (
+          <span className="disclaimer">Add an Anthropic key in Settings first.</span>
+        ) : (
+          nothing &&
+          !data?.enabled && (
+            <span className="disclaimer">Tick every week or every month above first.</span>
+          )
+        )}
       </div>
       {data?.enabled && (
         <p className="disclaimer" style={{ margin: 0 }}>

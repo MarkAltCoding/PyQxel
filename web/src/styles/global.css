@@ -892,6 +892,18 @@ select:disabled {
   box-shadow: var(--shadow);
 }
 
+/* The page's own color fills the gap beneath the bar, so the cards scrolling under it never
+   show below it. */
+.action-bar::after {
+  position: absolute;
+  top: 100%;
+  right: -16px;
+  left: -16px;
+  height: 16px;
+  background: var(--page);
+  content: '';
+}
+
 .action-bar-summary {
   margin: 0;
   min-width: 0;
