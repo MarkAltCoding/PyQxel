@@ -234,18 +234,19 @@ def no_fmp_peers(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def no_kept_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """FMP's and EODHD's plans refuse every request made through the kept answers
-    (:mod:`app.data.kept`: signals and calendars standing in for Finnhub's), so no test
-    reaches FMP on the key the settings may hold; tests of them fake the answers
-    themselves."""
-    from app.data import kept
+    (:mod:`app.data.kept`: signals and calendars standing in for Finnhub's) and the nightly
+    refresh's bulk prices, so no test reaches FMP on the key the settings may hold; tests
+    of them fake the answers themselves."""
+    from app.data import kept, screener_metrics
 
     async def refused(
         path: str, params: dict[str, str], api_key: str, client: object = None
     ) -> object:
         raise ProviderPlanError("Not in tests.")
 
-    monkeypatch.setattr(kept, "fmp_get", refused)
-    monkeypatch.setattr(kept, "eodhd_get", refused)
+    for module in (kept, screener_metrics):
+        monkeypatch.setattr(module, "fmp_get", refused)
+        monkeypatch.setattr(module, "eodhd_get", refused)
 
 
 @pytest.fixture(autouse=True)

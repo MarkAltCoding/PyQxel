@@ -1654,3 +1654,47 @@ def test_the_refresh_lists_every_ticker_it_covers_and_which_are_held(
     }
     # Nothing here asks a provider.
     assert len(fakes["histories"]) == asked
+
+
+def test_eodhds_bulk_prices_keep_only_their_latest_day() -> None:
+    now = datetime(2026, 12, 4, 0, 30, tzinfo=timezone.utc)
+    payload = [
+        {"code": "SPY", "exchange_short_name": "US", "date": "2026-12-03", "close": 739.18},
+        {"code": "BRK-B", "exchange_short_name": "US", "date": "2026-12-03", "close": 574.46},
+        {"code": "OLD", "exchange_short_name": "US", "date": "2026-09-30", "close": 11.57},
+        {"code": "ZERO", "exchange_short_name": "US", "date": "2026-12-03", "close": 0},
+    ]
+    assert screener_metrics.parse_eodhd_bulk(payload, now) == {"spy": 739.18, "brk-b": 574.46}
+    assert screener_metrics.parse_eodhd_bulk(payload, now + timedelta(days=7)) == {}
+
+
+def test_without_tiingo_a_paid_eodhd_or_fmp_plan_prices_every_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """EODHD's bulk prices come first; a free plan's refusal passes on to FMP's quotes of
+    each exchange (a paid plan's). Written from their documentation."""
+    asked: list[str] = []
+
+    async def refused(path: str, params: dict[str, str], api_key: str, client: Any = None) -> Any:
+        asked.append(path)
+        raise fetcher.ProviderPlanError("Bulk requests are prohibited for free users")
+
+    async def quotes(path: str, params: dict[str, str], api_key: str, client: Any) -> Any:
+        asked.append(f"{path}:{params['exchange']}")
+        return [{"symbol": f"{params['exchange']}1", "price": 10.0, "volume": 5}]
+
+    monkeypatch.setattr(screener_metrics, "eodhd_get", refused)
+    monkeypatch.setattr(screener_metrics, "fmp_get", quotes)
+    use_provider_keys(ProviderKeys(eodhd=SecretStr("e"), fmp=SecretStr("f")))
+    try:
+        prices = asyncio.run(screener_metrics.fetch_bulk_last_prices())
+    finally:
+        use_provider_keys(ProviderKeys())
+
+    assert prices == {"nasdaq1": 10.0, "nyse1": 10.0, "amex1": 10.0}
+    assert asked == [
+        "eod-bulk-last-day/US",
+        "batch-exchange-quote:NASDAQ",
+        "batch-exchange-quote:NYSE",
+        "batch-exchange-quote:AMEX",
+    ]

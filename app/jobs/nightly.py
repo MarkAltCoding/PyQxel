@@ -121,6 +121,7 @@ from app.data.screener_metrics import (
     fetch_etf_listings,
     fetch_non_common,
     fetch_etf_metrics,
+    fetch_bulk_last_prices,
     fetch_histories,
     fetch_last_prices,
     fetch_quote_prices,
@@ -710,6 +711,11 @@ async def build_user_universe(
 
     snapshot_at = datetime.now(timezone.utc)
     snapshot = await _price_snapshot(choice, price_history_limits)
+    from_tiingo = bool(snapshot)
+    if not snapshot and {"us_stocks", "us_etfs"} & set(choice.universes):
+        # Without Tiingo's snapshot, a paid EODHD or FMP plan's prices of every US listing
+        # save as many Finnhub quotes.
+        snapshot = await fetch_bulk_last_prices()
     provided = await fetch_screen_metrics(by_symbol) if by_symbol else {}
 
     known_etfs: list[EtfListing] | None = None
@@ -725,7 +731,7 @@ async def build_user_universe(
     gathered = _Gathered(
         chosen=chosen,
         snapshot=snapshot,
-        snapshot_at=snapshot_at if snapshot else None,
+        snapshot_at=snapshot_at if from_tiingo else None,
         provided=provided,
         etfs=etfs,
         scanned_etfs=every_etf and known_etfs is None,

@@ -1387,7 +1387,9 @@ async def eodhd_get(
     if response.status_code == 402 or "exceeded" in text:
         ends = await _remember(paused, _seconds_until("eodhd", "day"))
         raise ProviderLimitError("Your EODHD plan's daily limit was reached.", "eodhd", ends)
-    if response.status_code == 403:
+    if response.status_code in (403, 423):
+        # A free plan answers a bulk request with 423, "Bulk requests are prohibited for
+        # free users" (December 9, 2026), and other paid endpoints with 403.
         await _remember(refused, EODHD_REFUSAL_TTL_SECONDS)
         raise ProviderPlanError(f"Your EODHD plan does not cover this request ({endpoint}).")
     if response.status_code >= 400:

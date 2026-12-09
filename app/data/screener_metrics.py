@@ -33,8 +33,10 @@ from app.data.fetcher import (
     ProviderLimitError,
     ProviderNotConfiguredError,
     SUFFIX_CURRENCIES,
+    eodhd_get,
     fetch_price_history,
     finnhub_key,
+    fmp_get,
     finnhub_symbol,
     finnhub_get,
     finnhub_requests_per_minute,
@@ -577,6 +579,77 @@ def parse_last_prices(payload: Any, now: datetime) -> dict[str, float]:
     if latest is None or latest < (now - SNAPSHOT_MAX_AGE).date():
         return {}
     return {ticker: price for day, ticker, price in dated if day == latest}
+
+
+FMP_EXCHANGES: tuple[str, ...] = ("NASDAQ", "NYSE", "AMEX")
+"""The US exchanges whose every quote a paid FMP plan gives in one request each."""
+
+
+def parse_eodhd_bulk(payload: Any, now: datetime) -> dict[str, float]:
+    """The closes in EODHD's bulk answer for a US exchange's latest day, by Tiingo's symbol;
+    empty when that day is more than :data:`SNAPSHOT_MAX_AGE` before ``now``."""
+    dated: list[tuple[date, str, float]] = []
+    for row in payload if isinstance(payload, list) else []:
+        if not isinstance(row, dict):
+            continue
+        price, code = _number(row.get("close")), row.get("code")
+        try:
+            day = date.fromisoformat(str(row.get("date") or "")[:10])
+        except ValueError:
+            continue
+        if price is None or price <= 0 or not isinstance(code, str) or not code:
+            continue
+        dated.append((day, tiingo_symbol(code), price))
+    latest = max((day for day, _, _ in dated), default=None)
+    if latest is None or latest < (now - SNAPSHOT_MAX_AGE).date():
+        return {}
+    return {ticker: price for day, ticker, price in dated if day == latest}
+
+
+def parse_fmp_exchange_quotes(payload: Any) -> dict[str, float]:
+    """The prices in FMP's quotes of a whole exchange, by Tiingo's symbol."""
+    prices: dict[str, float] = {}
+    for row in payload if isinstance(payload, list) else []:
+        if not isinstance(row, dict):
+            continue
+        price, symbol = _number(row.get("price")), row.get("symbol")
+        if price is not None and price > 0 and isinstance(symbol, str) and symbol:
+            prices[tiingo_symbol(symbol)] = price
+    return prices
+
+
+async def fetch_bulk_last_prices() -> dict[str, float]:
+    """The latest price of every US stock and ETF from a paid EODHD or FMP plan, where
+    Tiingo's snapshot is not had: EODHD's bulk end-of-day prices for the US (one request,
+    which its free plan refuses with "Bulk requests are prohibited for free users",
+    December 9, 2026), else FMP's quotes of each US exchange (one request each, a paid
+    plan's). A refusal is remembered for the key for a day. Written from each provider's
+    documentation and untested against paid keys; empty when neither answers."""
+    keys = current_provider_keys()
+    now = datetime.now().astimezone()
+    if keys.eodhd is not None:
+        try:
+            payload = await eodhd_get("eod-bulk-last-day/US", {}, keys.eodhd.get_secret_value())
+            if found := parse_eodhd_bulk(payload, now):
+                return found
+        except DataFetchError as exc:
+            logger.info("EODHD's bulk prices are left out: %s", exc)
+    if keys.fmp is not None:
+        prices: dict[str, float] = {}
+        for exchange in FMP_EXCHANGES:
+            try:
+                payload = await fmp_get(
+                    "batch-exchange-quote",
+                    {"exchange": exchange, "short": "true"},
+                    keys.fmp.get_secret_value(),
+                    None,
+                )
+            except DataFetchError as exc:
+                logger.info("FMP's quotes of %s are left out: %s", exchange, exc)
+                break
+            prices |= parse_fmp_exchange_quotes(payload)
+        return prices
+    return {}
 
 
 async def fetch_histories(
