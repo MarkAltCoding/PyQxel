@@ -67,3 +67,16 @@ export function checkBuyOrder(order: CheckBuy['order']): string {
   if (order.take_profit != null) parts.push(`target ${money(order.take_profit)}`)
   return parts.join(' · ')
 }
+
+/** The Claude checks made on the list after `check`, which deleting it deletes too;
+ * none for an automatic check, which gives no advice. */
+export function laterClaudeChecks(check: PicksCheck, checks: PicksCheck[]): PicksCheck[] {
+  if (check.kind !== 'claude') return []
+  return checks.filter((other) => other.kind === 'claude' && other.created_at > check.created_at)
+}
+
+/** What deleting a check also deletes, in a sentence. */
+export function deleteNote(later: number): string {
+  if (later === 0) return 'No later checks are affected.'
+  return `This also deletes the ${later === 1 ? 'check' : `${later} checks`} made after it, since ${later === 1 ? 'it' : 'they'} assumed its advice was followed.`
+}

@@ -33,6 +33,7 @@ from app.db.checks import (
     RunEndedError,
     active_runs,
     checks_of,
+    delete_check,
     mark_seen,
     set_automatic,
     settings_of,
@@ -204,6 +205,29 @@ async def dismiss_check(
     if not found:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No check with ID {check_id}.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/{picks_id}/checks/{check_id}",
+    response_model=PicksChecks,
+    summary="Delete a check, with the Claude checks made after it",
+)
+async def remove_check(
+    picks_id: UUID, check_id: UUID, session: Session, user: CurrentUser
+) -> PicksChecks:
+    """Delete the check from the list and return the list's checks left. Deleting a Claude
+    check also deletes every Claude check made on the list after it, since each was based
+    on the state that assumed its advice was followed; automatic checks give no advice, so
+    they are kept. The state the next check starts from, the performance adjusted by
+    checks, and the next list's handoff all read the checks left. Returns 404 for unknown
+    checks and other accounts', and 503 when the database is unavailable."""
+    try:
+        deleted = await delete_check(session, user.id, picks_id, check_id)
+        if deleted is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"No check with ID {check_id}.")
+        return await _checks(session, user.id, picks_id)
+    except SQLAlchemyError as exc:
+        raise _unavailable(exc) from exc
 
 
 CHECK_BENCHMARK: PicksBenchmark = "SPY"

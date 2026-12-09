@@ -1425,3 +1425,101 @@ test('canceling a recovery by email from Settings asks for a code', async ({ pag
   await card.getByRole('button', { name: 'Cancel turning it off' }).click()
   await expect.poll(() => sent).toEqual({ code: '123456' })
 })
+
+test('a run’s performance can include its checks, and a check can be deleted', async ({ page }) => {
+  const asked: string[] = []
+  // The test server has no price keys, so the list comes back priced here.
+  await page.route('**/api/v1/picks/*/performance?*', (route) => {
+    const on = new URL(route.request().url()).searchParams.get('include_checks') === 'true'
+    asked.push(on ? 'on' : 'off')
+    const bravo = {
+      symbol: 'BRAVO',
+      weight: 0.5,
+      start_price: 50,
+      latest_price: on ? 46 : 44,
+      gain: on ? -0.08 : -0.12,
+      contribution: on ? -0.04 : -0.06,
+      status: on ? 'check_sold' : 'held',
+      note: on ? 'Sold at the Nov 12 open, $46.00, on a check’s advice.' : null,
+    }
+    const charl = {
+      symbol: 'CHARL',
+      weight: 0.05,
+      start_price: 30,
+      latest_price: 31.5,
+      gain: 0.05,
+      contribution: 0.0025,
+      status: 'held',
+      source: 'check_buy',
+      bought_after: '2026-11-11',
+    }
+    return route.fulfill({
+      json: {
+        id: '00000000-0000-0000-0000-000000000001',
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        start: '2026-11-10',
+        as_of: '2026-11-13',
+        ends_on: '2027-05-12',
+        ended: false,
+        total_return: on ? -0.0375 : -0.06,
+        benchmark_return: 0.01,
+        excess_return: on ? -0.0475 : -0.07,
+        picks: on ? [bravo, charl] : [bravo],
+        series: [
+          { date: '2026-11-10', picks: 0, benchmark: 0 },
+          { date: '2026-11-12', picks: on ? -0.04 : -0.05, benchmark: 0.005 },
+          { date: '2026-11-13', picks: on ? -0.0375 : -0.06, benchmark: 0.01 },
+        ],
+        notice: on ? 'Adjusted by 1 Claude check: each sale at the open after its check.' : null,
+        stats: null,
+        include_checks: on,
+        check_marks: on
+          ? [
+              { date: '2026-11-12', symbol: 'BRAVO', action: 'sell', price: 46 },
+              { date: '2026-11-12', symbol: 'CHARL', action: 'add', price: 30 },
+            ]
+          : [],
+      },
+    })
+  })
+  await page.goto('/picks')
+  await page.getByRole('tab', { name: 'Performance' }).click()
+
+  // Off by default: the plan alone, with no check rows.
+  const card = page.locator('#picks-performance')
+  const box = card.getByRole('checkbox', { name: 'Include checks' })
+  await expect(box).not.toBeChecked()
+  await expect(card.getByText('Check buy of', { exact: false })).toHaveCount(0)
+  await box.check()
+  await expect(card.getByText('Sold on a check')).toBeVisible()
+  await expect(card.getByText(/Check buy of Nov 11/)).toBeVisible()
+  await expect(card.getByText(/Adjusted by 1 Claude check/)).toBeVisible()
+  expect(asked).toContain('on')
+  // The track record and saved lists have the same choice, apart.
+  await expect(
+    page.locator('#saved-picks').getByRole('checkbox', { name: 'Include checks' }),
+  ).not.toBeChecked()
+
+  // Deleting the Claude check names what goes with it; the server is not changed here.
+  let deleted = ''
+  await page.route('**/api/v1/picks/*/checks/*', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    deleted = route.request().url()
+    const response = await route.fetch({ method: 'GET', url: deleted.replace(/\/[^/]+$/, '') })
+    const body = await response.json()
+    body.checks = body.checks.filter((check: { kind: string }) => check.kind !== 'claude')
+    return route.fulfill({ json: body })
+  })
+  await page.getByRole('tab', { name: /Saved Checks/ }).click()
+  const panel = page.getByRole('tabpanel', { name: /Saved Checks/ })
+  await panel.getByRole('button', { name: /Delete the check of Nov 11/ }).click()
+  const dialog = page.getByRole('alertdialog', { name: /Delete the Claude check of Nov 11/ })
+  await expect(dialog.getByText('No later checks are affected.')).toBeVisible()
+  await expect(dialog.getByText(/Automatic checks are kept/)).toBeVisible()
+  await dialog.getByRole('button', { name: 'Delete it' }).click()
+  await expect(dialog).toBeHidden()
+  expect(deleted).toMatch(/\/checks\/[0-9a-f-]{36}$/)
+  await expect(panel.getByText('Claude check', { exact: true })).toHaveCount(0)
+  await expect(panel.getByText(/Automatic/).first()).toBeVisible()
+})

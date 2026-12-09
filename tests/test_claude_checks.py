@@ -5,7 +5,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import date
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pandas as pd
 import pytest
@@ -252,3 +252,29 @@ def test_performance_includes_checks_only_when_asked(
     saved = client.get(f"{PICKS}/performance", params={"include_checks": "true"}).json()
     assert saved["include_checks"] and saved["items"][0]["id"] == picks_id
 
+
+@pytest.mark.usefixtures("sources")
+def test_deleting_a_claude_check_deletes_the_later_ones_and_keeps_automatic_ones(
+    screener: Any, user: User  # noqa: F811
+) -> None:
+    picks_id = _list()
+    first = _save(user, picks_id, "claude")
+    automatic = _save(user, picks_id, "automatic")
+    second = _save(user, picks_id, "claude", "CHEAP")
+    _save(user, picks_id, "claude", "STEADY")
+    url = f"{PICKS}/{picks_id}/checks"
+
+    left = client.delete(f"{url}/{second}")
+
+    assert left.status_code == 200, left.text
+    assert [c["id"] for c in left.json()["checks"]] == [automatic, first]
+    # The next check, its handoff, and the adjusted performance read the checks left.
+    context = client.post(f"{url}/claude/prompt", json={}).json()["context"]
+    assert [e["symbol"] for e in context["state"]["earlier"]] == ["BIG"]
+    adjusted = client.get(
+        f"{PICKS}/{picks_id}/performance", params={"include_checks": "true"}
+    ).json()
+    assert "Adjusted by 1 Claude check:" in adjusted["notice"]
+    assert client.delete(f"{url}/{first}").json()["checks"][0]["id"] == automatic
+    assert client.delete(f"{url}/{first}").status_code == 404
+    assert client.delete(f"{PICKS}/{uuid4()}/checks/{automatic}").status_code == 404

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { dismissCheck, getCheckKeys, setAutomaticChecks } from '../api/endpoints'
+import { deleteCheck, dismissCheck, getCheckKeys, setAutomaticChecks } from '../api/endpoints'
 import type {
   CheckAdvice,
   CheckBuy,
@@ -13,13 +13,16 @@ import {
   checkBuyOrder,
   checksKey,
   CHECK_KEYS_KEY,
+  deleteNote,
   FLAG_LABELS,
   keysWhere,
+  laterClaudeChecks,
   unseenFlags,
   usePicksChecks,
 } from '../lib/checks'
 import { percent, shortDate } from '../lib/format'
 import { modelName } from '../lib/modelName'
+import { PICKS_LIST_KEY } from '../lib/picks'
 import { providerKeys } from '../lib/providerKeys'
 import { ConfirmDialog } from './ConfirmDialog'
 import { InfoTip } from './InfoTip'
@@ -269,7 +272,7 @@ function BuyLine({ buy }: { buy: CheckBuy }) {
   )
 }
 
-function CheckCard({ check }: { check: PicksCheck }) {
+function CheckCard({ check, onDelete }: { check: PicksCheck; onDelete: () => void }) {
   const buys = check.buys ?? []
   const sells = (check.advice ?? []).some((advice) => advice.action !== 'keep')
   return (
@@ -282,6 +285,14 @@ function CheckCard({ check }: { check: PicksCheck }) {
         {check.kind === 'claude' && check.model && (
           <span className="muted">{modelName(check.model, check.effort)}</span>
         )}
+        <button
+          type="button"
+          className="button ghost small danger check-card-delete"
+          aria-label={`Delete the check of ${shortDate(check.market_day)}`}
+          onClick={onDelete}
+        >
+          Delete
+        </button>
       </div>
       {check.summary && <p style={{ margin: '6px 0' }}>{check.summary}</p>}
       {(check.flags ?? []).length > 0 && (
@@ -333,8 +344,22 @@ function CheckCard({ check }: { check: PicksCheck }) {
 
 /** The run's checks, newest first: each one's day, its kind, and what it flagged. */
 export function SavedChecks({ id }: { id: string }) {
+  const queryClient = useQueryClient()
   const checks = usePicksChecks(id)
   const data = checks.data
+  const [doomed, setDoomed] = useState<PicksCheck | null>(null)
+  const remove = useMutation({
+    mutationFn: (check: PicksCheck) => deleteCheck(id, check.id),
+    onSuccess: (left: PicksChecks) => {
+      queryClient.setQueryData(checksKey(id), left)
+      // What was adjusted by the checks deleted is measured again from the ones left.
+      void queryClient.invalidateQueries({ queryKey: ['picks', 'performance', id] })
+      void queryClient.invalidateQueries({ queryKey: [...PICKS_LIST_KEY, 'performance'] })
+      void queryClient.invalidateQueries({ queryKey: ['picks', 'record'] })
+      setDoomed(null)
+    },
+  })
+  const later = doomed ? laterClaudeChecks(doomed, data?.checks ?? []).length : 0
   return (
     <div className="stack" style={{ gap: 12 }}>
       <div className="heading-with-info">
@@ -353,9 +378,34 @@ export function SavedChecks({ id }: { id: string }) {
       {data && (data.checks ?? []).length > 0 && (
         <ol className="check-list">
           {(data.checks ?? []).map((check) => (
-            <CheckCard key={check.id} check={check} />
+            <CheckCard key={check.id} check={check} onDelete={() => setDoomed(check)} />
           ))}
         </ol>
+      )}
+      {doomed && (
+        <ConfirmDialog
+          title={`Delete the ${doomed.kind === 'claude' ? 'Claude' : 'automatic'} check of ${shortDate(doomed.market_day)}?`}
+          confirmLabel={later > 0 ? `Delete ${later + 1} checks` : 'Delete it'}
+          busy={remove.isPending}
+          onConfirm={() => remove.mutate(doomed)}
+          onCancel={() => {
+            remove.reset()
+            setDoomed(null)
+          }}
+        >
+          <p>
+            {doomed.kind === 'claude'
+              ? deleteNote(later)
+              : 'Its flags go with it. Automatic checks give no advice, so nothing else changes.'}
+          </p>
+          {doomed.kind === 'claude' && (
+            <p className="muted">
+              The performance with checks, the state the next check starts from, and the handoff
+              then follow the checks left. Automatic checks are kept.
+            </p>
+          )}
+          {remove.error !== null && <ErrorNotice error={remove.error} />}
+        </ConfirmDialog>
       )}
     </div>
   )

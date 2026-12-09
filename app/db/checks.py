@@ -352,6 +352,34 @@ async def claude_checks_of(
     return found
 
 
+async def delete_check(
+    session: AsyncSession, user_id: str, picks_id: UUID, check_id: UUID
+) -> int | None:
+    """Delete the check from the run. A Claude check takes every later Claude check on the
+    run with it, since each was made on the state that assumed its advice was followed;
+    automatic checks give no advice, so they are kept. Return how many checks were
+    deleted, or ``None`` when the check is unknown or another account's."""
+    record = await session.get(PicksCheckRecord, str(check_id))
+    if record is None or record.user_id != user_id or record.picks_id != str(picks_id):
+        return None
+    doomed = [record]
+    if record.kind == "claude":
+        doomed += list(
+            await session.scalars(
+                select(PicksCheckRecord).where(
+                    PicksCheckRecord.picks_id == record.picks_id,
+                    PicksCheckRecord.user_id == user_id,
+                    PicksCheckRecord.kind == "claude",
+                    PicksCheckRecord.created_at > record.created_at,
+                )
+            )
+        )
+    for found in doomed:
+        await session.delete(found)
+    await session.commit()
+    return len(doomed)
+
+
 async def flagged_keys(session: AsyncSession, picks_id: str) -> set[str]:
     """Every flag already raised on the run, so the same event is raised once."""
     rows = await session.scalars(

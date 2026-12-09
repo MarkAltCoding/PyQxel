@@ -3769,3 +3769,8 @@ summary > .heading-with-info {
     transition: none;
   }
 }
+
+/* A saved check's Delete sits at the end of its head line. */
+.check-card-delete {
+  margin-left: auto;
+}

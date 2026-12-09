@@ -333,6 +333,9 @@ export const setAutomaticChecks = (id: string, enabled: boolean, storeKeys = fal
 /** Dismisses a check's notice on its list. */
 export const dismissCheck = (id: string, checkId: string) =>
   api<void>(`${V1}/picks/${id}/checks/${checkId}/seen`, { method: 'POST' })
+/** Deletes a check, with every Claude check made after it; returns the checks left. */
+export const deleteCheck = (id: string, checkId: string) =>
+  api<PicksChecks>(`${V1}/picks/${id}/checks/${checkId}`, { method: 'DELETE' })
 /** The keys automatic checks run on, and how many lists have them on. */
 /** Streams a Claude check of a list: keep, trim, or sell each holding still held. */
 export const streamClaudeCheck = (id: string, signal: AbortSignal) =>
