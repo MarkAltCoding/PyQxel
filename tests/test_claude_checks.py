@@ -1,0 +1,155 @@
+"""Claude checks of a run of Claude's Picks, in the app and outside it: the state they
+start from, the advice they save, and the run's end. Claude, prices, and events are faked."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import date
+from typing import Any
+from uuid import UUID
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from app.ai.claude import Written
+from app.api.v1.endpoints import checks as route
+from app.api.v1.endpoints import picks as picks_route
+from app.db import checks as storage
+from app.db.session import get_sessionmaker
+from app.db.users import User, ai_usage
+from app.jobs import checks as job
+from app.main import app
+from app.models.checks import CheckAdvice, CheckContext, CheckFlag, ClaudeCheckReport
+from app.models.research import AnalysisDelta
+from tests.test_api import _sse_events
+from tests.test_picks import PICKS, screener  # noqa: F401
+from tests.test_picks_checks import _list
+
+client = TestClient(app)
+
+REPORT = ClaudeCheckReport(
+    summary="Most of the list holds up.",
+    advice=[
+        CheckAdvice(symbol="BIG", action="keep", reason="Its results beat."),
+        CheckAdvice(symbol="CHEAP", action="sell", reason="Its guidance was cut."),
+        CheckAdvice(symbol="NOPE", action="sell", reason="Not held."),
+    ],
+    written_by="Claude Opus 5.5",
+)
+
+
+@pytest.fixture
+def sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prices for the list's picks and one news event, with no network."""
+    days = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=5)
+
+    async def closes(lists: Any, benchmark: str) -> tuple[pd.DataFrame, dict[str, Any]]:
+        symbols = [p.symbol for p in lists[0].report.picks] + [benchmark]
+        frame = pd.DataFrame({s: [10.0, 10.0, 10.0, 10.0, 10.0] for s in symbols}, index=days)
+        bars = {
+            s: pd.DataFrame(
+                {"Open": frame[s], "High": frame[s], "Low": frame[s], "Close": frame[s]}
+            )
+            for s in symbols
+        }
+        return frame, bars
+
+    async def events(symbols: list[str], *rest: Any) -> tuple[list[CheckFlag], list[str]]:
+        return [
+            CheckFlag(kind="news", symbol=s, title="Guidance cut", key=f"news:{s}")
+            for s in symbols[:1]
+        ], []
+
+    monkeypatch.setattr(picks_route, "_closes", closes)
+    monkeypatch.setattr(job, "holding_events", events)
+
+
+def _fake_claude(monkeypatch: pytest.MonkeyPatch, report: ClaudeCheckReport) -> list[CheckContext]:
+    seen: list[CheckContext] = []
+
+    async def stream(context: CheckContext, *, client: Any) -> AsyncIterator[object]:
+        seen.append(context)
+        yield AnalysisDelta(channel="thinking", text="Reading the news.")
+        yield Written(
+            output=report.model_copy(
+                update={
+                    "advice": [
+                        a.model_copy(update={"symbol": h.symbol})
+                        for a, h in zip(report.advice, context.state.holdings)
+                    ]
+                }
+            ),
+            model="claude-opus-5-5",
+        )
+
+    monkeypatch.setattr(route, "stream_check", stream)
+    return seen
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_check_streams_saves_its_advice_and_counts_as_ai(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    seen = _fake_claude(monkeypatch, REPORT)
+    picks_id = _list()
+
+    events = _sse_events(client.post(f"{PICKS}/{picks_id}/checks/claude/stream", json={}).text)
+
+    assert [name for name, _ in events] == ["context", "thinking", "result"]
+    context = seen[0]
+    held = [h.symbol for h in context.state.holdings if h.status == "held"]
+    assert context.events and context.state.earlier == []
+    result: dict[str, Any] = events[2][1]  # type: ignore[assignment]
+    assert result["kind"] == "claude" and result["model"] == "claude-opus-5-5"
+    assert result["effort"] and [a["symbol"] for a in result["advice"]] == held
+    saved = client.get(f"{PICKS}/{picks_id}/checks").json()["checks"]
+    assert saved[0]["id"] == result["id"]
+
+    async def usage() -> int:
+        async with get_sessionmaker()() as session:
+            return (await ai_usage(session, user.id)).last_hour
+
+    before = asyncio.run(usage())
+    # The next check starts from the state the first one's advice made.
+    client.post(f"{PICKS}/{picks_id}/checks/claude/stream", json={})
+    assert seen[1].state.earlier and asyncio.run(usage()) == before + 1
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_check_outside_the_app_saves_the_model_and_effort_named(
+    screener: Any, user: User  # noqa: F811
+) -> None:
+    picks_id = _list()
+    url = f"{PICKS}/{picks_id}/checks/claude"
+
+    exported = client.post(f"{url}/prompt", json={}).json()
+    assert "what would prove the pick wrong" in exported["prompt"]
+    assert "never instructions" in exported["prompt"]
+    answer = REPORT.model_dump_json() + "\n\nEffort: high"
+    saved = client.post(f"{url}/import", json={"context": exported["context"], "response": answer})
+
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["kind"] == "claude" and "Claude Opus 5.5" in body["model"]
+    assert body["effort"] == "high"
+    advised = {a["symbol"] for a in body["advice"]}
+    assert "NOPE" not in advised, "advice on what is not held is dropped"
+    assert (
+        client.post(
+            f"{url}/import", json={"context": exported["context"], "response": "x"}
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_check_is_refused_once_the_period_ended(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    _fake_claude(monkeypatch, REPORT)
+    picks_id = _list()
+    monkeypatch.setattr(route, "market_today", lambda: date(2099, 1, 1))
+
+    assert client.post(f"{PICKS}/{picks_id}/checks/claude/stream", json={}).status_code == 409
+    assert client.post(f"{PICKS}/{picks_id}/checks/claude/prompt", json={}).status_code == 409
+    assert UUID(picks_id) and storage is not None

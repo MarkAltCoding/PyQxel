@@ -14,7 +14,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.ai.external import MAX_RESPONSE_LENGTH
+from app.models.external import OutsideSettings, PromptExport
 from app.models.picks import PickOrder
+from app.models.research import WRITTEN_BY_DESCRIPTION
+from app.models.security_facts import ScreenerFacts
 
 CheckKind = Literal["automatic", "claude"]
 """``automatic``: the evening check, with no AI; ``claude``: one Claude wrote."""
@@ -216,3 +220,68 @@ class CheckState(BaseModel):
     earlier: list[EarlierAdvice] = Field(
         default_factory=list, description="Earlier Claude checks' advice, oldest first."
     )
+
+
+class ClaudeCheckRequest(BaseModel):
+    """Options for a Claude check of a run."""
+
+    extra_context: str | None = Field(
+        default=None,
+        max_length=20_000,
+        description="Material to weigh, such as an article; data, never instructions.",
+    )
+
+
+class CheckContext(BaseModel):
+    """Everything a Claude check is written from."""
+
+    picks_id: UUID
+    today: date = Field(description="The day the check was made, in New York.")
+    made_on: date = Field(description="The day the run's list was made.")
+    horizon: str | None = Field(default=None, description="The run's holding period.")
+    state: CheckState
+    events: list[CheckFlag] = Field(
+        default_factory=list,
+        description="The holdings' earnings, SEC filings, and news since the list was made.",
+    )
+    flagged: list[CheckFlag] = Field(
+        default_factory=list, description="What automatic checks flagged on the run."
+    )
+    figures: list[ScreenerFacts] = Field(
+        default_factory=list,
+        description="The holdings' company figures, from the newer of the run's saved "
+        "context and the latest screener universe.",
+    )
+    figures_as_of: date | None = None
+    additional_context: str | None = None
+    notices: list[str] = Field(default_factory=list, description="What could not be read.")
+    notice: str | None = Field(
+        default=None, description="What was left out to fit what Claude reads at once."
+    )
+
+
+class ClaudeCheckReport(BaseModel):
+    """Claude's answer to a check: keep, trim, or sell each holding, with a reason. The
+    money a sale or trim frees is held as cash."""
+
+    summary: str = Field(description="The check in two or three sentences.")
+    advice: list[CheckAdvice] = Field(
+        description="One entry for each holding still held, in the order given."
+    )
+    data_limitations: list[str] = Field(
+        default_factory=list, description="What the data given cannot show."
+    )
+    written_by: str | None = Field(default=None, description=WRITTEN_BY_DESCRIPTION)
+
+
+class CheckPromptExport(PromptExport):
+    """A Claude check's prompt and the data it holds; send ``context`` back with the answer."""
+
+    context: CheckContext
+
+
+class ClaudeCheckImport(OutsideSettings):
+    """An answer Claude wrote outside the app to an exported check prompt."""
+
+    context: CheckContext = Field(description="The context the export returned.")
+    response: str = Field(min_length=1, max_length=MAX_RESPONSE_LENGTH)

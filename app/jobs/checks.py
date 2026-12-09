@@ -181,7 +181,7 @@ def _funds(picks: PicksResponse) -> set[str]:
     }
 
 
-async def _events(
+async def holding_events(
     symbols: list[str], since_day: date, since: datetime, today: date, last_day: date
 ) -> tuple[list[CheckFlag], list[str]]:
     """Earnings, SEC filings, and news flags for ``symbols``, and what could not be read."""
@@ -268,7 +268,9 @@ async def check_run(
     since = (
         as_utc(record.last_checked_at) if record.last_checked_at is not None else picks.generated_at
     )
-    events, missing = await _events(companies, since_day, since, market_day(now), record.ends_on)
+    events, missing = await holding_events(
+        companies, since_day, since, market_day(now), record.ends_on
+    )
     flags.extend(events)
     notes.extend(missing)
     unique: dict[str, CheckFlag] = {}

@@ -2,14 +2,30 @@
 keys automatic checks run on. The checks themselves run in :mod:`app.jobs.checks`."""
 
 import logging
+from datetime import date
+from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.checks import check_prompt, settle_check, stream_check
+from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
+from app.ai.external import (
+    PASTED_MODEL,
+    ExternalResponseError,
+    outside_effort,
+    parse_response,
+    pasted_model,
+)
+from app.ai.prompt_budget import fit_to_window
 from app.api.auth import CurrentUser
+from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
+from app.core.config import get_settings
 from app.core.clock import market_today
 from app.core.credentials import current_provider_keys
 from app.core.security import CredentialsUnavailableError, encryption_available
@@ -23,14 +39,28 @@ from app.db.checks import (
     store_keys,
     stored_keys,
 )
+from app.data.fetcher import DataFetchError
+from app.db.checks import save_check
 from app.db.picks import get_picks
-from app.db.session import get_session
+from app.db.screener import universe_stocks, visible_universe
+from app.db.session import get_session, get_sessionmaker
 from app.models.checks import (
     AutomaticChecksSettings,
     AutomaticChecksStatus,
+    CheckContext,
+    CheckPromptExport,
+    ClaudeCheckImport,
+    ClaudeCheckReport,
+    ClaudeCheckRequest,
+    PicksCheck,
     PicksChecks,
 )
-from app.stats.picks_performance import ends_on
+from app.models.picks import PicksBenchmark, PicksResponse
+from app.models.security_facts import ScreenerFacts
+from app.stats.picks import screener_facts
+from app.models.research import AnalysisDelta, AnalysisStreamError
+from app.stats.check_state import check_state
+from app.stats.picks_performance import ends_on, start_day
 
 logger = logging.getLogger(__name__)
 
@@ -174,3 +204,265 @@ async def dismiss_check(
     if not found:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No check with ID {check_id}.")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+CHECK_BENCHMARK: PicksBenchmark = "SPY"
+"""The benchmark a check's state is scored against; it does not change the state."""
+
+
+async def _running_list(session: AsyncSession, user_id: str, picks_id: UUID) -> PicksResponse:
+    """The run, while its holding period is still going.
+
+    Raises:
+        HTTPException: 404 for unknown IDs and other accounts' picks, 409 once it ended.
+        SQLAlchemyError: When the database cannot be read.
+    """
+    picks = await get_picks(session, user_id, picks_id)
+    if picks is None:
+        raise _no_list(picks_id)
+    if market_today() > ends_on(picks):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This list’s holding period is over, so there is nothing to check.",
+        )
+    return picks
+
+
+async def _figures(
+    session: AsyncSession, picks: PicksResponse, symbols: list[str]
+) -> tuple[list[ScreenerFacts], date]:
+    """The holdings' company figures from the newer of the run's saved context and the
+    latest screener universe, and the day they are from."""
+    saved = {stock.symbol: stock for stock in picks.securities if stock.symbol in symbols}
+    universe = await visible_universe(session)
+    if universe is not None and universe.refreshed_at is not None:
+        if universe.refreshed_at > picks.generated_at:
+            fresh = await universe_stocks(session, universe, symbols)
+            if fresh:
+                saved.update(fresh)
+                facts = [screener_facts(stock) for stock in saved.values()]
+                return facts, universe.prices_as_of or universe.refreshed_at.date()
+    return [screener_facts(stock) for stock in saved.values()], start_day(picks.generated_at)
+
+
+async def check_context(
+    session: AsyncSession, user_id: str, picks_id: UUID, request: ClaudeCheckRequest
+) -> CheckContext:
+    """Everything a Claude check of the run is written from: the state had the plan and
+    every earlier check been followed, on fresh prices, the holdings' events since the list
+    was made, what automatic checks flagged, and company figures.
+
+    Raises:
+        HTTPException: 404, 409 as :func:`_running_list`; 502 when nothing can be priced.
+        SQLAlchemyError: When the database cannot be read.
+    """
+    from app.api.v1.endpoints.picks import _closes
+    from app.jobs.checks import holding_events
+
+    picks = await _running_list(session, user_id, picks_id)
+    earlier = await checks_of(session, user_id, picks_id)
+    today = market_today()
+    try:
+        closes, bars = await _closes([picks], CHECK_BENCHMARK)
+    except DataFetchError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    state = check_state(picks, closes, CHECK_BENCHMARK, today, bars, earlier)
+    held = [h.symbol for h in state.holdings if h.status == "held"]
+    funds = {p.symbol for p in picks.report.picks if p.kind == "etf"}
+    events, notices = await holding_events(
+        [symbol for symbol in held if symbol not in funds],
+        start_day(picks.generated_at),
+        picks.generated_at,
+        today,
+        state.ends_on,
+    )
+    figures, as_of = await _figures(session, picks, held)
+    return CheckContext(
+        picks_id=picks_id,
+        today=today,
+        made_on=start_day(picks.generated_at),
+        horizon=picks.context.horizon,
+        state=state,
+        events=events,
+        flagged=[flag for check in earlier if check.kind == "automatic" for flag in check.flags],
+        figures=figures,
+        figures_as_of=as_of,
+        additional_context=(request.extra_context or "").strip() or None,
+        notices=notices,
+    )
+
+
+async def _fitted(context: CheckContext, outside: bool) -> tuple[CheckContext, int, bool]:
+    """``context`` trimmed, if it must be, to fit what Claude reads at once: figures rows
+    first, then the oldest events."""
+    fitted = await fit_to_window(
+        context,
+        check_prompt,
+        events="events",
+        tables=("figures",),
+        web_search=False,
+        outside=outside,
+        api_key=current_provider_keys().anthropic,
+        kind="holdings",
+    )
+    return fitted.context, fitted.tokens, fitted.counted
+
+
+async def _save(
+    user_id: str, context: CheckContext, report: ClaudeCheckReport, model: str, effort: str
+) -> PicksCheck:
+    """Store the check (settled first) under the run."""
+    report = settle_check(context, report)
+    async with get_sessionmaker()() as session:
+        return await save_check(
+            session,
+            user_id,
+            str(context.picks_id),
+            context.state.as_of or context.today,
+            "claude",
+            [],
+            summary=report.summary,
+            model=model,
+            effort=effort,
+            advice=report.advice,
+        )
+
+
+async def prepare_check(
+    picks_id: UUID,
+    session: Session,
+    user: CurrentUser,
+    request: Annotated[ClaudeCheckRequest, Body()] = ClaudeCheckRequest(),
+) -> tuple[str, SecretStr, CheckContext]:
+    """The user, Anthropic key, and fitted context of a check made in the app, refusing
+    it (403, 404, 409, 429, 502, 503) before any stream opens."""
+    api_key = anthropic_key()
+    await check_ai_limits(user)
+    try:
+        context = await check_context(session, user.id, picks_id, request)
+    except SQLAlchemyError as exc:
+        raise _unavailable(exc) from exc
+    context, _, _ = await _fitted(context, outside=False)
+    return user.id, api_key, context
+
+
+@router.post(
+    "/{picks_id}/checks/claude/stream",
+    response_class=EventSourceResponse,
+    summary="Stream a Claude check of a list as Server-Sent Events",
+)
+async def stream_claude_check(
+    prepared: Annotated[tuple[str, SecretStr, CheckContext], Depends(prepare_check)],
+) -> AsyncIterator[ServerSentEvent]:
+    """Have Claude check the list now: for each holding still held, given what the person
+    would hold had they followed the list's plan and every earlier check, it reads the
+    holdings' news, filings, and earnings against what would prove each pick wrong, and
+    advises keep, trim, or sell, a trim or sale for the next open, its money held as cash.
+    The body is a :class:`ClaudeCheckRequest`.
+
+    Written with, and billed to, your own Anthropic key, within your AI limits. Sends
+    ``context`` (the :class:`CheckContext`), ``thinking`` and ``report`` fragments,
+    ``fallback``, then ``result`` (the stored :class:`PicksCheck`) or ``error``.
+
+    Returns 403 without an Anthropic key, 404 for unknown lists, 409 once the holding
+    period ended, 429 beyond your AI limits, 502 when nothing can be priced, and 503 when
+    the database is unavailable, before the stream opens.
+    """
+    user_id, api_key, context = prepared
+    settings = get_settings()
+    yield ServerSentEvent(event="context", data=context)
+    try:
+        async with anthropic_client(api_key) as client:
+            async for item in stream_check(context, client=client):
+                if isinstance(item, Written):
+                    try:
+                        saved = await _save(
+                            user_id, context, item.output, item.model, settings.anthropic_effort
+                        )
+                    except SQLAlchemyError as exc:
+                        raise AnalysisError("The check could not be saved.") from exc
+                    yield ServerSentEvent(event="result", data=saved)
+                elif isinstance(item, AnalysisDelta):
+                    yield ServerSentEvent(event=item.channel, data=item)
+                else:
+                    yield ServerSentEvent(event="fallback", data=item)
+    except AnalysisError as exc:
+        error = ai_error(exc)
+        yield ServerSentEvent(
+            event="error",
+            data=AnalysisStreamError(
+                status=error.status_code,
+                detail=str(error.detail),
+                retry_after=exc.retry_after if isinstance(exc, AIRateLimitError) else None,
+            ),
+        )
+
+
+@router.post(
+    "/{picks_id}/checks/claude/prompt",
+    response_model=CheckPromptExport,
+    summary="A Claude check's prompt, to paste into Claude outside the app",
+)
+async def export_check_prompt(
+    picks_id: UUID,
+    session: Session,
+    user: CurrentUser,
+    request: Annotated[ClaudeCheckRequest, Body()] = ClaudeCheckRequest(),
+) -> CheckPromptExport:
+    """Return exactly what a Claude check of the list would send Claude, from the same
+    state, fresh prices, and events. No Anthropic key is needed and nothing counts against
+    your AI limits. Paste ``prompt`` into Claude, then send its answer to
+    ``/{picks_id}/checks/claude/import`` with the ``context`` returned here.
+
+    Returns 404, 409, 502, and 503 as the stream does.
+    """
+    try:
+        context = await check_context(session, user.id, picks_id, request)
+    except SQLAlchemyError as exc:
+        raise _unavailable(exc) from exc
+    context, tokens, counted = await _fitted(context, outside=True)
+    return CheckPromptExport(
+        prompt=check_prompt(context),
+        prompt_tokens=tokens,
+        tokens_counted=counted,
+        filename=f"pyqxel-picks-check-{context.today.isoformat()}-prompt.md",
+        context=context,
+    )
+
+
+@router.post(
+    "/{picks_id}/checks/claude/import",
+    response_model=PicksCheck,
+    summary="Save a Claude check written outside the app",
+)
+async def import_claude_check(
+    picks_id: UUID,
+    session: Session,
+    user: CurrentUser,
+    body: Annotated[ClaudeCheckImport, Body()],
+) -> PicksCheck:
+    """Check Claude's answer to an exported check prompt, settle it as a check made in the
+    app is (advice only on holdings still held, one each), and store it under the list,
+    with the model Claude named and the effort you used.
+
+    Returns 404 for unknown lists or a context from another list, 409 once the holding
+    period ended, 422 when the answer does not match the check's format, and 503 when
+    the database is unavailable.
+    """
+    if body.context.picks_id != picks_id:
+        raise _no_list(picks_id)
+    try:
+        report = parse_response(body.response, ClaudeCheckReport)
+    except ExternalResponseError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
+    try:
+        await _running_list(session, user.id, picks_id)
+        return await _save(
+            user.id,
+            body.context,
+            report,
+            pasted_model(report.written_by),
+            outside_effort(body.effort_used, body.response) or PASTED_MODEL,
+        )
+    except SQLAlchemyError as exc:
+        raise _unavailable(exc) from exc

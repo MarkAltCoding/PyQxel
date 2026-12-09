@@ -134,9 +134,11 @@ def check_state(
                 name=planned.name if planned is not None and not pick.switched_to else None,
                 status="check_sold" if sold_by_check else pick.status,
                 start_weight=pick.weight,
-                share=round(values[pick.symbol] / total, 4)
-                if held[pick.symbol] and total > 0
-                else 0.0,
+                share=(
+                    round(values[pick.symbol] / total, 4)
+                    if held[pick.symbol] and total > 0
+                    else 0.0
+                ),
                 gain=pick.gain,
                 latest_price=pick.latest_price,
                 stop_loss=order.stop_loss if order is not None else None,

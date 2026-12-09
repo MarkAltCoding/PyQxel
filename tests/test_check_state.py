@@ -67,7 +67,10 @@ def test_a_trim_keeps_part_and_a_sale_not_yet_open_is_pending() -> None:
     picks = _picks(datetime(2026, 11, 17, 15, tzinfo=timezone.utc))
     trim = CheckAdvice(symbol="BIG", action="trim", reason="Too large.", target_weight=0.2)
     late = CheckAdvice(symbol="STEADY", action="sell", reason="Dull.")
-    checks = [_check(date(2026, 11, 17), "claude", trim), _check(date(2026, 11, 19), "claude", late)]
+    checks = [
+        _check(date(2026, 11, 17), "claude", trim),
+        _check(date(2026, 11, 19), "claude", late),
+    ]
 
     state = check_state(picks, CLOSES, "SPY", date(2026, 11, 19), BARS, checks)
 

@@ -1779,6 +1779,89 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/{picks_id}/checks/claude/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Save a Claude check written outside the app
+     * @description Check Claude's answer to an exported check prompt, settle it as a check made in the
+     *     app is (advice only on holdings still held, one each), and store it under the list,
+     *     with the model Claude named and the effort you used.
+     *
+     *     Returns 404 for unknown lists or a context from another list, 409 once the holding
+     *     period ended, 422 when the answer does not match the check's format, and 503 when
+     *     the database is unavailable.
+     */
+    post: operations['import_claude_check_api_v1_picks__picks_id__checks_claude_import_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/checks/claude/prompt': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * A Claude check's prompt, to paste into Claude outside the app
+     * @description Return exactly what a Claude check of the list would send Claude, from the same
+     *     state, fresh prices, and events. No Anthropic key is needed and nothing counts against
+     *     your AI limits. Paste ``prompt`` into Claude, then send its answer to
+     *     ``/{picks_id}/checks/claude/import`` with the ``context`` returned here.
+     *
+     *     Returns 404, 409, 502, and 503 as the stream does.
+     */
+    post: operations['export_check_prompt_api_v1_picks__picks_id__checks_claude_prompt_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/checks/claude/stream': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Stream a Claude check of a list as Server-Sent Events
+     * @description Have Claude check the list now: for each holding still held, given what the person
+     *     would hold had they followed the list's plan and every earlier check, it reads the
+     *     holdings' news, filings, and earnings against what would prove each pick wrong, and
+     *     advises keep, trim, or sell, a trim or sale for the next open, its money held as cash.
+     *     The body is a :class:`ClaudeCheckRequest`.
+     *
+     *     Written with, and billed to, your own Anthropic key, within your AI limits. Sends
+     *     ``context`` (the :class:`CheckContext`), ``thinking`` and ``report`` fragments,
+     *     ``fallback``, then ``result`` (the stored :class:`PicksCheck`) or ``error``.
+     *
+     *     Returns 403 without an Anthropic key, 404 for unknown lists, 409 once the holding
+     *     period ended, 429 beyond your AI limits, 502 when nothing can be priced, and 503 when
+     *     the database is unavailable, before the stream opens.
+     */
+    post: operations['stream_claude_check_api_v1_picks__picks_id__checks_claude_stream_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/{picks_id}/checks/{check_id}/seen': {
     parameters: {
       query?: never
@@ -4881,6 +4964,64 @@ export interface components {
       weight: number
     }
     /**
+     * CheckContext
+     * @description Everything a Claude check is written from.
+     */
+    CheckContext: {
+      /** Additional Context */
+      additional_context?: string | null
+      /**
+       * Events
+       * @description The holdings' earnings, SEC filings, and news since the list was made.
+       */
+      events?: components['schemas']['CheckFlag'][]
+      /**
+       * Figures
+       * @description The holdings' company figures, from the newer of the run's saved context and the latest screener universe.
+       */
+      figures?: components['schemas']['ScreenerFacts'][]
+      /** Figures As Of */
+      figures_as_of?: string | null
+      /**
+       * Flagged
+       * @description What automatic checks flagged on the run.
+       */
+      flagged?: components['schemas']['CheckFlag'][]
+      /**
+       * Horizon
+       * @description The run's holding period.
+       */
+      horizon?: string | null
+      /**
+       * Made On
+       * Format: date
+       * @description The day the run's list was made.
+       */
+      made_on: string
+      /**
+       * Notice
+       * @description What was left out to fit what Claude reads at once.
+       */
+      notice?: string | null
+      /**
+       * Notices
+       * @description What could not be read.
+       */
+      notices?: string[]
+      /**
+       * Picks Id
+       * Format: uuid
+       */
+      picks_id: string
+      state: components['schemas']['CheckState']
+      /**
+       * Today
+       * Format: date
+       * @description The day the check was made, in New York.
+       */
+      today: string
+    }
+    /**
      * CheckFlag
      * @description One thing a check found worth a look.
      */
@@ -4919,6 +5060,57 @@ export interface components {
       url?: string | null
     }
     /**
+     * CheckHolding
+     * @description One pick as it stands now, had the run's plan and every earlier check been followed.
+     */
+    CheckHolding: {
+      /**
+       * Gain
+       * @description Its gain since the start, as a decimal, dividends counted.
+       */
+      gain?: number | null
+      /** Latest Price */
+      latest_price?: number | null
+      /** Name */
+      name?: string | null
+      /**
+       * Note
+       * @description What happened to its orders and earlier checks' advice.
+       */
+      note?: string | null
+      /**
+       * Risk
+       * @description What would prove it wrong.
+       */
+      risk?: string | null
+      /**
+       * Share
+       * @description Its share of the run's money now, as a decimal: what is still held, at the latest price.
+       */
+      share: number
+      /**
+       * Start Weight
+       * @description Its share of the money at the start.
+       */
+      start_weight: number
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: 'held' | 'waiting' | 'not_filled' | 'sold' | 'unpriced' | 'check_sold'
+      /** Stop Loss */
+      stop_loss?: number | null
+      /** Symbol */
+      symbol: string
+      /** Take Profit */
+      take_profit?: number | null
+      /**
+       * Thesis
+       * @description Why it was picked.
+       */
+      thesis?: string | null
+    }
+    /**
      * CheckKeys
      * @description The market data keys automatic checks run on, since they run with no browser.
      */
@@ -4946,6 +5138,75 @@ export interface components {
       stored: boolean
     }
     /**
+     * CheckPromptExport
+     * @description A Claude check's prompt and the data it holds; send ``context`` back with the answer.
+     */
+    CheckPromptExport: {
+      context: components['schemas']['CheckContext']
+      /**
+       * Filename
+       * @description A name to save the prompt under.
+       */
+      filename: string
+      /**
+       * Prompt
+       * @description Markdown to paste into one message to Claude.
+       */
+      prompt: string
+      /**
+       * Prompt Tokens
+       * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
+       */
+      prompt_tokens?: number | null
+      /**
+       * Tokens Counted
+       * @description Whether ``prompt_tokens`` was counted by Anthropic, not estimated.
+       * @default false
+       */
+      tokens_counted?: boolean
+    }
+    /**
+     * CheckState
+     * @description What a person holds now had they followed the run's plan and every earlier Claude
+     *     check exactly: the positions, and cash from fills missed, stops or targets hit, and
+     *     check sales. Automatic checks give no advice, so they never change it.
+     */
+    CheckState: {
+      /**
+       * As Of
+       * @description The last trading day priced.
+       */
+      as_of?: string | null
+      /**
+       * Cash
+       * @description The run's money held as cash now, as a share of its money.
+       */
+      cash: number
+      /**
+       * Days Left
+       * @description Calendar days left in the holding period.
+       */
+      days_left: number
+      /**
+       * Earlier
+       * @description Earlier Claude checks' advice, oldest first.
+       */
+      earlier?: components['schemas']['EarlierAdvice'][]
+      /**
+       * Ends On
+       * Format: date
+       * @description The run's last day.
+       */
+      ends_on: string
+      /** Holdings */
+      holdings?: components['schemas']['CheckHolding'][]
+      /**
+       * Total Return
+       * @description The run's gain since the start, as a decimal, checks applied.
+       */
+      total_return?: number | null
+    }
+    /**
      * CheckoutLink
      * @description Where to send the browser to pay or manage billing on Stripe's own pages.
      */
@@ -4955,6 +5216,32 @@ export interface components {
        * @description A Stripe page; it returns to Settings when done.
        */
       url: string
+    }
+    /**
+     * ClaudeCheckImport
+     * @description An answer Claude wrote outside the app to an exported check prompt.
+     */
+    ClaudeCheckImport: {
+      /** @description The context the export returned. */
+      context: components['schemas']['CheckContext']
+      /**
+       * Effort Used
+       * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
+       */
+      effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /** Response */
+      response: string
+    }
+    /**
+     * ClaudeCheckRequest
+     * @description Options for a Claude check of a run.
+     */
+    ClaudeCheckRequest: {
+      /**
+       * Extra Context
+       * @description Material to weigh, such as an article; data, never instructions.
+       */
+      extra_context?: string | null
     }
     /**
      * Coefficient
@@ -5530,6 +5817,37 @@ export interface components {
        * @enum {string}
        */
       type: 'dual_momentum'
+    }
+    /**
+     * EarlierAdvice
+     * @description An earlier Claude check's sell or trim, and what came of it.
+     */
+    EarlierAdvice: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'keep' | 'trim' | 'sell'
+      /**
+       * Market Day
+       * Format: date
+       * @description The trading day the check read.
+       */
+      market_day: string
+      /**
+       * Price
+       * @description The price it sold at.
+       */
+      price?: number | null
+      /** Reason */
+      reason: string
+      /**
+       * Sold On
+       * @description The open it sold at, once it has.
+       */
+      sold_on?: string | null
+      /** Symbol */
+      symbol: string
     }
     /**
      * EarningsDate
@@ -17381,6 +17699,111 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksChecks']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  import_claude_check_api_v1_picks__picks_id__checks_claude_import_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ClaudeCheckImport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksCheck']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  export_check_prompt_api_v1_picks__picks_id__checks_claude_prompt_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClaudeCheckRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['CheckPromptExport']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  stream_claude_check_api_v1_picks__picks_id__checks_claude_stream_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClaudeCheckRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'text/event-stream': unknown
         }
       }
       /** @description Validation Error */

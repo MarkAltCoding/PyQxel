@@ -3189,6 +3189,118 @@
         "title": "CheckBuy",
         "type": "object"
       },
+      "CheckContext": {
+        "description": "Everything a Claude check is written from.",
+        "properties": {
+          "additional_context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additional Context"
+          },
+          "events": {
+            "description": "The holdings' earnings, SEC filings, and news since the list was made.",
+            "items": {
+              "$ref": "#/components/schemas/CheckFlag"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "figures": {
+            "description": "The holdings' company figures, from the newer of the run's saved context and the latest screener universe.",
+            "items": {
+              "$ref": "#/components/schemas/ScreenerFacts"
+            },
+            "title": "Figures",
+            "type": "array"
+          },
+          "figures_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figures As Of"
+          },
+          "flagged": {
+            "description": "What automatic checks flagged on the run.",
+            "items": {
+              "$ref": "#/components/schemas/CheckFlag"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "horizon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's holding period.",
+            "title": "Horizon"
+          },
+          "made_on": {
+            "description": "The day the run's list was made.",
+            "format": "date",
+            "title": "Made On",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was left out to fit what Claude reads at once.",
+            "title": "Notice"
+          },
+          "notices": {
+            "description": "What could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "picks_id": {
+            "format": "uuid",
+            "title": "Picks Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CheckState"
+          },
+          "today": {
+            "description": "The day the check was made, in New York.",
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "picks_id",
+          "today",
+          "made_on",
+          "state"
+        ],
+        "title": "CheckContext",
+        "type": "object"
+      },
       "CheckFlag": {
         "description": "One thing a check found worth a look.",
         "properties": {
@@ -3264,6 +3376,140 @@
         "title": "CheckFlag",
         "type": "object"
       },
+      "CheckHolding": {
+        "description": "One pick as it stands now, had the run's plan and every earlier check been followed.",
+        "properties": {
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its gain since the start, as a decimal, dividends counted.",
+            "title": "Gain"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Price"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What happened to its orders and earlier checks' advice.",
+            "title": "Note"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What would prove it wrong.",
+            "title": "Risk"
+          },
+          "share": {
+            "description": "Its share of the run's money now, as a decimal: what is still held, at the latest price.",
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          },
+          "start_weight": {
+            "description": "Its share of the money at the start.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Start Weight",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "held",
+              "waiting",
+              "not_filled",
+              "sold",
+              "unpriced",
+              "check_sold"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Loss"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "take_profit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Take Profit"
+          },
+          "thesis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was picked.",
+            "title": "Thesis"
+          }
+        },
+        "required": [
+          "symbol",
+          "status",
+          "start_weight",
+          "share"
+        ],
+        "title": "CheckHolding",
+        "type": "object"
+      },
       "CheckKeys": {
         "description": "The market data keys automatic checks run on, since they run with no browser.",
         "properties": {
@@ -3310,6 +3556,119 @@
         "title": "CheckKeys",
         "type": "object"
       },
+      "CheckPromptExport": {
+        "description": "A Claude check's prompt and the data it holds; send ``context`` back with the answer.",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/CheckContext"
+          },
+          "filename": {
+            "description": "A name to save the prompt under.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Markdown to paste into one message to Claude.",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.",
+            "title": "Prompt Tokens"
+          },
+          "tokens_counted": {
+            "default": false,
+            "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
+            "title": "Tokens Counted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prompt",
+          "filename",
+          "context"
+        ],
+        "title": "CheckPromptExport",
+        "type": "object"
+      },
+      "CheckState": {
+        "description": "What a person holds now had they followed the run's plan and every earlier Claude\ncheck exactly: the positions, and cash from fills missed, stops or targets hit, and\ncheck sales. Automatic checks give no advice, so they never change it.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last trading day priced.",
+            "title": "As Of"
+          },
+          "cash": {
+            "description": "The run's money held as cash now, as a share of its money.",
+            "minimum": 0.0,
+            "title": "Cash",
+            "type": "number"
+          },
+          "days_left": {
+            "description": "Calendar days left in the holding period.",
+            "minimum": 0.0,
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "earlier": {
+            "description": "Earlier Claude checks' advice, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/EarlierAdvice"
+            },
+            "title": "Earlier",
+            "type": "array"
+          },
+          "ends_on": {
+            "description": "The run's last day.",
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/CheckHolding"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "total_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's gain since the start, as a decimal, checks applied.",
+            "title": "Total Return"
+          }
+        },
+        "required": [
+          "ends_on",
+          "days_left",
+          "cash"
+        ],
+        "title": "CheckState",
+        "type": "object"
+      },
       "CheckoutLink": {
         "description": "Where to send the browser to pay or manage billing on Stripe's own pages.",
         "properties": {
@@ -3323,6 +3682,66 @@
           "url"
         ],
         "title": "CheckoutLink",
+        "type": "object"
+      },
+      "ClaudeCheckImport": {
+        "description": "An answer Claude wrote outside the app to an exported check prompt.",
+        "properties": {
+          "context": {
+            "$ref": "#/components/schemas/CheckContext",
+            "description": "The context the export returned."
+          },
+          "effort_used": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
+            "title": "Effort Used"
+          },
+          "response": {
+            "maxLength": 200000,
+            "minLength": 1,
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "context",
+          "response"
+        ],
+        "title": "ClaudeCheckImport",
+        "type": "object"
+      },
+      "ClaudeCheckRequest": {
+        "description": "Options for a Claude check of a run.",
+        "properties": {
+          "extra_context": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Material to weigh, such as an article; data, never instructions.",
+            "title": "Extra Context"
+          }
+        },
+        "title": "ClaudeCheckRequest",
         "type": "object"
       },
       "Coefficient": {
@@ -4366,6 +4785,67 @@
           }
         },
         "title": "DualMomentum",
+        "type": "object"
+      },
+      "EarlierAdvice": {
+        "description": "An earlier Claude check's sell or trim, and what came of it.",
+        "properties": {
+          "action": {
+            "enum": [
+              "keep",
+              "trim",
+              "sell"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "market_day": {
+            "description": "The trading day the check read.",
+            "format": "date",
+            "title": "Market Day",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The price it sold at.",
+            "title": "Price"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sold_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The open it sold at, once it has.",
+            "title": "Sold On"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market_day",
+          "symbol",
+          "action",
+          "reason"
+        ],
+        "title": "EarlierAdvice",
         "type": "object"
       },
       "EarningsDate": {
@@ -27214,6 +27694,183 @@
           }
         },
         "summary": "Turn a list's automatic checks on or off",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks/claude/import": {
+      "post": {
+        "description": "Check Claude's answer to an exported check prompt, settle it as a check made in the\napp is (advice only on holdings still held, one each), and store it under the list,\nwith the model Claude named and the effort you used.\n\nReturns 404 for unknown lists or a context from another list, 409 once the holding\nperiod ended, 422 when the answer does not match the check's format, and 503 when\nthe database is unavailable.",
+        "operationId": "import_claude_check_api_v1_picks__picks_id__checks_claude_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeCheckImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save a Claude check written outside the app",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks/claude/prompt": {
+      "post": {
+        "description": "Return exactly what a Claude check of the list would send Claude, from the same\nstate, fresh prices, and events. No Anthropic key is needed and nothing counts against\nyour AI limits. Paste ``prompt`` into Claude, then send its answer to\n``/{picks_id}/checks/claude/import`` with the ``context`` returned here.\n\nReturns 404, 409, 502, and 503 as the stream does.",
+        "operationId": "export_check_prompt_api_v1_picks__picks_id__checks_claude_prompt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeCheckRequest",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A Claude check's prompt, to paste into Claude outside the app",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks/claude/stream": {
+      "post": {
+        "description": "Have Claude check the list now: for each holding still held, given what the person\nwould hold had they followed the list's plan and every earlier check, it reads the\nholdings' news, filings, and earnings against what would prove each pick wrong, and\nadvises keep, trim, or sell, a trim or sale for the next open, its money held as cash.\nThe body is a :class:`ClaudeCheckRequest`.\n\nWritten with, and billed to, your own Anthropic key, within your AI limits. Sends\n``context`` (the :class:`CheckContext`), ``thinking`` and ``report`` fragments,\n``fallback``, then ``result`` (the stored :class:`PicksCheck`) or ``error``.\n\nReturns 403 without an Anthropic key, 404 for unknown lists, 409 once the holding\nperiod ended, 429 beyond your AI limits, 502 when nothing can be priced, and 503 when\nthe database is unavailable, before the stream opens.",
+        "operationId": "stream_claude_check_api_v1_picks__picks_id__checks_claude_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeCheckRequest",
+                "default": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream a Claude check of a list as Server-Sent Events",
         "tags": [
           "picks"
         ]

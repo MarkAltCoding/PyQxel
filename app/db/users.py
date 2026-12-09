@@ -458,7 +458,8 @@ async def update_own_restricted_sources(session: AsyncSession, user_id: str, ena
 
 async def ai_usage(session: AsyncSession, user_id: str) -> AiUsage:
     """New AI requests made for the account in the last hour and day: stock analyses,
-    portfolio reviews, lists of Claude's Picks, and coding assistant answers."""
+    portfolio reviews, lists of Claude's Picks, Claude checks of them, and coding assistant
+    answers."""
     now = datetime.now(timezone.utc)
 
     async def since(window: timedelta) -> int:
@@ -475,7 +476,17 @@ async def ai_usage(session: AsyncSession, user_id: str) -> AiUsage:
                 .where(table.user_id == user_id, table.created_at >= now - window)
             )
             total += count or 0
-        return total
+        # Claude checks of picks runs count too; automatic checks use no AI.
+        checks = await session.scalar(
+            select(func.count())
+            .select_from(PicksCheckRecord)
+            .where(
+                PicksCheckRecord.user_id == user_id,
+                PicksCheckRecord.kind == "claude",
+                PicksCheckRecord.created_at >= now - window,
+            )
+        )
+        return total + (checks or 0)
 
     return AiUsage(
         last_hour=await since(timedelta(hours=1)), last_day=await since(timedelta(days=1))
