@@ -71,6 +71,7 @@ def test_copula_fit_returns_both_copulas_and_every_pair(monkeypatch: pytest.Monk
     ):
         assert len(matrix) == 3 and all(len(row) == 3 for row in matrix)
     assert body["preferred"] == "student_t"
+    assert body["history_cut"] == 0
     assert body["aic_difference"] == pytest.approx(
         body["gaussian"]["aic"] - body["student_t"]["aic"]
     )
@@ -225,6 +226,9 @@ def test_a_late_start_beyond_the_cutoff_is_left_out_and_pairs_keep_their_history
     assert kept["symbols"] == ["SPY", "QQQ", "NEW"] and kept["observations"] == 349
     own = {tuple(pair["symbols"]): pair["own_observations"] for pair in kept["pairs"]}
     assert own == {("SPY", "QQQ"): 1_249, ("SPY", "NEW"): 349, ("QQQ", "NEW"): 349}
+    # Both say how much the late listing would cut, kept or not, so the page can offer
+    # the cutoff only when one matters.
+    assert cut["history_cut"] == kept["history_cut"] == pytest.approx(900 / 1_249, abs=0.01)
 
 
 @pytest.mark.parametrize("cut", [0, 1, 1.5])

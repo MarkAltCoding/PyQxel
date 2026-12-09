@@ -8,6 +8,7 @@ import {
   getSavedHoldings,
   saveHoldings,
   getSimulation,
+  listSimulations,
   simulate,
 } from '../api/endpoints'
 import { HoldingsTable, type HoldingRow } from '../components/HoldingsTable'
@@ -30,7 +31,7 @@ import { PresetOrCustom } from '../components/PresetOrCustom'
 import { Segmented } from '../components/Segmented'
 import { TabPanel } from '../components/TabPanel'
 import { Stat } from '../components/Stat'
-import { listed, money, number, percent, signedPercent, tone } from '../lib/format'
+import { dateTime, listed, money, percent, signedPercent, tone } from '../lib/format'
 import { readStored, writeStored } from '../lib/storage'
 import { InfoTip } from '../components/InfoTip'
 import { LoadGatePanel } from '../components/LoadGate'
@@ -76,6 +77,10 @@ const asFraction = (percentCut: number): number | null =>
   percentCut >= KEEP_ALL ? null : percentCut / 100
 
 type Row = HoldingRow
+
+/** The least history a late listing must cut before its cutoff is offered: 2%, about
+ * five weeks of five years. */
+const LATE_START_SHOWN = 0.02
 
 /** Unsaved edits to one portfolio. */
 interface Draft {
@@ -157,6 +162,9 @@ export function PortfolioPage() {
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<PortfolioNumber>(storedPortfolio)
   const [historyCut, setHistoryCut] = useState(storedHistoryCut)
+  // How much the latest-listed holding would cut off the others' history, from the
+  // co-movement fit; the cutoff is offered only when it matters.
+  const [lateStartCut, setLateStartCut] = useState(0)
   const portfolio = Number(selected)
   const portfolios = useQuery({ queryKey: ['portfolios'], queryFn: getPortfolios })
   // The saved symbols come first, with no provider request, so the page can say what
@@ -284,24 +292,27 @@ export function PortfolioPage() {
       ) : (
         <>
           <TabPanel active={tab === 'holdings'}>
-            <Card title={savedName} id="holdings" aria-busy={holdings.isPlaceholderData}>
+            <Card title="Holdings" id="holdings" aria-busy={holdings.isPlaceholderData}>
               <div className="card-header">
                 <div>
-                  <h2>{savedName}</h2>
+                  <h2>Holdings</h2>
                   <div className="subtitle">
                     Valued at the latest prices · {money(loaded?.total_value)} in total
                   </div>
                 </div>
                 <div className="filter-row">
-                  <input
-                    type="text"
-                    aria-label="Portfolio name"
-                    maxLength={MAX_NAME_LENGTH}
-                    style={{ width: 180 }}
-                    value={name}
-                    aria-invalid={!name.trim()}
-                    onChange={(event) => edit({ name: event.target.value })}
-                  />
+                  <label className="inline-field">
+                    <span>Name</span>
+                    <input
+                      type="text"
+                      aria-label="Portfolio name"
+                      maxLength={MAX_NAME_LENGTH}
+                      style={{ width: 180 }}
+                      value={name}
+                      aria-invalid={!name.trim()}
+                      onChange={(event) => edit({ name: event.target.value })}
+                    />
+                  </label>
                   {/* Kept in place while hidden, so it does not shift the row on the first edit. */}
                   <button
                     type="button"
@@ -313,14 +324,20 @@ export function PortfolioPage() {
                   >
                     Discard
                   </button>
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={!dirty || invalid || save.isPending}
-                    onClick={() => save.mutate()}
-                  >
-                    {save.isPending ? 'Saving…' : 'Save'}
-                  </button>
+                  {dirty || save.isPending ? (
+                    <button
+                      type="button"
+                      className="button primary"
+                      disabled={invalid || save.isPending}
+                      onClick={() => save.mutate()}
+                    >
+                      {save.isPending ? 'Saving…' : 'Save'}
+                    </button>
+                  ) : (
+                    <span className="saved-state" role="status">
+                      <span aria-hidden="true">✓</span> Saved
+                    </span>
+                  )}
                 </div>
               </div>
               {holdings.error !== null && <ErrorNotice error={holdings.error} />}
@@ -378,32 +395,36 @@ export function PortfolioPage() {
           </TabPanel>
 
           <TabPanel active={tab === 'risk'}>
-            <Card title="Late Listings" id="late-listings">
-              <div className="card-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <div className="heading-with-info">
-                    <h2>Late Listings</h2>
-                    <InfoTip topic="historyCut" />
+            {/* Only when a holding starts late enough to matter; with every holding listed
+                long ago there is nothing to choose. */}
+            {lateStartCut >= LATE_START_SHOWN && (
+              <Card title="Late Listings" id="late-listings">
+                <div className="card-header" style={{ marginBottom: 0 }}>
+                  <div>
+                    <div className="heading-with-info">
+                      <h2>Late Listings</h2>
+                      <InfoTip topic="historyCut" />
+                    </div>
+                    <div className="subtitle">
+                      Leave out a recent listing when it would cut more than this from the other
+                      holdings’ history.
+                    </div>
                   </div>
-                  <div className="subtitle">
-                    Leave out a recent listing when it would cut more than this from the other
-                    holdings’ history.
-                  </div>
+                  <PresetOrCustom
+                    label="Most history a late listing may cost"
+                    presets={HISTORY_CUTS}
+                    value={historyCut}
+                    onChange={(next) => {
+                      writeStored(HISTORY_CUT_KEY, String(next))
+                      setHistoryCut(next)
+                    }}
+                    min={1}
+                    max={99}
+                    unit="% of history"
+                  />
                 </div>
-                <PresetOrCustom
-                  label="Most history a late listing may cost"
-                  presets={HISTORY_CUTS}
-                  value={historyCut}
-                  onChange={(next) => {
-                    writeStored(HISTORY_CUT_KEY, String(next))
-                    setHistoryCut(next)
-                  }}
-                  min={1}
-                  max={99}
-                  unit="% of history"
-                />
-              </div>
-            </Card>
+              </Card>
+            )}
 
             <SimulationCard
               key={`simulation-${portfolio}`}
@@ -413,6 +434,7 @@ export function PortfolioPage() {
               stale={dirty || holdings.isPlaceholderData}
             />
             <CopulaCard
+              onHistoryCut={setLateStartCut}
               symbols={priced.map((h) => h.symbol)}
               maxHistoryCut={asFraction(historyCut)}
               stale={dirty || holdings.isPlaceholderData}
@@ -480,6 +502,15 @@ function LeftOutNotice({
   )
 }
 
+/** A history period as words: "5y" as "5 years", "6mo" as "6 months". */
+function historyWords(period: string): string {
+  const match = /^(\d+)(y|mo|d)$/.exec(period)
+  if (!match) return period
+  const count = Number(match[1])
+  const unit = { y: 'year', mo: 'month', d: 'day' }[match[2] as 'y' | 'mo' | 'd']
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
 /** Normalizes rounding so weights sum to exactly one, as the API requires. */
 function normalized(holdings: { symbol: string; weight: number }[]) {
   const total = holdings.reduce((sum, h) => sum + h.weight, 0)
@@ -514,6 +545,10 @@ function SimulationCard({
     enabled: opened !== null,
     staleTime: Infinity,
   })
+  // The saved list, shared with SavedSimulations below, names the run opened from it.
+  const saved = useQuery({ queryKey: ['saved-simulations'], queryFn: listSimulations })
+  const openedItem = saved.data?.items.find((item) => item.id === opened)
+  const openedIsNewest = opened !== null && saved.data?.items[0]?.id === opened
   const result: SimulationResponse | undefined = opened !== null ? earlier.data : run.data
   const summary = result?.simulation
   const risk95 = summary?.risk.find((r) => Math.abs(r.confidence - 0.95) < 1e-9)
@@ -535,7 +570,7 @@ function SimulationCard({
       title="Simulated Outcomes"
       subtitle={
         summary
-          ? `${summary.paths.toLocaleString()} paths over ${summary.horizon} trading days, fitted on ${result.period} of history`
+          ? `${summary.paths.toLocaleString()} paths over ${summary.horizon} trading days, fitted on ${historyWords(result.period)} of history`
           : 'Monte Carlo paths from the holdings’ historical returns and how they co-move'
       }
       actions={
@@ -599,9 +634,13 @@ function SimulationCard({
       table={summary && <FanTable fan={summary.fan_chart} />}
       footer={
         <>
-          {opened !== null && summary && (
+          {opened !== null && summary && !openedIsNewest && (
             <div className="filter-row" style={{ alignItems: 'center', marginTop: 14 }}>
-              <Notice>An earlier simulation, opened from your saved ones.</Notice>
+              <Notice>
+                {openedItem
+                  ? `Showing the saved run from ${dateTime(openedItem.saved_at)}.`
+                  : 'Showing a saved run.'}
+              </Notice>
               <button type="button" className="button" onClick={() => setOpened(null)}>
                 Show the latest run
               </button>
@@ -620,6 +659,7 @@ function SimulationCard({
                   info="medianReturn"
                   label="Median return"
                   value={signedPercent(summary.median_return)}
+                  className={tone(summary.median_return)}
                 />
                 <Stat
                   info="chanceOfLoss"
@@ -628,13 +668,13 @@ function SimulationCard({
                 />
                 <Stat
                   info="valueAtRisk"
-                  label="95% Value at Risk"
+                  label="Value at Risk"
                   value={money(risk95?.value_at_risk_amount, 'USD', 0)}
-                  detail={`${percent(risk95?.value_at_risk)} of value`}
+                  detail={`95% level · ${percent(risk95?.value_at_risk)} of value`}
                 />
                 <Stat
                   info="expectedShortfall"
-                  label="95% Expected shortfall"
+                  label="Expected shortfall"
                   value={money(risk95?.conditional_value_at_risk_amount, 'USD', 0)}
                   detail="Average loss in the worst 5%"
                 />
@@ -642,11 +682,7 @@ function SimulationCard({
                   info="medianMaxDrawdown"
                   label="Median max drawdown"
                   value={percent(drawdown?.value)}
-                  detail={
-                    summary.copula_degrees_of_freedom
-                      ? `Copula t, ${number(summary.copula_degrees_of_freedom, 1)} d.f.`
-                      : undefined
-                  }
+                  detail="Typical worst fall from a peak"
                 />
               </div>
               <LeftOutNotice
@@ -677,6 +713,7 @@ function SimulationCard({
             </div>
           )}
           <SavedSimulations
+            symbols={holdings.map((holding) => holding.symbol)}
             openedId={opened}
             onOpen={setOpened}
             onDeleted={(id) => {
@@ -693,8 +730,11 @@ function CopulaCard({
   symbols,
   maxHistoryCut,
   stale,
+  onHistoryCut,
 }: {
   symbols: string[]
+  /** Told how much a late listing would cut off the others' history, once known. */
+  onHistoryCut: (cut: number) => void
   /** Most of the others' history a late listing may cost, as a fraction; null keeps all. */
   maxHistoryCut: number | null
   stale: boolean
@@ -709,6 +749,10 @@ function CopulaCard({
     staleTime: 30 * 60_000,
   })
   const data = fit.data
+  useEffect(() => {
+    if (symbols.length < 2) onHistoryCut(0)
+    else if (data) onHistoryCut(data.history_cut ?? 0)
+  }, [data, symbols.length, onHistoryCut])
   return (
     <ChartCard
       id="comovement"
@@ -716,8 +760,8 @@ function CopulaCard({
       title="How the Holdings Move Together"
       subtitle={
         data
-          ? `Kendall's tau on ${data.observations.toLocaleString()} common trading days · best fit: ${data.preferred === 'student_t' ? `Student t copula, ${number(data.student_t.degrees_of_freedom, 1)} d.f.` : 'Gaussian copula'}`
-          : "Kendall's rank correlation between each pair of holdings"
+          ? `How closely each pair moves together, over ${data.observations.toLocaleString()} shared trading days`
+          : 'How closely each pair of holdings moves together'
       }
       actions={
         <Segmented label="History" value={period} options={COPULA_PERIODS} onChange={setPeriod} />
@@ -736,8 +780,9 @@ function CopulaCard({
         data && (
           <div className="stack" style={{ gap: 12, marginTop: 14 }}>
             <p className="disclaimer">
-              Tail dependence is the chance two holdings crash together, beyond what their
-              correlation implies; the Student t copula captures it and the Gaussian does not.
+              {data.preferred === 'student_t'
+                ? 'Best fit: holdings tend to fall together in a crash, more than their usual co-movement suggests.'
+                : 'Best fit: crashes are no more shared than the holdings’ usual co-movement suggests.'}
             </p>
             <LeftOutNotice
               leftOut={data.left_out ?? []}

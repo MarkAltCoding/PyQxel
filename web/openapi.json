@@ -4105,6 +4105,14 @@
           "gaussian": {
             "$ref": "#/components/schemas/GaussianCopula"
           },
+          "history_cut": {
+            "default": 0.0,
+            "description": "How much of the other holdings' history the latest-starting one would cut off, as a fraction, whether or not it was kept: 0 when all start together.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "History Cut",
+            "type": "number"
+          },
           "kendall_tau": {
             "items": {
               "items": {

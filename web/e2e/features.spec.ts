@@ -104,7 +104,7 @@ test('a holding set to 0 shares is removed when the portfolio is saved', async (
   await page.getByRole('option', { name: /CHARL/ }).first().click()
   await page.getByLabel('Shares of CHARL').fill('2')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
 
   await page.getByLabel('Shares of DELTA').fill('0')
   await expect(page.getByText('Saving removes DELTA, set to 0 shares.')).toBeVisible()
@@ -133,7 +133,7 @@ test('a portfolio is set as a Roth IRA, and several are reviewed each with its o
   await page.getByRole('option', { name: /CHARL/ }).first().click()
   await page.getByLabel('Shares of CHARL').fill('1')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
 
   const type = page.getByRole('combobox', { name: 'Account type' })
   await type.selectOption('roth_ira')
@@ -176,7 +176,7 @@ test('a portfolio is set as a Roth IRA, and several are reviewed each with its o
   await page.getByRole('combobox', { name: 'Account type' }).selectOption('')
   await page.getByRole('button', { name: 'Remove CHARL' }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   await openPortfolio(page, 1)
 })
 

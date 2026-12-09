@@ -325,7 +325,7 @@ export function HoldingsTable({
                     min="0"
                     step="any"
                     aria-label={`Shares of ${row.symbol}`}
-                    style={{ width: 84, textAlign: 'right' }}
+                    style={{ width: 72, textAlign: 'right' }}
                     value={row.shares}
                     aria-invalid={
                       row.shares.trim() === '' || !(Number(row.shares) >= 0) ? true : undefined

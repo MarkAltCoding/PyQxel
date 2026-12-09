@@ -215,7 +215,13 @@ from app.stats.copulas import (
 from app.stats.evidence import focus_note, news_focus
 from app.stats.monte_carlo import SimulationError, simulate_portfolio
 from app.stats.performance import change_since, price_range
-from app.stats.panel import ReturnPanel, first_date, return_panel, usable_return_panel
+from app.stats.panel import (
+    ReturnPanel,
+    first_date,
+    latest_start_cut,
+    return_panel,
+    usable_return_panel,
+)
 from app.stats.portfolio_risk import portfolio_stats, ranked_pairs
 from app.stats.rebalance import CASH, Target, plan_trades
 from app.stats.ewma import fit_ewma
@@ -395,7 +401,7 @@ async def create_copula_fit(request: Annotated[CopulaRequest, Body()]) -> Copula
         _window_notice(usable.panel, usable.closes, request.period),
         sorted(left_out, key=lambda holding: order[holding.symbol]),
         own_taus,
-    )
+    ).model_copy(update={"history_cut": usable.history_cut})
 
 
 def _database_error(exc: SQLAlchemyError) -> HTTPException:
@@ -444,6 +450,9 @@ class UsableReturns:
     """Holdings that act as cash, in the order given, with why."""
     left_out: list[LeftOutHolding]
     """Holdings that can be used neither as an asset nor as cash, in the order given."""
+    history_cut: float = 0.0
+    """How much of the others' history the latest-starting holding would cut, whether or
+    not it was kept."""
 
 
 async def _quote_types(symbols: list[str]) -> dict[str, str | None]:
@@ -523,6 +532,7 @@ async def _load_usable_returns(
         timezones={symbol: prices.timezones.get(symbol) for symbol in kept},
         cash=dict(sorted(cash.items(), key=lambda item: order[item[0]])),
         left_out=sorted(left_out, key=lambda holding: order[holding.symbol]),
+        history_cut=latest_start_cut(closes),
     )
 
 

@@ -91,7 +91,7 @@ test('adding a ticker already held shows its row instead of adding it again', as
   await expect(page.getByLabel('Shares of BRAVO')).toBeFocused()
   await expect(page.locator('tr.holding-highlight')).toBeInViewport()
   // Nothing was edited, so there is nothing to save.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
 })
 
 test.describe('in the dark theme', () => {
@@ -551,6 +551,9 @@ test('saved stock reports and simulations are listed and can be deleted', async 
   await page.goto('/portfolio/risk')
   const card = page.locator('#simulation')
   await card.getByText(/^Saved simulations/).click()
+  // The seeded portfolio holds other tickers, so this run shows under All.
+  await expect(card.getByText('No saved runs of these holdings.')).toBeVisible()
+  await card.getByRole('button', { name: 'All', exact: true }).click()
   await expect(card.getByText('Student t copula')).toBeVisible()
   await expect(card.getByText('38%')).toBeVisible()
   await card.screenshot({ path: info.outputPath('saved-simulations.png') })

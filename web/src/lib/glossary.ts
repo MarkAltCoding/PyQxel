@@ -1021,9 +1021,10 @@ const entries = {
   },
   copula: {
     title: 'How the holdings move together (copulas)',
-    what: 'A model of how the holdings move together, in normal times and in extremes. It compares a Gaussian copula, where crashes are unrelated, with a Student-t copula, where holdings can crash together.',
+    what: 'A model of how the holdings move together, in normal times and in extremes. It compares a Gaussian copula, where crashes are unrelated, with a Student t copula, where holdings can crash together.',
     formula: 'ρ = sin(π τ ÷ 2)\nτ = each pair’s Kendall’s tau',
-    note: 'If the Student-t fits better, diversification may fail exactly when markets fall.',
+    note: 'If the Student t fits better, diversification may fail exactly when markets fall.',
+    more: 'Each cell is Kendall’s tau for a pair. Tail dependence, the chance two holdings crash together beyond what that implies, is captured by the Student t and not by the Gaussian; fewer degrees of freedom mean more of it.',
   },
   kendallTau: {
     title: 'Kendall’s tau',

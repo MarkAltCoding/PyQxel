@@ -5463,6 +5463,12 @@ export interface components {
        */
       excluded_dates: number
       gaussian: components['schemas']['GaussianCopula']
+      /**
+       * History Cut
+       * @description How much of the other holdings' history the latest-starting one would cut off, as a fraction, whether or not it was kept: 0 when all start together.
+       * @default 0
+       */
+      history_cut?: number
       /** Kendall Tau */
       kendall_tau: number[][]
       /**

@@ -209,6 +209,13 @@ class CopulaFitResponse(BaseModel):
     notice: str | None = Field(
         default=None, description="Explains any part of the window without data."
     )
+    history_cut: float = Field(
+        default=0.0,
+        ge=0,
+        le=1,
+        description="How much of the other holdings' history the latest-starting one would "
+        "cut off, as a fraction, whether or not it was kept: 0 when all start together.",
+    )
 
 
 class HoldingShares(BaseModel):

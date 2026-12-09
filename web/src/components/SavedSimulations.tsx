@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { deleteSimulation, listSimulations } from '../api/endpoints'
 import { dateTime, listed, percent, signedPercent } from '../lib/format'
+import { useState } from 'react'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice } from './Notice'
+import { Segmented } from './Segmented'
 
 const SAVED_SIMULATIONS_KEY = ['saved-simulations'] as const
 
@@ -12,13 +14,28 @@ const MODELS: Record<string, string> = {
   empirical: 'Historical days',
 }
 
+type Shown = 'these' | 'all'
+
+const SHOWN: { value: Shown; label: string }[] = [
+  { value: 'these', label: 'These holdings' },
+  { value: 'all', label: 'All' },
+]
+
+/** The same tickers, in any order. */
+const sameSymbols = (a: string[], b: string[]) =>
+  a.length === b.length && [...a].sort().join(',') === [...b].sort().join(',')
+
 /** Every Monte Carlo simulation the account has run, newest first: a row opens it in the
- * card above, and any can be deleted. */
+ * card above, and any can be deleted. Runs of the portfolio shown come first as a choice,
+ * since runs of other portfolios are kept in the same list. */
 export function SavedSimulations({
   openedId,
   onOpen,
   onDeleted,
+  symbols,
 }: {
+  /** The holdings of the portfolio shown, to pick out its runs. */
+  symbols: string[]
   /** The simulation shown above when it was opened from here; null for the latest run. */
   openedId: string | null
   onOpen: (id: string) => void
@@ -33,7 +50,9 @@ export function SavedSimulations({
       void queryClient.invalidateQueries({ queryKey: SAVED_SIMULATIONS_KEY })
     },
   })
-  const items = saved.data?.items ?? []
+  const [shown, setShown] = useState<Shown>('these')
+  const all = saved.data?.items ?? []
+  const items = shown === 'these' ? all.filter((item) => sameSymbols(item.symbols, symbols)) : all
   const total = saved.data?.total ?? 0
   return (
     <details className="saved-reviews" style={{ marginTop: 12 }}>
@@ -44,7 +63,16 @@ export function SavedSimulations({
       </div>
       {saved.error !== null && <ErrorNotice error={saved.error} />}
       {remove.error !== null && <ErrorNotice error={remove.error} />}
-      {saved.data && items.length === 0 && <div className="empty">No saved simulations.</div>}
+      {all.length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <Segmented label="Saved runs shown" value={shown} options={SHOWN} onChange={setShown} />
+        </div>
+      )}
+      {saved.data && items.length === 0 && (
+        <div className="empty">
+          {all.length > 0 ? 'No saved runs of these holdings.' : 'No saved simulations.'}
+        </div>
+      )}
       {items.length > 0 && (
         <div className="table-wrap">
           <table className="data">
@@ -95,7 +123,7 @@ export function SavedSimulations({
           </table>
         </div>
       )}
-      {total > items.length && (
+      {shown === 'all' && total > items.length && (
         <p className="disclaimer">
           The newest {items.length} of {total} are shown.
         </p>

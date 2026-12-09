@@ -56,6 +56,18 @@ def first_date(prices: pd.Series) -> pd.Timestamp:
     return pd.Timestamp(cast(pd.Timestamp, prices.first_valid_index()))
 
 
+def latest_start_cut(closes: pd.DataFrame) -> float:
+    """How much of the earliest-starting asset's history the latest-starting one would cut
+    off a fit that keeps both, as a fraction: 0 when every asset starts together."""
+    prices = closes.dropna(axis=1, how="all")
+    if prices.shape[1] < 2:
+        return 0.0
+    starts = [first_date(prices[symbol]) for symbol in prices.columns]
+    earliest = min(starts)
+    span = pd.Timestamp(cast(pd.Timestamp, prices.last_valid_index())) - earliest
+    return float((max(starts) - earliest) / span) if span > pd.Timedelta(0) else 0.0
+
+
 def _overlap_reason(prices: pd.DataFrame, excluded: int) -> str:
     """Explain why assets share few dates: a late listing, or mismatched market calendars."""
     starts = {str(symbol): first_date(prices[symbol]) for symbol in prices.columns}
