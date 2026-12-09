@@ -9,7 +9,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.credentials import ProviderKeys, use_provider_keys
-from app.data import finnhub, signals
+from app.data import finnhub, kept, signals
 from app.data.fetcher import (
     ProviderNotConfiguredError,
     ProviderPlanError,
@@ -162,7 +162,7 @@ async def test_fmp_and_alpha_vantage_give_every_part_but_insider_sentiment(
     fmp_asked: list[str] = []
     av_asked: list[str] = []
     monkeypatch.setattr(
-        signals,
+        kept,
         "fmp_get",
         _fmp(
             {
@@ -222,7 +222,7 @@ async def test_alpha_vantage_alone_gives_earnings_and_the_next_report_for_any_co
     av_asked: list[str] = []
     refused = ProviderPlanError("Special Endpoint: this symbol is not available")
     monkeypatch.setattr(
-        signals,
+        kept,
         "fmp_get",
         _fmp(
             {
@@ -287,7 +287,7 @@ async def test_a_free_finnhub_plans_missing_price_target_comes_from_fmp(
         )
 
     monkeypatch.setattr(finnhub, "fetch_signal_parts", fake_parts)
-    monkeypatch.setattr(signals, "fmp_get", _fmp({"price-target-consensus": FMP_TARGET}, fmp_asked))
+    monkeypatch.setattr(kept, "fmp_get", _fmp({"price-target-consensus": FMP_TARGET}, fmp_asked))
     _keys(finnhub="fh", fmp="f")
 
     found = await signals.fetch_signals("AAPL", TODAY)
@@ -317,7 +317,7 @@ async def test_a_part_finnhubs_plan_refuses_comes_from_another_key(
         )
 
     monkeypatch.setattr(finnhub, "fetch_signal_parts", fake_parts)
-    monkeypatch.setattr(signals, "fmp_get", _fmp({"grades-historical": FMP_GRADES}, fmp_asked))
+    monkeypatch.setattr(kept, "fmp_get", _fmp({"grades-historical": FMP_GRADES}, fmp_asked))
     _keys(finnhub="fh", fmp="f")
 
     found = await signals.fetch_signals("AAPL", TODAY)
@@ -370,7 +370,7 @@ async def test_a_paid_eodhd_plan_gives_ratings_target_earnings_and_insiders(
             ]  # fmt: skip
         raise SymbolNotFoundError(path)
 
-    monkeypatch.setattr(signals, "eodhd_get", fake_eodhd)
+    monkeypatch.setattr(kept, "eodhd_get", fake_eodhd)
     _keys(eodhd="e")
 
     found = await signals.fetch_signals("AAPL", TODAY)

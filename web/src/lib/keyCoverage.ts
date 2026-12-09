@@ -246,6 +246,34 @@ export const DATA_FEATURES: DataFeature[] = [
     ],
   },
   {
+    id: 'calendars',
+    name: 'Earnings and IPO calendars, for the Markets page and Claude’s reports',
+    steps: [
+      {
+        provider: 'finnhub',
+        free: 'every US company’s earnings reports and the IPO calendar',
+        freeIsFull: true,
+      },
+      {
+        provider: 'alpha_vantage',
+        free: 'every US company’s earnings reports and the IPO calendar, one request each',
+        freeIsFull: true,
+      },
+      {
+        provider: 'fmp',
+        free: 'earnings reports of large US companies',
+        freeIsFull: false,
+        paid: 'a paid plan: every company’s reports with revenue estimates, and IPOs',
+      },
+      {
+        provider: 'eodhd',
+        free: null,
+        freeIsFull: false,
+        paid: 'Fundamentals or All-In-One: earnings reports and IPOs',
+      },
+    ],
+  },
+  {
     id: 'news',
     name: 'Company and market news, for the Stock and Markets pages and Claude’s reports',
     steps: [

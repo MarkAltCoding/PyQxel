@@ -30,7 +30,6 @@ the key, so they are served only to the key's owner.
 """
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
@@ -38,10 +37,10 @@ from typing import Any, TypeVar
 
 import httpx2
 
-from app.core.cache import cache_get, cache_set
 from app.core.clock import market_today
 from app.core.text import listed
 from app.data import finnhub
+from app.data.kept import eodhd_json, fmp_json, kept
 from app.data.fetcher import (
     PROVIDER_NAMES,
     DataFetchError,
@@ -51,13 +50,10 @@ from app.data.fetcher import (
     alpha_vantage_key,
     alpha_vantage_number,
     alpha_vantage_symbol,
-    eodhd_get,
     eodhd_key,
     eodhd_symbol,
     finnhub_key,
-    fmp_get,
     fmp_key,
-    key_scope,
     symbol_kind,
 )
 from app.models.signals import (
@@ -135,65 +131,6 @@ def _day(value: object) -> date | None:
         return None
 
 
-_pending: dict[str, "asyncio.Future[Any]"] = {}
-"""Requests in flight by cache key, so parts asking for the same answer at once (FMP's
-earnings for the results and the next report, EODHD's fundamentals for the ratings and the
-target) share one request."""
-
-
-async def _kept(
-    name: str,
-    api_key: str,
-    fetch: Callable[[], Awaitable[T]],
-    dump: Callable[[T], Any],
-    load: Callable[[Any], T],
-) -> T:
-    """``fetch()``'s answer, kept in Redis for :data:`TTL_SECONDS` under ``name`` and the
-    key's hash, and shared with any caller asking for it while it is fetched."""
-    key = f"signals:{name}{key_scope(api_key)}"
-    text = await cache_get(key)
-    if text is not None:
-        try:
-            return load(json.loads(text))
-        except ValueError, TypeError:
-            logger.warning("Ignoring an unreadable cached %s answer.", name)
-    pending = _pending.get(key)
-    if pending is None:
-
-        async def fetch_and_keep() -> T:
-            found = await fetch()
-            await cache_set(key, json.dumps(dump(found)), TTL_SECONDS)
-            return found
-
-        pending = asyncio.ensure_future(fetch_and_keep())
-        _pending[key] = pending
-        pending.add_done_callback(lambda _: _pending.pop(key, None))
-    result: T = await asyncio.shield(pending)
-    return result
-
-
-async def _fmp_json(path: str, params: dict[str, str], api_key: str) -> Any:
-    """An FMP answer, kept for :data:`TTL_SECONDS`."""
-    query = ":".join(f"{name}={value}" for name, value in sorted(params.items()))
-
-    async def fetch() -> Any:
-        return await fmp_get(path, params, api_key, None)
-
-    return await _kept(f"fmp:{path}:{query}", api_key, fetch, lambda found: found, lambda raw: raw)
-
-
-async def _eodhd_json(path: str, params: dict[str, str], api_key: str) -> Any:
-    """An EODHD answer, kept for :data:`TTL_SECONDS`."""
-    query = ":".join(f"{name}={value}" for name, value in sorted(params.items()))
-
-    async def fetch() -> Any:
-        return await eodhd_get(path, params, api_key)
-
-    return await _kept(
-        f"eodhd:{path}:{query}", api_key, fetch, lambda found: found, lambda raw: raw
-    )
-
-
 def _rows(payload: Any) -> list[dict[str, Any]]:
     return [row for row in payload if isinstance(row, dict)] if isinstance(payload, list) else []
 
@@ -203,7 +140,7 @@ def _rows(payload: Any) -> list[dict[str, Any]]:
 
 async def fmp_recommendations(symbol: str, api_key: str) -> list[RecommendationMonth]:
     """Monthly counts of analysts' ratings from FMP, newest first."""
-    payload = await _fmp_json(
+    payload = await fmp_json(
         "grades-historical",
         {"symbol": symbol, "limit": str(finnhub.RECOMMENDATION_MONTHS)},
         api_key,
@@ -229,7 +166,7 @@ async def fmp_recommendations(symbol: str, api_key: str) -> list[RecommendationM
 
 async def _fmp_earnings_rows(symbol: str, api_key: str) -> list[dict[str, Any]]:
     return _rows(
-        await _fmp_json("earnings", {"symbol": symbol, "limit": str(FMP_EARNINGS_LIMIT)}, api_key)
+        await fmp_json("earnings", {"symbol": symbol, "limit": str(FMP_EARNINGS_LIMIT)}, api_key)
     )
 
 
@@ -289,7 +226,7 @@ async def fmp_next_earnings(symbol: str, today: date, api_key: str) -> EarningsD
 
 async def fmp_price_target(symbol: str, api_key: str) -> PriceTarget | None:
     """FMP's consensus of analysts' price targets."""
-    rows = _rows(await _fmp_json("price-target-consensus", {"symbol": symbol}, api_key))
+    rows = _rows(await fmp_json("price-target-consensus", {"symbol": symbol}, api_key))
     if not rows:
         return None
     row = rows[0]
@@ -331,7 +268,7 @@ async def fmp_insider_trades(symbol: str, today: date, api_key: str) -> list[Ins
     """Open-market insider purchases and sales from FMP over the window, newest first.
     Its ``transactionType`` starts with the Form 4 code (``P-Purchase``, ``S-Sale``)."""
     start = today - timedelta(days=finnhub.INSIDER_DAYS)
-    payload = await _fmp_json(
+    payload = await fmp_json(
         "insider-trading/search", {"symbol": symbol, "page": "0", "limit": "100"}, api_key
     )
     trades = []
@@ -355,7 +292,7 @@ async def fmp_insider_trades(symbol: str, today: date, api_key: str) -> list[Ins
 
 
 async def _eodhd_ratings(symbol: str, api_key: str) -> dict[str, Any]:
-    payload = await _eodhd_json(
+    payload = await eodhd_json(
         f"fundamentals/{eodhd_symbol(symbol)}", {"filter": "AnalystRatings"}, api_key
     )
     return payload if isinstance(payload, dict) else {}
@@ -387,7 +324,7 @@ async def eodhd_price_target(symbol: str, api_key: str) -> PriceTarget | None:
 async def _eodhd_earnings_rows(symbol: str, today: date, api_key: str) -> list[dict[str, Any]]:
     start = today - timedelta(days=EODHD_EARNINGS_DAYS)
     end = today + timedelta(days=finnhub.EARNINGS_LOOKAHEAD_DAYS)
-    payload = await _eodhd_json(
+    payload = await eodhd_json(
         "calendar/earnings",
         {"symbols": eodhd_symbol(symbol), "from": start.isoformat(), "to": end.isoformat()},
         api_key,
@@ -429,7 +366,7 @@ async def eodhd_next_earnings(symbol: str, today: date, api_key: str) -> Earning
 async def eodhd_insider_trades(symbol: str, today: date, api_key: str) -> list[InsiderTrade]:
     """Open-market insider purchases and sales from EODHD over the window, newest first."""
     start = today - timedelta(days=finnhub.INSIDER_DAYS)
-    payload = await _eodhd_json(
+    payload = await eodhd_json(
         "insider-transactions",
         {
             "code": eodhd_symbol(symbol),
@@ -564,7 +501,7 @@ async def av_insider_trades(symbol: str, today: date, api_key: str) -> list[Insi
         )
         return av_trades_from(payload, today)
 
-    return await _kept(
+    return await kept(
         f"alpha_vantage:insiders:{symbol}:{today.isoformat()}",
         api_key,
         fetch,

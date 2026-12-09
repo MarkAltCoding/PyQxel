@@ -631,14 +631,16 @@ export interface paths {
      * @description Return the market-moving dates of the next ``days`` days.
      *
      *     ``fomc`` lists the Federal Reserve's scheduled FOMC meetings, from its own calendar,
-     *     for every account. With a Finnhub key, ``earnings`` lists major companies' earnings
-     *     reports (a market cap of $10 billion or more, or for companies outside the screened
-     *     universe a quarterly revenue estimate of $2 billion or more), ``ipos`` the IPO
-     *     calendar, ``holidays`` US market holidays and early closes, and ``status`` whether
-     *     the market is open. ``min_market_cap`` sets which companies' reports are listed
-     *     ($10 billion by default), and ``max_market_cap``, if given, lists only those worth
-     *     less (send ``min_market_cap=0`` for every company below it). Calendars are reused for
-     *     six hours. A part that could not be supplied is left empty and ``notice`` says why.
+     *     for every account. ``earnings`` lists major companies' earnings reports (a market cap
+     *     of $10 billion or more, or for companies outside the screened universe a quarterly
+     *     revenue estimate of $2 billion or more) and ``ipos`` the IPO calendar, from Finnhub,
+     *     else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
+     *     market holidays and early closes, and ``status`` says whether the market is open,
+     *     from Finnhub, else from the New York Stock Exchange's rules and hours.
+     *     ``min_market_cap`` sets which companies' reports are listed ($10 billion by default),
+     *     and ``max_market_cap``, if given, lists only those worth less (send
+     *     ``min_market_cap=0`` for every company below it). Calendars are reused for six hours.
+     *     A part that could not be supplied is left empty and ``notice`` says why.
      */
     get: operations['get_calendar_api_v1_markets_calendar_get']
     put?: never

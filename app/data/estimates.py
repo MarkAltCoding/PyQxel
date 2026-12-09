@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from app.core.clock import market_today
 from app.core.cache import cache_get
 from app.core.credentials import current_provider_keys
-from app.data import alpha_vantage_news, fetcher, signals, usage
+from app.data import alpha_vantage_news, calendars, fetcher, signals, usage
 from app.data.fetcher import (
     INTRADAY_INTERVALS,
     STORE_INTERVALS,
@@ -245,6 +245,14 @@ async def estimate(
                 for stand_in, count in signals.stand_in_requests(name, free).items():
                     requests[stand_in] += count
                     symbols.setdefault(stand_in, set()).add(name)
+        if kind == "calendar" and keys.finnhub is None:
+            # The earnings and IPO calendars come from the first other key that has them
+            # (app.data.calendars), a request each, kept six hours.
+            for calendar_key in calendars.EARNINGS_PROVIDERS:
+                if getattr(keys, calendar_key, None) is not None:
+                    requests[calendar_key] += 2
+                    break
+            continue
         if kind in FINNHUB_COSTS:
             if keys.finnhub is None:
                 continue

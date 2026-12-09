@@ -25,6 +25,12 @@ from app.data.fetcher import (
     finnhub_key,
 )
 from app.data.articles import with_article_texts
+from app.data.calendars import (
+    fetch_earnings_stand_in,
+    fetch_ipos_stand_in,
+    rule_holidays,
+    rule_status,
+)
 from app.data.fomc import fetch_fomc_meetings
 from app.data.economy import fetch_bls, fetch_yield_curve
 from app.data.markets import (
@@ -107,29 +113,57 @@ async def _finnhub_parts(
 
 
 async def _finnhub_raw_parts(start: date, end: date) -> tuple[list[Any], list[str]]:
-    """As :func:`_finnhub_parts`, with every company's earnings reports."""
-    if finnhub_key() is None:
-        return [None] * len(PART_NAMES), []
-    results = await asyncio.gather(
-        fetch_earnings_calendar(start, end),
-        fetch_ipo_calendar(start, end),
-        fetch_market_holidays(),
-        fetch_market_status(),
-        return_exceptions=True,
+    """As :func:`_finnhub_parts`, with every company's earnings reports.
+
+    A part Finnhub cannot give, or every part without a Finnhub key, comes from the
+    stand-ins in :mod:`app.data.calendars`: the earnings and IPO calendars from the user's
+    other keys, and the holidays and the market status from the NYSE's rules."""
+    parts: list[Any] = [None] * len(PART_NAMES)
+    reasons: dict[str, str] = {}
+    if finnhub_key() is not None:
+        results = await asyncio.gather(
+            fetch_earnings_calendar(start, end),
+            fetch_ipo_calendar(start, end),
+            fetch_market_holidays(),
+            fetch_market_status(),
+            return_exceptions=True,
+        )
+        for index, (name, result) in enumerate(zip(PART_NAMES, results)):
+            if isinstance(result, ProviderNotConfiguredError):
+                raise result
+            if isinstance(result, DataFetchError):
+                reasons[name] = _missing(name, result)
+            elif isinstance(result, BaseException):
+                raise result
+            else:
+                parts[index] = result
+    stand_ins = (
+        (0, "earnings reports", fetch_earnings_stand_in),
+        (1, "IPOs", fetch_ipos_stand_in),
     )
-    parts: list[Any] = []
-    missing: list[str] = []
-    for name, result in zip(PART_NAMES, results):
-        if isinstance(result, ProviderNotConfiguredError):
-            raise result
-        if isinstance(result, DataFetchError):
-            missing.append(_missing(name, result))
-            parts.append(None)
-        elif isinstance(result, BaseException):
-            raise result
-        else:
-            parts.append(result)
-    return parts, missing
+    for index, name, fetch in stand_ins:
+        if parts[index] is not None:
+            continue
+        try:
+            parts[index], _ = await fetch(start, end)
+            reasons.pop(name, None)
+        except ProviderNotConfiguredError:
+            pass
+        except ProviderPlanError:
+            reasons.setdefault(
+                name,
+                f"{name}, which your keys' plans do not give (a free Finnhub or Alpha Vantage "
+                "key does)",
+            )
+        except DataFetchError:
+            reasons.setdefault(name, f"{name} could not be fetched")
+    if parts[2] is None:
+        parts[2] = rule_holidays(start, end)
+        reasons.pop("market holidays", None)
+    if parts[3] is None:
+        parts[3] = rule_status(datetime.now(timezone.utc))
+        reasons.pop("market status", None)
+    return parts, list(reasons.values())
 
 
 MAX_CALENDAR_DAYS: int = 90
@@ -164,14 +198,16 @@ async def get_calendar(
     """Return the market-moving dates of the next ``days`` days.
 
     ``fomc`` lists the Federal Reserve's scheduled FOMC meetings, from its own calendar,
-    for every account. With a Finnhub key, ``earnings`` lists major companies' earnings
-    reports (a market cap of $10 billion or more, or for companies outside the screened
-    universe a quarterly revenue estimate of $2 billion or more), ``ipos`` the IPO
-    calendar, ``holidays`` US market holidays and early closes, and ``status`` whether
-    the market is open. ``min_market_cap`` sets which companies' reports are listed
-    ($10 billion by default), and ``max_market_cap``, if given, lists only those worth
-    less (send ``min_market_cap=0`` for every company below it). Calendars are reused for
-    six hours. A part that could not be supplied is left empty and ``notice`` says why.
+    for every account. ``earnings`` lists major companies' earnings reports (a market cap
+    of $10 billion or more, or for companies outside the screened universe a quarterly
+    revenue estimate of $2 billion or more) and ``ipos`` the IPO calendar, from Finnhub,
+    else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
+    market holidays and early closes, and ``status`` says whether the market is open,
+    from Finnhub, else from the New York Stock Exchange's rules and hours.
+    ``min_market_cap`` sets which companies' reports are listed ($10 billion by default),
+    and ``max_market_cap``, if given, lists only those worth less (send
+    ``min_market_cap=0`` for every company below it). Calendars are reused for six hours.
+    A part that could not be supplied is left empty and ``notice`` says why.
     """
     start = market_today()
     end = start + timedelta(days=days - 1)
@@ -180,10 +216,10 @@ async def get_calendar(
     )
     earnings, ipos, holidays, market_status = parts
     notices = []
-    if finnhub_key() is None:
+    if earnings is None and ipos is None and not missing:
         notices.append(
-            "Earnings reports, IPOs, and market holidays come from Finnhub: add a key in "
-            "Settings to see them."
+            "Earnings reports and IPOs come from your market data keys: add a Finnhub key "
+            "(free), or an Alpha Vantage key, in Settings to see them."
         )
     if missing:
         notices.append(f"Left out: {'; '.join(missing)}.")

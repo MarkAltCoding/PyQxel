@@ -70,6 +70,25 @@ def nyse_holidays(year: int) -> frozenset[date]:
     return frozenset(day for day in days if day.year == year)
 
 
+def nyse_holiday_names(year: int) -> dict[date, str]:
+    """The NYSE's holidays in ``year``, as observed, by name; the days match
+    :func:`nyse_holidays`."""
+    names = {
+        _observed(date(year, 1, 1), move_saturday=False): "New Year's Day",
+        _nth_weekday(year, 1, 0, 3): "Martin Luther King Jr. Day",
+        _nth_weekday(year, 2, 0, 3): "Washington's Birthday",
+        _easter(year) - timedelta(days=2): "Good Friday",
+        _nth_weekday(year, 5, 0, -1): "Memorial Day",
+        _nth_weekday(year, 9, 0, 1): "Labor Day",
+        _nth_weekday(year, 11, 3, 4): "Thanksgiving Day",
+        _observed(date(year, 7, 4)): "Independence Day",
+        _observed(date(year, 12, 25)): "Christmas Day",
+    }
+    if year >= 2022:
+        names[_observed(date(year, 6, 19))] = "Juneteenth"
+    return {day: name for day, name in names.items() if day.year == year}
+
+
 def is_trading_day(day: date) -> bool:
     """Whether the NYSE is open on ``day``: a weekday that is not one of its holidays."""
     return day.weekday() < 5 and day not in nyse_holidays(day.year)
@@ -295,3 +314,29 @@ def overlaps(
                 found.append((pick, start))
                 break
     return found
+
+
+PRE_MARKET_OPEN: time = time(4)
+"""When US pre-market trading starts, New York time."""
+POST_MARKET_CLOSE: time = time(20)
+"""When US post-market trading ends, New York time."""
+
+
+def market_session(now: datetime) -> tuple[bool, str | None, str | None]:
+    """Whether the NYSE's regular session is open at ``now``, the session trading is in
+    (``pre-market``, ``regular``, or ``post-market``, as Finnhub names them; ``None``
+    outside them), and the holiday's name on a holiday, worked out from the exchange's
+    rules alone."""
+    local = now.astimezone(NYSE_ZONE)
+    day = local.date()
+    holiday = nyse_holiday_names(day.year).get(day)
+    if holiday is not None or day.weekday() >= 5:
+        return False, None, holiday
+    opens, closes = session_open(day), session_close(day)
+    if opens <= local < closes:
+        return True, "regular", None
+    if datetime.combine(day, PRE_MARKET_OPEN, tzinfo=NYSE_ZONE) <= local < opens:
+        return False, "pre-market", None
+    if closes <= local < datetime.combine(day, POST_MARKET_CLOSE, tzinfo=NYSE_ZONE):
+        return False, "post-market", None
+    return False, None, None

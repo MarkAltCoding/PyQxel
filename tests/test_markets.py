@@ -18,6 +18,7 @@ from app.api.v1.endpoints import markets as markets_route
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import fetcher, finnhub, fomc, markets
 from app.data.fomc import FALLBACK_MEETINGS, fetch_fomc_meetings, parse_meetings
+from app.data import calendars
 from app.data.markets import (
     fetch_earnings_calendar,
     fetch_ipo_calendar,
@@ -342,16 +343,23 @@ def test_calendar_route(user: object, monkeypatch: pytest.MonkeyPatch) -> None:
     assert [e["symbol"] for e in body["earnings"]] == ["AAPL"]
     assert [i["name"] for i in body["ipos"]] == ["Big Co"]
     assert [h["name"] for h in body["holidays"]] == ["Soon"]
-    assert body["status"] is None
-    assert body["notice"] == "Left out: your Finnhub plan does not cover market status."
+    # The status Finnhub's plan refused is worked out from the exchange's hours instead.
+    assert body["status"] is not None and "as_of" in body["status"]
+    assert body["notice"] is None
 
 
-def test_calendar_without_finnhub_key_has_fomc_only(user: object) -> None:
-    """Without a Finnhub key the Fed's meetings still show, with a notice."""
+def test_calendar_without_a_calendar_key_has_fomc_and_the_exchanges_rules(
+    user: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a key that gives calendars the Fed's meetings still show, and the market's
+    holidays and whether it is open come from the NYSE's rules, with a notice for the
+    rest."""
+    monkeypatch.setattr(calendars, "fmp_key", lambda: None)
     body = client.get("/api/v1/markets/calendar", params={"days": 60}).json()
 
     assert body["fomc"] and body["earnings"] == [] and body["ipos"] == []
-    assert "add a key" in body["notice"]
+    assert body["status"] is not None
+    assert "add a Finnhub key (free), or an Alpha Vantage key" in body["notice"]
 
 
 def test_market_news_route_needs_a_key(user: object) -> None:
