@@ -6,9 +6,9 @@
       "kind": "claude",
       "flags": [],
       "advice": [
-        {"symbol": "BIG", "action": "keep", "reason": "Its results beat."},
-        {"symbol": "CHEAP", "action": "sell", "reason": "Its guidance was cut."},
-        {"symbol": "STEADY", "action": "trim", "reason": "Too large now.", "target_weight": 0.1}
+        { "symbol": "BIG", "action": "keep", "reason": "Its results beat." },
+        { "symbol": "CHEAP", "action": "sell", "reason": "Its guidance was cut." },
+        { "symbol": "STEADY", "action": "trim", "reason": "Too large now.", "target_weight": 0.1 }
       ],
       "buys": []
     },
@@ -17,8 +17,13 @@
       "market_day": "2026-12-08",
       "kind": "automatic",
       "flags": [
-        {"kind": "stop_loss", "symbol": "CHEAP", "title": "Reached its stop-loss, $95.00", "key": "a"},
-        {"kind": "news", "symbol": "BIG", "title": "BIG wins a contract", "key": "b"}
+        {
+          "kind": "stop_loss",
+          "symbol": "CHEAP",
+          "title": "Reached its stop-loss, $95.00",
+          "key": "a"
+        },
+        { "kind": "news", "symbol": "BIG", "title": "BIG wins a contract", "key": "b" }
       ],
       "advice": [],
       "buys": []
