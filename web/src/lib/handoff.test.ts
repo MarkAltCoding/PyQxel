@@ -73,6 +73,8 @@ describe('checksText', () => {
     expect(checksText(fixture.checks as unknown as PicksCheck[])).toBe(fixture.text)
     expect(fixture.text.startsWith(CHECKS_HEADING)).toBe(true)
     expect(checksText([])).toBeNull()
-    expect(handoffWithOrders('Watch BIG.', null, fixture.text)).toBe(`Watch BIG.\n\n${fixture.text}`)
+    expect(handoffWithOrders('Watch BIG.', null, fixture.text)).toBe(
+      `Watch BIG.\n\n${fixture.text}`,
+    )
   })
 })

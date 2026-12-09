@@ -19,7 +19,7 @@ from app.db.picks import save_picks
 from app.db.screener import finish_run, replace_universe, start_run
 from app.db.session import close_database, get_sessionmaker, init_db
 from app.db.users import create_api_key, create_user
-from app.models.checks import CheckFlag
+from app.models.checks import CheckAdvice, CheckFlag
 from app.stats.checks import EVENT_ADVICE
 from app.stats.picks_performance import ends_on
 from app.models.picks import (
@@ -148,8 +148,29 @@ async def seed(key_file: Path) -> None:
         await replace_universe(session, UNIVERSE)
         saved = await save_picks(session, user.id, "seeded", picks(), "claude-opus-5-5", "medium")
         assert saved.id is not None
-        # Automatic checks on, with an evening that flagged an exit and an event.
+        # Automatic checks on, with an evening that flagged an exit and an event, after a
+        # Claude check (saved first, so the automatic one is the newest, whose notice shows).
         await set_automatic(session, user.id, saved.id, ends_on(saved), True, date(2026, 11, 10))
+        await save_check(
+            session,
+            user.id,
+            str(saved.id),
+            date(2026, 11, 11),
+            "claude",
+            [],
+            summary="Most of the list holds up; BRAVO's case has weakened.",
+            model="claude-opus-5-5",
+            effort="high",
+            advice=[
+                CheckAdvice(symbol="ALFA", action="keep", reason="Its results beat estimates."),
+                CheckAdvice(
+                    symbol="BRAVO",
+                    action="trim",
+                    reason="Its guidance was cut, though the thesis holds.",
+                    target_weight=0.1,
+                ),
+            ],
+        )
         await save_check(
             session,
             user.id,

@@ -1110,7 +1110,8 @@ const entries = {
   claudeCheck: {
     title: 'Claude check',
     what: 'Claude reads each holding’s latest news, filings, and earnings against what would prove the pick wrong, and advises keep, trim, or sell.',
-    note: 'It starts from what you would hold had you followed the plan and every earlier check. A trim or sale is for the next open, and its money is held as cash. Uses your Anthropic key, or copy the prompt to run it outside the app.',
+    note: 'A trim or sale is for the next open, and its money is held as cash. Runs on your Anthropic key, or copy the prompt to run it outside the app.',
+    more: 'It starts from what you would hold had you followed the plan and every earlier check: fills, stops or targets hit, and earlier sales.',
   },
   checkAdvice: {
     title: 'Check advice',

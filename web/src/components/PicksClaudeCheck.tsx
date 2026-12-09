@@ -36,11 +36,14 @@ export function RunCheckButton({
   const button = useRef<HTMLButtonElement | null>(null)
   const exportName = `picks-check-${id}`
 
+  // The notice's link opens the options: seen here as a new signal, during render.
+  const [signal, setSignal] = useState(openSignal)
+  if (signal !== openSignal) {
+    setSignal(openSignal)
+    if (openSignal > 0) setOpen(true)
+  }
   useEffect(() => {
-    if (openSignal > 0) {
-      setOpen(true)
-      button.current?.scrollIntoView({ block: 'center' })
-    }
+    if (openSignal > 0) button.current?.scrollIntoView({ block: 'center' })
   }, [openSignal])
   useEffect(() => () => abort.current?.abort(), [])
 

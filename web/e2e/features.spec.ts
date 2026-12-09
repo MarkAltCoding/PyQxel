@@ -227,6 +227,35 @@ test('an automatic check’s flags are noticed on the list and kept under Saved 
   await expect(panel.getByText('Stop-loss', { exact: true })).toBeVisible()
   await expect(panel.getByText('Charl wins a hospital contract')).toBeVisible()
   await expect(panel.getByText(/Automatic/).first()).toBeVisible()
+
+  // The seeded Claude check: its model and effort, a line per holding, reasons on click.
+  await expect(panel.getByText('Claude check', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/Opus 5\.5.*high/i)).toBeVisible()
+  const advice = panel.getByRole('list', { name: /Advice of/ })
+  await expect(advice.getByText('Trim', { exact: true })).toBeVisible()
+  await expect(advice.getByText(/to 10% at the next open/)).toBeVisible()
+  await expect(advice.getByText(/guidance was cut/)).toBeHidden()
+  await advice.getByText('BRAVO').click()
+  await expect(advice.getByText(/guidance was cut/)).toBeVisible()
+})
+
+test('a Claude check is offered beside the automatic checks, in the app or outside it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/picks')
+
+  // The automatic check's notice links to the button, whose options open on click.
+  await page.getByRole('button', { name: 'Run a Claude check' }).click()
+  await expect(page.getByRole('button', { name: 'Run a check' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  )
+  await expect(page.getByRole('button', { name: 'Run it in the app' })).toBeVisible()
+  await expect(page.getByText('Run it outside the app (copy the prompt)')).toBeVisible()
+  // Nothing scrolls sideways on a phone.
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(wide).toBeLessThanOrEqual(375)
 })
 
 test('saved picks are listed, and outside Claude is told it may search the web', async ({
@@ -1112,7 +1141,15 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
   await use.click()
   const added = picks.getByRole('button', { name: 'Added to the next picks' })
   await expect(added).toHaveAttribute('aria-pressed', 'true')
-  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n[End of the handoff from Claude’s Picks]`
+  // The seeded checks' advice and flags go with the note.
+  const checks = [
+    'What checks on this list found, oldest first:',
+    '- Nov 11, 2026, Claude check: ALFA: keep. Its results beat estimates.',
+    '- Nov 11, 2026, Claude check: BRAVO: trim to 10% at the next open, the money held as cash. Its guidance was cut, though the thesis holds.',
+    '- Nov 12, 2026, automatic check: BRAVO: Reached its stop-loss on Thu, Nov 12',
+    '- Nov 12, 2026, automatic check: CHARL: Charl wins a hospital contract',
+  ].join('\n')
+  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n\n${checks}\n[End of the handoff from Claude’s Picks]`
   await openMakePicks(page)
   await expect(context).toHaveValue(`A research note on CHARL.\n\n${block}`)
 
