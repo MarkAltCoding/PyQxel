@@ -6220,7 +6220,7 @@ export interface components {
       holdings_count?: number | null
       /**
        * Holdings Source
-       * @description Where the holdings come from: alpha_vantage, finnhub, or sec.
+       * @description Where the holdings come from: alpha_vantage, finnhub, fmp, eodhd, or sec.
        */
       holdings_source?: string | null
       /**

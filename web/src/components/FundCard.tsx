@@ -8,13 +8,15 @@ import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
 import { Stat } from './Stat'
 import { Card } from '../components/Card'
+import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 
-const SOURCE_NAMES: Record<string, string> = { alpha_vantage: 'Alpha Vantage', sec: 'the SEC' }
+const SOURCE_NAMES: Record<string, string> = { ...DATA_PROVIDER_NAMES, sec: 'the SEC' }
 
 /** What an ETF or mutual fund holds and costs, and the figures of the companies it holds:
  * the fund's stand-in for a company's market cap, valuation, and earnings. Costs come from
- * Alpha Vantage on the account's key, holdings from it or from the fund's SEC filings, and
- * the companies' figures from the account's screener or Finnhub. */
+ * Alpha Vantage on the account's key, else a paid Finnhub, FMP, or EODHD plan, holdings from
+ * them or from the fund's SEC filings, and the companies' figures from the account's
+ * screener or Finnhub. */
 export function FundCard({ symbol }: { symbol: string }) {
   const fund = useQuery({
     queryKey: ['fund', symbol],

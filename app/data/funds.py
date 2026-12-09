@@ -14,12 +14,15 @@ Three sources are combined, every one the user can reach:
   free basic financials on the user's key for up to :data:`FINNHUB_LOOKUPS` of the largest
   holdings it lacks, each reused for a day.
 
-* **Finnhub's** ETF and mutual fund profiles and holdings, which only its paid plans serve
-  (the free plan refused them, December 9, 2026), where Alpha Vantage has none, as for
-  every mutual fund: the expense ratio, net assets, inception, turnover, and holdings with
-  tickers. Written from Finnhub's documentation and untested against a paid key.
+* **A paid plan's fund profile**, where Alpha Vantage has no costs, as for every mutual
+  fund: Finnhub's ETF and mutual fund profiles and holdings (the free plan refused them,
+  December 9, 2026), then Financial Modeling Prep's (``etf/info`` and ``etf/holdings``,
+  which cover mutual funds too; the free plan refused them, December 4, 2026), then EODHD's
+  fundamentals (``ETF_Data`` or ``MutualFund_Data``, its Fundamentals plan): the expense
+  ratio, net assets, inception, turnover, sectors, and holdings with tickers. Written from
+  each provider's documentation and untested against paid keys.
 
-Tiingo's fund fees are for its enterprise clients alone; FMP's could not be tested.
+Tiingo's fund fees are for its enterprise clients alone.
 """
 
 import asyncio
@@ -41,11 +44,15 @@ from app.data.fetcher import (
     alpha_vantage_key,
     ProviderPlanError,
     alpha_vantage_number,
+    eodhd_key,
+    eodhd_symbol,
     finnhub_key,
     finnhub_symbol,
+    fmp_key,
 )
 from app.data.finnhub import cached_get
 from app.data.fund_filings import FundFiling, fetch_fund_filing
+from app.data.kept import eodhd_json, fmp_json
 from app.data.sec_edgar import edgar_client
 from app.data.universe import fetch_listings
 from app.db.screener import CompanyFigures, company_figures
@@ -56,7 +63,7 @@ from app.stats.fund_stats import HARMONIC_FIELDS, MEAN_FIELDS, HeldCompany, hold
 
 logger = logging.getLogger(__name__)
 
-FUND_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage", "finnhub")
+FUND_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage", "finnhub", "fmp", "eodhd")
 """The providers on the user's keys that can answer a fund's holdings and costs, cheapest
 first, beside the SEC's public filings; Settings' list of what each key covers mirrors it
 (``web/src/lib/keyCoverage.ts``)."""
@@ -258,6 +265,193 @@ async def _finnhub_fund(symbol: str, notes: list[str]) -> FundProfile | None:
     return None
 
 
+PAID_FUND_TTL_SECONDS: float = 24 * 60 * 60
+"""How long a fund's profile from FMP or EODHD is reused."""
+FMP_FUND_REQUESTS: int = 2
+"""Requests a fund's profile from FMP sends: its information, then its holdings."""
+
+
+def _ratio(value: object, percent: bool) -> float | None:
+    """A rate as a decimal: from a percentage when ``percent``, else as given. A rate given
+    as a decimal that reads above 5% is taken to be a percentage, since no fund charges or
+    turns over so little that it would be confused (an expense ratio of 0.09 is 0.09%)."""
+    number = alpha_vantage_number(value) if isinstance(value, str) else value
+    if isinstance(number, bool) or not isinstance(number, (int, float)) or number < 0:
+        return None
+    rate = float(number) / 100 if percent or number > 0.05 else float(number)
+    return rate
+
+
+def _positive_number(value: object) -> float | None:
+    number = alpha_vantage_number(value) if isinstance(value, str) else value
+    if isinstance(number, bool) or not isinstance(number, (int, float)) or number <= 0:
+        return None
+    return float(number)
+
+
+def parse_fmp_fund(symbol: str, info_payload: Any, holdings_payload: Any) -> FundProfile | None:
+    """Read FMP's ``etf/info`` answer, with its ``etf/holdings`` answer if any; ``None``
+    when neither describes a fund. FMP writes the expense ratio and weights as percentages
+    (0.0945 for SPY's 0.0945%)."""
+    rows = info_payload if isinstance(info_payload, list) else [info_payload]
+    info: dict[str, Any] = next((row for row in rows if isinstance(row, dict)), {})
+    sectors = [
+        FundWeight(name=_title(str(row.get("industry") or "")), weight=weight)
+        for row in info.get("sectorsList") or []
+        if isinstance(row, dict)
+        and row.get("industry")
+        and (weight := _ratio(row.get("exposure"), percent=True))
+    ]
+    holdings = [
+        FundHolding(
+            symbol=str(row.get("asset") or row.get("symbol")).upper() or None,
+            name=str(row.get("name") or row.get("asset") or ""),
+            weight=weight,
+        )
+        for row in (holdings_payload if isinstance(holdings_payload, list) else [])
+        if isinstance(row, dict)
+        and (row.get("name") or row.get("asset"))
+        and (weight := _ratio(row.get("weightPercentage"), percent=True))
+    ]
+    net_assets = _positive_number(info.get("assetsUnderManagement"))
+    expense = _ratio(info.get("expenseRatio"), percent=True)
+    if not holdings and net_assets is None and expense is None:
+        return None
+    sectors.sort(key=lambda row: -row.weight)
+    holdings.sort(key=lambda row: -row.weight)
+    count = info.get("holdingsCount")
+    dated = [
+        day
+        for row in (holdings_payload if isinstance(holdings_payload, list) else [])
+        if isinstance(row, dict) and (day := _date(row.get("updatedAt"))) is not None
+    ]
+    updated = max(dated, default=None) if holdings else None
+    return FundProfile(
+        symbol=symbol,
+        net_assets=net_assets,
+        expense_ratio=expense,
+        inception_date=_date(info.get("inceptionDate")),
+        sectors=sectors,
+        holdings=holdings,
+        holdings_count=count if isinstance(count, int) and count > 0 else len(holdings) or None,
+        holdings_as_of=updated,
+        holdings_source="fmp" if holdings else None,
+        source="fmp",
+    )
+
+
+async def _fmp_fund(symbol: str, notes: list[str]) -> FundProfile | None:
+    """The fund's profile and holdings from a paid FMP plan; ``None`` without an FMP key,
+    on a plan that refuses them (remembered for the key for a day), or when FMP has none."""
+    api_key = fmp_key()
+    if api_key is None:
+        return None
+    params = {"symbol": symbol.replace("-", ".")}
+    try:
+        info = await fmp_json("etf/info", params, api_key, PAID_FUND_TTL_SECONDS)
+        if not info:
+            return None
+        try:
+            holdings = await fmp_json("etf/holdings", params, api_key, PAID_FUND_TTL_SECONDS)
+        except ProviderPlanError:
+            holdings = None
+        return parse_fmp_fund(symbol, info, holdings)
+    except ProviderPlanError, SymbolNotFoundError:
+        return None
+    except DataFetchError as exc:
+        notes.append(f"The fund's profile from Financial Modeling Prep is left out: {exc}")
+        return None
+
+
+def parse_eodhd_fund(symbol: str, payload: Any) -> FundProfile | None:
+    """Read EODHD's fundamentals of an ETF (``ETF_Data``) or a mutual fund
+    (``MutualFund_Data``); ``None`` when neither describes a fund. EODHD writes an ETF's
+    expense ratio as a decimal and its yield and weights as percentages."""
+    data = payload if isinstance(payload, dict) else {}
+    etf = data.get("ETF_Data")
+    fund = data.get("MutualFund_Data")
+    if isinstance(etf, dict) and etf:
+        holdings = [
+            FundHolding(
+                symbol=str(row.get("Code") or "").upper() or None,
+                name=str(row.get("Name") or row.get("Code") or ""),
+                weight=weight,
+            )
+            for row in (etf.get("Holdings") or etf.get("Top_10_Holdings") or {}).values()
+            if isinstance(row, dict)
+            and (row.get("Name") or row.get("Code"))
+            and (weight := _ratio(row.get("Assets_%"), percent=True))
+        ]
+        sectors = [
+            FundWeight(name=_title(name), weight=weight)
+            for name, row in (etf.get("Sector_Weights") or {}).items()
+            if isinstance(row, dict) and (weight := _ratio(row.get("Equity_%"), percent=True))
+        ]
+        holdings.sort(key=lambda row: -row.weight)
+        sectors.sort(key=lambda row: -row.weight)
+        count = _positive_number(etf.get("Holdings_Count"))
+        profile = FundProfile(
+            symbol=symbol,
+            net_assets=_positive_number(etf.get("TotalAssets")),
+            expense_ratio=_ratio(etf.get("NetExpenseRatio"), percent=False),
+            dividend_yield=_ratio(etf.get("Yield"), percent=True),
+            portfolio_turnover=_ratio(etf.get("AnnualHoldingsTurnover"), percent=False),
+            inception_date=_date(etf.get("Inception_Date")),
+            sectors=sectors,
+            holdings=holdings,
+            holdings_count=int(count) if count is not None else len(holdings) or None,
+            holdings_source="eodhd" if holdings else None,
+            source="eodhd",
+        )
+    elif isinstance(fund, dict) and fund:
+        profile = FundProfile(
+            symbol=symbol,
+            net_assets=_positive_number(
+                fund.get("Portfolio_Net_Assets") or fund.get("Share_Class_Net_Assets")
+            ),
+            expense_ratio=_ratio(fund.get("Expense_Ratio"), percent=True),
+            dividend_yield=_ratio(fund.get("Yield"), percent=True),
+            inception_date=_date(fund.get("Inception_Date")),
+            source="eodhd",
+        )
+    else:
+        return None
+    if profile.expense_ratio is None and profile.net_assets is None and not profile.holdings:
+        return None
+    return profile
+
+
+async def _eodhd_fund(symbol: str, notes: list[str]) -> FundProfile | None:
+    """The fund's profile from EODHD's fundamentals (a paid plan's); ``None`` without an
+    EODHD key, on a plan that refuses them (remembered for the key for a day), or when
+    EODHD has none."""
+    api_key = eodhd_key()
+    if api_key is None:
+        return None
+    try:
+        payload = await eodhd_json(
+            f"fundamentals/{eodhd_symbol(symbol)}",
+            {"filter": "ETF_Data,MutualFund_Data"},
+            api_key,
+            PAID_FUND_TTL_SECONDS,
+        )
+    except ProviderPlanError, SymbolNotFoundError:
+        return None
+    except DataFetchError as exc:
+        notes.append(f"The fund's profile from EODHD is left out: {exc}")
+        return None
+    return parse_eodhd_fund(symbol, payload)
+
+
+async def _paid_fund(symbol: str, notes: list[str]) -> FundProfile | None:
+    """The first paid plan's fund profile among Finnhub's, FMP's, and EODHD's."""
+    for fetch in (_finnhub_fund, _fmp_fund, _eodhd_fund):
+        found = await fetch(symbol, notes)
+        if found is not None:
+            return found
+    return None
+
+
 async def _filing(symbol: str, notes: list[str]) -> FundFiling | None:
     """The fund's latest SEC filing, or ``None``, saying why in ``notes`` when it failed."""
     try:
@@ -402,32 +596,40 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
     symbol = symbol.strip().upper()
     notes: list[str] = []
     av, filing = await asyncio.gather(_alpha_vantage_profile(symbol, notes), _filing(symbol, notes))
-    # Finnhub's paid profiles stand in where Alpha Vantage has no costs, as for every
-    # mutual fund.
-    finnhub = await _finnhub_fund(symbol, notes) if av is None or av.expense_ratio is None else None
-    if finnhub is not None:
+    # A paid plan's profile stands in where Alpha Vantage has no costs, as for every mutual
+    # fund.
+    paid = await _paid_fund(symbol, notes) if av is None or av.expense_ratio is None else None
+    if paid is not None:
         notes[:] = [note for note in notes if not note.startswith(AV_COST_NOTES)]
-    if av is None and finnhub is None and filing is None:
+    if av is None and paid is None and filing is None:
         if alpha_vantage_key() is None:
             raise ProviderNotConfiguredError(
                 f"The SEC has no holdings filing for {symbol}. Alpha Vantage, whose free plan "
                 "serves ETFs' holdings and costs, may: add an Alpha Vantage key in Settings."
             )
         raise SymbolNotFoundError(f"No holdings or costs could be found for {symbol}.")
-    profile = av or finnhub or FundProfile(symbol=symbol, source="sec")
-    if av is not None and finnhub is not None:
+    profile = av or paid or FundProfile(symbol=symbol, source="sec")
+    if av is not None and paid is not None:
         profile = av.model_copy(
             update={
-                field: getattr(finnhub, field)
-                for field in ("expense_ratio", "portfolio_turnover", "inception_date")
-                if getattr(av, field) is None and getattr(finnhub, field) is not None
+                field: getattr(paid, field)
+                for field in (
+                    "expense_ratio",
+                    "portfolio_turnover",
+                    "inception_date",
+                    "dividend_yield",
+                    "net_assets",
+                )
+                if getattr(av, field) is None and getattr(paid, field) is not None
             }
-            | {"source": "alpha_vantage, finnhub"}
+            | {"source": f"alpha_vantage, {paid.source}"}
         )
-        if not av.holdings and finnhub.holdings:
+        if not av.sectors and paid.sectors:
+            profile = profile.model_copy(update={"sectors": paid.sectors})
+        if not av.holdings and paid.holdings:
             profile = profile.model_copy(
                 update={
-                    field: getattr(finnhub, field)
+                    field: getattr(paid, field)
                     for field in ("holdings", "holdings_count", "holdings_as_of", "holdings_source")
                 }
             )

@@ -213,6 +213,18 @@ export const DATA_FEATURES: DataFeature[] = [
         freeIsFull: false,
         paid: 'a paid plan: expense ratio, net assets, and holdings of ETFs and mutual funds',
       },
+      {
+        provider: 'fmp',
+        free: null,
+        freeIsFull: false,
+        paid: 'a paid plan: expense ratio, net assets, sectors, and holdings of ETFs and mutual funds',
+      },
+      {
+        provider: 'eodhd',
+        free: null,
+        freeIsFull: false,
+        paid: 'Fundamentals or All-In-One: expense ratio, net assets, sectors, and holdings',
+      },
     ],
   },
   {

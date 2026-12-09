@@ -153,9 +153,13 @@ async def _fund_cost(symbol: str) -> Counter[Provider]:
     to be a fund, as the page asks for them only then. Alpha Vantage's profile, unless
     cached, and Finnhub's figures for up to :data:`app.data.funds.FINNHUB_LOOKUPS` of its
     largest holdings, fewer when the user's screener or the cache has them, and at most
-    :data:`app.data.funds.FINNHUB_FUND_REQUESTS` for a paid plan's fund profile; the SEC's
-    filings need no key."""
-    from app.data.funds import FINNHUB_FUND_REQUESTS, FINNHUB_LOOKUPS  # It imports the database.
+    :data:`app.data.funds.FINNHUB_FUND_REQUESTS` for a paid Finnhub plan's fund profile, and
+    FMP's and EODHD's, as many as each sends; the SEC's filings need no key."""
+    from app.data.funds import (  # It imports the database.
+        FINNHUB_FUND_REQUESTS,
+        FINNHUB_LOOKUPS,
+        FMP_FUND_REQUESTS,
+    )
 
     cost: Counter[Provider] = Counter()
     keys = current_provider_keys()
@@ -185,6 +189,12 @@ async def _fund_cost(symbol: str) -> Counter[Provider]:
             cost["alpha_vantage"] += 1
     if keys.finnhub is not None and not await paused("finnhub", keys.finnhub.get_secret_value()):
         cost["finnhub"] += FINNHUB_LOOKUPS + FINNHUB_FUND_REQUESTS
+    # A paid FMP or EODHD plan's profile, where the ones before give no costs; a free
+    # plan's refusal is remembered for a day, so it costs one request a day at most.
+    if keys.fmp is not None:
+        cost["fmp"] += FMP_FUND_REQUESTS
+    if keys.eodhd is not None:
+        cost["eodhd"] += 1
     return cost
 
 
