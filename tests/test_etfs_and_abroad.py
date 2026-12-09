@@ -29,6 +29,9 @@ from app.data.fetcher import (
 )
 from app.data.fund_filings import parse_filing
 from app.data.funds import parse_etf_profile
+from app.data.universe import Listing
+from app.db.screener import replace_listings
+from app.db.session import get_sessionmaker
 from app.stats.fund_stats import HeldCompany, holdings_stats, look_through
 from app.models.stock import FundProfile, FundWeight
 from app.main import app
@@ -146,6 +149,74 @@ async def test_an_etf_from_tiingo_is_typed_and_priced_by_the_cheapest_quote(
     assert info.filled_fields == ["price"]
     # A fund's company meta is not asked for: it has no sector.
     assert not any("fundamentals" in request.url.path for request in requests)
+
+
+def _tiingo_stock(request: httpx2.Request) -> httpx2.Response:
+    """Tiingo's free plan on two stocks: the Dow 30's AAPL, whose daily fundamentals it
+    serves, and CRWD, whose it refuses as Tiingo does, with a 400."""
+    path = request.url.path
+    ticker = path.rstrip("/").split("/")[-2] if path.endswith("/daily") else ""
+    if path.endswith(("/tiingo/daily/aapl", "/tiingo/daily/crwd")):
+        name = path.rsplit("/", 1)[1].upper()
+        return httpx2.Response(200, json={"ticker": name, "name": name, "exchangeCode": "NASDAQ"})
+    if path.endswith("/tiingo/utilities/search"):
+        query = request.url.params["query"]
+        return httpx2.Response(
+            200, json=[{"ticker": query.upper(), "assetType": "Stock", "countryCode": "US"}]
+        )
+    if path.endswith("/tiingo/fundamentals/meta"):
+        withheld = "Field not available for free/evaluation"
+        return httpx2.Response(200, json=[{"ticker": "x", "sector": withheld}])
+    if "/tiingo/fundamentals/" in path and ticker == "aapl":
+        assert request.url.params["columns"] == "marketCap"
+        return httpx2.Response(
+            200,
+            json=[
+                {"date": "2026-12-07T00:00:00.000Z", "marketCap": 5.10e12},
+                {"date": "2026-12-08T00:00:00.000Z", "marketCap": 5.12e12},
+            ],
+        )
+    if "/tiingo/fundamentals/" in path:
+        return httpx2.Response(
+            400,
+            json={
+                "detail": "Error: Free and Power plans are limited to the DOW 30. If you would "
+                "like access to all supported tickers, then please E-mail support@tiingo.com "
+                "to get the Fundamental Data API added as an add-on service."
+            },
+        )
+    if path.endswith("/iex/") or path.endswith("/iex"):
+        return httpx2.Response(200, json=[{"tngoLast": 400.0, "prevClose": 390.0}])
+    return httpx2.Response(404, json={"detail": "not found"})
+
+
+@pytest.mark.asyncio
+async def test_tiingo_alone_gives_a_dow_stocks_market_cap_and_the_sec_shares_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With a Tiingo key alone: the Dow 30's market caps come from Tiingo's free daily
+    fundamentals; another stock's, once Tiingo refuses, from its price times the shares
+    outstanding the SEC's filings give, as the screener's shared stage stores them."""
+    async with get_sessionmaker()() as session:
+        await replace_listings(
+            session,
+            [Listing(symbol="CRWD", cik=1535527, name="CrowdStrike", exchange="Nasdaq")],
+            {"CRWD": 250e6},
+        )
+    use_provider_keys(ProviderKeys(tiingo=SecretStr("tiingo-key")))
+    requests = _serve(monkeypatch, _tiingo_stock)
+
+    apple = await fetch_ticker_info("AAPL")
+    assert (apple.source, apple.market_cap) == ("tiingo", 5.12e12)
+    crowdstrike = await fetch_ticker_info("CRWD")
+    assert crowdstrike.price == 400.0 and crowdstrike.market_cap == 400.0 * 250e6
+    assert "market_cap" in crowdstrike.filled_fields
+
+    # Refused once, Tiingo's fundamentals are not asked again for another stock that day.
+    fetcher.clear_quote_cache()
+    await fetch_ticker_info("AAPL", client=None)
+    daily = [r for r in requests if r.url.path.endswith("/daily") and "fundamentals" in r.url.path]
+    assert [r.url.path.split("/")[-2] for r in daily] == ["aapl", "crwd"]
 
 
 @pytest.mark.asyncio

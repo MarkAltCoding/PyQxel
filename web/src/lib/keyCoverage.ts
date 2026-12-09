@@ -180,8 +180,9 @@ export const DATA_FEATURES: DataFeature[] = [
       },
       {
         provider: 'tiingo',
-        free: 'names for any US stock, ETF, or fund, and which of the three it is; sectors for the Dow 30',
+        free: 'names for any US stock, ETF, or fund, and which of the three it is; sectors and market caps for the Dow 30',
         freeIsFull: false,
+        paid: 'its fundamentals add-on: every US stock’s market cap',
       },
       {
         provider: 'alpha_vantage',

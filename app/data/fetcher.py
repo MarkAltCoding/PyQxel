@@ -1842,10 +1842,48 @@ FUND_TYPES: frozenset[str] = frozenset({"ETF", "MUTUALFUND", MONEY_MARKET_TYPE})
 company's figures, such as its market cap, sector, or earnings, do not apply to them."""
 
 
+TIINGO_FUNDAMENTALS_DAYS: int = 10
+"""Days back a stock's latest daily fundamentals are asked for: enough to reach the last
+session over a long weekend, and few enough to keep the answer small."""
+
+
+async def _tiingo_market_cap(
+    symbol: str, api_key: str, client: httpx2.AsyncClient | None
+) -> float | None:
+    """A stock's latest market cap from Tiingo's daily fundamentals, which its free plan
+    serves for the Dow 30 alone and its fundamentals add-on for every stock; ``None`` when
+    the plan refuses, which is remembered for the key for a day so other stocks spend no
+    request on it, or when Tiingo has none."""
+    refused = f"tiingo:no-fundamentals:{_key_digest(api_key)}"
+    if await _recall(refused):
+        return None
+    start = market_today() - timedelta(days=TIINGO_FUNDAMENTALS_DAYS)
+    try:
+        rows = await tiingo_get(
+            f"tiingo/fundamentals/{tiingo_symbol(symbol)}/daily",
+            {"startDate": start.isoformat(), "columns": "marketCap"},
+            api_key,
+            client,
+        )
+    except ProviderPlanError:
+        await _remember(refused, TIINGO_META_TTL_SECONDS)
+        return None
+    except DataFetchError as exc:
+        logger.info("Tiingo has no market cap for %s: %s", symbol, exc)
+        return None
+    caps = [
+        cap
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict) and (cap := _positive(row.get("marketCap"))) is not None
+    ]
+    return caps[-1] if caps else None
+
+
 async def _tiingo_info(symbol: str, api_key: str, client: httpx2.AsyncClient | None) -> TickerInfo:
     """Fetch the name, exchange and kind (stock, ETF, or fund) of any US listing Tiingo
-    prices, with a stock's sector and industry where the plan gives them (the Dow 30, on
-    the free plan); prices and market caps are left to other providers."""
+    prices, with a stock's sector, industry, and market cap where the plan gives them (the
+    Dow 30 on the free plan, every stock with its fundamentals add-on); prices are left to
+    other providers."""
     listing = await tiingo_get(f"tiingo/daily/{tiingo_symbol(symbol)}", {}, api_key, client)
     if not isinstance(listing, dict) or not listing.get("ticker"):
         raise SymbolNotFoundError(f"Tiingo has no listing {symbol!r}.")
@@ -1855,13 +1893,15 @@ async def _tiingo_info(symbol: str, api_key: str, client: httpx2.AsyncClient | N
         logger.info("Tiingo could not tell what kind of listing %s is: %s", symbol, exc)
         quote_type = None
     meta: dict[str, Any] = {}
+    market_cap: float | None = None
     if quote_type not in FUND_TYPES:
-        # A fund has no sector of its own, so its company meta would cost a request for
-        # nothing.
+        # A fund has no sector or market cap of its own, so its company meta would cost a
+        # request for nothing.
         try:
             meta = await _tiingo_meta(symbol, api_key, client)
         except DataFetchError:
             meta = {}
+        market_cap = await _tiingo_market_cap(symbol, api_key, client)
     exchange = str(listing.get("exchangeCode") or "")
     return TickerInfo(
         symbol=symbol,
@@ -1870,6 +1910,7 @@ async def _tiingo_info(symbol: str, api_key: str, client: httpx2.AsyncClient | N
         exchange=TIINGO_EXCHANGES.get(exchange.upper(), exchange) or None,
         sector=meta.get("sector") or None,
         industry=meta.get("industry") or None,
+        market_cap=market_cap,
         quote_type=quote_type,
         source="tiingo",
     )
@@ -2201,7 +2242,45 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
             info = info.model_copy(
                 update={"price": quote.price, "filled_fields": [*info.filled_fields, "price"]}
             )
-    return info
+    return await _fill_market_cap_from_sec(info)
+
+
+async def _sec_shares(symbol: str) -> float | None:
+    """The shares outstanding the SEC's filings give for ``symbol``'s company, as the
+    screener's shared first stage stores them (a company with one listed share class
+    alone); ``None`` when none are stored or the database cannot be read."""
+    from app.db.screener import load_listings  # The screener's storage imports this module.
+
+    try:
+        async with get_sessionmaker()() as session:
+            found = await load_listings(session, [symbol])
+    except SQLAlchemyError as exc:
+        logger.info("The stored share counts could not be read for %s: %s", symbol, exc)
+        return None
+    return next((shares for _, shares in found if shares), None)
+
+
+async def _fill_market_cap_from_sec(info: TickerInfo) -> TickerInfo:
+    """Fill a US stock's missing market cap as its price times the shares outstanding its
+    SEC filings give: public data, needing no key, for a user whose keys give no market
+    cap (Tiingo's free plan gives it for the Dow 30 alone)."""
+    if (
+        info.market_cap is not None
+        or info.price is None
+        or symbol_kind(info.symbol) != "us"
+        or info.quote_type in FUND_TYPES
+        or info.currency not in (None, "USD")
+    ):
+        return info
+    shares = await _sec_shares(info.symbol)
+    if shares is None:
+        return info
+    return info.model_copy(
+        update={
+            "market_cap": info.price * shares,
+            "filled_fields": [*info.filled_fields, "market_cap"],
+        }
+    )
 
 
 def exchange_timezone(symbol: str) -> str:
