@@ -1094,7 +1094,17 @@ const entries = {
     what: 'Claude makes your picks by itself: weekly picks to hold for a week, monthly picks for a month, or both, with the settings above. Each list joins your saved picks.',
     good: 'Weekly on Sunday, before the market opens, and monthly on the last day of the month.',
     note: 'Turning this on stores your Anthropic and market data keys on PyQxel’s server, encrypted; turning it off deletes them.',
-    more: 'Each list is billed to your Anthropic key like one you ask for, within your AI limits. A run never starts during your screener refresh: it waits for it to finish, and when both fall due together, they run together.',
+    more: 'Each list is billed to your Anthropic key like one you ask for, within your AI limits, web searches included. A run never starts during your screener refresh: it waits for it to finish, and when both fall due together, they run together.',
+  },
+  picksScheduleWebSearch: {
+    title: 'Web search on scheduled picks',
+    what: 'Whether Claude searches the web before each scheduled list, as with picks made here. It uses the form’s choice when you save the schedule.',
+    note: 'Anthropic bills about 1 cent per search, up to six a list, plus the tokens to read the results, to your key.',
+  },
+  picksScheduleHandoff: {
+    title: 'Handoff on scheduled picks',
+    what: 'Each scheduled list starts from the last list for the same period: its note for the next list and, when recurring, how its limit buys went.',
+    note: 'Added only once that list’s period is over. It replaces any older handoff in the additional context, and leaves the rest as you saved it.',
   },
   reviewWithPicks: {
     title: 'Let the review see my latest picks',

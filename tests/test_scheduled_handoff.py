@@ -1,0 +1,126 @@
+"""The handoff scheduled picks carry from the schedule's previous list: its note and how its
+limit buys went, worked into the next list's additional context once its period ended."""
+
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from app.api.v1.endpoints import picks as picks_route
+from app.data.fetcher import DataFetchError
+from app.models.picks import PicksRequest, PicksResponse
+from app.stats.handoff import (
+    HANDOFF_END,
+    ORDERS_HEADING,
+    handoff_block,
+    handoff_with_orders,
+    with_handoff,
+)
+from tests.test_picks_performance import _picks
+
+MADE = datetime(2026, 11, 29, 14, tzinfo=timezone.utc)  # Sunday, Nov 29
+"""When the previous weekly list was made; its week ends Friday, Dec 4."""
+
+
+def test_the_block_matches_the_webs_and_replaces_an_older_one() -> None:
+    block = handoff_block("Watch BIG's earnings.", MADE)
+    assert block.splitlines()[0] == "From Claude’s Picks of Nov 29, 2026: its handoff for this list"
+    assert block.endswith(HANDOFF_END)
+    older = handoff_block("An older note.", datetime(2026, 11, 22, 14, tzinfo=timezone.utc))
+    context = f"My notes.\n\n{older}\n\nMore notes."
+    assert with_handoff(context, block) == f"My notes.\n\n{block}\n\nMore notes."
+    assert with_handoff("My notes.\n", block) == f"My notes.\n\n{block}"
+    assert with_handoff(None, block) == block
+    # Too long: the rest is cut from its start, the handoff kept whole.
+    cut = with_handoff("x" * 100, block, most=len(block) + 10)
+    assert cut.endswith(block) and len(cut) == len(block) + 10
+
+
+def test_the_note_and_the_orders_join_either_alone() -> None:
+    assert handoff_with_orders("Note.", "- BIG filled.") == f"Note.\n\n{ORDERS_HEADING}\n- BIG filled."
+    assert handoff_with_orders(None, "- BIG filled.") == f"{ORDERS_HEADING}\n- BIG filled."
+    assert handoff_with_orders(" Note. ", "  ") == "Note."
+    assert handoff_with_orders(None, None) is None
+
+
+def _previous(recurring: bool = True, handoff: str | None = "Watch BIG.") -> PicksResponse:
+    picks = _picks(MADE, weeks=1)
+    return picks.model_copy(
+        update={
+            "report": picks.report.model_copy(update={"handoff": handoff}),
+            "context": picks.context.model_copy(
+                update={
+                    "horizon": "1 week",
+                    "holding_until": datetime(2026, 12, 4, 21, tzinfo=timezone.utc),
+                    "profile": picks.context.profile.model_copy(update={"recurring": recurring}),
+                }
+            ),
+        }
+    )
+
+
+def _stored(monkeypatch: pytest.MonkeyPatch, lists: list[PicksResponse], review: Any) -> None:
+    async def recent(session: Any, user_id: str, limit: int = 20) -> list[PicksResponse]:
+        return lists
+
+    async def closes(lists: Any, benchmark: str) -> tuple[pd.DataFrame, dict[str, Any]]:
+        if isinstance(review, Exception):
+            raise review
+        return pd.DataFrame(), {}
+
+    monkeypatch.setattr(picks_route, "recent_picks", recent)
+    monkeypatch.setattr(picks_route, "_closes", closes)
+    monkeypatch.setattr(
+        picks_route, "track", lambda *args, **kwargs: SimpleNamespace(order_review=review)
+    )
+
+
+WEEKLY = PicksRequest.model_validate(
+    {"profile": {"horizon": {"weeks": 1}, "recurring": True}, "extra_context": "My notes."}
+)
+
+
+def test_a_scheduled_list_gets_the_last_lists_handoff_once_its_week_is_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, [_previous()], "- BIG, limit $50.00: filled Dec 1.")
+    after = datetime(2026, 12, 6, 14, tzinfo=timezone.utc)  # the next Sunday
+
+    request = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after))
+
+    assert request.extra_context is not None
+    assert request.extra_context.startswith("My notes.\n\nFrom Claude’s Picks of Nov 29, 2026")
+    assert "Watch BIG." in request.extra_context
+    assert f"{ORDERS_HEADING}\n- BIG, limit $50.00: filled Dec 1." in request.extra_context
+    # The next week's replaces it rather than piling up.
+    again = asyncio.run(picks_route.with_scheduled_handoff("u", request, after))
+    assert again.extra_context == request.extra_context
+
+
+def test_no_handoff_while_the_last_lists_week_is_still_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, [_previous()], "- BIG filled.")
+    during = datetime(2026, 12, 4, 15, tzinfo=timezone.utc)  # Friday, before the close
+
+    assert asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, during)) == WEEKLY
+
+
+def test_a_list_for_another_period_or_without_prices_still_hands_on_its_note(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    yearly = _picks(MADE)  # held a year: not this schedule's
+    _stored(monkeypatch, [yearly], "- ignored")
+    after = datetime(2026, 12, 6, 14, tzinfo=timezone.utc)
+    assert asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after)) == WEEKLY
+
+    _stored(monkeypatch, [_previous()], DataFetchError("no key prices them"))
+    request = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after))
+    assert request.extra_context is not None and "Watch BIG." in request.extra_context
+    assert ORDERS_HEADING not in request.extra_context
+
+    _stored(monkeypatch, [_previous(recurring=False, handoff=None)], "- BIG filled.")
+    assert asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after)) == WEEKLY

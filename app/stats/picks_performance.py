@@ -101,6 +101,13 @@ def ends_on(picks: PicksResponse) -> date:
     return market_day(picks.generated_at + timedelta(weeks=picks.context.horizon_weeks))
 
 
+def period_over(picks: PicksResponse, now: datetime) -> bool:
+    """Whether the list's holding period has ended by ``now``: its last session closed."""
+    local = now.astimezone(MARKET_TIME)
+    last = ends_on(picks)
+    return local.date() > last or (local.date() == last and local.time() >= MARKET_CLOSE)
+
+
 def first_session(picks: PicksResponse) -> tuple[date, bool]:
     """The session the list's orders are first placed in, and whether the list was made
     during it (so a market order fills then, not at the open)."""

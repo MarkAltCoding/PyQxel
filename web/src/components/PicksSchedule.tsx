@@ -56,6 +56,8 @@ function draftOf(status: PicksScheduleStatus | undefined): Draft {
  * meet, letting the person keep them anyway.
  */
 export function PicksSchedule({ request }: { request: () => PicksRequest }) {
+  // What the next save would send, for the line that says what each run uses.
+  const asked = request()
   const queryClient = useQueryClient()
   const status = useQuery({ queryKey: SCHEDULE_KEY, queryFn: getPicksSchedule })
   const billing = useQuery({ queryKey: BILLING_QUERY_KEY, queryFn: getBilling })
@@ -116,6 +118,11 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
           in {timeZoneLabel(zone)}.
         </ReadMore>
       </div>
+      <ScheduledRunUses
+        saved={data?.enabled ? (data.request ?? null) : null}
+        asked={asked}
+        recurring={asked.profile?.recurring === true}
+      />
       {data && !data.available && (
         <Notice tone="warning">
           This server cannot store keys yet, so scheduled picks are not available.
@@ -264,5 +271,47 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
         <ErrorNotice error={save.error ?? stop.error ?? status.error} />
       )}
     </Card>
+  )
+}
+
+/** What each scheduled run uses, in a line or two: web search (and that Anthropic bills
+ * it), the handoff worked in from the last list, and whether the saved schedule differs
+ * from the form above. */
+function ScheduledRunUses({
+  saved,
+  asked,
+  recurring,
+}: {
+  /** The request the saved schedule runs, or null when none is saved. */
+  saved: PicksRequest | null
+  /** What saving now would store, from the form above. */
+  asked: PicksRequest
+  /** Whether the form's picks are recurring, so the handoff includes the limit buys. */
+  recurring: boolean
+}) {
+  const shown = saved ?? asked
+  const search = shown.web_search === true
+  const changed = saved !== null && (saved.web_search ?? false) !== (asked.web_search ?? false)
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
+        <span>
+          {saved ? 'Each run uses' : 'Each run will use'} web search{' '}
+          <strong>{search ? 'on' : 'off'}</strong>
+          {search
+            ? ', billed by Anthropic to your key per search, on top of the tokens.'
+            : '; turn it on under Research and Your Context.'}
+          {changed && ' Save again to use the form’s current choice.'}
+        </span>
+        <InfoTip topic="picksScheduleWebSearch" />
+      </p>
+      <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
+        <span>
+          Once a list’s week or month is over, the next run adds its handoff
+          {recurring ? ' and how its limit buys went' : ''} to the additional context by itself.
+        </span>
+        <InfoTip topic="picksScheduleHandoff" />
+      </p>
+    </div>
   )
 }

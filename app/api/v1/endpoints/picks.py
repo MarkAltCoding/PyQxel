@@ -193,7 +193,7 @@ from app.models.picks import (
     WaitPlan,
     WaitPlans,
 )
-from app.models.research import AnalysisDelta, AnalysisStreamError
+from app.models.research import MAX_EXTRA_CONTEXT, AnalysisDelta, AnalysisStreamError
 from app.models.screener import ScreenedStock
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, ReviewCandidates
 from app.models.stock import SYMBOL_PATTERN
@@ -217,11 +217,13 @@ from app.stats.picks_performance import (
     ends_on,
     history_period,
     measure,
+    period_over,
     record,
     start_day,
     track,
 )
 from app.stats.competitors import with_competitors
+from app.stats.handoff import handoff_block, handoff_with_orders, with_handoff
 from app.stats.picks import (
     signal_facts,
     with_signal_facts,
@@ -3685,15 +3687,63 @@ async def remove_picks(picks_id: UUID, session: Session, user: CurrentUser) -> R
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-async def make_scheduled_picks(user_id: str, request: PicksRequest, api_key: SecretStr) -> None:
+HANDOFF_BENCHMARK: PicksBenchmark = "SPY"
+"""The benchmark the previous list is measured against for its order review, which does
+not depend on it."""
+
+
+async def with_scheduled_handoff(
+    user_id: str, request: PicksRequest, now: datetime | None = None
+) -> PicksRequest:
+    """``request`` with the previous list's handoff in its additional context, as a person
+    adds it in the app with "Use in my next picks": the newest stored list for the same
+    holding period, once that period has ended, its note and, for a recurring list, how
+    its limit buys went, as its performance replay says (priced on the keys set for the
+    task). The block replaces any older handoff the stored request holds, so each week's
+    list hands on to the next. ``request`` comes back unchanged when there is no such list,
+    its period is still running, or it left nothing to hand on.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
+    """
+    now = now or datetime.now(timezone.utc)
+    weeks = request.profile.horizon.total_weeks
+    async with get_sessionmaker()() as session:
+        lists = await recent_picks(session, user_id, MAX_TRACKED_LISTS)
+    previous = next(
+        (picks for picks in lists if abs(picks.context.horizon_weeks - weeks) < 0.01), None
+    )
+    if previous is None or not period_over(previous, now):
+        return request
+    orders: str | None = None
+    if previous.context.profile.recurring:
+        try:
+            closes, bars = await _closes([previous], HANDOFF_BENCHMARK)
+            orders = track(previous, closes, HANDOFF_BENCHMARK, market_today(), bars).order_review
+        except DataFetchError as exc:
+            logger.info("The previous list's limit buys could not be replayed: %s", exc)
+    text = handoff_with_orders(previous.report.handoff, orders)
+    if text is None:
+        return request
+    block = handoff_block(text, previous.generated_at)
+    return request.model_copy(
+        update={"extra_context": with_handoff(request.extra_context, block, MAX_EXTRA_CONTEXT)}
+    )
+
+
+async def make_scheduled_picks(
+    user_id: str, request: PicksRequest, api_key: SecretStr
+) -> PicksResponse:
     """Make and store a list of picks for ``request`` with no browser open, as a schedule
-    does, on the keys already set for the task (:func:`use_provider_keys`).
+    does, on the keys already set for the task (:func:`use_provider_keys`), with the
+    previous list's handoff worked in (:func:`with_scheduled_handoff`); return them.
 
     Raises:
         HTTPException: When there is no screener to pick from (as the route would answer).
         AnalysisError: When Claude's answer cannot be used.
         sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
+    request = await with_scheduled_handoff(user_id, request)
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
         context = await picks_context(session, user_id, request, api_key)
@@ -3709,4 +3759,4 @@ async def make_scheduled_picks(user_id: str, request: PicksRequest, api_key: Sec
                 )
         async with writing_timer("picks", request.whole_screener):
             report, model = await write_picks(context, client=client)
-    await _finish(prepared, context, Written(output=report, model=model))
+    return await _finish(prepared, context, Written(output=report, model=model))
