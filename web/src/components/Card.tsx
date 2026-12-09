@@ -63,7 +63,7 @@ export function Card({
       onClick={() => setCollapsed(!collapsed)}
     >
       <span className="card-toggle-chevron" aria-hidden="true" />
-      {collapsed && <span className="card-toggle-text">Show</span>}
+      <span className="card-toggle-text">{collapsed ? 'Show' : 'Hide'}</span>
     </button>
   )
   if (as === 'form')

@@ -801,13 +801,16 @@ test('the Markets page explains the trading sessions beside its status', async (
           session: 'overnight',
           holiday: null,
           as_of: '2026-12-07T03:00:00Z',
+          next_open: '2026-12-07T14:30:00Z',
         },
       },
     })
   })
   await page.goto('/markets')
 
-  await expect(page.getByText('US markets open · overnight')).toBeVisible()
+  await expect(
+    page.getByText(/^US markets open, overnight session, regular hours open .* at 9:30 AM ET$/),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'About US trading sessions' }).click()
   await expect(page.getByRole('tooltip')).toContainText('overnight 9 p.m.–4 a.m.')
   await expect(page.getByRole('tooltip')).toContainText('Fidelity has no overnight session yet')

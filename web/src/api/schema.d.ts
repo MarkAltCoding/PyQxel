@@ -8333,10 +8333,20 @@ export interface components {
        * Format: date-time
        */
       as_of: string
+      /**
+       * Closes At
+       * @description When the regular session open now closes, from the NYSE's hours.
+       */
+      closes_at?: string | null
       /** Holiday */
       holiday?: string | null
       /** Is Open */
       is_open: boolean
+      /**
+       * Next Open
+       * @description When the next regular session opens, from the NYSE's hours.
+       */
+      next_open?: string | null
       /**
        * Session
        * @description ``pre-market``, ``regular``, or ``post-market``, as Finnhub names them (and whatever it names the overnight session Nasdaq and NYSE Arca open from December 6, 2026).

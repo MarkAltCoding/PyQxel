@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { TwoFactorPrompt } from './TwoFactorPrompt'
 import { PolicyLinks } from './LegalSection'
 import { useAuth } from '../auth/useAuth'
@@ -11,6 +11,8 @@ import { PageIcon } from './PageIcon'
 export function Layout() {
   const navigate = useNavigate()
   const { signOut } = useAuth()
+  // The home page has its own large search, so the top bar's would be a second one.
+  const home = useLocation().pathname === '/'
   useScrollToHash()
   return (
     <div className="shell">
@@ -40,7 +42,8 @@ export function Layout() {
           </NavLink>
           <NavLink to="/picks">
             <PageIcon page="picks" />
-            <span>Picks</span>
+            <span className="nav-long">Claude’s Picks</span>
+            <span className="nav-short">Picks</span>
           </NavLink>
           <NavLink to="/settings" className="nav-settings">
             <PageIcon page="settings" />
@@ -48,10 +51,12 @@ export function Layout() {
           </NavLink>
         </nav>
         <div className="topbar-search">
-          <SearchBox
-            clearOnSelect
-            onSelect={(symbol) => navigate(`/stocks/${encodeURIComponent(symbol)}`)}
-          />
+          {!home && (
+            <SearchBox
+              clearOnSelect
+              onSelect={(symbol) => navigate(`/stocks/${encodeURIComponent(symbol)}`)}
+            />
+          )}
         </div>
         <div className="topbar-actions">
           <ThemeToggle />

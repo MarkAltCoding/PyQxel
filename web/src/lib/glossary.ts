@@ -1076,6 +1076,11 @@ const entries = {
     note: 'On by default. It adds a few cents and about a minute.',
     more: 'Anthropic bills about 1 cent per search, up to six searches, plus the tokens to read the results. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
   },
+  marketCalendar: {
+    title: 'Market calendar',
+    what: 'Dates that can move prices: Fed rate decisions, large companies’ earnings reports, IPOs, and market holidays.',
+    note: 'EPS est. and revenue est. are analysts’ average forecasts of the quarter’s earnings per share and sales. A report far from them often moves the stock.',
+  },
   marketSessions: {
     title: 'US trading sessions',
     what: 'From Dec 6, 2026, Nasdaq and NYSE Arca trade Sunday 9 p.m. to Friday 8 p.m. Eastern: overnight 9 p.m.–4 a.m., pre-market 4–9:30 a.m., regular 9:30–4, and after-hours 4–8 p.m.',

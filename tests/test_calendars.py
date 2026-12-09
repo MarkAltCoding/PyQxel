@@ -211,3 +211,26 @@ def test_the_market_status_comes_from_the_exchanges_hours(
     status = calendars.rule_status(moment)
     assert (status.is_open, status.session, status.holiday) == (is_open, session, holiday)
     assert status.as_of == moment
+
+
+@pytest.mark.parametrize(
+    ("moment", "closes", "opens"),
+    [
+        # Open on a Wednesday: closes at 4 p.m. and next opens Thursday morning.
+        (datetime(2026, 12, 9, 16, tzinfo=timezone.utc), "2026-12-09T16:00", "2026-12-10T09:30"),
+        # Before the open: the same day's session is the next one.
+        (datetime(2026, 12, 9, 13, tzinfo=timezone.utc), None, "2026-12-09T09:30"),
+        # Friday evening: the next session is Monday's.
+        (datetime(2026, 12, 11, 23, tzinfo=timezone.utc), None, "2026-12-14T09:30"),
+        # Christmas Eve closes early, and Christmas Day is a holiday.
+        (datetime(2026, 12, 24, 15, tzinfo=timezone.utc), "2026-12-24T13:00", "2026-12-28T09:30"),
+    ],
+)
+def test_regular_hours_give_the_close_and_the_next_open(
+    moment: datetime, closes: str | None, opens: str
+) -> None:
+    from app.stats.schedule import regular_hours
+
+    close, next_open = regular_hours(moment)
+    assert (close.strftime("%Y-%m-%dT%H:%M") if close else None) == closes
+    assert next_open.strftime("%Y-%m-%dT%H:%M") == opens

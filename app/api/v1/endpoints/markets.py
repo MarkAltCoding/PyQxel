@@ -51,9 +51,11 @@ from app.models.markets import (
     MarketContext,
     MarketNews,
     MarketNewsCategory,
+    MarketStatus,
 )
 from app.models.news import NewsHeadline
 from app.stats.economy import economy_context
+from app.stats.schedule import regular_hours
 from app.stats.markets import (
     MAJOR_MARKET_CAP,
     major_earnings,
@@ -215,6 +217,15 @@ MAX_MIN_MARKET_CAP: float = 5e12
 """Largest market cap threshold, in US dollars, above every listed company."""
 
 
+def _with_hours(status: MarketStatus | None) -> MarketStatus | None:
+    """``status`` with when the regular session closes, or next opens, by the NYSE's
+    hours, so the page can say so beside whether the market is open."""
+    if status is None:
+        return None
+    closes, opens = regular_hours(datetime.now(timezone.utc))
+    return status.model_copy(update={"closes_at": closes, "next_open": opens})
+
+
 @router.get("/calendar", response_model=MarketCalendar, summary="Market calendar")
 async def get_calendar(
     days: Annotated[
@@ -278,7 +289,7 @@ async def get_calendar(
         earnings=earnings or [],
         ipos=ipos or [],
         holidays=[holiday for holiday in holidays or [] if start <= holiday.date <= end],
-        status=market_status,
+        status=_with_hours(market_status),
         notice=" ".join(notices) or None,
     )
 

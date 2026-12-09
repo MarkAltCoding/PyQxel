@@ -5,7 +5,7 @@ import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getMarketCalendar, getMarketNews } from '../api/endpoints'
 import type { MarketCalendar, MarketNewsCategory, NewsArticle } from '../api/types'
-import { calendarRows, type CalendarRow } from '../lib/calendar'
+import { calendarRows, marketStatusText, type CalendarRow } from '../lib/calendar'
 import { InfoTip } from '../components/InfoTip'
 import { MultiToggle } from '../components/MultiToggle'
 import { LoadGate } from '../components/LoadGate'
@@ -14,7 +14,7 @@ import { Pager } from '../components/Pager'
 import { PresetOrCustom } from '../components/PresetOrCustom'
 import { Segmented } from '../components/Segmented'
 import { NEWS_ORDERS, sortNews, type NewsOrder } from '../lib/newsOrder'
-import { dateTime, listed, timeAgo } from '../lib/format'
+import { dateTime, listed, marketDay, timeAgo } from '../lib/format'
 import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 import { safeUrl } from '../lib/safeUrl'
 import { PAGE_SIZES, storedPageSize } from '../lib/paging'
@@ -33,7 +33,7 @@ const MAX_DAYS = 90
 type Kind = CalendarRow['kind']
 
 const KINDS: { value: Kind; label: string }[] = [
-  { value: 'fomc', label: 'FOMC' },
+  { value: 'fomc', label: 'Fed meetings' },
   { value: 'earnings', label: 'Earnings' },
   { value: 'ipo', label: 'IPOs' },
   { value: 'holiday', label: 'Holidays' },
@@ -70,18 +70,20 @@ const CATEGORIES: { value: MarketNewsCategory; label: string }[] = [
 const PAGE_SIZE_KEY = 'pyqxel.marketNewsPerPage'
 
 const KIND_LABELS: Record<CalendarRow['kind'], string> = {
-  fomc: 'FOMC',
+  fomc: 'Fed',
   earnings: 'Earnings',
   ipo: 'IPO',
   holiday: 'Holiday',
 }
 
-const dayName = (day: string) =>
-  new Date(`${day}T00:00:00`).toLocaleDateString('en-US', {
+const dayName = (day: string) => {
+  const name = new Date(`${day}T00:00:00`).toLocaleDateString('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
   })
+  return day === marketDay(new Date()) ? `Today, ${name}` : name
+}
 
 export function MarketsPage() {
   return (
@@ -118,9 +120,7 @@ function MarketsDetails() {
           <div className="subtitle">
             {status ? (
               <span className="heading-with-info">
-                <span>
-                  {`US markets ${status.is_open ? `open · ${status.session ?? 'trading'}` : 'closed'}${status.holiday ? ` · ${status.holiday}` : ''}`}
-                </span>
+                <span>{marketStatusText(status)}</span>
                 <InfoTip topic="marketSessions" />
               </span>
             ) : (
@@ -136,7 +136,10 @@ function MarketsDetails() {
       >
         <div className="card-header">
           <div>
-            <h2>Calendar</h2>
+            <div className="heading-with-info">
+              <h2>Calendar</h2>
+              <InfoTip topic="marketCalendar" />
+            </div>
             <div className="subtitle">
               Fed meetings, earnings of companies {side === 'below' ? 'worth $1B up to' : 'above'}{' '}
               the size chosen, IPOs, and market holidays
@@ -243,6 +246,25 @@ function CalendarList({ calendar, kinds }: { calendar: MarketCalendar; kinds: Ki
   )
 }
 
+/** Letters and digits alone, lowercased, so two texts compare by their words. */
+const bare = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '')
+
+/** Whether an article's summary only repeats its headline, with or without the source's
+ * name before or after it, as many feeds write it. */
+function repeatsHeadline(article: NewsArticle): boolean {
+  const summary = bare(article.summary ?? '')
+  const headline = bare(article.headline)
+  const source = bare(article.source ?? '')
+  if (!summary || !headline) return false
+  const trimmed =
+    source && summary.endsWith(source)
+      ? summary.slice(0, -source.length)
+      : source && summary.startsWith(source)
+        ? summary.slice(source.length)
+        : summary
+  return trimmed === headline || summary === headline
+}
+
 /** The articles of every category asked for, each once, in `order`. */
 function mergeNews(lists: NewsArticle[][], order: NewsOrder): NewsArticle[] {
   const byUrl = new Map<string, NewsArticle>()
@@ -293,7 +315,7 @@ function MarketNewsCard({
                 results.map((result) => DATA_PROVIDER_NAMES[result.data?.provider ?? 'finnhub']),
               ),
             ])}
-            {order === 'importance' ? ', the most market-moving first' : ', newest first'}
+            .
           </div>
         </div>
       </div>
@@ -370,7 +392,9 @@ function MarketNewsCard({
                     {timeAgo(article.published_at)}
                   </time>
                 </div>
-                {article.summary && <p className="news-summary">{article.summary}</p>}
+                {article.summary && !repeatsHeadline(article) && (
+                  <p className="news-summary">{article.summary}</p>
+                )}
               </li>
             ))}
           </ul>

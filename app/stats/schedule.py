@@ -340,3 +340,16 @@ def market_session(now: datetime) -> tuple[bool, str | None, str | None]:
     if closes <= local < datetime.combine(day, POST_MARKET_CLOSE, tzinfo=NYSE_ZONE):
         return False, "post-market", None
     return False, None, None
+
+
+def regular_hours(now: datetime) -> tuple[datetime | None, datetime]:
+    """When the NYSE's regular session open at ``now`` closes (``None`` outside one), and
+    when the next regular session opens after ``now``, both in New York time."""
+    local = now.astimezone(NYSE_ZONE)
+    day = local.date()
+    closes = None
+    if is_trading_day(day) and session_open(day) <= local < session_close(day):
+        closes = session_close(day)
+    while not (is_trading_day(day) and local < session_open(day)):
+        day += timedelta(days=1)
+    return closes, session_open(day)

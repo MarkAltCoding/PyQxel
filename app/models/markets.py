@@ -79,6 +79,13 @@ class MarketStatus(BaseModel):
     )
     holiday: str | None = None
     as_of: datetime
+    closes_at: datetime | None = Field(
+        default=None,
+        description="When the regular session open now closes, from the NYSE's hours.",
+    )
+    next_open: datetime | None = Field(
+        default=None, description="When the next regular session opens, from the NYSE's hours."
+    )
 
 
 class MarketCalendar(BaseModel):

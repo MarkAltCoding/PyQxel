@@ -32,6 +32,13 @@ test('signs in with an API key and opens the home page', async ({ page }) => {
   await understood.click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Research a Security' })).toBeVisible()
+  // The home page's own search is the only one; other pages keep the top bar's.
+  await expect(page.locator('.topbar-search input')).toHaveCount(0)
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: /Markets/ })
+    .click()
+  await expect(page.locator('.topbar-search input')).toHaveCount(1)
 })
 
 test('a wrong key is refused and stays on the sign-in page', async ({ page }) => {

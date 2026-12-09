@@ -18,7 +18,7 @@ export function MultiToggle<T extends string>({ label, values, options, onChange
         .filter((option) => (option === value ? !chosen.has(option) : chosen.has(option))),
     )
   return (
-    <div className="segmented multi" role="group" aria-label={label}>
+    <div className={`segmented multi${every ? ' every' : ''}`} role="group" aria-label={label}>
       <button
         type="button"
         aria-pressed={every}

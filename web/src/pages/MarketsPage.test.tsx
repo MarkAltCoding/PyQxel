@@ -28,7 +28,13 @@ const articles = (category: string, count: number): NewsArticle[] =>
   }))
 
 const NEWS: Record<string, NewsArticle[]> = {
-  general: articles('general', 25),
+  general: articles('general', 25).map((article, i) =>
+    i === 0
+      ? { ...article, summary: `${article.headline} Reuters` }
+      : i === 1
+        ? { ...article, summary: 'Stocks rose as yields fell.' }
+        : article,
+  ),
   crypto: articles('crypto', 3),
 }
 
@@ -72,6 +78,14 @@ const headlines = () =>
     .map((link) => link.textContent)
 
 describe('the Markets page', () => {
+  it('leaves out a summary that only repeats the headline', async () => {
+    renderPage()
+    await waitFor(() => expect(headlines()).toHaveLength(10))
+    await userEvent.click(screen.getByRole('button', { name: 'Newest' }))
+    expect(await screen.findByText('Stocks rose as yields fell.')).toBeInTheDocument()
+    expect(screen.queryByText('general headline 1 Reuters')).not.toBeInTheDocument()
+  })
+
   it('shows any combination of event kinds', async () => {
     renderPage()
     const events = await screen.findByRole('group', { name: 'Events' })
@@ -82,7 +96,7 @@ describe('the Markets page', () => {
 
     expect(screen.queryByText(/Big Co/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Thanksgiving/)).not.toBeInTheDocument()
-    expect(screen.getByText('FOMC rate decision')).toBeInTheDocument()
+    expect(screen.getByText('Fed rate decision')).toBeInTheDocument()
     expect(screen.getByText('Apple Inc. (AAPL)')).toBeInTheDocument()
 
     // Without earnings, the market cap filter has nothing to filter.

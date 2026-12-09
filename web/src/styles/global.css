@@ -301,6 +301,11 @@ p {
   background: var(--accent-soft);
 }
 
+/* A tab's short name, for the phone's tab bar, where the full one does not fit. */
+.nav-short {
+  display: none;
+}
+
 .topbar-search {
   flex: 1;
   max-width: 420px;
@@ -359,6 +364,15 @@ main {
     order: 3;
     flex-basis: 100%;
     max-width: none;
+  }
+
+  .topbar-search:empty,
+  .nav-long {
+    display: none;
+  }
+
+  .nav-short {
+    display: inline;
   }
 
   .topbar-actions .topbar-settings {
@@ -535,7 +549,7 @@ main {
 }
 
 .card.collapsible > .card-toggle + * {
-  padding-right: 40px;
+  padding-right: 84px;
 }
 
 .card-toggle {
@@ -582,11 +596,6 @@ main {
 .card.collapsed .card-toggle-chevron {
   margin-top: -4px;
   transform: rotate(225deg);
-}
-
-.card.collapsed .card-toggle {
-  border-color: var(--border);
-  color: var(--accent-ink);
 }
 
 .card.collapsed {
@@ -845,6 +854,13 @@ select:disabled {
   background: var(--accent-soft);
   color: var(--accent-ink);
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* With every choice on, only "All" is marked, rather than a row of marked buttons. */
+.segmented.multi.every button[aria-pressed='true']:not(:first-child) {
+  background: transparent;
+  color: var(--text-secondary);
+  box-shadow: none;
 }
 
 /* ── A form's main button, kept in view at the bottom of the window while the form's cards
@@ -3173,10 +3189,7 @@ li code {
     top: 4px;
   }
 
-  .card.collapsible > .card-toggle + * {
-    padding-right: 48px;
-  }
-
+  .card.collapsible > .card-toggle + *,
   .card.collapsed > .card-toggle + * {
     padding-right: 96px;
   }
