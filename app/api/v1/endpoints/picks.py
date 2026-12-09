@@ -97,7 +97,7 @@ from app.data.markets import fetch_earnings_calendar, uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
-from app.db.checks import checks_of, start_for_new_list
+from app.db.checks import checks_of, claude_checks_of, start_for_new_list
 from app.db.picks import (
     delete_picks,
     recent_picks,
@@ -138,6 +138,7 @@ from app.db.timings import (
     timing_factor,
     writing_timer,
 )
+from app.models.checks import PicksCheck
 from app.models.external import FirstPassImport, PicksImport, PicksPromptExport
 from app.models.first_pass import (
     FirstPassAnswer,
@@ -224,6 +225,7 @@ from app.stats.picks_performance import (
     start_day,
     track,
 )
+from app.stats.check_state import with_checks
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
 from app.stats.picks import (
@@ -3211,6 +3213,60 @@ OtherScope = Annotated[
 ]
 
 
+IncludeChecks = Annotated[
+    bool,
+    Query(
+        description="Adjust each list by its Claude checks' advice: each sell or trim at the "
+        "open after its check, each suggested buy replayed as a list's buys are (its own "
+        "row, counted in the total), and money a check held kept as cash. Off by default: "
+        "the original plan alone."
+    ),
+]
+
+
+async def _claude_checks(
+    session: AsyncSession, user_id: str, lists: list[PicksResponse], include: bool
+) -> dict[str, list[PicksCheck]] | None:
+    """Each list's Claude checks, read fresh from the database, when ``include``; else
+    ``None``, to measure the plans alone."""
+    if not include:
+        return None
+    return await claude_checks_of(session, user_id, [p.id for p in lists if p.id is not None])
+
+
+def _check_buys(checks: dict[str, list[PicksCheck]] | None) -> list[str]:
+    """The symbols the checks suggested buying, to be priced with the lists'."""
+    return [buy.symbol for found in (checks or {}).values() for c in found for buy in c.buys]
+
+
+def _measure(
+    picks: PicksResponse,
+    closes: pd.DataFrame,
+    benchmark: PicksBenchmark,
+    today: date,
+    bars: dict[str, pd.DataFrame],
+    cash: pd.Series | None,
+    scope: PicksScope,
+    checks: dict[str, list[PicksCheck]] | None,
+    through_next_open: bool = False,
+) -> tuple[PicksPerformance, pd.DataFrame]:
+    """The list measured as :func:`measure` does, or adjusted by its Claude checks when
+    ``checks`` holds them (:func:`with_checks`)."""
+    if checks is None:
+        return measure(picks, closes, benchmark, today, bars, cash, scope, through_next_open)
+    return with_checks(
+        picks,
+        closes,
+        benchmark,
+        today,
+        bars,
+        checks.get(str(picks.id), []),
+        cash,
+        scope,
+        through_next_open,
+    )
+
+
 def scope_of(picks_id: UUID | None, scope: PicksScope, other: Collection[UUID]) -> PicksScope:
     """The scope one list is measured in: ``scope``, or the other one when the list is
     among ``other``."""
@@ -3266,6 +3322,7 @@ async def read_saved_picks(
     limit: Annotated[int, Query(ge=1, le=MAX_TRACKED_LISTS)] = MAX_TRACKED_LISTS,
     scope: Scope = "portfolio",
     other_scope: OtherScope = None,
+    include_checks: IncludeChecks = False,
 ) -> SavedPicksList:
     """Return your stored lists of picks, newest first, each with its gain or loss since it
     was made and the benchmark's over the same days.
@@ -3277,13 +3334,15 @@ async def read_saved_picks(
     Claude's weights without rebalancing, until its holding period ends; after that its
     record stays as it was then. The benchmark's money goes in when the list's does.
     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;
-    the lists in ``other_scope`` are measured the other way.
+    the lists in ``other_scope`` are measured the other way. With ``include_checks``,
+    each is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.
     Prices come from your keys, as on the Portfolio page, and from your stored price
     history. When nothing can be priced the lists are still returned,
     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
     """
     try:
         lists = await recent_picks(session, user.id, limit)
+        checks = await _claude_checks(session, user.id, lists, include_checks)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     notice = None
@@ -3291,12 +3350,19 @@ async def read_saved_picks(
     performances: dict[str, PicksPerformance] = {}
     if lists:
         try:
-            closes, bars = await _closes(lists, benchmark)
+            closes, bars = await _closes(lists, benchmark, _check_buys(checks))
             today = market_today()
             performances = {
-                str(picks.id): track(
-                    picks, closes, benchmark, today, bars, scope=scope_of(picks.id, scope, other)
-                )
+                str(picks.id): _measure(
+                    picks,
+                    closes,
+                    benchmark,
+                    today,
+                    bars,
+                    None,
+                    scope_of(picks.id, scope, other),
+                    checks,
+                )[0]
                 for picks in lists
             }
         except DataFetchError as exc:
@@ -3334,6 +3400,7 @@ async def read_saved_picks(
         scope=scope,
         items=items,
         notice=notice,
+        include_checks=include_checks,
     )
 
 
@@ -3358,19 +3425,27 @@ async def read_picks_performance(
             "close and ``notice`` says so. Off by default."
         ),
     ] = False,
+    include_checks: IncludeChecks = False,
 ) -> PicksPerformance:
     """Return each pick's gain or loss since the list was made, the list's, and the
     benchmark's, with a point for each trading day, measured as for ``/performance``
     until the holding period ends, or with ``through_next_open`` to the open after it.
     The answer also says what the buy orders gained or cost against market buys at the
     first open, how much money they left in cash and for how long, and how each limit
-    went, for the next list's handoff.
+    went, for the next list's handoff. With ``include_checks``, the plan is adjusted by
+    every Claude check's advice, read fresh, with each check's buy as its own row and its
+    sales and fills in ``check_marks``.
 
     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
     them, 502 when they cannot be priced, and 503 when the database is unavailable.
     """
     try:
         picks = await get_picks(session, user.id, picks_id)
+        checks = (
+            None
+            if picks is None
+            else await _claude_checks(session, user.id, [picks], include_checks)
+        )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     if picks is None:
@@ -3378,10 +3453,10 @@ async def read_picks_performance(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {picks_id}."
         )
     try:
-        closes, bars = await _closes([picks], benchmark)
+        closes, bars = await _closes([picks], benchmark, _check_buys(checks))
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return track(
+    return _measure(
         picks,
         closes,
         benchmark,
@@ -3389,8 +3464,9 @@ async def read_picks_performance(
         bars,
         await _cash([picks]),
         scope,
+        checks,
         through_next_open,
-    )
+    )[0]
 
 
 async def _cash(lists: list[PicksResponse]) -> pd.Series | None:
@@ -3420,7 +3496,8 @@ async def read_picks_record(
     more, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the
     information ratio. Each list is measured as ``/{id}/performance`` measures it, to its
     period's last close (``through_next_open`` must stay false), with what its buy orders
-    gained or cost against market buys summed, and each list's beside it.
+    gained or cost against market buys summed, and each list's beside it. With
+    ``include_checks``, each list is adjusted by its Claude checks, as there.
 
     Returns 422 with ``through_next_open`` true, 404 when a list is unknown or another
     account's, 403 without a key that prices them, 502 when they cannot be priced, and
@@ -3429,6 +3506,9 @@ async def read_picks_record(
     ids = list(dict.fromkeys(body.ids))
     try:
         found = [await get_picks(session, user.id, picks_id) for picks_id in ids]
+        checks = await _claude_checks(
+            session, user.id, [p for p in found if p is not None], body.include_checks
+        )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     missing = [str(picks_id) for picks_id, picks in zip(ids, found, strict=True) if picks is None]
@@ -3438,13 +3518,13 @@ async def read_picks_record(
         )
     lists = [picks for picks in found if picks is not None]
     try:
-        closes, bars = await _closes(lists, body.benchmark)
+        closes, bars = await _closes(lists, body.benchmark, _check_buys(checks))
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
     cash = await _cash(lists)
     today = market_today()
     measured = [
-        measure(
+        _measure(
             picks,
             closes,
             body.benchmark,
@@ -3452,10 +3532,13 @@ async def read_picks_record(
             bars,
             cash,
             scope_of(picks.id, body.scope, set(body.other_scope)),
+            checks,
         )
         for picks in lists
     ]
-    return record(measured, body.benchmark, cash, body.scope)
+    return record(measured, body.benchmark, cash, body.scope).model_copy(
+        update={"include_checks": body.include_checks}
+    )
 
 
 @router.post(

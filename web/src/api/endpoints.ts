@@ -457,9 +457,15 @@ export const getSavedPicks = (
   benchmark: PicksBenchmark,
   scope: PicksScope = 'portfolio',
   others: string[] = [],
+  includeChecks = false,
 ) =>
   api<SavedPicksList>(`${V1}/picks/performance`, {
-    query: { benchmark, scope, other_scope: others },
+    query: {
+      benchmark,
+      scope,
+      other_scope: others,
+      ...(includeChecks ? { include_checks: 'true' } : {}),
+    },
   })
 /** How one stored list of picks has done, pick by pick and day by day. */
 export const getPicksPerformance = (
@@ -467,10 +473,16 @@ export const getPicksPerformance = (
   benchmark: PicksBenchmark,
   scope: PicksScope = 'portfolio',
   throughNextOpen = false,
+  includeChecks = false,
 ) =>
   api<PicksPerformance>(`${V1}/picks/${id}/performance`, {
     // Sent only when asked, so the usual request stays as older servers know it.
-    query: { benchmark, scope, ...(throughNextOpen ? { through_next_open: 'true' } : {}) },
+    query: {
+      benchmark,
+      scope,
+      ...(throughNextOpen ? { through_next_open: 'true' } : {}),
+      ...(includeChecks ? { include_checks: 'true' } : {}),
+    },
   })
 /** Several stored lists of picks measured together as one record. */
 export const getPicksRecord = (
@@ -478,10 +490,17 @@ export const getPicksRecord = (
   benchmark: PicksBenchmark,
   scope: PicksScope = 'portfolio',
   others: string[] = [],
+  includeChecks = false,
 ) =>
   api<PicksRecord>(`${V1}/picks/record`, {
     method: 'POST',
-    body: { ids, benchmark, scope, other_scope: others.filter((id) => ids.includes(id)) },
+    body: {
+      ids,
+      benchmark,
+      scope,
+      other_scope: others.filter((id) => ids.includes(id)),
+      ...(includeChecks ? { include_checks: true } : {}),
+    },
   })
 export const deletePicks = (id: string) => api<void>(`${V1}/picks/${id}`, { method: 'DELETE' })
 export const streamPicks = (body: PicksRequest, signal: AbortSignal) =>

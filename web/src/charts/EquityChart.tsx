@@ -15,6 +15,16 @@ interface Props {
   strategyLabel?: string
   /** How to name the last point when it is not a close, such as "Dec 7 open". */
   lastLabel?: string
+  /** Events marked on the first line, such as a check's sales and buys. */
+  marks?: ChartMark[]
+}
+
+/** An event marked on the first line on its day, named in the tooltip. */
+export interface ChartMark {
+  /** The day, as YYYY-MM-DD; marked on the first point on or after it. */
+  date: string
+  label: string
+  kind: 'sell' | 'buy'
 }
 
 /** Growth of $10,000 for the strategy and its benchmark, on one axis, ends labeled. */
@@ -25,11 +35,18 @@ export function EquityChart({
   benchmarkShort = 'Hold',
   strategyLabel = 'Strategy',
   lastLabel,
+  marks = [],
 }: Props) {
   const theme = useChartTheme()
   const option = useMemo(() => {
     const axis = axisStyle(theme)
     const dates = points.map((point) => point.timestamp.slice(0, 10))
+    // Each mark on the first point on or after its day, as the series may be thinned.
+    const marked = new Map<number, ChartMark[]>()
+    for (const mark of marks) {
+      const index = dates.findIndex((day) => day >= mark.date)
+      if (index >= 0) marked.set(index, [...(marked.get(index) ?? []), mark])
+    }
     const dayName = (index: number) =>
       lastLabel && index === dates.length - 1 ? lastLabel : shortDate(dates[index])
     const endLabel = (name: string) => ({
@@ -58,7 +75,10 @@ export function EquityChart({
               theme.series2,
               money(point.benchmark * start, 'USD', 0),
               `${benchmarkLabel} (${signedPercent(point.benchmark - 1)})`,
-            )
+            ) +
+            (marked.get(params[0]?.dataIndex ?? -1) ?? [])
+              .map((mark) => `<div>${escapeHtml(mark.label)}</div>`)
+              .join('')
           )
         },
       },
@@ -102,9 +122,38 @@ export function EquityChart({
           itemStyle: { color: theme.series2 },
           endLabel: endLabel(benchmarkShort),
         },
+        ...(marked.size > 0
+          ? [
+              {
+                // Symbols alone, on the first line's points: a line series, which every
+                // chart here already loads, with its line hidden.
+                name: 'Checks',
+                type: 'line',
+                data: points.map((point, index) => {
+                  const found = marked.get(index)
+                  if (!found) return null
+                  return {
+                    value: point.strategy * start,
+                    itemStyle: {
+                      color: found.some((mark) => mark.kind === 'sell')
+                        ? theme.criticalMark
+                        : theme.goodMark,
+                    },
+                  }
+                }),
+                showAllSymbol: true,
+                symbol: 'diamond',
+                symbolSize: 11,
+                lineStyle: { width: 0 },
+                connectNulls: false,
+                tooltip: { show: false },
+                z: 4,
+              },
+            ]
+          : []),
       ],
     }
-  }, [points, start, benchmarkLabel, benchmarkShort, strategyLabel, lastLabel, theme])
+  }, [points, start, benchmarkLabel, benchmarkShort, strategyLabel, lastLabel, marks, theme])
   return (
     <EChart
       option={option}

@@ -1052,12 +1052,13 @@ class PickPerformance(BaseModel):
         default=None,
         description="What it added to the list's return: its weight times its gain.",
     )
-    status: Literal["held", "waiting", "not_filled", "sold", "unpriced"] = Field(
+    status: Literal["held", "waiting", "not_filled", "sold", "unpriced", "check_sold"] = Field(
         default="held",
         description="``held``: bought and still held, or held to the period's end; "
         "``waiting``: its buy order is still open, unfilled; ``not_filled``: the order "
         "never filled and the money stayed in cash; ``sold``: its stop-loss or profit "
-        "target sold it; ``unpriced``: no prices.",
+        "target sold it; ``unpriced``: no prices; ``check_sold``: a Claude check's advice "
+        "sold it (only with ``include_checks``).",
     )
     filled_on: date | None = Field(default=None, description="The day its buy order filled.")
     sold_on: date | None = Field(
@@ -1081,6 +1082,27 @@ class PickPerformance(BaseModel):
     note: str | None = Field(
         default=None, description="What happened to its orders, in a sentence."
     )
+    source: Literal["pick", "check_buy"] = Field(
+        default="pick",
+        description="A pick of the list, or (only with ``include_checks``) a buy a Claude "
+        "check suggested, whose ``weight`` is the money it was given.",
+    )
+    bought_after: date | None = Field(
+        default=None, description="For a check's buy: the trading day the check read."
+    )
+
+
+class CheckMark(BaseModel):
+    """A Claude check's sale or buy, marked on the adjusted performance's chart, on
+    ``date``, the session it happened in."""
+
+    date: date
+    symbol: str
+    action: Literal["sell", "trim", "buy", "add"] = Field(
+        description="``sell`` or ``trim`` at the open after the check; ``buy``, or ``add`` "
+        "to a pick, when its order filled."
+    )
+    price: float | None = Field(default=None, description="The price it sold or filled at.")
 
 
 class PerformancePoint(BaseModel):
@@ -1224,6 +1246,17 @@ class PicksPerformance(BaseModel):
         "``through_next_open``; null when not asked, or when that open has not happened "
         "yet (``notice`` then says so, and the list is measured to the last close).",
     )
+    include_checks: bool = Field(
+        default=False,
+        description="Whether the plan was adjusted by every Claude check's advice, as asked: "
+        "each sell or trim at the open after its check, each suggested buy replayed as a "
+        "list's buys are, and money a check held kept as cash.",
+    )
+    check_marks: list[CheckMark] = Field(
+        default_factory=list,
+        description="The checks' sales and filled buys, oldest first; empty unless "
+        "``include_checks``.",
+    )
 
 
 class PicksRecordRequest(BaseModel):
@@ -1248,6 +1281,11 @@ class PicksRecordRequest(BaseModel):
         description="Always false: the move from a period's last close to the next open is "
         "measured only for one list (``/{id}/performance``). A record would count it twice, "
         "since the next list's whole-portfolio view already starts from that close.",
+    )
+    include_checks: bool = Field(
+        default=False,
+        description="Measure each list adjusted by its Claude checks' advice, as "
+        "``/{id}/performance`` does with ``include_checks``.",
     )
 
 
@@ -1276,6 +1314,9 @@ class PicksRecord(BaseModel):
     benchmark_name: str
     scope: PicksScope = Field(
         default="portfolio", description="What each rebuild counted: see ``PicksScope``."
+    )
+    include_checks: bool = Field(
+        default=False, description="Whether each list was adjusted by its Claude checks."
     )
     lists: int = Field(ge=0, description="Lists chosen.")
     measured: int = Field(ge=0, description="Of them, those with a return and the benchmark's.")
@@ -1346,6 +1387,9 @@ class SavedPicksList(BaseModel):
     items: list[SavedPicks]
     notice: str | None = Field(
         default=None, description="Why some lists have no performance, if any."
+    )
+    include_checks: bool = Field(
+        default=False, description="Whether each list was adjusted by its Claude checks."
     )
 
 

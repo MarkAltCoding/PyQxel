@@ -3600,6 +3600,50 @@
         "title": "CheckKeys",
         "type": "object"
       },
+      "CheckMark": {
+        "description": "A Claude check's sale or buy, marked on the adjusted performance's chart, on\n``date``, the session it happened in.",
+        "properties": {
+          "action": {
+            "description": "``sell`` or ``trim`` at the open after the check; ``buy``, or ``add`` to a pick, when its order filled.",
+            "enum": [
+              "sell",
+              "trim",
+              "buy",
+              "add"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The price it sold or filled at.",
+            "title": "Price"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "symbol",
+          "action"
+        ],
+        "title": "CheckMark",
+        "type": "object"
+      },
       "CheckOffer": {
         "description": "A security a check may put freed money in, priced fresh.",
         "properties": {
@@ -13432,6 +13476,19 @@
             "title": "Added To Pick",
             "type": "boolean"
           },
+          "bought_after": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a check's buy: the trading day the check read.",
+            "title": "Bought After"
+          },
           "contribution": {
             "anyOf": [
               {
@@ -13522,6 +13579,16 @@
             "description": "The day its stop-loss or profit target sold it.",
             "title": "Sold On"
           },
+          "source": {
+            "default": "pick",
+            "description": "A pick of the list, or (only with ``include_checks``) a buy a Claude check suggested, whose ``weight`` is the money it was given.",
+            "enum": [
+              "pick",
+              "check_buy"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "start_price": {
             "anyOf": [
               {
@@ -13536,13 +13603,14 @@
           },
           "status": {
             "default": "held",
-            "description": "``held``: bought and still held, or held to the period's end; ``waiting``: its buy order is still open, unfilled; ``not_filled``: the order never filled and the money stayed in cash; ``sold``: its stop-loss or profit target sold it; ``unpriced``: no prices.",
+            "description": "``held``: bought and still held, or held to the period's end; ``waiting``: its buy order is still open, unfilled; ``not_filled``: the order never filled and the money stayed in cash; ``sold``: its stop-loss or profit target sold it; ``unpriced``: no prices; ``check_sold``: a Claude check's advice sold it (only with ``include_checks``).",
             "enum": [
               "held",
               "waiting",
               "not_filled",
               "sold",
-              "unpriced"
+              "unpriced",
+              "check_sold"
             ],
             "title": "Status",
             "type": "string"
@@ -14729,6 +14797,14 @@
             ],
             "title": "Benchmark Return"
           },
+          "check_marks": {
+            "description": "The checks' sales and filled buys, oldest first; empty unless ``include_checks``.",
+            "items": {
+              "$ref": "#/components/schemas/CheckMark"
+            },
+            "title": "Check Marks",
+            "type": "array"
+          },
           "ended": {
             "description": "Whether the holding period is over.",
             "title": "Ended",
@@ -14780,6 +14856,12 @@
             ],
             "description": "How many sessions that money sat in cash, on average, weighted by money; null when none sat idle.",
             "title": "Idle Sessions"
+          },
+          "include_checks": {
+            "default": false,
+            "description": "Whether the plan was adjusted by every Claude check's advice, as asked: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are, and money a check held kept as cash.",
+            "title": "Include Checks",
+            "type": "boolean"
           },
           "next_open": {
             "anyOf": [
@@ -15140,6 +15222,12 @@
             "description": "The sessions money sat in cash waiting for buy orders, per list, on average: each list's idle money times its sessions, averaged over the lists with orders.",
             "title": "Idle Sessions"
           },
+          "include_checks": {
+            "default": false,
+            "description": "Whether each list was adjusted by its Claude checks.",
+            "title": "Include Checks",
+            "type": "boolean"
+          },
           "lists": {
             "description": "Lists chosen.",
             "minimum": 0.0,
@@ -15261,6 +15349,12 @@
             "minItems": 1,
             "title": "Ids",
             "type": "array"
+          },
+          "include_checks": {
+            "default": false,
+            "description": "Measure each list adjusted by its Claude checks' advice, as ``/{id}/performance`` does with ``include_checks``.",
+            "title": "Include Checks",
+            "type": "boolean"
           },
           "other_scope": {
             "description": "Lists measured in the other scope than ``scope``, each chosen apart.",
@@ -20057,6 +20151,12 @@
           "benchmark_name": {
             "title": "Benchmark Name",
             "type": "string"
+          },
+          "include_checks": {
+            "default": false,
+            "description": "Whether each list was adjusted by its Claude checks.",
+            "title": "Include Checks",
+            "type": "boolean"
           },
           "items": {
             "items": {
@@ -27256,7 +27356,7 @@
     },
     "/api/v1/picks/performance": {
       "get": {
-        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;\nthe lists in ``other_scope`` are measured the other way.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
+        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;\nthe lists in ``other_scope`` are measured the other way. With ``include_checks``,\neach is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
         "operationId": "read_saved_picks_api_v1_picks_performance_get",
         "parameters": [
           {
@@ -27327,6 +27427,18 @@
               ],
               "description": "Lists measured in the other scope than ``scope``, each chosen apart.",
               "title": "Other Scope"
+            }
+          },
+          {
+            "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+            "in": "query",
+            "name": "include_checks",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+              "title": "Include Checks",
+              "type": "boolean"
             }
           }
         ],
@@ -27430,7 +27542,7 @@
     },
     "/api/v1/picks/record": {
       "post": {
-        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it, to its\nperiod's last close (``through_next_open`` must stay false), with what its buy orders\ngained or cost against market buys summed, and each list's beside it.\n\nReturns 422 with ``through_next_open`` true, 404 when a list is unknown or another\naccount's, 403 without a key that prices them, 502 when they cannot be priced, and\n503 when the database is unavailable.",
+        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it, to its\nperiod's last close (``through_next_open`` must stay false), with what its buy orders\ngained or cost against market buys summed, and each list's beside it. With\n``include_checks``, each list is adjusted by its Claude checks, as there.\n\nReturns 422 with ``through_next_open`` true, 404 when a list is unknown or another\naccount's, 403 without a key that prices them, 502 when they cannot be priced, and\n503 when the database is unavailable.",
         "operationId": "read_picks_record_api_v1_picks_record_post",
         "requestBody": {
           "content": {
@@ -27979,6 +28091,60 @@
         ]
       }
     },
+    "/api/v1/picks/{picks_id}/checks/{check_id}": {
+      "delete": {
+        "description": "Delete the check from the list and return the list's checks left. Deleting a Claude\ncheck also deletes every Claude check made on the list after it, since each was based\non the state that assumed its advice was followed; automatic checks give no advice, so\nthey are kept. The state the next check starts from, the performance adjusted by\nchecks, and the next list's handoff all read the checks left. Returns 404 for unknown\nchecks and other accounts', and 503 when the database is unavailable.",
+        "operationId": "remove_check_api_v1_picks__picks_id__checks__check_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksChecks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete a check, with the Claude checks made after it",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
     "/api/v1/picks/{picks_id}/checks/{check_id}/seen": {
       "post": {
         "description": "Mark the check as seen, so its notice no longer shows on the list; it stays in the\nlist's checks. Returns 404 for unknown checks and other accounts', and 503 when the\ndatabase is unavailable.",
@@ -28028,7 +28194,7 @@
     },
     "/api/v1/picks/{picks_id}/performance": {
       "get": {
-        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff. With ``include_checks``, the plan is adjusted by\nevery Claude check's advice, read fresh, with each check's buy as its own row and its\nsales and fills in ``check_marks``.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
         "operationId": "read_picks_performance_api_v1_picks__picks_id__performance_get",
         "parameters": [
           {
@@ -28085,6 +28251,18 @@
               "default": false,
               "description": "Also count the move from the holding period's last close to the next session's open, for everything still held then (a holding the next rebuild sells is sold at market at that open), and the benchmark's. Echoed in the answer; until that open has happened, the list is measured to the last close and ``notice`` says so. Off by default.",
               "title": "Through Next Open",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+            "in": "query",
+            "name": "include_checks",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+              "title": "Include Checks",
               "type": "boolean"
             }
           }

@@ -5,8 +5,9 @@ import type { EquityPoint, PicksBenchmark, PicksPerformance, PicksScope } from '
 
 type PickPerformance = NonNullable<PicksPerformance['picks']>[number]
 import { ChartCard, Legend } from '../charts/ChartCard'
-import { EquityChart, EquityTable } from '../charts/EquityChart'
+import { EquityChart, EquityTable, type ChartMark } from '../charts/EquityChart'
 import { useChartTheme } from '../charts/theme'
+import { usePicksChecks } from '../lib/checks'
 import { dateTime, dayOpen, money, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/picks'
@@ -29,6 +30,50 @@ const ORDER_STATUS: Record<
   not_filled: { label: 'Not filled', tone: 'warning' },
   sold: { label: 'Sold early', tone: '' },
   unpriced: { label: 'No prices', tone: 'warning' },
+  check_sold: { label: 'Sold on a check', tone: '' },
+}
+
+/** The "Include checks" choice: the plan alone, or adjusted by every Claude check. */
+function IncludeChecks({
+  checked,
+  onChange,
+}: {
+  checked: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <span className="heading-with-info">
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        Include checks
+      </label>
+      <InfoTip topic="picksIncludeChecks" />
+    </span>
+  )
+}
+
+const MARK_VERBS: Record<NonNullable<PicksPerformance['check_marks']>[number]['action'], string> = {
+  sell: 'A check sold',
+  trim: 'A check trimmed',
+  buy: 'A check’s buy of',
+  add: 'A check’s add to',
+}
+
+/** A check's sales and fills, as the chart marks them. */
+function checkMarks(performance: PicksPerformance): ChartMark[] {
+  return (performance.check_marks ?? []).map((mark) => {
+    const sold = mark.action === 'sell' || mark.action === 'trim'
+    const price = mark.price != null ? `, ${money(mark.price)}` : ''
+    return {
+      date: mark.date,
+      kind: sold ? 'sell' : 'buy',
+      label: `${MARK_VERBS[mark.action]} ${mark.symbol}${sold ? ' at the open' : ' filled'}${price}`,
+    }
+  })
 }
 
 export function BenchmarkChoice({
@@ -109,9 +154,13 @@ export function PicksPerformanceCard({
   onOrderReview?: (review: string | null) => void
 }) {
   const theme = useChartTheme()
+  const checks = usePicksChecks(id)
+  const checked = (checks.data?.checks ?? []).some((check) => check.kind === 'claude')
+  const [withChecks, setWithChecks] = useState(false)
+  const adjusted = checked && withChecks
   const query = useQuery({
-    queryKey: ['picks', 'performance', id, benchmark, scope, nextOpen],
-    queryFn: () => getPicksPerformance(id, benchmark, scope, nextOpen),
+    queryKey: ['picks', 'performance', id, benchmark, scope, nextOpen, adjusted],
+    queryFn: () => getPicksPerformance(id, benchmark, scope, nextOpen, adjusted),
   })
   const data = query.data
   const review = data?.order_review ?? null
@@ -132,6 +181,7 @@ export function PicksPerformanceCard({
       }
       actions={
         <>
+          {checked && <IncludeChecks checked={withChecks} onChange={setWithChecks} />}
           {onNextOpen && (
             <span className="heading-with-info">
               <label className="checkbox">
@@ -181,6 +231,7 @@ export function PicksPerformanceCard({
             benchmarkLabel={data.benchmark_name}
             benchmarkShort={short}
             lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
+            marks={checkMarks(data)}
           />
         ) : undefined
       }
@@ -276,10 +327,16 @@ export function PicksPerformanceCard({
                   </tr>
                 </thead>
                 <tbody>
-                  {(data.picks ?? []).map((pick) => (
-                    <tr key={pick.symbol}>
+                  {(data.picks ?? []).map((pick, index) => (
+                    <tr key={`${pick.source ?? 'pick'}-${pick.symbol}-${index}`}>
                       <td>
                         {pick.symbol}
+                        {pick.source === 'check_buy' && (
+                          <div className="pick-order-note">
+                            Check buy
+                            {pick.bought_after ? ` of ${shortDate(pick.bought_after)}` : ''}
+                          </div>
+                        )}
                         {pick.switched_to && (
                           <span className="muted">
                             {pick.added_to_pick
@@ -342,9 +399,10 @@ export function SavedPicksCard({
   onListScope: (id: string, scope: PicksScope) => void
 }) {
   const flipped = [...others].sort()
+  const [withChecks, setWithChecks] = useState(false)
   const saved = useQuery({
-    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark, scope, flipped],
-    queryFn: () => getSavedPicks(benchmark, scope, flipped),
+    queryKey: [...PICKS_LIST_KEY, 'performance', benchmark, scope, flipped, withChecks],
+    queryFn: () => getSavedPicks(benchmark, scope, flipped, withChecks),
     placeholderData: (previous) => previous,
   })
   const items = saved.data?.items ?? []
@@ -365,6 +423,7 @@ export function SavedPicksCard({
           <InfoTip topic="savedPicks" />
         </div>
         <div className="filter-row">
+          <IncludeChecks checked={withChecks} onChange={setWithChecks} />
           {rebuilds && (
             <ScopeChoice
               label="What every rebuild's performance counts"
@@ -545,7 +604,13 @@ export function SavedPicksCard({
               </button>
             ))}
           </div>
-          <PicksRecordPanel ids={selected} benchmark={benchmark} scope={scope} others={others} />
+          <PicksRecordPanel
+            ids={selected}
+            benchmark={benchmark}
+            scope={scope}
+            others={others}
+            includeChecks={withChecks}
+          />
         </div>
       )}
     </Card>

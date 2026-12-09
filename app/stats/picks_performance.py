@@ -426,6 +426,7 @@ def measure(
     cash: pd.Series | None = None,
     scope: PicksScope = "portfolio",
     through_next_open: bool = False,
+    curves: dict[str, pd.Series] | None = None,
 ) -> tuple[PicksPerformance, pd.DataFrame]:
     """:func:`track`'s answer, and every trading day's gain since the start of the list
     (``picks``) and the benchmark (``benchmark``), unthinned, for a record of several
@@ -437,7 +438,11 @@ def measure(
     rebuild sells is sold at market then), once that open has happened and has prices
     in ``bars``; until then the list is measured to the last close, and the notice says
     so. The buy orders' cost against market buys and the cash they left idle stay
-    measured within the period."""
+    measured within the period.
+
+    ``curves``, when given, is filled with each priced pick's money day by day, as a
+    multiple of what it started as (cash it waited in or was sold into included), which
+    the performance adjusted by checks builds on."""
     assert picks.id is not None
     start = start_day(picks.generated_at)
     finish = min(today, ends_on(picks))
@@ -796,18 +801,9 @@ def measure(
         if bench_growth is not None:
             joined["benchmark"] = bench_growth - 1
             joined = joined.sort_index().ffill()
-        step = max(1, math.ceil(len(joined) / MAX_POINTS))
-        thinned = joined.iloc[::step]
-        if len(joined) and thinned.index[-1] != joined.index[-1]:
-            thinned = pd.concat([thinned, joined.iloc[[-1]]])
-        series_points = [
-            PerformancePoint(
-                date=cast(pd.Timestamp, day).date(),
-                picks=_finite(round(row["picks"], 6)),
-                benchmark=_finite(round(row["benchmark"], 6)) if "benchmark" in row else None,
-            )
-            for day, row in thinned.iterrows()
-        ]
+        series_points = points_of(joined)
+        if curves is not None:
+            curves.update({p.symbol: growth[p.symbol] for p in performances if p.gain is not None})
 
     first_days = [g.index[0] for g in growth.values()]
     notices = []
@@ -893,6 +889,23 @@ def measure(
         next_open=next_day,
     )
     return result, joined
+
+
+def points_of(joined: pd.DataFrame) -> list[PerformancePoint]:
+    """``joined`` (each day's gain of the list, ``picks``, and of ``benchmark``) as the
+    answer's series, thinned to :data:`MAX_POINTS`, keeping its last day."""
+    step = max(1, math.ceil(len(joined) / MAX_POINTS))
+    thinned = joined.iloc[::step]
+    if len(joined) and thinned.index[-1] != joined.index[-1]:
+        thinned = pd.concat([thinned, joined.iloc[[-1]]])
+    return [
+        PerformancePoint(
+            date=cast(pd.Timestamp, day).date(),
+            picks=_finite(round(row["picks"], 6)),
+            benchmark=_finite(round(row["benchmark"], 6)) if "benchmark" in row else None,
+        )
+        for day, row in thinned.iterrows()
+    ]
 
 
 def _next_open(

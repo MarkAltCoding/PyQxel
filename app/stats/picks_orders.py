@@ -486,6 +486,16 @@ def _miss(lows: Prices, last: int, limit: float | None, scale: float) -> str:
     )
 
 
+def given_up_on(order: PickOrder, first_session: date) -> date:
+    """The last session ``order``, first placed for ``first_session``, stays open unfilled:
+    its last session (``cancel_after``, else that first one), brought forward to its
+    deadline (``move_on``) when it has one."""
+    cancel_after = order.cancel_after or first_session
+    if order.move_on is not None and order.order_type != "market":
+        cancel_after = min(cancel_after, order.move_on)
+    return cancel_after
+
+
 def replay(
     order: PickOrder,
     bars: pd.DataFrame,
@@ -514,9 +524,7 @@ def replay(
     opens, highs, lows, closes = _columns(window)
     limit = None if order.limit_price is None else order.limit_price * scale
     stop = None if order.stop_price is None else order.stop_price * scale
-    cancel_after = order.cancel_after or first_session
-    if order.move_on is not None and order.order_type != "market":
-        cancel_after = min(cancel_after, order.move_on)
+    cancel_after = given_up_on(order, first_session)
     instead = order.instead if order.order_type != "market" else None
     switch = (
         None if instead is None or instead.switch_above is None else instead.switch_above * scale

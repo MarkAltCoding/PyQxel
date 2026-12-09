@@ -200,3 +200,55 @@ def test_a_checks_buys_are_kept_from_the_offers_sized_and_settled(
     assert buy["kind"] == "add_to_pick", "the kind the offer has"
     assert buy["weight"] <= round(freed, 4) + 1e-4, "no more than the money freed"
     assert buy["order"]["order_type"] == "market", "given no order, a market buy"
+
+
+def _save(user: User, picks_id: str, kind: str, symbol: str = "BIG") -> str:
+    """Store a check of the run: a Claude check advising to sell ``symbol`` and buy SPY, or
+    an automatic one; return its ID."""
+
+    async def save() -> str:
+        async with get_sessionmaker()() as session:
+            check = await storage.save_check(
+                session,
+                user.id,
+                picks_id,
+                date.today(),
+                "claude" if kind == "claude" else "automatic",
+                [],
+                summary=f"A {kind} check.",
+                advice=(
+                    [CheckAdvice(symbol=symbol, action="sell", reason="Broke.")]
+                    if kind == "claude"
+                    else None
+                ),
+                buys=(
+                    [CheckBuy(symbol="SPY", kind="candidate", weight=0.1, reason="Broad.")]
+                    if kind == "claude"
+                    else None
+                ),
+            )
+            return str(check.id)
+
+    return asyncio.run(save())
+
+
+@pytest.mark.usefixtures("sources")
+def test_performance_includes_checks_only_when_asked(
+    screener: Any, user: User  # noqa: F811
+) -> None:
+    picks_id = _list()
+    _save(user, picks_id, "claude")
+    url = f"{PICKS}/{picks_id}/performance"
+
+    plain = client.get(url).json()
+    adjusted = client.get(url, params={"include_checks": "true"}).json()
+
+    assert not plain["include_checks"] and all(p["source"] == "pick" for p in plain["picks"])
+    assert adjusted["include_checks"]
+    assert [p["symbol"] for p in adjusted["picks"] if p["source"] == "check_buy"] == ["SPY"]
+    assert "Adjusted by 1 Claude check" in adjusted["notice"]
+    record = client.post(f"{PICKS}/record", json={"ids": [picks_id], "include_checks": True})
+    assert record.status_code == 200 and record.json()["include_checks"]
+    saved = client.get(f"{PICKS}/performance", params={"include_checks": "true"}).json()
+    assert saved["include_checks"] and saved["items"][0]["id"] == picks_id
+

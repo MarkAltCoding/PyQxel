@@ -170,18 +170,21 @@ export function PicksRecordPanel({
   benchmark,
   scope = 'portfolio',
   others = [],
+  includeChecks = false,
 }: {
   ids: string[]
   benchmark: PicksBenchmark
   scope?: PicksScope
   /** The lists chosen apart, measured in the other scope. */
   others?: string[]
+  /** Whether each list is adjusted by its Claude checks. */
+  includeChecks?: boolean
 }) {
   const sorted = [...ids].sort()
   const flipped = others.filter((id) => sorted.includes(id)).sort()
   const record = useQuery({
-    queryKey: ['picks', 'record', sorted, benchmark, scope, flipped],
-    queryFn: () => getPicksRecord(sorted, benchmark, scope, flipped),
+    queryKey: ['picks', 'record', sorted, benchmark, scope, flipped, includeChecks],
+    queryFn: () => getPicksRecord(sorted, benchmark, scope, flipped, includeChecks),
     enabled: sorted.length > 0,
   })
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark

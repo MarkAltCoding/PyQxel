@@ -1378,6 +1378,12 @@ const entries = {
     note: 'Picks kept are measured to that open; holdings the next rebuild sells count to their sale, a market order at that open.',
     more: 'Shown for one list only. The track record leaves it out, since the next list’s whole-portfolio view already starts from that close and would count the move twice. Until that open has happened, the list is measured to its last close.',
   },
+  picksIncludeChecks: {
+    title: 'Include checks',
+    what: 'Off: the original plan alone. On: the plan as if you had followed every Claude check’s advice.',
+    note: 'Sales happen at the open after each check; suggested buys fill or miss as their orders would have. Money a check held stays cash.',
+    more: 'Each check buy is its own row, with its own stop and target, and counts in the total and the track record. Diamonds on the chart mark the checks’ sales (red) and fills (green). Automatic checks give no advice, so they change nothing.',
+  },
   pickLimitCheck: {
     title: 'The check behind the price',
     what: 'Claude’s expected return, good case, and bad case for the pick if bought at its limit price (or at the latest price for a market buy).',
@@ -1500,8 +1506,8 @@ const entries = {
   pickOrderStatus: {
     title: 'Orders',
     what: 'What the pick’s orders would have done. Bought: filled at “Bought at”. Order open: still waiting. Not filled: canceled, so its money stayed cash. Sold early: a stop or target sold it.',
-    note: 'A limit counts as filled when the day’s low reached it; a stop-loss is watched from the day after buying.',
-    more: '“Bought … instead” means the pick jumped before its order filled, or never filled (or was given up at its deadline), so its backup was bought with the same money, at that day’s open. “Added to …” means the money went to another pick instead.',
+    note: 'A limit counts as filled when the day’s low reached it; a stop-loss or target is watched from the buy day on.',
+    more: 'Sold on a check: with “Include checks”, a Claude check’s advice sold it at the next open. “Bought … instead” means the pick jumped before its order filled, or never filled (or was given up at its deadline), so its backup was bought with the same money, at that day’s open. “Added to …” means the money went to another pick instead.',
   },
   refreshCoverage: {
     title: 'Fetched by your refresh',

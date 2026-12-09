@@ -330,6 +330,28 @@ async def checks_of(session: AsyncSession, user_id: str, picks_id: UUID) -> list
     return [_check(record) for record in rows]
 
 
+async def claude_checks_of(
+    session: AsyncSession, user_id: str, picks_ids: list[UUID]
+) -> dict[str, list[PicksCheck]]:
+    """Each run's Claude checks, oldest first, by the run's ID, for the performance
+    adjusted by checks; automatic checks give no advice, so they are left out."""
+    found: dict[str, list[PicksCheck]] = {str(picks_id): [] for picks_id in picks_ids}
+    if not picks_ids:
+        return found
+    rows = await session.scalars(
+        select(PicksCheckRecord)
+        .where(
+            PicksCheckRecord.picks_id.in_(list(found)),
+            PicksCheckRecord.user_id == user_id,
+            PicksCheckRecord.kind == "claude",
+        )
+        .order_by(PicksCheckRecord.created_at)
+    )
+    for record in rows:
+        found[record.picks_id].append(_check(record))
+    return found
+
+
 async def flagged_keys(session: AsyncSession, picks_id: str) -> set[str]:
     """Every flag already raised on the run, so the same event is raised once."""
     rows = await session.scalars(

@@ -18,6 +18,9 @@ export interface ChartTheme {
   divNeg: string
   divMid: string
   divPos: string
+  /** Marks for a gain or a buy, and for a loss or a sale. */
+  goodMark: string
+  criticalMark: string
   font: string
 }
 
@@ -38,6 +41,8 @@ const TOKENS: Record<keyof ChartTheme, string> = {
   divNeg: '--div-neg',
   divMid: '--div-mid',
   divPos: '--div-pos',
+  goodMark: '--good-mark',
+  criticalMark: '--critical-mark',
   font: '--font',
 }
 
