@@ -23,8 +23,8 @@ const PAGE_SIZE_KEY = 'pyqxel.marketNewsPerPage'
 
 /**
  * The last two weeks of news about a stock, from Finnhub on the account's own key (or a paid
- * Tiingo plan's news, or a paid Alpha Vantage plan's market-wide feed, which covers the most
- * talked-about companies): how
+ * Tiingo or FMP plan's news, EODHD's, or a paid Alpha Vantage plan's market-wide feed, which
+ * covers the most talked-about companies): how
  * much coverage it drew, from whom, and its headlines, the most important or the newest
  * first.
  */
@@ -70,8 +70,8 @@ export function NewsCard({ symbol }: { symbol: string }) {
         noKey ? (
           <>
             Add a Finnhub key in <Link to="/settings">Settings</Link> to see company news here and
-            give it to AI reports. The free plan is enough. A paid Tiingo or Alpha Vantage plan also
-            works; their free plans have no news.
+            give it to AI reports. The free plan is enough. An EODHD key (free, a few companies a
+            day) or a paid Tiingo, Financial Modeling Prep, or Alpha Vantage plan also works.
           </>
         ) : symbol.startsWith('^') ? (
           <>

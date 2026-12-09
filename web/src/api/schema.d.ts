@@ -7599,11 +7599,11 @@ export interface components {
       fetched_at: string
       /**
        * Provider
-       * @description Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's feed (a paid plan).
+       * @description Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone), Financial Modeling Prep's (a paid plan; no deal news), or Alpha Vantage's feed (a paid plan).
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo' | 'fmp' | 'eodhd'
     }
     /**
      * MarketSignals
@@ -7900,7 +7900,7 @@ export interface components {
       relevance?: number | null
       /**
        * Sentiment
-       * @description How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, otherwise a reading of the headline's and summary's words; null where not scored.
+       * @description How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, EODHD's article polarity where its news is used, otherwise a reading of the headline's and summary's words; null where not scored.
        */
       sentiment?: number | null
       /**
@@ -7977,11 +7977,11 @@ export interface components {
       last_week_articles: number
       /**
        * Provider
-       * @description Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.
+       * @description Where the articles came from: Finnhub, Tiingo, Financial Modeling Prep, EODHD, or Alpha Vantage.
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo' | 'fmp' | 'eodhd'
       /**
        * Start
        * Format: date
@@ -8112,11 +8112,11 @@ export interface components {
       overview: components['schemas']['NewsOverview']
       /**
        * Provider
-       * @description Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.
+       * @description Where the articles came from: Finnhub, Tiingo, Financial Modeling Prep, EODHD, or Alpha Vantage.
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo' | 'fmp' | 'eodhd'
       /**
        * Start
        * Format: date

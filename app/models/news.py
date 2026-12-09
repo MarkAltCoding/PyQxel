@@ -6,7 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-NewsProvider = Literal["finnhub", "alpha_vantage", "tiingo"]
+NewsProvider = Literal["finnhub", "alpha_vantage", "tiingo", "fmp", "eodhd"]
 
 Sentiment = Literal["positive", "negative", "neutral"]
 """Whether an article reads as good, bad, or neither for the company."""
@@ -62,7 +62,8 @@ class NewsArticle(BaseModel):
         le=1,
         description="How good the news reads for the company, from -1 (bad) to 1 (good): "
         "Alpha Vantage's sentiment score toward the company where its feed sends one, "
-        "otherwise a reading of the headline's and summary's words; null where not scored.",
+        "EODHD's article polarity where its news is used, otherwise a reading of the "
+        "headline's and summary's words; null where not scored.",
     )
     sentiment_label: Sentiment | None = Field(
         default=None,
@@ -85,9 +86,10 @@ class CompanyNews(BaseModel):
     )
     provider: NewsProvider = Field(
         default="finnhub",
-        description="Where the articles came from: Finnhub's company news, Tiingo's (a "
-        "paid plan), or Alpha Vantage's market-wide feed (a paid plan), which covers the "
-        "companies the latest thousand articles mention.",
+        description="Where the articles came from: Finnhub's company news, Tiingo's or "
+        "Financial Modeling Prep's (paid plans), EODHD's, or Alpha Vantage's market-wide "
+        "feed (a paid plan), which covers the companies the latest thousand articles "
+        "mention.",
     )
     counted_from: datetime | None = Field(
         default=None,
@@ -148,7 +150,8 @@ class NewsResponse(BaseModel):
     )
     provider: NewsProvider = Field(
         default="finnhub",
-        description="Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
+        description="Where the articles came from: Finnhub, Tiingo, Financial Modeling "
+        "Prep, EODHD, or Alpha Vantage.",
     )
 
 
@@ -210,7 +213,8 @@ class NewsContext(BaseModel):
     )
     provider: NewsProvider = Field(
         default="finnhub",
-        description="Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
+        description="Where the articles came from: Finnhub, Tiingo, Financial Modeling "
+        "Prep, EODHD, or Alpha Vantage.",
     )
     articles: list[NewsHeadline] = Field(
         description="The newest articles, newest first; empty when Finnhub has none."

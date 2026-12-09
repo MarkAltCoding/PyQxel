@@ -109,8 +109,8 @@ class MarketNews(BaseModel):
     provider: NewsProvider = Field(
         default="finnhub",
         description="Where the articles came from: Finnhub, or when Finnhub cannot supply "
-        "them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's "
-        "feed (a paid plan).",
+        "them, Tiingo's news (a paid plan; the general market's alone), Financial Modeling "
+        "Prep's (a paid plan; no deal news), or Alpha Vantage's feed (a paid plan).",
     )
 
 

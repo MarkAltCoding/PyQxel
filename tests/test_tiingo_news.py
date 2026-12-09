@@ -98,7 +98,9 @@ def test_a_free_tiingo_plans_refusal_is_remembered_and_names_the_keys_that_help(
         lambda **kwargs: REAL_CLIENT(transport=httpx2.MockTransport(handler)),
     )
     for symbol in ("AAPL", "MSFT"):
-        with pytest.raises(NewsNotConfiguredError, match="Tiingo or Alpha Vantage"):
+        with pytest.raises(
+            NewsNotConfiguredError, match="Tiingo, Financial Modeling Prep, or Alpha Vantage"
+        ):
             asyncio.run(fetch_company_news(symbol))
     assert len(sent) == 1
 

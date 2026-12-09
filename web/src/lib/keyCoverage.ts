@@ -289,6 +289,17 @@ export const DATA_FEATURES: DataFeature[] = [
         paid: 'Power ($30 a month): three months of any US company’s news, and the general market’s',
       },
       {
+        provider: 'fmp',
+        free: null,
+        freeIsFull: false,
+        paid: 'a paid plan: any US company’s news, and the market’s, currencies’, and crypto’s',
+      },
+      {
+        provider: 'eodhd',
+        free: 'any US company’s news, at 5 of its 20 calls a day',
+        freeIsFull: false,
+      },
+      {
         provider: 'alpha_vantage',
         free: null,
         freeIsFull: false,

@@ -24,7 +24,7 @@ import httpx2
 
 from app.core.clock import MARKET_ZONE, market_day
 from app.core.cache import cache_get, cache_set
-from app.data import alpha_vantage_news, tiingo_news
+from app.data import alpha_vantage_news, keyed_news, tiingo_news
 from app.data.fetcher import (
     key_scope,
     finnhub_abroad_hint,
@@ -40,10 +40,11 @@ from app.models.news import CompanyNews, NewsArticle
 
 logger = logging.getLogger(__name__)
 
-NEWS_PROVIDERS: tuple[str, ...] = ("finnhub", "tiingo", "alpha_vantage")
-"""Where news comes from, in the order tried: Finnhub's free plan, then Tiingo's news,
-one request a company on a paid plan, then Alpha Vantage's market-wide feed, which needs a
-paid plan (``web/src/lib/keyCoverage.ts`` mirrors it)."""
+NEWS_PROVIDERS: tuple[str, ...] = ("finnhub", "tiingo", "fmp", "eodhd", "alpha_vantage")
+"""Where news comes from, in the order tried: Finnhub's free plan, then Tiingo's and FMP's
+news, one request a company on a paid plan, then EODHD's, which its free plan gives at five
+of its 20 calls a day, then Alpha Vantage's market-wide feed, which needs a paid plan
+(``web/src/lib/keyCoverage.ts`` mirrors it)."""
 
 NEWS_DAYS: int = 14
 """Days of news fetched for a company, today included."""
@@ -218,15 +219,25 @@ def _now() -> datetime:
 
 NO_NEWS_KEY: str = (
     "Company news comes from Finnhub on your own key (its free plan covers it): add it in "
-    "Settings. A paid Tiingo or Alpha Vantage plan can stand in."
+    "Settings. An EODHD key (free, a few companies a day) or a paid Tiingo, Financial "
+    "Modeling Prep, or Alpha Vantage plan can stand in."
 )
 
 
 async def _stand_in(symbol: str, days: int) -> CompanyNews | None:
-    """``symbol``'s news where Finnhub cannot supply it: Tiingo's, one request on a paid
-    plan, then Alpha Vantage's shared feed; ``None`` when neither key's plan covers it."""
-    found = await tiingo_news.fetch_company_news(symbol, days, _now())
-    return found if found is not None else await _from_alpha_vantage(symbol)
+    """``symbol``'s news where Finnhub cannot supply it: Tiingo's or FMP's, one request
+    each on a paid plan, then EODHD's (its free plan too), then Alpha Vantage's shared
+    feed; ``None`` when no key's plan covers it."""
+    now = _now()
+    for fetch in (
+        tiingo_news.fetch_company_news,
+        keyed_news.fetch_fmp_company_news,
+        keyed_news.fetch_eodhd_company_news,
+    ):
+        found = await fetch(symbol, days, now)
+        if found is not None:
+            return found
+    return await _from_alpha_vantage(symbol)
 
 
 async def _from_alpha_vantage(symbol: str) -> CompanyNews | None:

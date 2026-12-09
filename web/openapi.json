@@ -8959,11 +8959,13 @@
           },
           "provider": {
             "default": "finnhub",
-            "description": "Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's feed (a paid plan).",
+            "description": "Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone), Financial Modeling Prep's (a paid plan; no deal news), or Alpha Vantage's feed (a paid plan).",
             "enum": [
               "finnhub",
               "alpha_vantage",
-              "tiingo"
+              "tiingo",
+              "fmp",
+              "eodhd"
             ],
             "title": "Provider",
             "type": "string"
@@ -9525,7 +9527,7 @@
                 "type": "null"
               }
             ],
-            "description": "How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, otherwise a reading of the headline's and summary's words; null where not scored.",
+            "description": "How good the news reads for the company, from -1 (bad) to 1 (good): Alpha Vantage's sentiment score toward the company where its feed sends one, EODHD's article polarity where its news is used, otherwise a reading of the headline's and summary's words; null where not scored.",
             "title": "Sentiment"
           },
           "sentiment_label": {
@@ -9698,11 +9700,13 @@
           },
           "provider": {
             "default": "finnhub",
-            "description": "Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
+            "description": "Where the articles came from: Finnhub, Tiingo, Financial Modeling Prep, EODHD, or Alpha Vantage.",
             "enum": [
               "finnhub",
               "alpha_vantage",
-              "tiingo"
+              "tiingo",
+              "fmp",
+              "eodhd"
             ],
             "title": "Provider",
             "type": "string"
@@ -9952,11 +9956,13 @@
           },
           "provider": {
             "default": "finnhub",
-            "description": "Where the articles came from: Finnhub, Tiingo, or Alpha Vantage.",
+            "description": "Where the articles came from: Finnhub, Tiingo, Financial Modeling Prep, EODHD, or Alpha Vantage.",
             "enum": [
               "finnhub",
               "alpha_vantage",
-              "tiingo"
+              "tiingo",
+              "fmp",
+              "eodhd"
             ],
             "title": "Provider",
             "type": "string"

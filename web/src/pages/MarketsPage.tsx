@@ -331,8 +331,9 @@ function MarketNewsCard({
       ) : noKey ? (
         <div className="empty">
           Add a Finnhub key in <Link to="/settings">Settings</Link> to see market news (the free
-          plan is enough). A paid Tiingo plan gives the general market's news, and a paid Alpha
-          Vantage plan every kind; their free plans have no news.
+          plan is enough). A paid Tiingo plan gives the general market's news, a paid Financial
+          Modeling Prep plan every kind but deals, and a paid Alpha Vantage plan every kind; their
+          free plans have no news.
         </div>
       ) : failedAll ? (
         <ErrorNotice error={errors[0]} />
