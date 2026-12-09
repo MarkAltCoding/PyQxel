@@ -37,7 +37,7 @@ from app.models.fundamentals import Financials
 from app.models.screener import SearchMatch
 from app.models.signals import InsiderTrade, MarketSignals
 from app.models.stock import TickerInfo
-from app.stats.signals import summarize_insiders, summarize_signals
+from app.stats.signals import signals_context, summarize_insiders, summarize_signals
 from tests.financials import flow, sample_financials
 
 KEY = "fh-user-key"
@@ -116,8 +116,20 @@ SEARCH = {
     ],
 }  # fmt: skip
 
+PRICE_TARGET = {
+    "lastUpdated": "2026-12-05 00:00:00",
+    "numberAnalysts": 41,
+    "symbol": "AAPL",
+    "targetHigh": 400.0,
+    "targetLow": 240.0,
+    "targetMean": 330.5,
+    "targetMedian": 335.0,
+}
+"""Finnhub's documented sample of a paid plan's price target; untested against a paid key."""
+
 ROUTES: dict[str, Any] = {
     "stock/insider-sentiment": SENTIMENT,
+    "stock/price-target": PRICE_TARGET,
     "stock/metric": METRIC,
     "stock/peers": ["AAPL", "DELL", "HPQ"],
     "search": SEARCH,
@@ -312,7 +324,7 @@ def test_each_kind_of_data_tries_every_key_cheapest_first() -> None:
     assert order("intraday", "AAPL") == ["tiingo", "eodhd", "fmp", "alpha_vantage", "finnhub"]
     assert order("quote", "AAPL") == ["finnhub", "tiingo", "fmp", "eodhd", "alpha_vantage"]
     assert order("info", "AAPL") == ["fmp", "finnhub", "tiingo", "alpha_vantage", "eodhd"]
-    assert order("fx", "EURUSD") == ["fmp", "alpha_vantage"]
+    assert order("fx", "EURUSD") == ["fmp", "tiingo", "alpha_vantage"]
 
 
 @pytest.mark.asyncio
@@ -455,7 +467,38 @@ async def test_signals_are_reused() -> None:
     await fetch_signals("AAPL", TODAY, client)
     await fetch_signals("AAPL", TODAY, client)
 
-    assert len(requests) == 5
+    assert len(requests) == 6
+
+
+@pytest.mark.asyncio
+async def test_a_paid_plans_price_target_joins_the_signals_and_the_reports_context() -> None:
+    client, requests = _finnhub()
+
+    signals = await fetch_signals("AAPL", TODAY, client)
+
+    target = signals.price_target
+    assert target is not None and (target.mean, target.median) == (330.5, 335.0)
+    assert (target.low, target.high, target.analysts) == (240.0, 400.0, 41)
+    assert str(target.updated) == "2026-12-05"
+    assert signals_context(summarize_signals(signals)).price_target == target
+
+
+@pytest.mark.asyncio
+async def test_a_free_plan_is_not_asked_for_a_price_target_and_shows_no_notice() -> None:
+    """A key Finnhub reports at the free plan's 60 a minute is not asked at all; one whose
+    plan is not yet known is asked once, and its refusal leaves no notice."""
+    refused = {"stock/price-target": lambda request: httpx2.Response(403)}
+    client, requests = _finnhub(refused)
+    signals = await fetch_signals("AAPL", TODAY, client)
+    assert signals.price_target is None and signals.notice is None
+    assert _paths(requests).count("stock/price-target") == 1
+
+    finnhub.clear_signals_memory()
+    fetcher.clear_alpha_vantage_memory()
+    fetcher.note_finnhub_limit(KEY, 60)
+    client, requests = _finnhub(refused)
+    await fetch_signals("AAPL", TODAY, client)
+    assert "stock/price-target" not in _paths(requests)
 
 
 @pytest.mark.asyncio

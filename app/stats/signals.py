@@ -55,4 +55,5 @@ def signals_context(signals: MarketSignals) -> SignalsContext:
         next_earnings=signals.next_earnings,
         insiders=signals.insiders,
         insider_sentiment=signals.insider_sentiment[:CONTEXT_SENTIMENT_MONTHS],
+        price_target=signals.price_target,
     )

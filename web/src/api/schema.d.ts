@@ -7626,6 +7626,8 @@ export interface components {
        * @description Says which parts Finnhub could not supply, if any.
        */
       notice?: string | null
+      /** @description Analysts' consensus price target, in the listing's currency; null without a paid Finnhub plan, which alone gives it. */
+      price_target?: components['schemas']['PriceTarget'] | null
       /**
        * Recommendations
        * @description Monthly analyst rating counts, newest first; empty without coverage.
@@ -11362,6 +11364,42 @@ export interface components {
       worst_return: number
     }
     /**
+     * PriceTarget
+     * @description The analysts' consensus price target, which only a paid Finnhub plan gives.
+     */
+    PriceTarget: {
+      /**
+       * Analysts
+       * @description Analysts with a target.
+       */
+      analysts?: number | null
+      /**
+       * High
+       * @description The highest target price.
+       */
+      high?: number | null
+      /**
+       * Low
+       * @description The lowest target price.
+       */
+      low?: number | null
+      /**
+       * Mean
+       * @description The average target price.
+       */
+      mean?: number | null
+      /**
+       * Median
+       * @description The middle target price.
+       */
+      median?: number | null
+      /**
+       * Updated
+       * @description When the consensus last changed.
+       */
+      updated?: string | null
+    }
+    /**
      * PromptExport
      * @description The request the app would send Claude, as one document to paste outside the app.
      */
@@ -13371,6 +13409,8 @@ export interface components {
       insider_sentiment?: components['schemas']['InsiderSentimentMonth'][]
       insiders?: components['schemas']['InsiderSummary'] | null
       next_earnings?: components['schemas']['EarningsDate'] | null
+      /** @description Analysts' consensus price target, on a paid plan. */
+      price_target?: components['schemas']['PriceTarget'] | null
       /**
        * Recommendations
        * @description The last few months of analyst rating counts, newest first.

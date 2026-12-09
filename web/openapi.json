@@ -9038,6 +9038,17 @@
             "description": "Says which parts Finnhub could not supply, if any.",
             "title": "Notice"
           },
+          "price_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' consensus price target, in the listing's currency; null without a paid Finnhub plan, which alone gives it."
+          },
           "recommendations": {
             "description": "Monthly analyst rating counts, newest first; empty without coverage.",
             "items": {
@@ -16612,6 +16623,87 @@
         "title": "PriceSummary",
         "type": "object"
       },
+      "PriceTarget": {
+        "description": "The analysts' consensus price target, which only a paid Finnhub plan gives.",
+        "properties": {
+          "analysts": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts with a target.",
+            "title": "Analysts"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest target price.",
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lowest target price.",
+            "title": "Low"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The average target price.",
+            "title": "Mean"
+          },
+          "median": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The middle target price.",
+            "title": "Median"
+          },
+          "updated": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the consensus last changed.",
+            "title": "Updated"
+          }
+        },
+        "title": "PriceTarget",
+        "type": "object"
+      },
       "PromptExport": {
         "description": "The request the app would send Claude, as one document to paste outside the app.",
         "properties": {
@@ -20775,6 +20867,17 @@
                 "type": "null"
               }
             ]
+          },
+          "price_target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' consensus price target, on a paid plan."
           },
           "recommendations": {
             "description": "The last few months of analyst rating counts, newest first.",

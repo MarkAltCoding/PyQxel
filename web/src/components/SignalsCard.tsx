@@ -98,6 +98,22 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
               : 'No coverage'
           }
         />
+        {signals.price_target && (
+          <Stat
+            info="priceTarget"
+            label="Price target"
+            value={money(signals.price_target.mean ?? signals.price_target.median, currency)}
+            detail={[
+              signals.price_target.low != null &&
+                signals.price_target.high != null &&
+                `${money(signals.price_target.low, currency)}–${money(signals.price_target.high, currency)}`,
+              signals.price_target.analysts != null &&
+                count(signals.price_target.analysts, 'analyst'),
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          />
+        )}
         <Stat
           info="nextEarnings"
           label="Next earnings"

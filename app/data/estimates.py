@@ -33,7 +33,10 @@ FINNHUB_COSTS: dict[str, int] = {
     "calendar": 4,
 }
 """Finnhub requests each Finnhub-backed section sends per symbol (or once, for the Markets
-page's), before its own caches, which keep answers for minutes to a day."""
+page's), before its own caches, which keep answers for minutes to a day. Signals send one
+more, for the price target, on a key not known to be on the free plan."""
+
+FREE_PER_MINUTE: int = fetcher.FINNHUB_FREE_PER_MINUTE
 
 FEED_KINDS: frozenset[str] = frozenset({"news", "market_news"})
 """Sections that, without a Finnhub key, read Alpha Vantage's one shared news feed
@@ -233,7 +236,12 @@ async def estimate(
         if kind in FINNHUB_COSTS:
             if keys.finnhub is None:
                 continue
-            requests["finnhub"] += FINNHUB_COSTS[kind] * max(1, len(cleaned))
+            cost = FINNHUB_COSTS[kind]
+            secret = keys.finnhub.get_secret_value()
+            if kind == "signals" and fetcher.finnhub_minute_limit(secret) != FREE_PER_MINUTE:
+                # A plan not known to be the free one is asked for the price target too.
+                cost += 1
+            requests["finnhub"] += cost * max(1, len(cleaned))
             continue
         for symbol in cleaned:
             if kind == "history":

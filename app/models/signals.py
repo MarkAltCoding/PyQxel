@@ -93,6 +93,17 @@ class InsiderSummary(BaseModel):
     net_value: float = Field(description="Value bought less value sold.")
 
 
+class PriceTarget(BaseModel):
+    """The analysts' consensus price target, which only a paid Finnhub plan gives."""
+
+    mean: float | None = Field(default=None, description="The average target price.")
+    median: float | None = Field(default=None, description="The middle target price.")
+    high: float | None = Field(default=None, description="The highest target price.")
+    low: float | None = Field(default=None, description="The lowest target price.")
+    analysts: int | None = Field(default=None, ge=0, description="Analysts with a target.")
+    updated: date | None = Field(default=None, description="When the consensus last changed.")
+
+
 class MarketSignals(BaseModel):
     """Analyst ratings, earnings results and dates, and insider trading for a company."""
 
@@ -116,6 +127,11 @@ class MarketSignals(BaseModel):
     insider_sentiment: list[InsiderSentimentMonth] = Field(
         default_factory=list, description="Monthly insider sentiment for a year, newest first."
     )
+    price_target: PriceTarget | None = Field(
+        default=None,
+        description="Analysts' consensus price target, in the listing's currency; null "
+        "without a paid Finnhub plan, which alone gives it.",
+    )
     insider_window: tuple[date, date] | None = Field(
         default=None,
         exclude=True,
@@ -137,4 +153,7 @@ class SignalsContext(BaseModel):
     insiders: InsiderSummary | None = None
     insider_sentiment: list[InsiderSentimentMonth] = Field(
         default_factory=list, description="The last few months' insider sentiment."
+    )
+    price_target: PriceTarget | None = Field(
+        default=None, description="Analysts' consensus price target, on a paid plan."
     )

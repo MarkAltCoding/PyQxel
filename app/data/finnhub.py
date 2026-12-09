@@ -29,6 +29,8 @@ from app.core.cache import cache_get, cache_set
 from app.core.credentials import current_provider_keys
 from app.data.exchange_rates import fetch_exchange_rate
 from app.data.fetcher import (
+    FINNHUB_FREE_PER_MINUTE,
+    finnhub_minute_limit,
     key_scope,
     finnhub_abroad_hint,
     EXCHANGE_NAMES,
@@ -46,6 +48,7 @@ from app.data.fetcher import (
 from app.models.metrics import CompanyMetrics, KeyMetrics
 from app.models.screener import SearchMatch
 from app.models.signals import (
+    PriceTarget,
     EarningsDate,
     EarningsSurprise,
     InsiderSentimentMonth,
@@ -392,6 +395,40 @@ def _part(name: str, result: T | BaseException) -> tuple[T | None, str | None]:
     return result, None
 
 
+async def fetch_price_target(
+    symbol: str, client: httpx2.AsyncClient | None = None
+) -> PriceTarget | None:
+    """The analysts' consensus price target, which only a paid Finnhub plan serves;
+    ``None`` on a key Finnhub reports to be on its free plan (no request is spent), when the
+    plan refuses (remembered for the key for a day), or when no analyst has a target.
+    Written from Finnhub's documentation; untested against a paid key."""
+    api_key = _api_key()
+    if finnhub_minute_limit(api_key) == FINNHUB_FREE_PER_MINUTE:
+        return None
+    try:
+        payload = await cached_get(
+            "stock/price-target", {"symbol": finnhub_symbol(symbol)}, client
+        )
+    except ProviderPlanError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    target = PriceTarget(
+        mean=_positive(payload.get("targetMean")),
+        median=_positive(payload.get("targetMedian")),
+        high=_positive(payload.get("targetHigh")),
+        low=_positive(payload.get("targetLow")),
+        analysts=_count(payload.get("numberAnalysts")) or None,
+        updated=_date(payload.get("lastUpdated")),
+    )
+    return target if target.mean is not None or target.median is not None else None
+
+
+def _positive(value: object) -> float | None:
+    number = _number(value)
+    return number if number is not None and number > 0 else None
+
+
 async def fetch_signals(
     symbol: str, today: date, client: httpx2.AsyncClient | None = None
 ) -> MarketSignals:
@@ -412,7 +449,13 @@ async def fetch_signals(
         fetch_insider_trades(symbol, today, client),
         fetch_insider_sentiment(symbol, today, client),
     ]
-    results = await asyncio.gather(*parts, return_exceptions=True)
+    results, target = await asyncio.gather(
+        asyncio.gather(*parts, return_exceptions=True),
+        fetch_price_target(symbol, client),
+        return_exceptions=True,
+    )
+    if isinstance(results, BaseException):
+        raise results
     (recommendations, a), (earnings, b), (next_earnings, c), (trades, d), (sentiment, e) = (
         _part(name, result) for name, result in zip(PART_NAMES, results)
     )
@@ -433,6 +476,7 @@ async def fetch_signals(
         next_earnings=next_earnings,
         insider_trades=trades or [],
         insider_sentiment=sentiment or [],
+        price_target=None if isinstance(target, BaseException) else target,
         insider_window=(None if trades is None else (today - timedelta(days=INSIDER_DAYS), today)),
         notice=notice,
     )

@@ -208,8 +208,10 @@ insiders' open-market purchases and sales from Form 4 filings between start and 
 in shares and in the listing's currency; and insider_sentiment gives each month's mspr, \
 from 100 when insiders only bought to -100 when they only sold. Insider sales are \
 common for diversification and taxes and say less than purchases, which insiders make \
-with their own money. These are counts and consensus figures, not price targets or \
-full estimate histories.
+with their own money. On a paid Finnhub plan, price_target gives the analysts' \
+consensus target (mean, median, high, low, and how many analysts), which runs \
+optimistic like their ratings and lags the price; it is absent otherwise. These are \
+counts and consensus figures, not full estimate histories.
 
 The snapshot may also hold metrics, from Finnhub's basic financials: the 52-week range \
 and returns (relative_to_sp500_52_week is the return less the S&P 500's), beta, average \
