@@ -138,7 +138,7 @@ def test_a_list_for_another_period_or_without_prices_still_hands_on_its_note(
 
 
 def _fixture() -> dict[str, Any]:
-    path = Path(__file__).parent / "fixtures" / "handoff_checks.json"
+    path = Path(__file__).parents[1] / "web" / "src" / "lib" / "handoff_checks.fixture.json"
     fixture: dict[str, Any] = json.loads(path.read_text())
     return fixture
 

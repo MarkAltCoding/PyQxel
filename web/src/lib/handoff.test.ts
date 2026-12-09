@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PicksCheck } from '../api/types'
 // The server's tests read the same fixture (tests/test_scheduled_handoff.py), so the
 // handoffs the app and scheduled picks write agree.
-import fixture from '../../../tests/fixtures/handoff_checks.json'
+import fixture from './handoff_checks.fixture.json'
 import {
   CHECKS_HEADING,
   HANDOFF_END,
