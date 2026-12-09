@@ -1110,13 +1110,18 @@ const entries = {
   claudeCheck: {
     title: 'Claude check',
     what: 'Claude reads each holding’s latest news, filings, and earnings against what would prove the pick wrong, and advises keep, trim, or sell.',
-    note: 'A trim or sale is for the next open, and its money is held as cash. Runs on your Anthropic key, or copy the prompt to run it outside the app.',
+    note: 'A trim or sale is for the next open; its money buys what the check suggests, or is held as cash. Uses your Anthropic key, or copy the prompt.',
     more: 'It starts from what you would hold had you followed the plan and every earlier check: fills, stops or targets hit, and earlier sales.',
   },
   checkAdvice: {
     title: 'Check advice',
     what: 'Keep: the case still holds. Trim: sell down to the share shown. Sell: what would prove it wrong has happened.',
     note: 'Advice only; PyQxel never trades. Click a line for the reason.',
+  },
+  checkBuys: {
+    title: 'Where the money goes',
+    what: 'What a check suggests buying with the money its sales free: one of the list’s candidates, or more of a pick. Each is an order for the next open or later, with its own stop and target.',
+    note: 'It buys only with cash and sales that have filled. With no buy, the money is held as cash.',
   },
   picksScheduleWebSearch: {
     title: 'Web search on scheduled picks',

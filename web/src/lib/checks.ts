@@ -3,7 +3,8 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { getPicksChecks } from '../api/endpoints'
-import type { CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
+import type { CheckBuy, CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
+import { money, shortDate } from './format'
 
 /** The query holding a list's checks and its automatic-check setting. */
 export const checksKey = (id: string) => ['picks', 'checks', id] as const
@@ -44,4 +45,25 @@ export function usePicksChecks(id: string | null) {
     queryFn: () => getPicksChecks(id!),
     enabled: id !== null,
   })
+}
+
+/** A check's buy order in a line: its kind and price, how long it stays open, what happens
+ * if it does not fill, and its own stop-loss and target. */
+export function checkBuyOrder(order: CheckBuy['order']): string {
+  if (!order) return 'Market buy at the next open'
+  const parts: string[] = []
+  if (order.order_type === 'market' || order.limit_price == null)
+    parts.push('Market buy at the next open')
+  else {
+    const stop =
+      order.order_type === 'stop_limit' && order.stop_price != null
+        ? `, once it trades at ${money(order.stop_price)}`
+        : ''
+    const until = order.cancel_after ? ` through ${shortDate(order.cancel_after)}` : ''
+    parts.push(`Limit ${money(order.limit_price)}${stop}${until}`)
+    parts.push(order.if_unfilled === 'buy_at_market' ? 'then at market' : 'else cash')
+  }
+  if (order.stop_loss != null) parts.push(`stop ${money(order.stop_loss)}`)
+  if (order.take_profit != null) parts.push(`target ${money(order.take_profit)}`)
+  return parts.join(' · ')
 }

@@ -1,8 +1,16 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { dismissCheck, getCheckKeys, setAutomaticChecks } from '../api/endpoints'
-import type { CheckAdvice, CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
+import type {
+  CheckAdvice,
+  CheckBuy,
+  CheckFlag,
+  CheckKeys,
+  PicksCheck,
+  PicksChecks,
+} from '../api/types'
 import {
+  checkBuyOrder,
   checksKey,
   CHECK_KEYS_KEY,
   FLAG_LABELS,
@@ -218,14 +226,15 @@ const ACTION_LABELS: Record<CheckAdvice['action'], string> = {
 }
 
 /** One holding's advice: the action and where the money goes, the reason on click. */
-function AdviceLine({ advice }: { advice: CheckAdvice }) {
+function AdviceLine({ advice, reinvested }: { advice: CheckAdvice; reinvested: boolean }) {
   const tone = advice.action === 'sell' ? ' critical' : advice.action === 'trim' ? ' warning' : ''
+  const goes = reinvested ? 'the buys below' : 'cash'
   const money =
     advice.action === 'keep'
       ? null
       : advice.action === 'trim' && advice.target_weight != null
-        ? `to ${percent(advice.target_weight, 0)} at the next open; the rest to cash`
-        : 'at the next open; the money to cash'
+        ? `to ${percent(advice.target_weight, 0)} at the next open; the rest to ${goes}`
+        : `at the next open; the money to ${goes}`
   return (
     <li className="check-advice">
       <details>
@@ -240,7 +249,29 @@ function AdviceLine({ advice }: { advice: CheckAdvice }) {
   )
 }
 
+/** A buy the check suggests with the money freed: what, how much, and its order, the
+ * reason on click. */
+function BuyLine({ buy }: { buy: CheckBuy }) {
+  return (
+    <li className="check-advice">
+      <details>
+        <summary>
+          <span className="badge good">{buy.kind === 'add_to_pick' ? 'Add' : 'Buy'}</span>{' '}
+          <strong>{buy.symbol}</strong>
+          <span className="muted"> {percent(buy.weight, 0)} of the money</span>
+        </summary>
+        <p className="muted" style={{ margin: '4px 0 0' }}>
+          {checkBuyOrder(buy.order)}
+        </p>
+        <p style={{ margin: '4px 0 0' }}>{buy.reason}</p>
+      </details>
+    </li>
+  )
+}
+
 function CheckCard({ check }: { check: PicksCheck }) {
+  const buys = check.buys ?? []
+  const sells = (check.advice ?? []).some((advice) => advice.action !== 'keep')
   return (
     <li className="check-card">
       <div className="check-card-head">
@@ -268,10 +299,28 @@ function CheckCard({ check }: { check: PicksCheck }) {
           </span>
           <ul className="check-advice-list" aria-label={`Advice of ${shortDate(check.market_day)}`}>
             {(check.advice ?? []).map((advice) => (
-              <AdviceLine key={advice.symbol} advice={advice} />
+              <AdviceLine key={advice.symbol} advice={advice} reinvested={buys.length > 0} />
             ))}
           </ul>
         </>
+      )}
+      {buys.length > 0 && (
+        <>
+          <span className="heading-with-info">
+            <span className="muted">Where the money goes</span>
+            <InfoTip topic="checkBuys" />
+          </span>
+          <ul className="check-advice-list" aria-label={`Buys of ${shortDate(check.market_day)}`}>
+            {buys.map((buy) => (
+              <BuyLine key={buy.symbol} buy={buy} />
+            ))}
+          </ul>
+        </>
+      )}
+      {check.kind === 'claude' && sells && buys.length === 0 && (
+        <p className="disclaimer" style={{ margin: '6px 0 0' }}>
+          The money freed is held as cash.
+        </p>
       )}
       {check.notice && (
         <p className="disclaimer" style={{ margin: '6px 0 0' }}>

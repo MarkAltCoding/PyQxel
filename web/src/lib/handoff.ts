@@ -35,19 +35,21 @@ export function checksText(checks: readonly PicksCheck[] | null | undefined): st
   for (const check of ordered) {
     const label = `${day(check.market_day)}, ${check.kind === 'claude' ? 'Claude' : 'automatic'} check`
     for (const flag of check.flags ?? []) lines.push(`- ${label}: ${flag.symbol}: ${flag.title}`)
+    // Without buys, the money a sale or trim frees is held as cash.
+    const cash = (check.buys ?? []).length ? '' : ', the money held as cash'
     for (const advice of check.advice ?? []) {
       let what = 'keep'
-      if (advice.action === 'sell') what = 'sell at the next open, the money held as cash'
+      if (advice.action === 'sell') what = `sell at the next open${cash}`
       else if (advice.action === 'trim') {
         const weight =
           advice.target_weight != null ? ` to ${Math.round(advice.target_weight * 100)}%` : ''
-        what = `trim${weight} at the next open, the money held as cash`
+        what = `trim${weight} at the next open${cash}`
       }
       lines.push(`- ${label}: ${advice.symbol}: ${what}. ${advice.reason.trim()}`)
     }
     for (const buy of check.buys ?? [])
       lines.push(
-        `- ${label}: buy ${buy.symbol}, ${Math.round(buy.weight * 100)}% of the money. ${buy.reason.trim()}`,
+        `- ${label}: ${buy.kind === 'add_to_pick' ? 'add to' : 'buy'} ${buy.symbol}, ${Math.round(buy.weight * 100)}% of the money. ${buy.reason.trim()}`,
       )
   }
   return lines.length ? `${CHECKS_HEADING}\n${lines.join('\n')}` : null

@@ -19,7 +19,7 @@ from app.db.picks import save_picks
 from app.db.screener import finish_run, replace_universe, start_run
 from app.db.session import close_database, get_sessionmaker, init_db
 from app.db.users import create_api_key, create_user
-from app.models.checks import CheckAdvice, CheckFlag
+from app.models.checks import CheckAdvice, CheckBuy, CheckFlag
 from app.stats.checks import EVENT_ADVICE
 from app.stats.picks_performance import ends_on
 from app.models.picks import (
@@ -169,6 +169,23 @@ async def seed(key_file: Path) -> None:
                     reason="Its guidance was cut, though the thesis holds.",
                     target_weight=0.1,
                 ),
+            ],
+            buys=[
+                CheckBuy(
+                    symbol="CHARL",
+                    kind="add_to_pick",
+                    weight=0.05,
+                    reason="Its contract news supports it, and $30 leaves room to its target.",
+                    order=PickOrder(
+                        order_type="limit",
+                        limit_price=30.0,
+                        time_in_force="gtc",
+                        if_unfilled="skip",
+                        cancel_after=date(2026, 11, 13),
+                        stop_loss=27.0,
+                        take_profit=36.0,
+                    ),
+                )
             ],
         )
         await save_check(

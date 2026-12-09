@@ -47,22 +47,25 @@ def checks_text(checks: Sequence[PicksCheck]) -> str | None:
         )
         for flag in check.flags:
             lines.append(f"- {label}: {flag.symbol}: {flag.title}")
+        # Without buys, the money a sale or trim frees is held as cash.
+        cash = "" if check.buys else ", the money held as cash"
         for advice in check.advice:
             if advice.action == "keep":
                 what = "keep"
             elif advice.action == "sell":
-                what = "sell at the next open, the money held as cash"
+                what = f"sell at the next open{cash}"
             else:
                 weight = (
                     f" to {_percent(advice.target_weight or 0)}%"
                     if advice.target_weight is not None
                     else ""
                 )
-                what = f"trim{weight} at the next open, the money held as cash"
+                what = f"trim{weight} at the next open{cash}"
             lines.append(f"- {label}: {advice.symbol}: {what}. {advice.reason.strip()}")
         for buy in check.buys:
             lines.append(
-                f"- {label}: buy {buy.symbol}, {_percent(buy.weight)}% of the money. "
+                f"- {label}: {'add to' if buy.kind == 'add_to_pick' else 'buy'} {buy.symbol}, "
+                f"{_percent(buy.weight)}% of the money. "
                 f"{buy.reason.strip()}"
             )
     return f"{CHECKS_HEADING}\n" + "\n".join(lines) if lines else None

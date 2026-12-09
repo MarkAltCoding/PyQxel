@@ -233,10 +233,19 @@ test('an automatic check’s flags are noticed on the list and kept under Saved 
   await expect(panel.getByText(/Opus 5\.5.*high/i)).toBeVisible()
   const advice = panel.getByRole('list', { name: /Advice of/ })
   await expect(advice.getByText('Trim', { exact: true })).toBeVisible()
-  await expect(advice.getByText(/to 10% at the next open/)).toBeVisible()
+  await expect(
+    advice.getByText(/to 10% at the next open; the rest to the buys below/),
+  ).toBeVisible()
   await expect(advice.getByText(/guidance was cut/)).toBeHidden()
   await advice.getByText('BRAVO').click()
   await expect(advice.getByText(/guidance was cut/)).toBeVisible()
+  // Where the money goes: an add to a pick, with its order on click.
+  const buys = panel.getByRole('list', { name: /Buys of/ })
+  await expect(buys.getByText('Add', { exact: true })).toBeVisible()
+  await buys.getByText('CHARL').click()
+  await expect(
+    buys.getByText(/Limit \$30\.00 through Nov 13, 2026 · else cash · stop \$27\.00/),
+  ).toBeVisible()
 })
 
 test('a Claude check is offered beside the automatic checks, in the app or outside it', async ({
@@ -1145,7 +1154,8 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
   const checks = [
     'What checks on this list found, oldest first:',
     '- Nov 11, 2026, Claude check: ALFA: keep. Its results beat estimates.',
-    '- Nov 11, 2026, Claude check: BRAVO: trim to 10% at the next open, the money held as cash. Its guidance was cut, though the thesis holds.',
+    '- Nov 11, 2026, Claude check: BRAVO: trim to 10% at the next open. Its guidance was cut, though the thesis holds.',
+    '- Nov 11, 2026, Claude check: add to CHARL, 5% of the money. Its contract news supports it, and $30 leaves room to its target.',
     '- Nov 12, 2026, automatic check: BRAVO: Reached its stop-loss on Thu, Nov 12',
     '- Nov 12, 2026, automatic check: CHARL: Charl wins a hospital contract',
   ].join('\n')
