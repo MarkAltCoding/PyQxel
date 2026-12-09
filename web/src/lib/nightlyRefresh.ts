@@ -135,6 +135,7 @@ export const FREE_PLAN_HISTORIES: Record<PriceKey, number> = {
   fmp: 250,
   eodhd: 20,
   alpha_vantage: 25,
+  finnhub: 0,
 }
 
 /** The usual choices for each key's nightly price histories, from what its plans allow:
@@ -161,6 +162,11 @@ export const PRICE_LIMIT_CHOICES: Record<PriceKey, { value: number; label: strin
     { value: 500, label: '500 (premium plan)' },
     { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
   ],
+  finnhub: [
+    { value: 0, label: 'None (free plan)' },
+    { value: 1_000, label: '1,000 (paid plan)' },
+    { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
+  ],
 }
 
 /** A key's limit as the server stores it: null for all its plan allows. */
@@ -179,8 +185,9 @@ export function limitParams(limits: Partial<Record<PriceKey, number | null>>): s
   return Object.entries(limits).map(([key, value]) => `${key}:${value === null ? 'all' : value}`)
 }
 
-/** Price-history keys, in the order a refresh tries them. */
-export const PRICE_KEYS = ['tiingo', 'fmp', 'eodhd', 'alpha_vantage'] as const
+/** Price-history keys, in the order a refresh tries them. Finnhub's candles need a paid
+ * plan, so it is used only when chosen, last. */
+export const PRICE_KEYS = ['tiingo', 'fmp', 'eodhd', 'alpha_vantage', 'finnhub'] as const
 
 export type PriceKey = (typeof PRICE_KEYS)[number]
 

@@ -609,6 +609,9 @@ async def fetch_histories(
                     fmp=keys.fmp if provider == "fmp" else None,
                     eodhd=keys.eodhd if provider == "eodhd" else None,
                     alpha_vantage=keys.alpha_vantage if provider == "alpha_vantage" else None,
+                    # Finnhub's candles only in its own turn, a paid plan's the user chose,
+                    # so another key's misses do not fall to it.
+                    finnhub=keys.finnhub if provider == "finnhub" else None,
                 )
             )
             left = [symbol for symbol in wanted if symbol not in histories]
@@ -637,6 +640,11 @@ async def _fetch_into(
     cutoff = pd.Timestamp(start)
     who = provider or "the price-history keys"
     pace = HISTORY_PER_MINUTE.get(provider) if provider is not None else None
+    if provider == "finnhub" and (key := finnhub_key()) is not None:
+        # A paid plan's own limit, as Finnhub reports it, shared with nothing else now:
+        # the refresh's metrics are done by the time histories are fetched.
+        await recall_finnhub_limit(key)
+        pace = finnhub_requests_per_minute(key, FINNHUB_NIGHTLY_SHARE)
     pacer = RequestPacer(pace) if pace is not None else None
     taken = failures = 0
     stopped = False

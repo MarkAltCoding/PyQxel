@@ -23,7 +23,7 @@ from app.core.credentials import (
     use_provider_keys,
 )
 from app.core.security import decrypt_secret, generate_encryption_key
-from app.data import usage
+from app.data import fetcher, usage
 from app.data import screener_metrics
 from app.data.fetcher import (
     DataFetchError,
@@ -1328,6 +1328,64 @@ def test_each_price_history_key_fetches_up_to_its_own_limit(
     ]
     assert sorted(found) == ["A", "B", "C", "D"]
     assert current_provider_keys().admin, "the user's keys are back afterwards"
+
+
+def test_finnhub_fetches_price_histories_only_when_chosen_and_only_in_its_own_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paid Finnhub plan's candles are a price-history key the user opts in to: its key
+    is stored for the metrics either way, so it fetches histories only with a limit chosen
+    for it, last, after the cheaper keys, at the pace of its plan's limit; the other keys'
+    misses never fall to it."""
+    assert storage.price_limits(["finnhub", "tiingo"], None) == {"tiingo": 50}
+    assert storage.price_limits(["finnhub", "tiingo"], {"finnhub": None}) == {
+        "tiingo": 50,
+        "finnhub": None,
+    }
+    turns: list[tuple[str, str]] = []
+    paces: list[int] = []
+
+    async def fake_history(symbol: str, period: str, interval: str) -> pd.DataFrame:
+        keys = current_provider_keys()
+        live = [name for name in ("tiingo", "finnhub") if getattr(keys, name)]
+        assert len(live) == 1, "one key at a time, Finnhub's too"
+        turns.append((live[0], symbol))
+        return _history()
+
+    class Pacer(screener_metrics.RequestPacer):
+        def __init__(self, per_minute: int) -> None:
+            paces.append(per_minute)
+            super().__init__(per_minute)
+
+        async def wait(self) -> None:
+            return None
+
+    monkeypatch.setattr(screener_metrics, "fetch_price_history", fake_history)
+    monkeypatch.setattr(screener_metrics, "RequestPacer", Pacer)
+    use_provider_keys(ProviderKeys(tiingo=SecretStr("t"), finnhub=SecretStr(FINNHUB)))
+    fetcher.note_finnhub_limit(FINNHUB, 300)
+
+    found = asyncio.run(
+        screener_metrics.fetch_histories(
+            ["A", "B", "C"], date(2026, 1, 1), {"tiingo": 1, "finnhub": None}
+        )
+    )
+
+    assert turns[0] == ("tiingo", "A") and sorted(turns[1:]) == [("finnhub", "B"), ("finnhub", "C")]
+    assert sorted(found) == ["A", "B", "C"]
+    assert paces[-1] == int(300 * screener_metrics.FINNHUB_NIGHTLY_SHARE)
+
+
+@pytest.mark.usefixtures("encryption")
+def test_finnhubs_price_histories_share_its_row_in_the_estimate(user: User, key: str) -> None:
+    preview = client.get(
+        "/api/v1/me/nightly-refresh",
+        headers=_headers(key, finnhub=FINNHUB),
+        params={"use_key": ["finnhub"], "universe": ["sp500"], "price_limit": ["finnhub:100"]},
+    ).json()
+    assert [item["provider"] for item in preview["key_use"]] == ["finnhub"]
+    assert preview["key_use"][0]["requests"] == 545 + 100
+    assert "candles" in preview["key_use"][0]["detail"]
 
 
 @pytest.mark.usefixtures("encryption")

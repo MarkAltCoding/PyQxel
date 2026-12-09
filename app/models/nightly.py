@@ -39,20 +39,27 @@ MAX_CUSTOM_SYMBOLS: int = 100
 CUSTOM_SYMBOL_PATTERN: str = r"^[A-Z0-9][A-Z0-9.\-]{0,15}$"
 """A ticker as PyQxel writes it: BRK-B, or 7203.T for a listing abroad."""
 
-PriceKey = Literal["tiingo", "fmp", "eodhd", "alpha_vantage"]
+PriceKey = Literal["tiingo", "fmp", "eodhd", "alpha_vantage", "finnhub"]
 """Providers whose keys fetch price histories, which each have their own nightly limit."""
 
-PRICE_KEY_ORDER: tuple[PriceKey, ...] = ("tiingo", "fmp", "eodhd", "alpha_vantage")
-"""Price-history keys in the order a refresh uses them, cheapest first."""
+PRICE_KEY_ORDER: tuple[PriceKey, ...] = ("tiingo", "fmp", "eodhd", "alpha_vantage", "finnhub")
+"""Price-history keys in the order a refresh uses them, cheapest first. Finnhub comes last:
+only its paid plans serve candles, and they are not adjusted for dividends."""
 
 FREE_PLAN_HISTORIES: dict[PriceKey, int] = {
     "tiingo": 50,
     "fmp": 250,
     "eodhd": 20,
     "alpha_vantage": 25,
+    "finnhub": 0,
 }
 """Price histories each key fetches a night unless the user chooses: what its free plan
-answers before it stops, Tiingo's in an hour and the others' in a day."""
+answers before it stops, Tiingo's in an hour and the others' in a day. Finnhub's free plan
+serves none."""
+
+OPT_IN_PRICE_KEYS: frozenset[PriceKey] = frozenset({"finnhub"})
+"""Price-history keys used only when the user chose a limit for them: the refresh always
+stores Finnhub's key for its metrics, which is no sign the plan serves candles."""
 
 MAX_PRICE_HISTORIES: int = 10_000
 """Most price histories a user may ask of one key a night, more than are listed."""

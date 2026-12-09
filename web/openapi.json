@@ -10054,7 +10054,8 @@
                 "tiingo",
                 "fmp",
                 "eodhd",
-                "alpha_vantage"
+                "alpha_vantage",
+                "finnhub"
               ]
             },
             "title": "Price History Limits",
@@ -10217,7 +10218,8 @@
                 "tiingo",
                 "fmp",
                 "eodhd",
-                "alpha_vantage"
+                "alpha_vantage",
+                "finnhub"
               ]
             },
             "title": "Price History Limits",

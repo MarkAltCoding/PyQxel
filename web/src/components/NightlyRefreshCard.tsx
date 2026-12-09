@@ -112,8 +112,14 @@ export function NightlyRefreshCard({
   // Until the user chooses, a new refresh uses Tiingo alone for prices, the free plan that
   // serves the most, and a refresh already on uses what it stored.
   const available = PRICE_KEYS.filter((key) => hasKey(account, key))
+  // Finnhub's key is always stored, for the metrics; it fetches price histories only when
+  // a limit was chosen for it, as a paid plan's candles.
   const savedKeys = data?.enabled
-    ? available.filter((key) => (data.providers ?? []).includes(key))
+    ? available.filter((key) =>
+        key === 'finnhub'
+          ? data.price_history_limits?.finnhub !== undefined
+          : (data.providers ?? []).includes(key),
+      )
     : available.filter((key) => key === 'tiingo')
   const shownKeys = keys ?? savedKeys
   // Each price-history key has its own nightly limit: the one stored, or its free plan's

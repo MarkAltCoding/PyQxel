@@ -1764,7 +1764,7 @@ const entries = {
     formula:
       'Stocks with price columns = Σ each key’s nightly limit\n50 on Tiingo + 20 on EODHD = 70',
     good: 'Each free plan’s allowance, unless you pay for more.',
-    note: '“All the plan allows” uses up a free key for the day, so pages may show less until it resets.',
+    note: '“All the plan allows” uses up a free key for the day. Finnhub needs a paid plan, and its prices leave out dividends.',
   },
   nightlyKeyUse: {
     title: 'What one refresh uses',

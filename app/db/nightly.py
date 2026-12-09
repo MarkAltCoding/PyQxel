@@ -34,6 +34,7 @@ from app.db.tables import (
 )
 from app.models.nightly import (
     FREE_PLAN_HISTORIES,
+    OPT_IN_PRICE_KEYS,
     MAX_CUSTOM_SYMBOLS,
     PRICE_KEY_ORDER,
     STORED_PROVIDERS,
@@ -117,7 +118,7 @@ def price_limits(providers: Iterable[str], chosen: Mapping[Any, int | None] | No
     return {
         key: (chosen[key] if key in chosen else FREE_PLAN_HISTORIES[key])
         for key in PRICE_KEY_ORDER
-        if key in providers
+        if key in providers and (key in chosen or key not in OPT_IN_PRICE_KEYS)
     }
 
 
@@ -424,16 +425,22 @@ async def key_use(
         )
     for provider, limit in limits.items():
         take = counts.get(provider, left if limit is None else min(left, limit))
-        found.append(
-            NightlyKeyUse(
-                provider=provider,
-                requests=take,
-                detail=(
-                    "One request per stock given price-history columns, largest first, "
-                    + ("until its plan stops it." if limit is None else f"up to {limit:,}.")
-                ),
-            )
+        detail = (
+            "One request per stock given price-history columns, largest first, "
+            + ("until its plan stops it." if limit is None else f"up to {limit:,}.")
         )
+        metrics = next((use for use in found if use.provider == provider), None)
+        if metrics is not None and provider not in counts:
+            # Finnhub's metrics and its candles share one key, and one row.
+            found[found.index(metrics)] = metrics.model_copy(
+                update={
+                    "requests": metrics.requests + take,
+                    "detail": f"{metrics.detail} Price histories (a paid plan's candles): "
+                    f"{detail[0].lower()}{detail[1:]}",
+                }
+            )
+        elif metrics is None:
+            found.append(NightlyKeyUse(provider=provider, requests=take, detail=detail))
         left = max(0, left - take)
     return found
 
