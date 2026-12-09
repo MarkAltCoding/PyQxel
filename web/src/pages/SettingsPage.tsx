@@ -141,15 +141,21 @@ const PROVIDERS: ProviderInfo[] = [
     signUp: 'https://finnhub.io/register',
     free: 'enough: 60 requests a minute, US stocks.',
     without: (account) =>
-      `No news, analyst ratings, earnings, insider trades, key metrics, lobbying, contracts, or patents anywhere in PyQxel; the Markets calendar shows Fed meetings only.${has(account, 'fmp') ? " Live quotes use your FMP plan's daily allowance instead." : ''}`,
+      `No lobbying, contracts, or patents anywhere in PyQxel. News, analyst ratings, earnings, insider trades, key metrics, and the Markets calendar's earnings and IPOs come only from what your other keys' plans give: see what works above.${has(account, 'fmp') ? " Live quotes use your FMP plan's daily allowance instead." : ''}`,
   },
 ]
 
 interface Feature {
   name: string
   works: (account: Account) => boolean
+  /** Whether the user's keys give some of it, when they do not give all of it. */
+  partly?: (account: Account) => boolean
   needs: string
 }
+
+/** Whether the user has any of `providers`' keys. */
+const hasAny = (account: Account, providers: ProviderAccount[]) =>
+  providers.some((provider) => has(account, provider))
 
 const hasPrices = (account: Account) =>
   (['tiingo', 'fmp', 'eodhd', 'alpha_vantage'] as const).some((provider) =>
@@ -182,7 +188,8 @@ const FEATURES: Feature[] = [
   {
     name: 'News, analyst ratings, earnings, insider trades, and key metrics',
     works: (account) => has(account, 'finnhub'),
-    needs: 'a Finnhub key',
+    partly: (account) => hasAny(account, ['fmp', 'eodhd', 'alpha_vantage']),
+    needs: 'a Finnhub key (free) for every US company',
   },
   {
     name: 'Lobbying, government contracts, patents, and recent SEC filings',
@@ -190,9 +197,10 @@ const FEATURES: Feature[] = [
     needs: 'a Finnhub key',
   },
   {
-    name: 'Market news, and earnings, IPOs, and holidays on the Markets calendar',
+    name: 'Market news, and earnings and IPOs on the Markets calendar',
     works: (account) => has(account, 'finnhub'),
-    needs: 'a Finnhub key (FOMC meetings show without one)',
+    partly: (account) => hasAny(account, ['fmp', 'eodhd', 'alpha_vantage']),
+    needs: 'a Finnhub key (free; Fed meetings and holidays show without one)',
   },
   {
     name: 'Financial statements and valuation',
@@ -372,14 +380,20 @@ function FeatureSummary({ account }: { account: Account }) {
       <ul className="feature-list">
         {FEATURES.map((feature) => {
           const works = feature.works(account)
+          const partly = !works && (feature.partly?.(account) ?? false)
           return (
             <li key={feature.name}>
               <span className={`badge ${works ? 'good' : 'warning'}`}>
-                {works ? '✓ On' : '! Off'}
+                {works ? '✓ On' : partly ? '◐ Partly' : '! Off'}
               </span>
               <span>
                 {feature.name}
-                {!works && <span className="feature-needs"> · needs {feature.needs}</span>}
+                {!works && (
+                  <span className="feature-needs">
+                    {' '}
+                    · {partly ? 'all of it with' : 'needs'} {feature.needs}
+                  </span>
+                )}
               </span>
             </li>
           )
