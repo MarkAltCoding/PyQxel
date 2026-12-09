@@ -120,12 +120,18 @@ function trackingNote(performance: {
   ended: boolean
   ends_on: string
   next_open?: string | null
+  as_of?: string | null
 }): string {
   if (performance.next_open)
     return `Period ended ${shortDate(performance.ends_on)}; measured to the ${dayOpen(performance.next_open)}`
-  return performance.ended
-    ? `Holding period ended ${shortDate(performance.ends_on)}; tracking stopped then`
-    : `Tracked until ${shortDate(performance.ends_on)}, when the holding period ends`
+  if (performance.ended)
+    return `Holding period ended ${shortDate(performance.ends_on)}; tracking stopped then`
+  // While the period runs, returns go up to the latest close, which counts from 6 p.m.
+  // in New York (the server's DAILY_BAR_READY_HOUR).
+  const through = performance.as_of
+    ? `Through the close of ${shortDate(performance.as_of)}; updates after 6 p.m. ET each trading day · `
+    : ''
+  return `${through}Tracked until ${shortDate(performance.ends_on)}, when the holding period ends`
 }
 
 /**

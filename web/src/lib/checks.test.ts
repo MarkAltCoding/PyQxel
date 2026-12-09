@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PicksCheck } from '../api/types'
-import { checkBuyOrder, deleteNote, laterClaudeChecks } from './checks'
+import { checkBuyOrder, deleteNote, firstCheckNote, laterClaudeChecks } from './checks'
 
 describe('checkBuyOrder', () => {
   it('says a check buy’s order in a line', () => {
@@ -41,6 +41,23 @@ describe('deleting a check', () => {
     )
     expect(deleteNote(1)).toBe(
       'This also deletes the check made after it, since it assumed its advice was followed.',
+    )
+  })
+})
+
+describe('firstCheckNote', () => {
+  it('says this evening on a weekday and the next trading day on a weekend', () => {
+    // Tuesday, Dec 8, 2026, noon ET.
+    expect(firstCheckNote(new Date('2026-12-08T17:00:00Z'))).toBe(
+      'First check this evening, after 6 p.m. ET',
+    )
+    // Saturday, Dec 12, 2026, noon ET.
+    expect(firstCheckNote(new Date('2026-12-12T17:00:00Z'))).toBe(
+      'First check after 6 p.m. ET on the next trading day',
+    )
+    // Friday 11 p.m. ET is still Friday in New York, though Saturday in UTC.
+    expect(firstCheckNote(new Date('2026-12-12T04:00:00Z'))).toBe(
+      'First check this evening, after 6 p.m. ET',
     )
   })
 })

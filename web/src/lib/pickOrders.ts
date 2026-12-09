@@ -205,8 +205,15 @@ function exitOrders(order: NonNullable<ClaudePick['order']>, symbol: string): st
 }
 
 function endStep(pick: ClaudePick, holdingUntil: string | null | undefined): string | null {
-  if (holdingUntil && pick.sell_at_end === false)
-    return `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says, leaving its stop-loss and target in place, and cancel any buy order still open.`
+  if (holdingUntil && pick.sell_at_end === false) {
+    // Name only the exit orders this pick actually has.
+    const guards = [
+      pick.order?.stop_loss ? 'stop-loss' : null,
+      pick.order?.take_profit ? 'target' : null,
+    ].filter((guard): guard is string => guard !== null)
+    const leaving = guards.length ? `, leaving its ${guards.join(' and ')} in place` : ''
+    return `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says${leaving}, and cancel any buy order still open.`
+  }
   if (holdingUntil)
     return `At the end of the holding period, by the close on ${shortDate(holdingUntil)}, sell what is left and cancel any order still open.`
   return null
@@ -254,11 +261,24 @@ export function sellSteps(
       ? `Sell ${what} with a limit order at ${money(sell.limit_price)}: it fills only at that price or higher. ${lasts}`
       : `Sell ${what} with a market order, during regular hours (9:30 a.m. to 4 p.m. Eastern). Time in force: Day.`,
   ]
-  if (holding && !Number.isInteger(holding.shares) && all)
-    steps.push(
-      `Fidelity sells a fractional share with a market or day limit order, in the regular session only, so the fraction may need its own order.`,
-    )
   return steps
+}
+
+/** Said once above a list of sales that sells a fraction of a share, rather than under
+ * each one. */
+export const FRACTIONAL_SALE_NOTE =
+  'Fidelity sells a fractional share with a market or day limit order, in the regular session only, so a fraction may need its own order.'
+
+/** Whether any of `sells` sells a holding of a fractional number of shares outright. */
+export function sellsFractions(
+  sells: PickSell[],
+  holdings: Map<string, PicksHolding> | ((symbol: string) => PicksHolding | undefined),
+): boolean {
+  const find = typeof holdings === 'function' ? holdings : (symbol: string) => holdings.get(symbol)
+  return sells.some((sell) => {
+    const holding = find(sell.symbol)
+    return sell.action === 'sell' && holding !== undefined && !Number.isInteger(holding.shares)
+  })
 }
 
 /** One account's orders, when the picks were planned for each account apart. */
@@ -271,7 +291,8 @@ export interface AccountOrders {
   money: number | null
   /** When rebuilt: its cash, money-market funds included. */
   cash: number | null
-  sells: { sell: PickSell; steps: string[] }[]
+  /** Each sale and its steps; `fraction` when it sells a fractional share outright. */
+  sells: { sell: PickSell; steps: string[]; fraction: boolean }[]
   buys: { pick: ClaudePick; steps: string[] }[]
 }
 
@@ -318,7 +339,11 @@ export function accountOrders(
               }
             : undefined
         const inAccount = { ...sell, target_weight: within(sell.target_weight) }
-        return { sell, steps: sellSteps(inAccount, holding, funds, units, 'the account') }
+        return {
+          sell,
+          steps: sellSteps(inAccount, holding, funds, units, 'the account'),
+          fraction: sellsFractions([sell], () => holding),
+        }
       })
     const buys = report.picks.flatMap((pick) => {
       const placed = (pick.allocations ?? []).find((a) => a.portfolio === account.portfolio)

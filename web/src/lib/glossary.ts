@@ -1134,12 +1134,12 @@ const entries = {
     title: 'Scheduled picks',
     what: 'Claude makes your picks by itself: weekly picks to hold for a week, monthly picks for a month, or both, with the settings above. Each list joins your saved picks.',
     good: 'Weekly on Sunday, before the market opens, and monthly on the last day of the month.',
-    note: 'Turning this on stores your Anthropic and market data keys on PyQxel’s server, encrypted; turning it off deletes them.',
-    more: 'Each list is billed to your Anthropic key like one you ask for, within your AI limits, web searches included. A run never starts during your screener refresh: it waits for it to finish, and when both fall due together, they run together.',
+    note: 'Each run starts within an hour after its time, or after your screener refresh if one is running. Turning this on stores your keys on PyQxel’s server, encrypted.',
+    more: 'Turning it off deletes the stored keys. Each list is billed to your Anthropic key like one you ask for, within your AI limits, web searches included. A run never starts during your screener refresh: it waits for it to finish, and when both fall due together, they run together.',
   },
   automaticChecks: {
     title: 'Automatic checks',
-    what: 'Each trading evening until the period ends, PyQxel checks the holdings with no AI: a stop-loss or target the day’s prices reached, earnings within a week, a new SEC filing, or company news.',
+    what: 'Each trading evening after 6 p.m. ET until the period ends, PyQxel checks the holdings with no AI: a stop-loss or target reached, earnings within a week, a new SEC filing, or news.',
     note: 'Only evenings something is flagged show a notice here and send an email. A flag never says to sell: run a Claude check to weigh it. Not billed.',
     more: 'They run with your browser closed, on the market data keys stored for your nightly refresh or scheduled picks, or, if you agree, your keys stored for checks alone, encrypted, and deleted once no list has checks on. Your Anthropic key is never stored for them. With no price key, they read SEC filings alone.',
   },
@@ -1497,6 +1497,7 @@ const entries = {
   picksTracking: {
     title: 'Tracked until',
     what: 'The day the list’s holding period ends. Its return is measured up to then and then stays fixed.',
+    note: 'Returns use daily closes and update once each trading day after 6 p.m. ET, so moves during the day don’t show.',
   },
   pickGain: {
     title: 'Gain since picked',

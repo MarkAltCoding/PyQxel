@@ -11,7 +11,13 @@ import {
 } from '../lib/handoff'
 import { modelName } from '../lib/modelName'
 import { keptHoldings, sellsNote, type PicksUnits } from '../lib/picks'
-import { accountOrders, plannedByAccount, sellSteps } from '../lib/pickOrders'
+import {
+  accountOrders,
+  FRACTIONAL_SALE_NOTE,
+  plannedByAccount,
+  sellsFractions,
+  sellSteps,
+} from '../lib/pickOrders'
 import { AccountOrdersList } from './AccountOrdersList'
 import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
@@ -118,7 +124,7 @@ export function PicksReport({
                     <strong>
                       {sell.action === 'sell' ? 'Sell' : 'Trim'} {sell.symbol}
                     </strong>{' '}
-                    <span className="muted">{sell.reason}</span>
+                    <span className="pick-sell-reason">{sell.reason}</span>
                     <ul>
                       {sellSteps(sell, holdings.get(sell.symbol), amount, shownUnits).map(
                         (step) => (
@@ -132,6 +138,7 @@ export function PicksReport({
               <p className="pick-order-note">
                 {sellsNote(sells)} Fidelity lets you buy with the proceeds at once, but they settle
                 the next business day: in a cash account, do not sell what they bought before then.
+                {sellsFractions(sells, holdings) ? ` ${FRACTIONAL_SALE_NOTE}` : ''}
               </p>
             </div>
           )}
@@ -179,6 +186,11 @@ export function PicksReport({
               />
             ))}
           </ol>
+          {!byAccount && (
+            <p className="pick-order-note">
+              The orders are written for a Fidelity account, whose order rules most brokers share.
+            </p>
+          )}
         </div>
       ),
     },

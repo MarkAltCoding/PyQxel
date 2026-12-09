@@ -192,9 +192,6 @@ export function PickCard({
                   {money(figures.price)}, which was older.
                 </p>
               )}
-              <p className="pick-order-note">
-                Written for a Fidelity account, whose order rules most brokers share.
-              </p>
             </dd>
           </div>
         )}

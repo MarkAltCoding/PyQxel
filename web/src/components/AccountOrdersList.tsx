@@ -3,7 +3,7 @@ import { accountTypeLabel } from '../lib/accounts'
 import { money } from '../lib/format'
 import type { PicksUnits } from '../lib/picks'
 import { sellsNote } from '../lib/picks'
-import type { AccountOrders } from '../lib/pickOrders'
+import { FRACTIONAL_SALE_NOTE, type AccountOrders } from '../lib/pickOrders'
 import { InfoTip } from './InfoTip'
 
 /** Each account's orders, when the picks were planned for each account apart: the sells
@@ -57,7 +57,7 @@ export function AccountOrdersList({
                     <strong>
                       {sell.action === 'sell' ? 'Sell' : 'Trim'} {sell.symbol}
                     </strong>{' '}
-                    <span className="muted">{sell.reason}</span>
+                    <span className="pick-sell-reason">{sell.reason}</span>
                     <ul>
                       {steps.map((step) => (
                         <li key={step}>{step}</li>
@@ -95,7 +95,10 @@ export function AccountOrdersList({
       <p className="pick-order-note">
         Money cannot move between accounts: each account’s buys are paid for by its own cash
         {rebuilt ? ' and sales, which settle the next business day' : ' and new money'}.
-        {rebuilt ? ` ${sellsNote(groups.flatMap((group) => group.sells.map((s) => s.sell)))}` : ''}{' '}
+        {rebuilt ? ` ${sellsNote(groups.flatMap((group) => group.sells.map((s) => s.sell)))}` : ''}
+        {groups.some((group) => group.sells.some((sale) => sale.fraction))
+          ? ` ${FRACTIONAL_SALE_NOTE}`
+          : ''}{' '}
         Written for a Fidelity account, whose order rules most brokers share.
       </p>
     </div>

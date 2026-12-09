@@ -9,9 +9,8 @@ import {
   savePicksSchedule,
 } from '../api/endpoints'
 import type { PicksRequest, PicksScheduleSettings, PicksScheduleStatus } from '../api/types'
-import { dateTime } from '../lib/format'
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
-import { timeZoneLabel } from '../lib/nightlyRefresh'
+import { inZoneAndEastern, timeZoneLabel } from '../lib/nightlyRefresh'
 import { providerKeys } from '../lib/providerKeys'
 import { MONTH_DAYS, WEEKDAYS } from '../lib/schedule'
 import { InfoTip } from './InfoTip'
@@ -258,10 +257,12 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
       </div>
       {data?.enabled && (
         <p className="disclaimer" style={{ margin: 0 }}>
-          {data.next_weekly_at && `Next weekly picks: ${dateTime(data.next_weekly_at)}. `}
-          {data.next_monthly_at && `Next monthly picks: ${dateTime(data.next_monthly_at)}. `}
-          They start on the hourly check after their time. Saving again sends the form’s current
-          settings and your keys as they are now.
+          {data.next_weekly_at && `Next weekly picks: ${inZoneAndEastern(data.next_weekly_at, zone)}. `}
+          {data.next_monthly_at &&
+            `Next monthly picks: ${inZoneAndEastern(data.next_monthly_at, zone)}. `}
+          Each run starts within an hour after its time (later if your screener refresh is still
+          running) and takes a few minutes; the list then appears under your saved picks. Saving
+          again sends the form’s current settings and your keys as they are now.
         </p>
       )}
       {data?.last_error && (

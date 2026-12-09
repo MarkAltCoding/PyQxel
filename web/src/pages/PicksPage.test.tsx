@@ -397,6 +397,7 @@ describe('PicksPage', () => {
     expect(await screen.findByText('An earlier idea.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Earlier Picks' })).toBeInTheDocument()
     expect(await screen.findByText(/tracking stopped then/)).toBeInTheDocument()
+    expect(screen.queryByText(/updates after 6 p\.m\. ET/)).not.toBeInTheDocument()
     const shown = document.getElementById('picks-performance')!
     expect(within(shown).getAllByText('-6.0%').length).toBeGreaterThan(0)
     expect(calls.some((call) => call.key === `GET /api/v1/picks/${older}/performance`)).toBe(true)
@@ -408,6 +409,34 @@ describe('PicksPage', () => {
 
     expect(await screen.findByText('The latest.')).toBeInTheDocument()
     expect(calls.some((call) => call.key === `DELETE /api/v1/picks/${older}`)).toBe(true)
+  })
+
+  it('says which close a running list is measured through, and when it updates', async () => {
+    const id = '33333333-3333-3333-3333-333333333333'
+    serve({
+      ...STATUS,
+      'GET /api/v1/picks/latest': () =>
+        json(picks('A running list.', { id, generated_at: '2026-12-01T15:00:00Z' })),
+      [`GET /api/v1/picks/${id}/performance`]: () =>
+        json({
+          id,
+          benchmark: 'SPY',
+          benchmark_name: 'S&P 500 (SPY)',
+          start: '2026-11-30',
+          as_of: '2026-12-08',
+          ends_on: '2027-03-01',
+          ended: false,
+          picks: [],
+          series: [],
+        }),
+    })
+    renderPage()
+
+    expect(
+      await screen.findByText(
+        /Through the close of Dec 8, 2026; updates after 6 p\.m\. ET each trading day · Tracked until Mar 1, 2027/,
+      ),
+    ).toBeInTheDocument()
   })
 
   it('says a list measured to the next open is measured there, and labels that point', async () => {
@@ -463,6 +492,8 @@ describe('PicksPage', () => {
       await screen.findByText(/Period ended Dec 4, 2026; measured to the Dec 7 open/),
     ).toBeInTheDocument()
     expect(screen.queryByText(/tracking stopped then/)).not.toBeInTheDocument()
+    // Its record is fixed, so nothing says when it updates.
+    expect(screen.queryByText(/updates after 6 p\.m\. ET/)).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Performance' }))
     const card = document.getElementById('picks-performance')!
     const bnd = within(card).getByRole('cell', { name: 'BND' }).closest('tr')!

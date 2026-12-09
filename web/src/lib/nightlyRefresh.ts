@@ -226,3 +226,12 @@ export const SET_HOLDS: Partial<Record<NightlyUniverse, NightlyUniverse[]>> = {
 export function heldBy(value: NightlyUniverse, chosen: NightlyUniverse[]): NightlyUniverse | null {
   return chosen.find((set) => SET_HOLDS[set]?.includes(value)) ?? null
 }
+
+/** `moment` in the schedule's own `zone`, as `inTimeZone` writes it, with the Eastern
+ * time the rest of the app uses after it when the zone is not Eastern:
+ * "Dec 13, 7:00 PM CT (Dec 13, 8:00 PM ET)". */
+export function inZoneAndEastern(moment: string, zone: string): string {
+  const own = inTimeZone(moment, zone)
+  const eastern = inTimeZone(moment, DEFAULT_TIME_ZONE)
+  return own === eastern ? own : `${own} (${eastern})`
+}

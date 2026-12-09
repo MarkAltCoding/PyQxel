@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busiestSlot, slotFor, slotSpan } from './nightlyRefresh'
+import { busiestSlot, inZoneAndEastern, slotFor, slotSpan } from './nightlyRefresh'
 
 // Checks at 7 past each UTC hour; in November, New York is five hours behind UTC.
 const slots = [
@@ -31,5 +31,20 @@ describe('busiestSlot', () => {
 describe('slotSpan', () => {
   it('names the times a check starts, in the zone', () => {
     expect(slotSpan(slots[0]!, 'America/New_York')).toBe('6:08 PM to 7:07 PM')
+  })
+})
+
+describe('inZoneAndEastern', () => {
+  const moment = '2026-12-14T01:00:00Z' // Dec 13, 8:00 PM in New York.
+
+  it('shows an Eastern schedule once, as ET', () => {
+    expect(inZoneAndEastern(moment, 'America/New_York')).toBe('Dec 13, 8:00 PM ET')
+  })
+
+  it('adds the Eastern time after another zone’s', () => {
+    expect(inZoneAndEastern(moment, 'America/Chicago')).toBe(
+      'Dec 13, 7:00 PM CT (Dec 13, 8:00 PM ET)',
+    )
+    expect(inZoneAndEastern(moment, 'Asia/Tokyo')).toMatch(/^Dec 14, 10:00 AM GMT\+9 \(Dec 13, 8:00 PM ET\)$/)
   })
 })

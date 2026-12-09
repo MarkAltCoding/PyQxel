@@ -16,8 +16,10 @@ export function picksAskedFor(context: PicksContext): string[] {
   const kinds = profile.asset_types?.length
     ? listed(profile.asset_types.map((kind) => (kind === 'etf' ? 'ETFs' : 'stocks')))
     : 'stocks and ETFs'
-  // A candidate no measure brought up is one the person added.
-  const added = (context.candidates ?? []).filter((c) => !c.lenses?.length).map((c) => c.symbol)
+  // A candidate no measure and no first pass brought up is one the person added.
+  const added = (context.candidates ?? [])
+    .filter((c) => !c.lenses?.length && c.first_pass_rank == null)
+    .map((c) => c.symbol)
   return [
     `held for ${context.horizon}`,
     profile.risk_tolerance ? `${profile.risk_tolerance} risk` : 'no risk level given',
@@ -30,7 +32,10 @@ export function picksAskedFor(context: PicksContext): string[] {
     ...(context.untaxed_account ? ['in an account whose sales aren’t taxed'] : []),
     kinds,
     context.web_research ? 'searched the web' : 'without a web search',
-    ...(added.length ? [`also weighed ${listed(added)}`] : []),
+    ...(added.length ? [`also weighed ${weighed(added)}`] : []),
+    ...(context.first_pass
+      ? [`a first pass over the whole screener shortlisted ${context.first_pass.shortlist.length}`]
+      : []),
     ...(profile.sell_at_end === false
       ? [profile.recurring ? 'kept past the period, recurring' : 'kept past the period']
       : []),
@@ -38,6 +43,17 @@ export function picksAskedFor(context: PicksContext): string[] {
     ...withContext(context.additional_context),
   ]
 }
+
+/** The tickers the person added, named when few and counted when many, so a long list
+ * never fills the line. */
+function weighed(symbols: string[]): string {
+  return symbols.length <= ADDED_NAMED
+    ? listed(symbols)
+    : `${symbols.slice(0, ADDED_NAMED - 1).join(', ')}, and ${(symbols.length - ADDED_NAMED + 1).toLocaleString('en-US')} more tickers`
+}
+
+/** Most added tickers named in full. */
+const ADDED_NAMED = 6
 
 /** A note that the person added context, with its length, since it can be long. */
 function withContext(text: string | null | undefined): string[] {

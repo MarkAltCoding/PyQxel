@@ -4,7 +4,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { getPicksChecks } from '../api/endpoints'
 import type { CheckBuy, CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
-import { money, shortDate } from './format'
+import { MARKET_TIME_ZONE, money, shortDate } from './format'
 
 /** The query holding a list's checks and its automatic-check setting. */
 export const checksKey = (id: string) => ['picks', 'checks', id] as const
@@ -79,4 +79,15 @@ export function laterClaudeChecks(check: PicksCheck, checks: PicksCheck[]): Pick
 export function deleteNote(later: number): string {
   if (later === 0) return 'No later checks are affected.'
   return `This also deletes the ${later === 1 ? 'check' : `${later} checks`} made after it, since ${later === 1 ? 'it' : 'they'} assumed its advice was followed.`
+}
+
+/** When the first automatic check runs, in words: checks run on the first hourly tick
+ * after 6 p.m. ET each trading day (the server's SESSION_READY_HOUR), so on a weekend
+ * the next one is Monday's. Market holidays are not known here without the server's
+ * NYSE calendar, so a holiday still reads "this evening". */
+export function firstCheckNote(now: Date = new Date()): string {
+  const weekday = now.toLocaleDateString('en-US', { weekday: 'short', timeZone: MARKET_TIME_ZONE })
+  return weekday === 'Sat' || weekday === 'Sun'
+    ? 'First check after 6 p.m. ET on the next trading day'
+    : 'First check this evening, after 6 p.m. ET'
 }

@@ -15,6 +15,7 @@ import {
   CHECK_KEYS_KEY,
   deleteNote,
   FLAG_LABELS,
+  firstCheckNote,
   keysWhere,
   laterClaudeChecks,
   unseenFlags,
@@ -115,15 +116,16 @@ export function AutomaticChecksSwitch({ id }: { id: string }) {
         </label>
         <InfoTip topic="automaticChecks" />
       </span>
-      <span className="disclaimer" style={{ margin: 0 }}>
-        {!data.running
-          ? 'The holding period is over.'
-          : data.automatic
-            ? data.checked_through
+      {/* Off needs no words: the box says so. */}
+      {(!data.running || data.automatic) && (
+        <span className="disclaimer" style={{ margin: 0 }}>
+          {!data.running
+            ? 'The holding period is over.'
+            : data.checked_through
               ? `Checked through ${shortDate(data.checked_through)}`
-              : 'First check this evening'
-            : 'Off'}
-      </span>
+              : firstCheckNote()}
+        </span>
+      )}
       {save.error !== null && <ErrorNotice error={save.error} />}
       {asking && (
         <ConfirmDialog
