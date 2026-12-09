@@ -369,16 +369,19 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Quotes, US | Finnhub (free, real time) → Tiingo (free) → FMP (free sample) → EODHD (free, delayed) → Alpha Vantage (free, end of day) | **Covered** |
 | Quotes, international | EODHD (free, delayed; Historian for volume) → FMP (paid) → Alpha Vantage (free, on its exchanges) → Finnhub (paid) | 20 requests a day, then 25 |
 | Kind of listing: stock, ETF, mutual, or money-market fund | FMP profile flags (free, any US listing) → Tiingo search (free, any US listing; reused for a week) → EODHD search (free) | **Covered** |
-| ETF and fund holdings and costs | Alpha Vantage `ETF_PROFILE` (free; reused for a day) for costs and current holdings → Finnhub `etf/profile` or `mutual-fund/profile` with its holdings (paid; reused for a day; asked only when Alpha Vantage has no expense ratio, as for every mutual fund), beside the SEC's N-PORT filings (public, no key) for every holding, the asset mix and bond figures | **Covered:** holdings for any mutual fund or ETF that files N-PORT, with no key; an ETF's costs at one of Alpha Vantage's 25 requests a day. **A mutual fund's costs need a paid Finnhub plan** |
+| ETF and fund holdings and costs | Alpha Vantage `ETF_PROFILE` (free; reused for a day) for costs and current holdings → Finnhub `etf/profile` or `mutual-fund/profile` with its holdings (paid; reused for a day; asked only when Alpha Vantage has no expense ratio, as for every mutual fund) → FMP `etf/info` and `etf/holdings` (paid) → EODHD fundamentals' `ETF_Data` or `MutualFund_Data` (paid), beside the SEC's N-PORT filings (public, no key) for every holding, the asset mix and bond figures | **Covered:** holdings for any mutual fund or ETF that files N-PORT, with no key; an ETF's costs at one of Alpha Vantage's 25 requests a day. **A mutual fund's costs need a paid Finnhub, FMP, or EODHD plan** |
 | Figures of a fund's companies (for holdings-weighted P/E, margins, growth, size, sectors) | The user's own screener (no request) → Finnhub basic financials (free, one request per company, the 25 largest) | **Covered** |
 | Screener: the US ETFs and their metrics | Each user's own Finnhub key (symbol list, then basic financials per ETF) | **Covered for that user** |
 | Company info, US: name, sector, industry | FMP profile (free, any US listing, 250 requests a day) → Finnhub profile (free: industry, any US stock) → Tiingo meta (free: the Dow 30's sectors) → EODHD Fundamentals ($59.99) | **Covered**: a free FMP key gives sectors for any US stock |
 | Market cap, US | FMP (free, any US listing) → Finnhub (free) → Tiingo daily fundamentals (free for the Dow 30; every stock with its fundamentals add-on) → the price times the SEC's shares outstanding (no key; a company with one listed share class) | **Covered**, even with only a price key such as Tiingo's |
-| News, company and market | Finnhub (free; one request per company, cached ten minutes) → Tiingo's News API (Power plan; one request per company, three months back, and the general market's news; a free key's refusal is remembered a day) → Alpha Vantage (paid; one market-wide feed of the latest 1,000 articles, kept fifteen minutes, serves every company and the market at once) | **Covered by Finnhub.** Alpha Vantage's feed reaches the most talked-about companies only; a free Alpha Vantage key has no news, is asked at most once a day to find out, and not at all once known to be free |
+| News, company and market | Finnhub (free; one request per company, cached ten minutes) → Tiingo's News API (Power plan; one request per company, three months back, and the general market's news; a free key's refusal is remembered a day) → FMP `news/stock` and `news/general-latest` (paid) → EODHD `news` (free, company news only, five of its 20 daily calls a request) → Alpha Vantage (paid; one market-wide feed of the latest 1,000 articles, kept fifteen minutes, serves every company and the market at once) | **Covered by Finnhub.** Alpha Vantage's feed reaches the most talked-about companies only; a free Alpha Vantage key has no news, is asked at most once a day to find out, and not at all once known to be free |
 | A stock's peers and their figures (the Stock page's peer table and stock reports) | Names: Finnhub `stock/peers` (free, fetched with the stock's key metrics) and FMP `stock-peers` (free, kept a day), then the screener's stocks of the same industry nearest in size. Figures: the user's own screener (no request) → Finnhub basic financials (free, one request a peer, at most six, kept six hours) | **Covered** with a Finnhub key; with FMP alone, peers' names and market caps |
 | Competitors in Claude's Picks and portfolio reviews | Names: the user's own screener, the same industry nearest in size (no request), and on longer waits Finnhub `stock/peers` (free, one request a stock, the likeliest picks or the holdings first, after every stock's news, signals, and calendar). Figures: the user's own screener alone | **Covered** with no key beyond the screener; Finnhub adds rivals the industry match misses |
 | Company info, international | FMP (paid) → EODHD (Fundamentals $59.99 for sector and market cap; free search for name, currency, and type) → Alpha Vantage (free search) → Finnhub (paid) | **Name, exchange, and currency covered**; sector and market cap need a paid key |
-| Exchange rates | ECB reference rates (public) → Federal Reserve H.10 rates (public) → FMP → Tiingo (free, every major pair, current) → Alpha Vantage | **Covered, with no key at all**, for every currency either publishes; a free Tiingo key adds the rest, and a current rate where the Fed's is a week old |
+| Exchange rates | ECB reference rates (public) → Federal Reserve H.10 rates (public) → FMP → Tiingo (free, every major pair, current) → EODHD `real-time` (free, every pair, delayed minutes) → Alpha Vantage | **Covered, with no key at all**, for every currency either publishes; a free Tiingo key adds the rest, and a current rate where the Fed's is a week old |
+| Signals: analysts' ratings, earnings, insiders' trades, price target | Finnhub (free, every part but the price target) → for each missing part on its own: ratings from FMP `grades-historical` (free sample) → EODHD fundamentals (paid) → Alpha Vantage `OVERVIEW` (paid); earnings from FMP `earnings` (free sample) → Alpha Vantage `EARNINGS` and `EARNINGS_CALENDAR` (free) → EODHD `calendar/earnings` (paid); insiders from FMP (paid) → EODHD (paid) → Alpha Vantage `INSIDER_TRANSACTIONS` (free); the price target from FMP `price-target-consensus` (free sample) → EODHD → Alpha Vantage (paid) | **Covered by Finnhub**; without it, a free Alpha Vantage key gives earnings and insiders for any US company, and a free FMP key ratings and a price target for its sample. Insider sentiment is Finnhub's alone |
+| Key metrics (Stock page, stock reports) | Finnhub basic financials (free) → FMP `key-metrics-ttm` and `ratios-ttm` (free sample, paid for every company) → EODHD fundamentals (paid) → Alpha Vantage `OVERVIEW` (paid) | **Covered by Finnhub**; a free FMP key covers its sample |
+| Earnings and IPO calendars | Finnhub (free) → Alpha Vantage `EARNINGS_CALENDAR` and `IPO_CALENDAR` (free, every US company, three months in one request each) → FMP (earnings free for its sample; IPOs paid) → EODHD `calendar/earnings` and `calendar/ipos` (paid). Holidays and whether the market is open: Finnhub, else the NYSE's rules (no key) | **Covered** by a free Finnhub or Alpha Vantage key |
 | Risk-free rate (cash interest in backtests) | US Treasury daily bill rates (public, since 2002) → Ken French's one-month rate (before 2002) | **Covered, with no key** |
 | Sector and industry, US companies | SEC industry codes (public) → FMP → Finnhub → Tiingo → Alpha Vantage | **Covered, with no key**, for every SEC filer |
 
@@ -396,6 +399,7 @@ Visa, Mastercard, and PayPal under business services).
 | Screener: quality and steadiness (5-year average EPS and P/E on it, earnings swings, ROIC, net debt / EBITDA, Piotroski F-score) | SEC EDGAR (public) financials, through the same stand-ins as the rest (Finnhub's relay of the filings, then Alpha Vantage's statements); `app/stats/quality.py` | **Covered, with no key**; forward EPS needs analysts' estimates, which only paid plans give (FMP, Finnhub, EODHD) at a request a stock, too many for a nightly screener, so it is not offered |
 | Screener: forward P/E and forward EPS | Finnhub's free basic financials (`forwardPE`), which each user's nightly refresh already asks for every stock, so they cost no extra request; forward EPS is the price over the forward P/E (`app/stats/screening.py: forward_metrics`) | Empty in a shared universe built with FMP alone, and for a stock with no estimate or an expected loss. Paid per-stock estimates from FMP or Alpha Vantage are not needed for the filter |
 | Screener: market cap, returns, beta, volatility, volume, and ratios the SEC financials lack | Each user's own Finnhub key (basic financials, 1 request per stock, about 70 minutes for 4,000 stocks); the SEC financials come first for valuation, margins, and growth, since Finnhub's are wrong for banks | **Covered for that user** |
+| Screener: each listing's latest price (a full refresh's missing prices) | Tiingo's IEX snapshot (free, one request) → EODHD `eod-bulk-last-day/US` (paid; the free plan answered "Bulk requests are prohibited for free users") → FMP `batch-exchange-quote` for NASDAQ, NYSE, and AMEX (paid) → Finnhub quotes, one a listing | **Covered by Tiingo free** |
 | Screener: daily prices for every stock (12-1 momentum, max drawdown, factor betas) | Each price-history key in turn, up to the night's limit the user sets for it: Tiingo (free 50 an hour; Power about 10,000) → FMP → EODHD → Alpha Vantage → Finnhub candles (a paid plan, chosen by the user; paced at its reported limit after the metrics; not adjusted for dividends) | **No free source for every stock**; a free Tiingo key covers the largest few hundred over a few nights |
 
 ## Each feature with one key alone: Finnhub and Tiingo
@@ -437,6 +441,82 @@ PyQxel remembers such a refusal of a US symbol for every symbol on the key for a
 | Screener (nightly refresh) | Not available: the refresh needs Finnhub's per-stock metrics | Not available | A free Finnhub key. A refresh from Tiingo alone would need its Power plan (price histories for thousands of stocks give returns, volatility, betas, and volume) with SEC shares for market caps; not built |
 | Claude's Picks | Not available without a screener | Not available | As for the screener |
 
+## Each feature with one key alone: FMP, EODHD, and Alpha Vantage
+
+Checked on **December 9, 2026**, like Finnhub's and Tiingo's above: every endpoint a free
+key could answer was asked with one, and the paid endpoints were written from each
+provider's documentation (FMP's stable API reference, EODHD's API documentation, and Alpha
+Vantage's). **Paid features are mock-tested only and untested against the live paid
+services**, marked _(paid, untested)_. A plan's refusal is remembered for the key for a day
+(FMP's 402 "Restricted Endpoint" for an endpoint, or "Premium Query Parameter" for a symbol; EODHD's 403 and 423; Alpha Vantage's premium notice),
+so a free key spends one request a day finding out.
+
+What the free keys answered:
+
+- **FMP** (250 requests a day): profiles and peers for any US listing; for its sample of
+  large companies only, prices, key metrics and ratios (`key-metrics-ttm`, `ratios-ttm`),
+  monthly analyst grades, the last five earnings, the price-target consensus, and the
+  earnings calendar. News, insider trades, the IPO calendar, `etf/info`, `etf/holdings`,
+  and `batch-exchange-quote` answered "Restricted Endpoint".
+- **EODHD** (20 calls a day): a year of daily prices, delayed quotes, search, real-time
+  exchange rates, and company news (five calls a request). Fundamentals, the calendars,
+  insider transactions, and bulk prices were refused.
+- **Alpha Vantage** (25 requests a day): daily prices (100 days, unadjusted), quotes,
+  statements, exchange rates, `ETF_PROFILE`, `EARNINGS`, `EARNINGS_CALENDAR`,
+  `IPO_CALENDAR`, and `INSIDER_TRANSACTIONS`. `OVERVIEW`, adjusted bars, intraday series,
+  and `NEWS_SENTIMENT` need premium.
+
+What was added for these keys (each in its own module, each answer kept under the key's
+hash by `app/data/kept.py`):
+
+| Kind of data | Added | Module |
+| --- | --- | --- |
+| Signals | Each part Finnhub cannot give, from FMP, Alpha Vantage, or EODHD in turn; the card names its sources | `app/data/signals.py` |
+| Key metrics | FMP, EODHD, or Alpha Vantage where Finnhub has none; the card names its source | `app/data/keyed_metrics.py` |
+| Calendars | Earnings and IPOs from Alpha Vantage, FMP, or EODHD; holidays and market hours by rule | `app/data/calendars.py` |
+| News | FMP's company and market feeds, and EODHD's free company news with its sentiment | `app/data/keyed_news.py` |
+| Fund costs and holdings | FMP's and EODHD's fund profiles, after Alpha Vantage's and Finnhub's | `app/data/funds.py` |
+| Exchange rates | EODHD's free real-time rate, before Alpha Vantage's | `app/data/exchange_rates.py` |
+| Nightly prices | EODHD's or FMP's whole-market prices where Tiingo's snapshot is missing | `app/data/screener_metrics.py` |
+
+### FMP alone
+
+| Feature | Free plan (250 a day, a sample of large companies) | Paid plans (Starter and up) | Missing, and where it could come from |
+| --- | --- | --- | --- |
+| Stock page | For the sample: chart, quote, key metrics, ratings, earnings, price target. For any US listing: profile, sector, market cap, peers' names | Every company's prices, metrics, ratings, earnings, and target; news and insider trades _(paid, untested)_ | Outside the sample: prices from a free Tiingo key; metrics and signals from a free Finnhub key |
+| Markets | Earnings calendar for the sample; holidays and hours by rule; yields, inflation, jobs, and FOMC (keyless) | Every company's earnings, IPOs, and market news _(paid, untested)_ | IPOs and news: a free Finnhub key, or a free Alpha Vantage key for IPOs |
+| Portfolio | Risk models and quotes for the sample; exchange rates (keyless first); fund holdings from SEC filings | Every holding; fund costs and holdings _(paid, untested)_ | Other holdings' prices: a free Tiingo key. ETF costs: Alpha Vantage free |
+| Backtest | The sample's daily prices | Five years on Starter, 30 on Premium _(untested)_ | A free Tiingo key |
+| Screener (nightly refresh) | Not available: the refresh needs Finnhub's metrics | Whole-market prices from `batch-exchange-quote` _(paid, untested)_, beside Finnhub | A free Finnhub key |
+| Claude's Picks | Not available without a screener | As for the screener | A free Finnhub key; the picks' signals still come from Finnhub alone, since they need its screener anyway |
+
+### EODHD alone
+
+| Feature | Free plan (20 calls a day, a year of prices) | Paid plans (Historian to All-In-One) | Missing, and where it could come from |
+| --- | --- | --- | --- |
+| Stock page | A year of daily prices, delayed quote, name and exchange; company news with sentiment (four companies a day); listings abroad on its exchanges | Longer history, intraday bars; with Fundamentals, metrics, ratings, target, earnings, and insiders _(paid, untested)_ | Signals and metrics: a free Finnhub key; longer US history: a free Tiingo key |
+| Markets | Index levels for a year; yields, inflation, jobs, and FOMC (keyless); holidays and hours by rule | Earnings and IPO calendars _(paid, untested)_ | Calendars: a free Alpha Vantage or Finnhub key. Market news: a free Finnhub key |
+| Portfolio | A year of prices for risk models; exchange rates for every pair | Fund costs and holdings with Fundamentals _(paid, untested)_ | More history: Tiingo free; ETF costs: Alpha Vantage free |
+| Backtest | A year, at 20 symbols a day | 30+ years with Historian _(untested)_ | A free Tiingo key |
+| Screener (nightly refresh) | Not available | Whole-market prices in one bulk request _(paid, untested)_, beside Finnhub | A free Finnhub key |
+| Claude's Picks | Not available without a screener | As for the screener | A free Finnhub key |
+
+### Alpha Vantage alone
+
+| Feature | Free plan (25 requests a day) | Premium (from $49.99) | Missing, and where it could come from |
+| --- | --- | --- | --- |
+| Stock page | 100 days of unadjusted prices, quote, statements; earnings and the next report, and insiders' trades for any US company | Full adjusted history, intraday bars, metrics, ratings, and target from `OVERVIEW` _(paid, untested)_; news | Peers, ratings, and metrics: a free Finnhub key, or a free FMP key for its sample |
+| Markets | Earnings and IPO calendars for every US company; holidays and hours by rule; keyless economy | The market-wide news feed | Market news: a free Finnhub key |
+| Portfolio | Short-window risk models; ETF costs and holdings (`ETF_PROFILE`); exchange rates | Full history | Long history: a free Tiingo key; a mutual fund's costs: a paid Finnhub, FMP, or EODHD plan |
+| Backtest | 100 days, too short for most backtests | Full adjusted history _(untested)_ | A free Tiingo key |
+| Screener (nightly refresh) | Not available | Not available | A free Finnhub key |
+| Claude's Picks | Not available without a screener | Not available | A free Finnhub key |
+
+The nightly refresh needs a Finnhub key with each of these keys: no other provider gives
+per-stock metrics for thousands of stocks within a night's limits (EODHD's bulk
+fundamentals could, on a paid fundamentals plan, but are not built). A free Finnhub key is the
+substitute in every row above that says the screener or Claude's Picks are not available.
+
 ## What has no free source
 
 | Missing | Cheapest paid fix |
@@ -447,9 +527,11 @@ PyQxel remembers such a refusal of a US symbol for every symbol on the key for a
 | Full-market intraday volume (Tiingo's free 1- and 5-minute bars count IEX's trades only) | EODHD Active trader ($29.99) |
 | Daily prices for the whole screened universe | EODHD Historian ($19.99) |
 | Daily market caps for stocks outside the Dow 30 | Finnhub's free per-stock metrics give today's market cap; history needs a paid key |
-| Analysts' price targets | A Finnhub market data plan _(untested)_. Free stand-in: Finnhub's free monthly rating counts |
-| A mutual fund's expense ratio and other costs | A paid Finnhub plan _(untested)_; Alpha Vantage's free `ETF_PROFILE` covers ETFs only. Its holdings need no key (SEC N-PORT) |
-| Company news with Tiingo alone | Tiingo Power ($30) _(untested)_. Free stand-in: a free Finnhub key |
+| Analysts' price targets beyond FMP's sample | A Finnhub market data plan, a paid FMP plan, EODHD Fundamentals, or Alpha Vantage premium _(all untested)_. Free: FMP's consensus for its sample of large companies; Finnhub's free monthly rating counts |
+| A mutual fund's expense ratio and other costs | A paid Finnhub or FMP plan, or EODHD Fundamentals _(untested)_; Alpha Vantage's free `ETF_PROFILE` covers ETFs only. Its holdings need no key (SEC N-PORT) |
+| Company news with Tiingo alone | Tiingo Power ($30) _(untested)_. Free stand-ins: a free Finnhub key, or EODHD's free news (four companies a day) |
+| Market news without Finnhub | Tiingo Power, a paid FMP plan, or Alpha Vantage premium _(untested)_. Free stand-in: a free Finnhub key; EODHD's free news is per company only |
+| Insider sentiment (Finnhub's own measure of insiders' buying and selling) | No other provider gives it. Free: a Finnhub key; without one, the trades themselves from Alpha Vantage's free key |
 
 ## The articles behind the headlines
 
