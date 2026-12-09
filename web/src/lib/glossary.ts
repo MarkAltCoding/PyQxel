@@ -1646,7 +1646,7 @@ const entries = {
     title: 'Nightly screener refresh',
     what: 'Rebuilds your own copy of the screener on your own keys, so its numbers come from data you are licensed to see.',
     note: 'While it runs it uses most of your Finnhub allowance, so pick an hour you are not using PyQxel.',
-    more: 'Finnhub’s free plan allows about 60 requests a minute and the refresh makes one per stock and ETF: about four hours for everything, minutes for the S&P 500. Paid plans (150 to 900 a minute) finish in a fraction of the time, which also costs less. Free price-history plans cover only some stocks a night: your added tickers first, then your holdings and likely picks, then the largest. Once a week it checks for new ETFs. ETFs have no company figures, so a screen on those leaves them out. Sectors come from SEC industry codes.',
+    more: 'Finnhub’s free plan allows about 60 requests a minute and the refresh makes one per stock and ETF: about three hours for everything, minutes for the S&P 500. The server sends each minute’s requests in seconds and is paid only for those, not for the waiting. Paid plans (150 to 900 a minute) finish in a fraction of the time, which also costs less. Free price-history plans cover only some stocks a night: your added tickers first, then your holdings and likely picks, then the largest. Once a week it checks for new ETFs. ETFs have no company figures, so a screen on those leaves them out. Sectors come from SEC industry codes.',
   },
   nightlySharing: {
     title: 'Sharing the server',
@@ -1654,7 +1654,7 @@ const entries = {
     formula: 'Your cost per second = server price ÷ refreshes running',
     good: 'The busiest hour is usually cheapest; the default, 7:00 PM Eastern, is the likeliest to be shared.',
     note: 'Not guaranteed: others can change their times or turn theirs off.',
-    more: 'The server checks hourly and starts every due refresh, up to 8 at once. The count is of other users’ paid refreshes at their next time. A long refresh beside short ones still pays most of its own time.',
+    more: 'The server checks hourly and starts every due refresh. Each minute it sends their requests together, and a job finishes them, splitting its time the same way. The count is of other users’ paid refreshes at their next time. A long refresh beside short ones still pays most of its own time.',
   },
   roundShares: {
     title: 'Whole shares or round fractions',

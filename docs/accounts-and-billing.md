@@ -105,10 +105,14 @@ Google. The daily count and the hour-long stop after a failure are described in
 ## Paying for the nightly refresh
 
 Using PyQxel is free. The one thing that costs its server real money is the
-[nightly refresh](models.md#each-users-own-screener) of your own screener, which runs on
-Cloud Run for minutes (the S&P 500, about a cent) to hours (every US stock and ETF, about 20
-cents). You pay what it costs, with nothing added, through Stripe, under **Settings →
-Spending**:
+[nightly refresh](models.md#each-users-own-screener) of your own screener, which takes
+minutes (the S&P 500) to about three hours (every US stock and ETF) on a free Finnhub key,
+almost all of it waiting on Finnhub's limit a minute. The server does not wait with it: once
+a minute it sends that minute's requests in a few seconds, stores the answers, and stops,
+and a short job then finishes the refresh. It is paid for those seconds alone, at Cloud
+Run's prices: about 2 cents for every US stock and ETF (estimated; it was about 20 cents
+while the server waited), and less than a cent for the S&P 500. You pay what it costs, with
+nothing added, through Stripe, under **Settings → Spending**:
 
 * **Prepaid credit** ($5 to $500), bought by hand or **automatically**: a top-up can save its
   card, and the same credit is then bought whenever the credit falls below an amount you
@@ -138,4 +142,7 @@ allowance of about 50 instance-hours (1 vCPU and 2 GiB, about 10 cents an hour b
 list price, a page's request costs about $0.00003, a stock report about $0.003, and a review
 or list of picks waiting 30 minutes for data at most about $0.05; requests running together
 share an instance, so they cost less. Outbound traffic was 24 MB a month, within the free
-allowance.
+allowance. The nightly refresh's once-a-minute check is one of these requests: while no
+refresh is in progress it reads only the cache, so the database can sleep, and its 43,200
+requests a month fit in the free allowance. Cloud Scheduler's fourth job, which sends it,
+costs about 10 cents a month.
