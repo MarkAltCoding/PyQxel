@@ -45,6 +45,8 @@ describe('inZoneAndEastern', () => {
     expect(inZoneAndEastern(moment, 'America/Chicago')).toBe(
       'Dec 13, 7:00 PM CT (Dec 13, 8:00 PM ET)',
     )
-    expect(inZoneAndEastern(moment, 'Asia/Tokyo')).toMatch(/^Dec 14, 10:00 AM GMT\+9 \(Dec 13, 8:00 PM ET\)$/)
+    expect(inZoneAndEastern(moment, 'Asia/Tokyo')).toMatch(
+      /^Dec 14, 10:00 AM GMT\+9 \(Dec 13, 8:00 PM ET\)$/,
+    )
   })
 })

@@ -36,7 +36,7 @@ import { useReportView } from '../lib/reportView'
 import { reviewAskedFor } from '../lib/askedFor'
 import { SAVED_REVIEWS_KEY } from '../lib/savedReviews'
 import { modelName } from '../lib/modelName'
-import { useWaitChoice } from '../lib/waitForData'
+import { effectiveWait, useWaitChoice } from '../lib/waitForData'
 import {
   candidatesRequest,
   storedReviewCandidates,
@@ -497,7 +497,7 @@ export function PortfolioReviewCard({
       profile: profile(),
       web_search: webSearch,
       ...(briefArticles ? { brief_articles: true } : {}),
-      wait_seconds: wait,
+      wait_seconds: effectiveWait(wait, waitPlans.data),
       include_picks: withPicks,
       candidates: candidates && { ...candidates, first_pass: keptFirstPass },
       extra_context: contextForRequest(extra),
@@ -534,7 +534,7 @@ export function PortfolioReviewCard({
           profile: profile(),
           web_search: webSearch,
           ...(briefArticles ? { brief_articles: true } : {}),
-          wait_seconds: wait,
+          wait_seconds: effectiveWait(wait, waitPlans.data),
           include_picks: withPicks,
           candidates,
           extra_context: contextForRequest(extra),
@@ -847,7 +847,7 @@ export function PortfolioReviewCard({
             </span>
           </div>
           <WaitingNote
-            wait={wait}
+            wait={effectiveWait(wait, waitPlans.data)}
             quiet={!progress.thinking && progress.characters === 0 && !progress.searches.length}
           />
           <AiProgressDetail progress={progress} />

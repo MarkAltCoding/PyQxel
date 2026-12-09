@@ -189,7 +189,7 @@ test('Claude’s Picks are shown, and the screener can list them alone', async (
   await expect(page.getByText(/Not in your screener/)).toBeVisible()
   // What the list was made for, and which model wrote it, here and among the saved ones.
   await expect(page.locator('#picks .asked-for')).toContainText('written by Claude Opus 5.5')
-  await expect(page.locator('#saved-picks')).toContainText('Claude Opus 5.5')
+  await expect(page.locator('#saved-picks')).toContainText('Opus 5.5')
   await expect(page.locator('#picks .asked-for')).toContainText('at medium effort')
   // The orders to place at a broker, with the contingency and the stop-loss.
   const steps = page.locator('.pick-order-steps').first()
@@ -461,7 +461,8 @@ test('one list can be measured to the next open, and its orders against market b
   const card = page.locator('#picks-performance')
   await expect(card.getByText('Orders vs. market buys')).toBeVisible()
   await expect(card.getByText('-0.4%', { exact: true })).toBeVisible()
-  await expect(card.getByText('25% for 1 session')).toBeVisible()
+  await expect(card.getByText('25%', { exact: true })).toBeVisible()
+  await expect(card.getByText('for 1 session')).toBeVisible()
   await expect(card.getByText('→ added to CHARL')).toBeVisible()
   const box = card.getByRole('checkbox', { name: 'Include the move to the next open' })
   // Both screen widths share the seeded account, so start from a known choice.
@@ -545,7 +546,7 @@ test('one switch turns off the warnings before every page spends requests', asyn
   for (const box of await each.all()) await expect(box).toBeChecked()
 })
 
-test('Claude’s Picks offer only the waits that gather more, each named by its time', async ({
+test('Claude’s Picks offer only the waits that gather more, then all data, each with its time', async ({
   page,
 }, info) => {
   test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
@@ -555,10 +556,12 @@ test('Claude’s Picks offer only the waits that gather more, each named by its 
   const wait = page.getByRole('combobox', { name: 'Wait for more data' })
   await expect(wait).toBeVisible()
   // The test server has no Finnhub key and few stocks: waiting gathers nothing more, so
-  // the one choice offered is not waiting, though five minutes is the stored choice.
+  // the one choice offered is all of it, though five minutes is the stored choice.
   await expect(wait.locator('option')).toHaveCount(1)
-  await expect(wait).toHaveValue('0')
-  await expect(wait.locator('option').first()).toHaveText(/^About \d+ (seconds|minutes), /)
+  await expect(wait).toHaveValue('-1')
+  await expect(wait.locator('option').first()).toHaveText(
+    /^All data \(about \d+ (seconds|minutes)\)$/,
+  )
   // Under it, the whole run's time: the data, then Claude's writing, which the wait leaves out.
   await expect(page.getByText(/^In all, about \d+ (seconds|minutes) in the app: /)).toContainText(
     'for Claude to write',
@@ -567,10 +570,89 @@ test('Claude’s Picks offer only the waits that gather more, each named by its 
   // The "i" says what each wait would gather, the likeliest picks first.
   await page.getByRole('button', { name: 'About Time to gather data' }).click()
   const tip = page.getByRole('tooltip')
-  await expect(tip).toContainText('No waiting')
+  await expect(tip).toContainText('All data')
   await expect(tip).toContainText('Likeliest picks: news for')
   await expect(tip).toContainText('full company articles')
   await page.keyboard.press('Escape')
+})
+
+test('all the data past the hour is gathered in the background, with consent', async ({
+  page,
+}, info) => {
+  await signIn(page)
+  await page.addInitScript(() =>
+    localStorage.setItem('pyqxel.providerKeys', JSON.stringify({ anthropic: 'sk-ant-test' })),
+  )
+  // A slow Finnhub plan: everything takes two hours, so the list is made in the background.
+  const group = {
+    name: 'Likeliest picks',
+    stocks: 30,
+    with_news: 12,
+    with_signals: 30,
+    articles_each: 1,
+    headlines_each: 5,
+  }
+  const plan = (wait: number, estimated: number, news: number, complete: boolean) => ({
+    wait_seconds: wait,
+    minutes: Math.max(1, wait / 60),
+    groups: [{ ...group, with_news: news }],
+    articles: news,
+    headlines: news * 5,
+    market_articles: 4,
+    market_headlines: 20,
+    calendar_days: 90,
+    full_calendar_days: 90,
+    complete,
+    adds: true,
+    estimated_seconds: estimated,
+  })
+  await page.route('**/api/v1/picks/wait-plans', (route) =>
+    route.fulfill({
+      json: {
+        per_minute: 5,
+        choices: [plan(0, 20, 2, false), plan(300, 290, 12, false)],
+        full: plan(7200, 7100, 30, true),
+        writing_seconds: 300,
+      },
+    }),
+  )
+  let asked: unknown = null
+  let state = { available: true, state: 'none' }
+  await page.route('**/api/v1/picks/background', async (route) => {
+    if (route.request().method() === 'POST') {
+      asked = route.request().postDataJSON()
+      state = {
+        available: true,
+        state: 'running',
+        started_at: new Date().toISOString(),
+        estimated_seconds: 7400,
+      } as typeof state
+    }
+    await route.fulfill({ json: state })
+  })
+  await page.goto('/picks/new')
+  const wait = page.getByRole('combobox', { name: 'Wait for more data' })
+  await expect(wait.locator('option')).toHaveText([
+    'About 20 seconds, news for 2 of 30 stocks',
+    'About 5 minutes, news for 12 of 30 stocks',
+    'All data, in the background (about 2 hours)',
+  ])
+  await wait.selectOption({ label: 'All data, in the background (about 2 hours)' })
+  await expect(page.getByText(/^In all, about 2 hours, longer than a run in the app/)).toBeVisible()
+  const start = page.getByRole('button', { name: 'Make picks in the background' })
+  await expect(start).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Keep my Anthropic and market data keys/ }).check()
+  await page.locator('.action-bar').screenshot({ path: info.outputPath('background.png') })
+  await page.locator('.background-consent').screenshot({ path: info.outputPath('consent.png') })
+  await start.click()
+  await expect(page).toHaveURL(/\/picks$/)
+  await expect(
+    page.getByText(/Gathering all the data for your picks in the background/),
+  ).toBeVisible()
+  expect(asked).toMatchObject({ request: { wait_seconds: 7200 } })
+  // Left as the other tests expect.
+  await page.goto('/picks/new')
+  await wait.selectOption({ index: 1 })
 })
 
 test('picks take added context, and can be kept past the period as a recurring plan', async ({

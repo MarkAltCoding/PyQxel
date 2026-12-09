@@ -279,7 +279,9 @@ function StockDetails({ symbol }: { symbol: string }) {
           <Stat
             info="volatilityNow"
             label="Volatility now"
-            value={volatility.isLoading ? '…' : percent(volatility.data?.estimate.fit.current_volatility)}
+            value={
+              volatility.isLoading ? '…' : percent(volatility.data?.estimate.fit.current_volatility)
+            }
             detail={
               volatility.isLoading
                 ? 'Measuring…'

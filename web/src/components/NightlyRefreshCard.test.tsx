@@ -299,9 +299,7 @@ describe('NightlyRefreshCard', () => {
 
     await userEvent.click(screen.getByRole('checkbox', { name: /^Stocks listed on Nasdaq/ }))
     expect(screen.queryByRole('checkbox', { name: /^Nasdaq-100/ })).not.toBeInTheDocument()
-    expect(
-      screen.getByText('Stocks listed on Nasdaq includes the Nasdaq-100.'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('Stocks listed on Nasdaq includes the Nasdaq-100.')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /^S&P 500/ })).not.toBeChecked()
   })
 })

@@ -128,9 +128,7 @@ export function PeersCard({ symbol }: { symbol: string }) {
                         {row.name && <span className="subtitle"> {row.name}</span>}
                       </td>
                       <td className="muted peer-why" data-label="Why">
-                        {row.subject
-                          ? 'This stock'
-                          : whyPeer(row.reasons ?? [])}
+                        {row.subject ? 'This stock' : whyPeer(row.reasons ?? [])}
                       </td>
                       {columns.map((column) => {
                         const value = column.value(row)

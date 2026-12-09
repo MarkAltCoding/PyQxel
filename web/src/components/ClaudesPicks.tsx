@@ -9,7 +9,9 @@ import {
   exportFirstPassPrompts,
   exportPicksPrompt,
   getLatestPicks,
+  getBilling,
   getPicksWaitPlans,
+  startBackgroundPicks,
   getPicks,
   getPortfolios,
   getUniverseStatus,
@@ -75,7 +77,18 @@ import {
 } from '../lib/picks'
 import { checksKey } from '../lib/checks'
 import { providerKeys } from '../lib/providerKeys'
-import { useWaitChoice } from '../lib/waitForData'
+import {
+  ALL_DATA,
+  effectiveWait,
+  fullPlan,
+  IN_APP_SECONDS,
+  runTime,
+  shownWait,
+  useWaitChoice,
+} from '../lib/waitForData'
+import { BACKGROUND_PICKS_KEY, backgroundGoing, useBackgroundPicks } from '../lib/backgroundPicks'
+import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
+import { BackgroundConsent, BackgroundPicksNotice } from './BackgroundPicks'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { useBriefArticlesChoice } from '../lib/briefArticles'
 import { Card } from './Card'
@@ -193,38 +206,17 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const cash = Number(form.cash)
   const typedFor = (typed: Record<string, string>) =>
     Object.fromEntries(shownHoldings.map((n) => [String(n), typedDollars(typed[String(n)])]))
-  const request = (refresh: boolean): PicksRequest => ({
-    profile: moneyByAccount ? { ...profileOf(form), amount: newMoney || null } : profileOf(form),
-    ...(cashByAccount ? { cash_by_portfolio: typedFor(form.cashBy) } : {}),
-    ...(moneyByAccount ? { amount_by_portfolio: typedFor(form.amountBy) } : {}),
-    web_search: webSearch,
-    ...(briefArticles ? { brief_articles: true } : {}),
-    wait_seconds: wait,
-    holdings_portfolios: shownHoldings,
-    rebuild: rebuilding,
-    cash_available: rebuilding && !cashByAccount && Number.isFinite(cash) && cash > 0 ? cash : 0,
-    // With portfolios shown, each says for itself; the one box is for new money alone.
-    untaxed_account: shownHoldings.length === 0 && form.untaxed,
-    untaxed_portfolios: untaxedPortfolios,
-    added_symbols: form.added,
-    added_first: form.addedFirst,
-    extra_context: contextForRequest(extra),
-    whole_screener: form.wholeScreener,
-    shortlist_size: form.shortlist,
-    ...(form.automaticChecks ? { automatic_checks: true } : {}),
-    refresh,
-  })
   // What each wait would gather for these picks; worked out on the server, fetching nothing.
   // It turns on the holding period, the kinds of security, the holdings, and the tickers
   // added alone, so only they are sent: typing notes or an amount asks nothing again.
-  const full = request(false)
+  const asked = profileOf(form)
   const planned: PicksRequest = {
-    profile: { horizon: full.profile?.horizon, asset_types: full.profile?.asset_types },
-    holdings_portfolios: full.holdings_portfolios,
-    added_symbols: full.added_symbols,
-    added_first: full.added_first,
-    whole_screener: full.whole_screener,
-    shortlist_size: full.shortlist_size,
+    profile: { horizon: asked.horizon, asset_types: asked.asset_types },
+    holdings_portfolios: shownHoldings,
+    added_symbols: form.added,
+    added_first: form.addedFirst,
+    whole_screener: form.wholeScreener,
+    shortlist_size: form.shortlist,
   }
   const waitPlans = useQuery({
     queryKey: ['picks-wait-plans', planned],
@@ -239,12 +231,76 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     enabled: form.wholeScreener && problem === null,
     staleTime: 5 * 60_000,
   })
+  // "All data" past the app's hour is made in the background, where the server can store
+  // the keys for it; the wait sent is the one that gathers everything.
+  const background = useBackgroundPicks()
+  const canBackground = background.data?.available ?? false
+  const runExtras = {
+    webSearch,
+    firstPassSeconds: form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0,
+    background: canBackground,
+  }
+  const sentWait = effectiveWait(wait, waitPlans.data, canBackground)
+  const allData = shownWait(wait, waitPlans.data, canBackground) === ALL_DATA
+  const fullRun = allData
+    ? runTime(fullPlan(waitPlans.data, canBackground) ?? undefined, waitPlans.data, runExtras)
+    : null
+  const inBackground = canBackground && (fullRun?.total ?? 0) > IN_APP_SECONDS
+  const [keysConsent, setKeysConsent] = useState(false)
+  const billing = useQuery({
+    queryKey: BILLING_QUERY_KEY,
+    queryFn: getBilling,
+    enabled: inBackground,
+  })
+  const shortfall = inBackground && creditShortfall(billing.data, 'picks') !== null
+
+  const request = (refresh: boolean): PicksRequest => ({
+    profile: moneyByAccount ? { ...profileOf(form), amount: newMoney || null } : profileOf(form),
+    ...(cashByAccount ? { cash_by_portfolio: typedFor(form.cashBy) } : {}),
+    ...(moneyByAccount ? { amount_by_portfolio: typedFor(form.amountBy) } : {}),
+    web_search: webSearch,
+    ...(briefArticles ? { brief_articles: true } : {}),
+    wait_seconds: sentWait,
+    holdings_portfolios: shownHoldings,
+    rebuild: rebuilding,
+    cash_available: rebuilding && !cashByAccount && Number.isFinite(cash) && cash > 0 ? cash : 0,
+    // With portfolios shown, each says for itself; the one box is for new money alone.
+    untaxed_account: shownHoldings.length === 0 && form.untaxed,
+    untaxed_portfolios: untaxedPortfolios,
+    added_symbols: form.added,
+    added_first: form.addedFirst,
+    extra_context: contextForRequest(extra),
+    whole_screener: form.wholeScreener,
+    shortlist_size: form.shortlist,
+    ...(form.automaticChecks ? { automatic_checks: true } : {}),
+    refresh,
+  })
   const keepLatest = (result: PicksResponse) => {
     queryClient.setQueryData(LATEST_PICKS_KEY, result)
     void queryClient.invalidateQueries({ queryKey: PICKS_LIST_KEY })
     if (result.id) void queryClient.invalidateQueries({ queryKey: checksKey(result.id) })
     setOpened(null)
     setRunTab('picks')
+  }
+
+  // A list made in the background: the request goes to the nightly job, and Your Picks
+  // says where it stands until it is done.
+  const writeInBackground = async () => {
+    setError(null)
+    try {
+      queryClient.setQueryData(
+        BACKGROUND_PICKS_KEY,
+        await startBackgroundPicks({
+          request: request(true),
+          estimated_seconds: fullRun?.total ?? null,
+        }),
+      )
+      setKeysConsent(false)
+      navigate('/picks')
+      document.scrollingElement?.scrollTo?.({ top: 0 })
+    } catch (failure) {
+      setError(failure)
+    }
   }
 
   const write = async () => {
@@ -377,6 +433,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   if (tab === 'view')
     return (
       <div className="stack">
+        <BackgroundPicksNotice
+          onOpen={(id) => {
+            setOpened(id === latest.data?.id ? null : id)
+            setRunTab('picks')
+          }}
+        />
         <Card id="picks" title={opened !== null ? 'Earlier Picks' : 'Latest Picks'}>
           <div className="card-header">
             <div>
@@ -541,13 +603,20 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         plans={waitPlans.data}
         extra={extra}
         onExtra={setExtra}
-        firstPassSeconds={
-          form.wholeScreener ? (firstPassEstimate.data?.first_pass_seconds ?? 0) : 0
-        }
+        firstPassSeconds={runExtras.firstPassSeconds}
+        background={canBackground}
         briefArticles={briefArticles}
         onBriefArticles={setBriefArticles}
       />
 
+      {inBackground && !writing && (
+        <BackgroundConsent
+          checked={keysConsent}
+          onChange={setKeysConsent}
+          going={backgroundGoing(background.data)}
+          shortfall={shortfall}
+        />
+      )}
       <div className="action-bar" role="region" aria-label="Get Claude’s Picks">
         <p className="action-bar-summary">
           <span className="visually-hidden">Asking for: </span>
@@ -556,6 +625,15 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         {writing ? (
           <button type="button" className="button" onClick={() => abort.current?.abort()}>
             Cancel
+          </button>
+        ) : inBackground ? (
+          <button
+            type="button"
+            className="button primary"
+            disabled={cannotWrite || !keysConsent || backgroundGoing(background.data)}
+            onClick={() => void writeInBackground()}
+          >
+            Make picks in the background
           </button>
         ) : (
           <button

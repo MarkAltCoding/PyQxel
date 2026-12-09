@@ -552,6 +552,7 @@ export function PicksResearchCard({
   extra,
   onExtra,
   firstPassSeconds,
+  background,
   briefArticles,
   onBriefArticles,
 }: {
@@ -565,6 +566,8 @@ export function PicksResearchCard({
   onExtra: (text: string) => void
   /** The first pass's estimated time, when the whole screener is weighed. */
   firstPassSeconds: number
+  /** Whether "All data" past the app's hour may run in the background. */
+  background: boolean
   briefArticles: boolean
   onBriefArticles: (on: boolean) => void
 }) {
@@ -590,6 +593,7 @@ export function PicksResearchCard({
         onContext={onExtra}
         disabled={writing}
         firstPassSeconds={firstPassSeconds}
+        background={background}
       >
         <BriefArticlesOption
           checked={briefArticles}

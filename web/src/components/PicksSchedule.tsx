@@ -257,7 +257,8 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
       </div>
       {data?.enabled && (
         <p className="disclaimer" style={{ margin: 0 }}>
-          {data.next_weekly_at && `Next weekly picks: ${inZoneAndEastern(data.next_weekly_at, zone)}. `}
+          {data.next_weekly_at &&
+            `Next weekly picks: ${inZoneAndEastern(data.next_weekly_at, zone)}. `}
           {data.next_monthly_at &&
             `Next monthly picks: ${inZoneAndEastern(data.next_monthly_at, zone)}. `}
           Each run starts within an hour after its time (later if your screener refresh is still

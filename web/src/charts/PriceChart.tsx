@@ -82,7 +82,10 @@ export function PriceChart({ bars, currency }: { bars: OHLCVBar[]; currency: str
                 ...axis,
                 axisLine: { show: false },
                 splitNumber: 2,
-                axisLabel: { ...axis.axisLabel, formatter: (v: number) => compact(v, '').replace(/\.0(?=[A-Z]$)/, '') },
+                axisLabel: {
+                  ...axis.axisLabel,
+                  formatter: (v: number) => compact(v, '').replace(/\.0(?=[A-Z]$)/, ''),
+                },
               },
             ]
           : []),

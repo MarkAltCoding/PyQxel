@@ -20,6 +20,7 @@ export function AiOptions({
   onContext,
   disabled = false,
   firstPassSeconds = 0,
+  background = false,
   folded = true,
   children,
 }: {
@@ -34,6 +35,8 @@ export function AiOptions({
   disabled?: boolean
   /** The first pass's estimated time, when the whole screener is weighed first. */
   firstPassSeconds?: number
+  /** Whether "All data" past the app's hour may run in the background (Claude's Picks). */
+  background?: boolean
   /** False shows web search and the context box in view, without the fold. */
   folded?: boolean
   /** Choices of this report's own, shown beside the shared ones. */
@@ -62,7 +65,7 @@ export function AiOptions({
           onChange={onWait}
           disabled={disabled}
           plans={plans}
-          extras={{ webSearch, firstPassSeconds }}
+          extras={{ webSearch, firstPassSeconds, background }}
         />
       </div>
       {folded ? (

@@ -40,13 +40,13 @@ export function inTimeZone(moment: string, zone: string): string {
   try {
     return new Date(moment)
       .toLocaleString('en-US', {
-      timeZone: zone,
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    })
+        timeZone: zone,
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      })
       .replace(/\b([ECMP])[SD]T$/, '$1T')
   } catch {
     return new Date(moment).toLocaleString('en-US')

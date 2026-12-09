@@ -127,7 +127,13 @@ const FIELD_GROUPS: { label: string; fields: ScreenField[] }[] = [
   },
   {
     label: 'Growth and earnings',
-    fields: ['revenue_growth', 'earnings_growth', 'eps_5y_avg', 'forward_eps', 'earnings_variability'],
+    fields: [
+      'revenue_growth',
+      'earnings_growth',
+      'eps_5y_avg',
+      'forward_eps',
+      'earnings_variability',
+    ],
   },
   { label: 'Returns and momentum', fields: ['return_1m', 'return_6m', 'momentum_12_1'] },
   {

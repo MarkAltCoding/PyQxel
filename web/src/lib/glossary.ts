@@ -1327,9 +1327,9 @@ const entries = {
   waitForData: {
     title: 'Time to gather data',
     what: 'How long PyQxel may spend gathering data a key’s per-minute limit holds back, such as Finnhub’s 60 requests a minute on its free plan. Each choice says about how long it takes here.',
-    good: 'The shortest choice that says “everything.” Only choices that gather more are listed.',
+    good: 'All data. Shorter choices say what they leave out, such as news for some stocks.',
     note: 'Claude writes after the data is in; the line below gives the whole run’s time. Outside the app, your model and effort choice there set Claude’s time.',
-    more: 'The whole run’s time comes from how long recent runs took. These waits are for free keys. A paid plan, mainly Finnhub’s (150 to 900 a minute), answers far faster, often with no wait. Each stock’s news is one request; its ratings, earnings surprises, and insider trades three more; each week of the earnings calendar one. Waiting lets PyQxel ask a minute’s worth at a time. With No waiting, what does not fit in the first minute is left out, and the notes say how long it would have taken. The same choice goes into the prompt taken outside the app.',
+    more: 'The whole run’s time comes from how long recent runs took. These waits are for free keys. A paid plan, mainly Finnhub’s (150 to 900 a minute), answers far faster, often with no wait. Each stock’s news is one request; its ratings, earnings surprises, and insider trades three more; each week of the earnings calendar one. Waiting lets PyQxel ask a minute’s worth at a time. With No waiting, what does not fit in the first minute is left out, and the notes say how long it would have taken. For Claude’s Picks, All data past an hour runs in the background on PyQxel’s server, with your keys kept encrypted until it ends. The same choice goes into the prompt taken outside the app.',
   },
   accountType: {
     title: 'Account type',

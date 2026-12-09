@@ -1,10 +1,15 @@
 import type { WaitPlan, WaitPlans } from '../api/types'
 import {
-  effectiveWait,
+  ALL_DATA,
+  allDataLabel,
+  fullPlan,
+  IN_APP_SECONDS,
   offeredWaits,
+  planOf,
   type RunExtras,
+  runTime,
   runTimeLine,
-  WAIT_CHOICES,
+  shownWait,
   waitLabel,
 } from '../lib/waitForData'
 import { InfoTip } from './InfoTip'
@@ -26,12 +31,16 @@ export function WaitForDataOption({
   /** The other stages the run takes in the app, for its whole time. */
   extras?: RunExtras
 }) {
-  // Only waits that can gather more are offered, each with how long it takes, where the
-  // server has worked that out; a longer wait chosen elsewhere shows as the longest useful.
-  const choices = offeredWaits(plans)
-  const shown = effectiveWait(seconds, plans)
+  // Only waits that can gather more are offered, each with how long it takes and what it
+  // leaves out, where the server has worked that out, then "All data"; a longer wait chosen
+  // elsewhere shows as the longest useful one.
+  const background = extras.background ?? false
+  const choices = offeredWaits(plans, background)
+  const full = fullPlan(plans, background)
+  const shown = shownWait(seconds, plans, background)
   const planFor = (wait: number) => plans?.choices?.find((plan) => plan.wait_seconds === wait)
-  const whole = runTimeLine(planFor(shown), plans, extras)
+  const fullTime = full ? runTime(full, plans, extras) : null
+  const whole = runTimeLine(planOf(shown, plans, background), plans, extras)
   return (
     <>
       <span className="heading-with-info wait-for-data-option">
@@ -48,10 +57,26 @@ export function WaitForDataOption({
                 {waitLabel(choice, planFor(choice.value))}
               </option>
             ))}
+            {(full || !plans?.choices) && (
+              <option value={ALL_DATA}>
+                {allDataLabel(full, (fullTime?.total ?? 0) > IN_APP_SECONDS)}
+              </option>
+            )}
           </select>
         </label>
         <InfoTip topic="waitForData">
-          {plans && <WaitPlanTable plans={plans} chosen={seconds} />}
+          {plans && (
+            <WaitPlanTable
+              plans={plans}
+              rows={[
+                ...choices.flatMap((choice) => {
+                  const plan = planFor(choice.value)
+                  return plan ? [{ name: choice.label, plan, chosen: choice.value === shown }] : []
+                }),
+                ...(full ? [{ name: 'All data', plan: full, chosen: shown === ALL_DATA }] : []),
+              ]}
+            />
+          )}
         </InfoTip>
       </span>
       {whole && (
@@ -61,10 +86,6 @@ export function WaitForDataOption({
       )}
     </>
   )
-}
-
-function label(seconds: number): string {
-  return WAIT_CHOICES.find((choice) => choice.value === seconds)?.label ?? `${seconds} seconds`
 }
 
 /** "12 of 30" when some are left out, else "all 30". */
@@ -87,7 +108,13 @@ function groupLine(plan: WaitPlan): string {
 }
 
 /** Each wait's figures: what the time buys, the likeliest picks or largest holdings first. */
-function WaitPlanTable({ plans, chosen }: { plans: WaitPlans; chosen: number }) {
+function WaitPlanTable({
+  plans,
+  rows,
+}: {
+  plans: WaitPlans
+  rows: { name: string; plan: WaitPlan; chosen: boolean }[]
+}) {
   return (
     <div className="wait-plans">
       <p>
@@ -96,21 +123,19 @@ function WaitPlanTable({ plans, chosen }: { plans: WaitPlans; chosen: number }) 
           : 'Without a Finnhub key, news comes from Alpha Vantage’s shared feed and waiting adds nothing. What is gathered:'}
       </p>
       <ul>
-        {plans.choices
-          .filter((plan) => plan.adds !== false)
-          .map((plan) => (
-            <li key={plan.wait_seconds} className={plan.wait_seconds === chosen ? 'chosen' : ''}>
-              <strong>{label(plan.wait_seconds)}</strong>
-              {plan.complete ? ' (everything)' : ''}: {groupLine(plan)}. In all, up to{' '}
-              {plan.articles} full company articles and {plan.headlines} company headlines, plus{' '}
-              {plan.market_articles} market and deal stories in full and {plan.market_headlines}{' '}
-              market headlines; {plan.calendar_days} of {plan.full_calendar_days} days of earnings
-              calendar
-              {(plan.peer_lists ?? 0) > 0 &&
-                `; and Finnhub’s lists of competitors for ${plan.peer_lists} ${plan.peer_lists === 1 ? 'stock' : 'stocks'}, beside those the screener names`}
-              .
-            </li>
-          ))}
+        {rows.map(({ name, plan, chosen }) => (
+          <li key={name} className={chosen ? 'chosen' : ''}>
+            <strong>{name}</strong>
+            {plan.complete ? ' (everything)' : ''}: {groupLine(plan)}. In all, up to {plan.articles}{' '}
+            full company articles and {plan.headlines} company headlines, plus{' '}
+            {plan.market_articles} market and deal stories in full and {plan.market_headlines}{' '}
+            market headlines; {plan.calendar_days} of {plan.full_calendar_days} days of earnings
+            calendar
+            {(plan.peer_lists ?? 0) > 0 &&
+              `; and Finnhub’s lists of competitors for ${plan.peer_lists} ${plan.peer_lists === 1 ? 'stock' : 'stocks'}, beside those the screener names`}
+            .
+          </li>
+        ))}
       </ul>
     </div>
   )

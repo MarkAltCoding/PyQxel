@@ -1377,6 +1377,48 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/background': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Your list of picks being made in the background
+     * @description Where your latest list made in the background stands: waiting for the job, running,
+     *     done (with the list's id), failed (with why), or canceled. Returns 503 when the
+     *     database is unavailable.
+     */
+    get: operations['read_background_picks_api_v1_picks_background_get']
+    put?: never
+    /**
+     * Make a list of picks in the background, gathering all the data
+     * @description Make a list of picks for ``body.request`` in the nightly job rather than in this
+     *     request, so it may wait as long as gathering all the data takes, up to seven hours,
+     *     where a request to the app stops at an hour. No browser need stay open: the list
+     *     joins your saved picks when it is done.
+     *
+     *     The Anthropic key and market data keys this request carries are stored, encrypted,
+     *     until the run ends, and then deleted. It is written on your Anthropic key, within your
+     *     AI limits; on a server that bills, the job's time is charged at cost, as a refresh is.
+     *
+     *     Returns 409 while another is waiting or running, 402 when billing is on and your credit
+     *     would not cover it, 422 without an Anthropic key, and 503 when this server cannot store
+     *     keys or the database is unavailable.
+     */
+    post: operations['make_background_picks_api_v1_picks_background_post']
+    /**
+     * Cancel a list of picks waiting to be made in the background
+     * @description Cancel your list waiting to be made in the background, deleting the stored keys at
+     *     once. One already running finishes. Returns 503 when the database is unavailable.
+     */
+    delete: operations['cancel_background_picks_api_v1_picks_background_delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/candidates': {
     parameters: {
       query?: never
@@ -3082,6 +3124,8 @@ export interface paths {
      *     ``peers`` lists companies Finnhub places in the same industry. For a foreign
      *     company's US listing, which Finnhub describes by its home listing abroad, the 52-week
      *     range is worked out from the US listing's own daily prices instead, without its dates.
+     *     A missing three-month average volume is worked out from the daily prices, and a
+     *     missing enterprise value from the filings.
      *
      *     Fetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan
      *     covers US listings, and reused for six hours. Returns 403 without a valid Finnhub key,
@@ -4449,6 +4493,54 @@ export interface components {
        * @description Lists with automatic checks on and time left.
        */
       runs: number
+    }
+    /**
+     * BackgroundPicksRequest
+     * @description A list of picks to make in the background, gathering all the data however long that
+     *     takes, as a request to the app cannot: it runs in the nightly job.
+     */
+    BackgroundPicksRequest: {
+      /**
+       * Estimated Seconds
+       * @description About how long the whole run should take, from the wait's plan, shown while it runs.
+       */
+      estimated_seconds?: number | null
+      request: components['schemas']['PicksRequest']
+    }
+    /**
+     * BackgroundPicksStatus
+     * @description The user's latest list made in the background, and where it stands.
+     */
+    BackgroundPicksStatus: {
+      /**
+       * Available
+       * @description Whether this server can store keys to run one.
+       */
+      available: boolean
+      /** Created At */
+      created_at?: string | null
+      /**
+       * Error
+       * @description Why it made no list, if it failed.
+       */
+      error?: string | null
+      /** Estimated Seconds */
+      estimated_seconds?: number | null
+      /** Finished At */
+      finished_at?: string | null
+      /**
+       * Picks Id
+       * @description The list it made, once done.
+       */
+      picks_id?: string | null
+      /** Started At */
+      started_at?: string | null
+      /**
+       * State
+       * @default none
+       * @enum {string}
+       */
+      state?: 'none' | 'waiting' | 'running' | 'done' | 'failed' | 'canceled'
     }
     /**
      * BacktestList
@@ -15472,6 +15564,8 @@ export interface components {
     WaitPlans: {
       /** Choices */
       choices: components['schemas']['WaitPlan'][]
+      /** @description The shortest wait that gathers everything the keys allow, which may be longer than any choice: past an hour, a list of picks can be made with it only in the background (POST /picks/background). Null without a Finnhub key, when waiting adds nothing, or when even seven hours would leave something out. */
+      full?: components['schemas']['WaitPlan'] | null
       /**
        * Per Minute
        * @description Requests a minute the Finnhub key allows; null without one, when news comes from Alpha Vantage's shared feed and waiting adds nothing.
@@ -17368,6 +17462,79 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_background_picks_api_v1_picks_background_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackgroundPicksStatus']
+        }
+      }
+    }
+  }
+  make_background_picks_api_v1_picks_background_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BackgroundPicksRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackgroundPicksStatus']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  cancel_background_picks_api_v1_picks_background_delete: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['BackgroundPicksStatus']
         }
       }
     }

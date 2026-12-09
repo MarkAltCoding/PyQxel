@@ -606,8 +606,7 @@ function KeyUseTable({
       <ul className="stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
         {uses.map((use) => (
           <li key={use.provider}>
-            <strong>{DATA_PROVIDER_NAMES[use.provider]}</strong>, {keyPurpose(use.provider)}:
-            about{' '}
+            <strong>{DATA_PROVIDER_NAMES[use.provider]}</strong>, {keyPurpose(use.provider)}: about{' '}
             {use.requests.toLocaleString('en-US')} requests.{' '}
             {shareOf(
               use,
@@ -649,9 +648,7 @@ function SharingNote({
           : mine.others === 0
             ? 'No other refresh starts with yours, so it pays for all of its server time.'
             : `${count(mine.others)} start with yours and split the server’s time with it.`}{' '}
-        {busiest && busiest !== mine
-          ? `Most start from ${slotSpan(busiest, zone)}.`
-          : ''}
+        {busiest && busiest !== mine ? `Most start from ${slotSpan(busiest, zone)}.` : ''}
       </p>
     </div>
   )

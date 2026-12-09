@@ -10,6 +10,8 @@ import type {
   ApiKeyInfo,
   PicksScheduleSettings,
   PicksScheduleStatus,
+  BackgroundPicksRequest,
+  BackgroundPicksStatus,
   PortfolioReviewList,
   ScheduleConflictCheck,
   ScheduleConflicts,
@@ -443,6 +445,14 @@ export const savePicksSchedule = (body: PicksScheduleSettings) =>
   api<PicksScheduleStatus>(`${V1}/me/picks-schedule`, { method: 'PUT', body })
 export const deletePicksSchedule = () =>
   api<PicksScheduleStatus>(`${V1}/me/picks-schedule`, { method: 'DELETE' })
+/** A list of picks made in the background, by the nightly job, so it may wait as long as
+ * gathering all the data takes: where the latest stands, asking for one, and canceling one
+ * that has not started. */
+export const getBackgroundPicks = () => api<BackgroundPicksStatus>(`${V1}/picks/background`)
+export const startBackgroundPicks = (body: BackgroundPicksRequest) =>
+  api<BackgroundPicksStatus>(`${V1}/picks/background`, { method: 'POST', body })
+export const cancelBackgroundPicks = () =>
+  api<BackgroundPicksStatus>(`${V1}/picks/background`, { method: 'DELETE' })
 /** Where scheduled picks would start during the screener refresh, before either is saved. */
 export const checkScheduleConflicts = (body: ScheduleConflictCheck) =>
   api<ScheduleConflicts>(`${V1}/me/schedule-conflicts`, { method: 'POST', body })

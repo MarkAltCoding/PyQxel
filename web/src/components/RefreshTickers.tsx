@@ -41,12 +41,7 @@ function matches(row: RefreshTicker, text: string): boolean {
 
 /** Says whether the stored screener holds a ticker, and if not, why. */
 function Status({ row }: { row: RefreshTicker }) {
-  if (row.status === 'in_screener')
-    return (
-      <span className="badge good">
-        In screener
-      </span>
-    )
+  if (row.status === 'in_screener') return <span className="badge good">In screener</span>
   if (row.status === 'next_refresh') return <span className="badge">Next refresh</span>
   return <span className="badge warning">Not held: too small or no figures</span>
 }

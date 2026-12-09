@@ -2667,7 +2667,8 @@ li code {
 
 /* ── Claude outside the app ── */
 /* ── What Claude found on the web, and the choice to search it ── */
-.web-search-option .checkbox {
+.web-search-option .checkbox,
+.background-consent .checkbox {
   height: auto;
   min-height: 36px;
 }

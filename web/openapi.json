@@ -2206,6 +2206,131 @@
         "title": "AutomaticChecksStatus",
         "type": "object"
       },
+      "BackgroundPicksRequest": {
+        "description": "A list of picks to make in the background, gathering all the data however long that\ntakes, as a request to the app cannot: it runs in the nightly job.",
+        "properties": {
+          "estimated_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About how long the whole run should take, from the wait's plan, shown while it runs.",
+            "title": "Estimated Seconds"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PicksRequest"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "BackgroundPicksRequest",
+        "type": "object"
+      },
+      "BackgroundPicksStatus": {
+        "description": "The user's latest list made in the background, and where it stands.",
+        "properties": {
+          "available": {
+            "description": "Whether this server can store keys to run one.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it made no list, if it failed.",
+            "title": "Error"
+          },
+          "estimated_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Seconds"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "picks_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list it made, once done.",
+            "title": "Picks Id"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "default": "none",
+            "enum": [
+              "none",
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "canceled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "title": "BackgroundPicksStatus",
+        "type": "object"
+      },
       "BacktestList": {
         "description": "One page of stored backtests, newest first.",
         "properties": {
@@ -15666,7 +15791,7 @@
           "wait_seconds": {
             "default": 0,
             "description": "How long, in seconds, you will wait beyond the first minute for more data where a provider's per-minute limit holds it back: a free Finnhub plan answers 60 requests a minute, so the news, analysts' ratings, and calendar of many stocks take several. 0 waits for nothing and leaves out what does not fit; the report's notice says what waiting would add.",
-            "maximum": 3600.0,
+            "maximum": 25200.0,
             "minimum": 0.0,
             "title": "Wait Seconds",
             "type": "integer"
@@ -24354,6 +24479,17 @@
             "title": "Choices",
             "type": "array"
           },
+          "full": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WaitPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shortest wait that gathers everything the keys allow, which may be longer than any choice: past an hour, a list of picks can be made with it only in the background (POST /picks/background). Null without a Finnhub key, when waiting adds nothing, or when even seven hours would leave something out."
+          },
           "per_minute": {
             "anyOf": [
               {
@@ -27045,6 +27181,88 @@
           }
         },
         "summary": "Claude's Picks for a holding period",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/background": {
+      "delete": {
+        "description": "Cancel your list waiting to be made in the background, deleting the stored keys at\nonce. One already running finishes. Returns 503 when the database is unavailable.",
+        "operationId": "cancel_background_picks_api_v1_picks_background_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundPicksStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel a list of picks waiting to be made in the background",
+        "tags": [
+          "picks"
+        ]
+      },
+      "get": {
+        "description": "Where your latest list made in the background stands: waiting for the job, running,\ndone (with the list's id), failed (with why), or canceled. Returns 503 when the\ndatabase is unavailable.",
+        "operationId": "read_background_picks_api_v1_picks_background_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundPicksStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Your list of picks being made in the background",
+        "tags": [
+          "picks"
+        ]
+      },
+      "post": {
+        "description": "Make a list of picks for ``body.request`` in the nightly job rather than in this\nrequest, so it may wait as long as gathering all the data takes, up to seven hours,\nwhere a request to the app stops at an hour. No browser need stay open: the list\njoins your saved picks when it is done.\n\nThe Anthropic key and market data keys this request carries are stored, encrypted,\nuntil the run ends, and then deleted. It is written on your Anthropic key, within your\nAI limits; on a server that bills, the job's time is charged at cost, as a refresh is.\n\nReturns 409 while another is waiting or running, 402 when billing is on and your credit\nwould not cover it, 422 without an Anthropic key, and 503 when this server cannot store\nkeys or the database is unavailable.",
+        "operationId": "make_background_picks_api_v1_picks_background_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackgroundPicksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundPicksStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make a list of picks in the background, gathering all the data",
         "tags": [
           "picks"
         ]
@@ -30551,7 +30769,7 @@
     },
     "/api/v1/stocks/{symbol}/metrics": {
       "get": {
-        "description": "Return ``symbol``'s key metrics and peers, from Finnhub's basic financials.\n\nThe metrics cover the 52-week range and returns, beta, and trading volume; valuation\nmultiples, including a forward P/E on analysts' estimates; the dividend yield, payout\nand growth; margins and returns on capital; growth; and liquidity and leverage, as\nFinnhub computes them from its own data, so they can differ slightly from the\nfundamentals built from SEC filings. Revenue growth is the filed one where the SEC's\nfinancials are current, and price to free cash flow is left out for a company that\nfiles no capital expenditure, as a bank does, since Finnhub's are wrong for banks\n(see :func:`~app.stats.valuation.with_filed_figures`). Ratios are decimals and totals\nare in units.\n``peers`` lists companies Finnhub places in the same industry. For a foreign\ncompany's US listing, which Finnhub describes by its home listing abroad, the 52-week\nrange is worked out from the US listing's own daily prices instead, without its dates.\n\nFetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan\ncovers US listings, and reused for six hours. Returns 403 without a valid Finnhub key,\n402 when your plan does not cover the company, 404 when Finnhub has no metrics for it,\nand 502 when Finnhub fails.",
+        "description": "Return ``symbol``'s key metrics and peers, from Finnhub's basic financials.\n\nThe metrics cover the 52-week range and returns, beta, and trading volume; valuation\nmultiples, including a forward P/E on analysts' estimates; the dividend yield, payout\nand growth; margins and returns on capital; growth; and liquidity and leverage, as\nFinnhub computes them from its own data, so they can differ slightly from the\nfundamentals built from SEC filings. Revenue growth is the filed one where the SEC's\nfinancials are current, and price to free cash flow is left out for a company that\nfiles no capital expenditure, as a bank does, since Finnhub's are wrong for banks\n(see :func:`~app.stats.valuation.with_filed_figures`). Ratios are decimals and totals\nare in units.\n``peers`` lists companies Finnhub places in the same industry. For a foreign\ncompany's US listing, which Finnhub describes by its home listing abroad, the 52-week\nrange is worked out from the US listing's own daily prices instead, without its dates.\nA missing three-month average volume is worked out from the daily prices, and a\nmissing enterprise value from the filings.\n\nFetched on your own Finnhub key (``X-Finnhub-Key``), whose free plan\ncovers US listings, and reused for six hours. Returns 403 without a valid Finnhub key,\n402 when your plan does not cover the company, 404 when Finnhub has no metrics for it,\nand 502 when Finnhub fails.",
         "operationId": "get_metrics_api_v1_stocks__symbol__metrics_get",
         "parameters": [
           {
