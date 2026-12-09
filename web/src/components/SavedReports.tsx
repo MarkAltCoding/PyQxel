@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { deleteAnalysis, listSavedReports } from '../api/endpoints'
-import { dateTime } from '../lib/format'
+import { clipped, dateTime } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice } from './Notice'
@@ -104,7 +104,7 @@ export function SavedReports({
                     )}
                     <td>{KIND_NAMES[item.kind]}</td>
                     <td>{modelName(item.model, item.effort)}</td>
-                    <td>{item.headline}</td>
+                    <td title={item.headline}>{clipped(item.headline, 90)}</td>
                     <td>
                       <button
                         type="button"

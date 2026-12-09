@@ -9,7 +9,14 @@ The report is shown as plain text, not Markdown: use no asterisks for bold and n
 headings. In a summary or a plan summary, separate paragraphs with a blank line, and a \
 sentence may be followed by a short list, one item per line, each line starting with \
 "- ". Every other item, such as a point, risk, consideration, or rationale, is one or two \
-plain sentences with no list inside it."""
+plain sentences with no list inside it.
+
+Write for a beginner investor. Say what a statistic shows in plain words rather than \
+naming the method: not "Kendall tau 0.79" but "they rise and fall together most days \
+(a rank correlation of 0.79)"; not "a Student t copula with 11.9 degrees of freedom" but \
+"they tend to fall together in a crash"; not "an RMW loading of 0.81 (t = 4.5)" but \
+"it moves with profitable companies, a clear pattern". Keep a number when it helps, \
+explained in passing, and leave out the names of models, fits, and test statistics."""
 """How every report is written out, since the app shows its text as it comes."""
 
 PLAIN_TEXT += """
@@ -468,6 +475,11 @@ the portfolio already has, that were made for a horizon or risk tolerance unlike
 profile's, or that are old enough for prices to have moved on (compare generated_at with \
 the statistics' end date), and say so where it matters. A pick the portfolio already \
 holds is evidence for keeping it, weighed against its weight and risk contribution here.
+
+Prices: holding_figures, screener_candidates, and competitor_figures come from the \
+screener's last refresh, so a price there can be a day or more older than the holdings' \
+own latest price. Use the holdings' prices for value, weights, and orders; do not call \
+the difference a data gap.
 
 Competitors: the competitors column names, for each holding and the screener \
 candidates weighed first, up to three closest rivals from the screener (companies of \

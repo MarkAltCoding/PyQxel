@@ -27,7 +27,7 @@ import {
   type Tab,
 } from './ReportParts'
 import { Segmented } from './Segmented'
-import { WebSources } from './WebSearch'
+import { ReportSources } from './WebSearch'
 
 const UNITS: { value: PicksUnits; label: string }[] = [
   { value: 'dollars', label: 'Dollars' },
@@ -241,47 +241,50 @@ export function PicksReport({
     },
   ]
   return (
-    <article className="report">
-      <AskedFor
-        items={picksAskedFor(context)}
-        model={response.model}
-        effort={response.effort}
-        version={response.app_version}
-      />
-      <Verdict headline={report.headline}>
-        <div className="picks-facts">
-          <span className="badge">Hold for {context.horizon}</span>
-          <span className="badge">
-            {context.candidates.length} candidates from{' '}
-            {context.universe.securities.toLocaleString()} in{' '}
-            {context.universe.own ? 'your screener' : 'the screener'}
-            <InfoTip topic="pickCandidates" />
-          </span>
-          {context.universe.prices_as_of && (
-            <span className="badge">Prices as of {shortDate(context.universe.prices_as_of)}</span>
-          )}
-        </div>
-      </Verdict>
-      <ReportTabs label="Parts of the picks" tabs={tabs} />
-      {context.notice && (
-        <div style={{ marginTop: 12 }}>
-          <Notice>{context.notice}</Notice>
-        </div>
-      )}
-      <WebSources research={context.web_research} />
-      <p className="disclaimer" style={{ marginTop: 16 }}>
-        Written by {modelName(response.model, response.effort)} · {dateTime(response.generated_at)}
-        {response.cached && ' · stored, not billed again'} · {response.disclaimer}
-      </p>
-      {onDelete && response.id && (
-        <button
-          type="button"
-          className="button ghost small danger"
-          onClick={() => onDelete(response.id!)}
-        >
-          Delete these picks
-        </button>
-      )}
-    </article>
+    <ReportSources research={context.web_research}>
+      <article className="report">
+        <AskedFor
+          items={picksAskedFor(context)}
+          model={response.model}
+          effort={response.effort}
+          version={response.app_version}
+        />
+        <Verdict headline={report.headline}>
+          <div className="picks-facts">
+            <span className="badge">Hold for {context.horizon}</span>
+            <span className="badge">
+              {context.candidates.length} candidates from{' '}
+              {context.universe.securities.toLocaleString()} in{' '}
+              {context.universe.own ? 'your screener' : 'the screener'}
+              <InfoTip topic="pickCandidates" />
+            </span>
+            {context.universe.prices_as_of && (
+              <span className="badge">Prices as of {shortDate(context.universe.prices_as_of)}</span>
+            )}
+          </div>
+        </Verdict>
+        <ReportTabs label="Parts of the picks" tabs={tabs} />
+        {context.notice && (
+          <div style={{ marginTop: 12 }}>
+            <Notice>{context.notice}</Notice>
+          </div>
+        )}
+        <p className="disclaimer" style={{ marginTop: 16 }}>
+          Written by {modelName(response.model, response.effort)} ·{' '}
+          {dateTime(response.generated_at)}
+          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
+          {response.disclaimer}
+        </p>
+        {onDelete && response.id && (
+          <button
+            type="button"
+            className="button ghost small danger"
+            onClick={() => onDelete(response.id!)}
+          >
+            Delete these picks
+          </button>
+        )}
+      </article>
+    </ReportSources>
   )
 }

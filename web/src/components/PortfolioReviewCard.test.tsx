@@ -126,7 +126,9 @@ describe('PortfolioReviewCard', () => {
     renderCard({ hasHoldings: true, stale: false })
 
     expect(await screen.findByText('Concentrated in technology.')).toBeInTheDocument()
-    expect(screen.getByText(/reused, not billed again/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/a saved copy of the same request, not billed again/),
+    ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: /Plan/ }))
     expect(screen.getByText('Limit at $49.75')).toBeInTheDocument()
     expect(screen.getByText('119')).toBeInTheDocument()

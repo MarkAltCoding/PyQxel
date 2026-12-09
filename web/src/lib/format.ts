@@ -41,6 +41,8 @@ const MINOR_UNITS: Record<string, string> = { GBX: 'p', GBp: 'p' }
 
 export function money(value: number | null | undefined, currency = 'USD', digits = 2): string {
   if (missing(value)) return DASH
+  // A value that rounds to nothing shows as $0, never -$0.
+  if (Math.abs(value) < 0.5 * 10 ** -digits) value = 0
   const minor = MINOR_UNITS[currency]
   if (minor) return `${number(value, digits)}${minor}`
   return value.toLocaleString('en-US', {
@@ -184,4 +186,21 @@ const EXCHANGE_NAMES: Record<string, string> = {
 export function exchangeName(code: string | null | undefined): string | null {
   if (!code) return null
   return EXCHANGE_NAMES[code.trim().toUpperCase()] ?? code
+}
+
+/** `text` cut to at most `max` characters at a word's end, with an ellipsis when cut. */
+export function clipped(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1)
+  const space = cut.lastIndexOf(' ')
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:·—-]+$/, '')}…`
+}
+
+/** How long from `start` to `end`, in words: "1 year", "5 years", "6 months". */
+export function spanWords(start: string, end: string): string {
+  const days = (new Date(end).getTime() - new Date(start).getTime()) / 86_400_000
+  const months = Math.round(days / 30.44)
+  if (months < 12) return `${Math.max(months, 1)} month${months === 1 ? '' : 's'}`
+  const years = Math.round((days / 365.25) * 2) / 2
+  return `${years} year${years === 1 ? '' : 's'}`
 }

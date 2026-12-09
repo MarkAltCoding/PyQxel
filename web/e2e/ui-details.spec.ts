@@ -153,9 +153,9 @@ test('outside Claude is easy to find, and says why to use it', async ({ page }) 
     .click()
   const way = page.locator('#ai-review .external-claude summary')
   await expect(way).toContainText('Use Claude outside the app, without API costs')
-  await expect(way).toContainText('no Anthropic key needed')
+  await expect(way).toContainText('no API cost')
   await expect(way).toContainText('Recommended')
-  await expect(way).toContainText('Highly recommended for long waits')
+  await expect(way).toContainText('Best for long waits')
 })
 
 test('Settings says an Anthropic key is optional, since Claude works outside the app', async ({

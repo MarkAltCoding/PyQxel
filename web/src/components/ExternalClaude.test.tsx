@@ -106,7 +106,7 @@ describe('ExternalClaude', () => {
       <ExternalClaude getPrompt={async () => PROMPT} onPaste={vi.fn()} webSearch />,
     )
     await open()
-    expect(screen.getByText(/One difference from the app: the web search/)).toBeInTheDocument()
+    expect(screen.getByText(/Turn on web search in that chat/)).toBeInTheDocument()
 
     rerender(<ExternalClaude getPrompt={async () => PROMPT} onPaste={vi.fn()} webSearch={false} />)
     expect(screen.getByText(/tells Claude to use only PyQxel’s data/)).toBeInTheDocument()

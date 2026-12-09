@@ -2153,7 +2153,8 @@ table.data.sign-ins td:first-child {
 }
 
 .report .point-column h3,
-.report .allocation h3 {
+.report .allocation h3,
+.report .grid-2 > * > h3:first-child {
   margin-top: 0;
 }
 
@@ -2690,6 +2691,42 @@ li code {
 
 .web-findings li {
   overflow-wrap: anywhere;
+  border-radius: var(--radius-small);
+  transition: background 0.4s;
+}
+
+/* The fact a citation in the text points to, lit for a moment after the click. */
+.web-findings li.finding-marked {
+  background: var(--accent-soft);
+}
+
+/* A Sources tab's own line, in place of the heading the tab's label stands for. */
+.report-panel .web-sources {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* A citation in a report's text, [3]: a small link that opens the source it names. */
+.citation {
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 0.8em;
+  vertical-align: 0.25em;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.citation:hover {
+  text-decoration: underline;
+}
+
+.citation:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .web-findings li + li {
@@ -3852,4 +3889,53 @@ summary > .heading-with-info {
   color: var(--good);
   font-size: 0.88rem;
   font-weight: 500;
+}
+
+.web-sources .heading-with-info h3 {
+  margin: 0;
+}
+
+/* A report's main button, after every option that shapes it. */
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+/* Between a report's form and the report shown: which one it is and when it was written. */
+.report-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 18px 0 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.report-heading h3 {
+  margin: 0;
+}
+
+.report-heading .button {
+  margin-left: auto;
+}
+
+/* An order's kind and whether it is fractional, side by side without a gap to the next
+   column. */
+.order-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Several notes in one notice, a line each. */
+.notice-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.notice-list li + li {
+  margin-top: 4px;
 }

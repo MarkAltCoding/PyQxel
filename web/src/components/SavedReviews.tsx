@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { listPortfolioReviews } from '../api/endpoints'
 import type { PortfolioReviewSummary } from '../api/types'
-import { dateTime, listed } from '../lib/format'
+import { clipped, dateTime, listed } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { SAVED_REVIEWS_KEY } from '../lib/savedReviews'
 import { InfoTip } from './InfoTip'
@@ -92,9 +92,9 @@ export function SavedReviews({
                         ? ', as one'
                         : ''}
                   </td>
-                  <td>{madeFor(item)}</td>
+                  <td title={madeFor(item)}>{clipped(madeFor(item), 70)}</td>
                   <td>{modelName(item.model, item.effort)}</td>
-                  <td>{item.headline}</td>
+                  <td title={item.headline}>{clipped(item.headline, 90)}</td>
                   <td>
                     <button
                       type="button"

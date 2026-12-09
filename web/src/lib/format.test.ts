@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clipped,
   compact,
   dateTime,
   dayOpen,
@@ -10,6 +11,7 @@ import {
   percent,
   shortDate,
   signedPercent,
+  spanWords,
   timeAgo,
   tone,
 } from './format'
@@ -93,5 +95,26 @@ describe('exchangeName', () => {
     expect(exchangeName('NYSE ARCA')).toBe('NYSE Arca')
     expect(exchangeName('XETRA')).toBe('XETRA')
     expect(exchangeName(null)).toBeNull()
+  })
+})
+
+describe('small values and long text', () => {
+  it('shows a value that rounds to nothing as $0, never -$0', () => {
+    expect(money(-0.004)).toBe('$0.00')
+    expect(money(-0.42, 'USD', 0)).toBe('$0')
+    expect(money(-0.6, 'USD', 0)).toBe('-$1')
+  })
+
+  it('cuts long text at a word, with an ellipsis', () => {
+    expect(clipped('short', 10)).toBe('short')
+    expect(clipped('moderate risk · “keep AAPL and add some bonds”', 30)).toBe(
+      'moderate risk · “keep AAPL…',
+    )
+  })
+
+  it('names a window in months or years', () => {
+    expect(spanWords('2025-12-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('1 year')
+    expect(spanWords('2021-12-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('5 years')
+    expect(spanWords('2026-06-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('6 months')
   })
 })

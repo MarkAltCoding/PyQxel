@@ -328,7 +328,7 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   const web = page.getByRole('checkbox', { name: /Let Claude search the web/ })
   await expect(web).toBeChecked()
   await page.getByText('Use Claude outside the app, without API costs').click()
-  await expect(page.getByText(/One difference from the app: the web search/)).toBeVisible()
+  await expect(page.getByText(/Turn on web search in that chat/)).toBeVisible()
   await web.uncheck()
   await expect(page.getByText(/tells Claude to use only PyQxel’s data/)).toBeVisible()
   await web.check()

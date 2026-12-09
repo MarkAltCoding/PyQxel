@@ -136,10 +136,8 @@ export function ExternalClaude({
           )}
         </span>
         <span className="external-claude-why">
-          Get the prompt for your own Claude plan: no Anthropic key needed, it saves money, and you
-          choose the model and effort.
-          {askEffort &&
-            ' Highly recommended for long waits, which gather much more data: a large prompt can cost dollars a run on an API key, and nothing extra on your plan.'}
+          Run the same prompt on your own Claude plan: no API cost, and you choose the model.
+          {askEffort && ' Best for long waits, whose large prompts cost more on an API key.'}
         </span>
       </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
@@ -160,31 +158,18 @@ export function ExternalClaude({
             </Notice>
           ) : (
             <>
-              <p className="disclaimer">
-                Copy the exact prompt the app would send, with the same data, into a new chat on
-                claude.ai (or attach the file), then paste Claude’s whole answer below. It costs no
-                API credit and does not count against your AI limits.
+              <p className="disclaimer heading-with-info">
+                <span>
+                  Copy the prompt into a new chat on claude.ai, then paste Claude’s whole answer
+                  below.{' '}
+                  {webSearch === undefined
+                    ? ''
+                    : webSearch
+                      ? 'Turn on web search in that chat for Claude to search the web.'
+                      : 'It tells Claude to use only PyQxel’s data.'}
+                </span>
+                <InfoTip topic="outsideClaude" />
               </p>
-              {webSearch !== undefined && (
-                <Notice tone="warning">
-                  {webSearch ? (
-                    <>
-                      One difference from the app: the web search. In the app, PyQxel searches the
-                      web first and lists every source under the report as a numbered link. Outside
-                      it, the prompt tells Claude it may use outside information and to search the
-                      web itself, which it can do only if web search is on in that chat (the +
-                      button’s tools on claude.ai). Its sources are then named in the text of its
-                      answer, not listed under the report. Uncheck “Let Claude search the web” to
-                      keep it to PyQxel’s data.
-                    </>
-                  ) : (
-                    <>
-                      “Let Claude search the web” is unchecked, so the prompt tells Claude to use
-                      only PyQxel’s data and not search the web.
-                    </>
-                  )}
-                </Notice>
-              )}
               <div className="filter-row" style={{ alignItems: 'center' }}>
                 <button
                   type="button"

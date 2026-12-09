@@ -5,7 +5,7 @@ prices, so the plan's arithmetic is exact.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.text import listed
 
@@ -28,11 +28,9 @@ TIDY_SLACK: float = 0.0025
 its target: a quarter of a percent, $25 of a $10,000 portfolio."""
 
 FRACTIONAL_NOTE: str = (
-    "Fractional orders ({symbols}): not every broker trades fractions of every security. "
-    "Fidelity takes them in dollars, as market or day limit orders filled only in regular "
-    "hours (9:30 a.m. to 4 p.m. Eastern), and not as stop, trailing-stop, or conditional "
-    "orders (OCO, OTO, and the like). If yours does not take the fraction, trade it at "
-    "market, or round the order to whole shares."
+    "Fractional orders ({symbols}): not every broker takes them. Fidelity fills them only "
+    "in regular hours, with no stop, trailing-stop, or conditional orders; if yours "
+    "refuses one, trade at market or round to whole shares."
 )
 
 TOP_UP_NOTE: str = (
@@ -46,10 +44,8 @@ LEFT_AS_CASH_NOTE: str = (
 )
 
 FRACTIONAL_LIMIT_NOTE: str = (
-    "Fractional limit orders ({symbols}): some brokers, including Fidelity, accept them only "
-    "in dollars and as day orders (time in force: day), so an unfilled limit expires at the "
-    "4 p.m. close and must be placed again; others do not accept them, and a market order "
-    "is the way to trade the fraction."
+    "Fractional limit orders ({symbols}) are day orders at Fidelity and some other "
+    "brokers: one not filled by the 4 p.m. close must be placed again."
 )
 
 
@@ -259,6 +255,7 @@ def plan_trades(
         sells, buys, cash_after = _top_up(
             holdings, weights, prices, total, sells, buys, cash_after, notes
         )
+    buys, cash_after = _fit_cash(buys, cash_after)
     if invested + cash > 0 and cash_after < -MIN_TRADE_VALUE:
         notes.append("The buys cost more than the sells and new cash raise; trim them to fit.")
     trades = sells + buys
@@ -269,6 +266,41 @@ def plan_trades(
     if limits:
         notes.append(FRACTIONAL_LIMIT_NOTE.format(symbols=", ".join(limits)))
     return Plan(total_value=total, trades=trades, cash_after=cash_after, notes=notes)
+
+
+def _fit_cash(buys: list[Trade], cash_after: float) -> tuple[list[Trade], float]:
+    """Trim the buys, last first, until they spend no more than the cash there is.
+
+    Sales round to the nearest unit, so they can raise a little less than the buys were
+    sized on, and the plan would then spend cash it does not have. A buy in fractional
+    shares gives up just the shortfall, rounded up to a ten-thousandth of a share; one in
+    whole shares gives up whole shares; a buy left under :data:`MIN_TRADE_VALUE` is dropped.
+    Buys with no price are left alone.
+
+    Returns:
+        The buys, trimmed, and the cash left after them.
+    """
+    trimmed = list(buys)
+    factor = 10**SHARE_DECIMALS
+    for index in range(len(trimmed) - 1, -1, -1):
+        if cash_after >= 0:
+            break
+        trade = trimmed[index]
+        if trade.shares is None or not trade.price:
+            continue
+        short = -cash_after / trade.price
+        cut = math.ceil(short * factor) / factor if trade.fractional else math.ceil(short)
+        shares = round(max(trade.shares - cut, 0.0), SHARE_DECIMALS)
+        value = shares * trade.price
+        cash_after += trade.value - value
+        if value < MIN_TRADE_VALUE:
+            cash_after += value
+            del trimmed[index]
+            continue
+        trimmed[index] = replace(
+            trade, shares=shares, value=value, fractional=not float(shares).is_integer()
+        )
+    return trimmed, cash_after
 
 
 def _top_up(

@@ -65,6 +65,7 @@ import {
   LevelMeter,
   Paragraph,
   PointColumn,
+  ReportHeading,
   ReportTabs,
   ReportViewToggle,
   RiskCards,
@@ -80,7 +81,7 @@ import { Stat } from './Stat'
 import { InfoTip } from './InfoTip'
 import { SavedReviews } from './SavedReviews'
 import { WaitingNote } from './WaitingNote'
-import { AiProgressDetail, WebSources } from './WebSearch'
+import { AiProgressDetail, ReportSources, WebSources } from './WebSearch'
 import { Link } from 'react-router'
 import { AiOptions } from './AiOptions'
 import { Card } from '../components/Card'
@@ -598,24 +599,6 @@ export function PortfolioReviewCard({
               unit="months of daily prices"
             />
           </div>
-          {writing ? (
-            <button type="button" className="button" onClick={() => abort.current?.abort()}>
-              Cancel
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button primary"
-              disabled={blocked || !providerKeys().anthropic}
-              onClick={() => void write()}
-            >
-              {review
-                ? 'Write a new review'
-                : grouped
-                  ? 'Review them together'
-                  : 'Review my portfolio'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -826,6 +809,27 @@ export function PortfolioReviewCard({
         )}
       </details>
 
+      <div className="report-actions">
+        {writing ? (
+          <button type="button" className="button" onClick={() => abort.current?.abort()}>
+            Cancel
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button primary"
+            disabled={blocked || !providerKeys().anthropic}
+            onClick={() => void write()}
+          >
+            {review
+              ? 'Write a new review'
+              : grouped
+                ? 'Review them together'
+                : 'Review my portfolio'}
+          </button>
+        )}
+      </div>
+
       {!providerKeys().anthropic && !writing && <NoAnthropicKey what="a review" />}
       {error !== null && <ErrorNotice error={error} />}
       {latest.error !== null && <ErrorNotice error={latest.error} />}
@@ -850,14 +854,11 @@ export function PortfolioReviewCard({
         </div>
       ) : review ? (
         <>
-          {opened !== null && (
-            <div className="filter-row" style={{ alignItems: 'center' }}>
-              <Notice>An earlier review, opened from your saved ones.</Notice>
-              <button type="button" className="button" onClick={() => setOpened(null)}>
-                Show the latest
-              </button>
-            </div>
-          )}
+          <ReportHeading
+            label={opened !== null ? 'Saved review' : 'Latest review'}
+            at={review.generated_at}
+            onLatest={opened !== null ? () => setOpened(null) : undefined}
+          />
           <Review response={review} />
         </>
       ) : latest.isLoading || earlier.isLoading ? (
@@ -1031,26 +1032,33 @@ const DIVERSIFICATION_METER = {
 function Review({ response }: { response: PortfolioAnalysisResponse }) {
   const [view, setView] = useReportView()
   return (
-    <article className="report">
-      <AskedFor
-        items={reviewAskedFor(response.context)}
-        model={response.model}
-        effort={response.effort}
-        version={response.app_version}
-      />
-      <ReportViewToggle view={view} onChange={setView} />
-      {view === 'text' ? <TextReview response={response} /> : <VisualReview response={response} />}
-      <WebSources research={response.context.web_research} />
-      <p className="disclaimer" style={{ marginTop: 16 }}>
-        {(response.context.accounts?.length ?? 0) > 1 &&
-          `Covers ${listed(response.context.accounts!.map((a) => `${a.account} (${money(a.value, 'USD', 0)})`))} together${response.group_mode === 'separate' ? ', each with its own plan' : ', as one portfolio'} · `}
-        {response.context.claude_picks &&
-          `Given your Claude’s Picks of ${dateTime(response.context.claude_picks.generated_at)} for ${response.context.claude_picks.horizon} · `}
-        Written by {modelName(response.model, response.effort)} · {dateTime(response.generated_at)}{' '}
-        · {historyLabel(response)} of price history
-        {response.cached && ' · reused, not billed again'} · {response.disclaimer}
-      </p>
-    </article>
+    <ReportSources research={response.context.web_research}>
+      <article className="report">
+        <AskedFor
+          items={reviewAskedFor(response.context)}
+          model={response.model}
+          effort={response.effort}
+          version={response.app_version}
+        />
+        <ReportViewToggle view={view} onChange={setView} />
+        {view === 'text' ? (
+          <TextReview response={response} />
+        ) : (
+          <VisualReview response={response} />
+        )}
+        {view === 'text' && <WebSources research={response.context.web_research} />}
+        <p className="disclaimer" style={{ marginTop: 16 }}>
+          {(response.context.accounts?.length ?? 0) > 1 &&
+            `Covers ${listed(response.context.accounts!.map((a) => `${a.account} (${money(a.value, 'USD', 0)})`))} together${response.group_mode === 'separate' ? ', each with its own plan' : ', as one portfolio'} · `}
+          {response.context.claude_picks &&
+            `Given your Claude’s Picks of ${dateTime(response.context.claude_picks.generated_at)} for ${response.context.claude_picks.horizon} · `}
+          Written by {modelName(response.model, response.effort)} ·{' '}
+          {dateTime(response.generated_at)} · {historyLabel(response)} of price history
+          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
+          {response.disclaimer}
+        </p>
+      </article>
+    </ReportSources>
   )
 }
 
@@ -1121,7 +1129,7 @@ function VisualReview({ response }: { response: PortfolioAnalysisResponse }) {
           ) : (
             <>
               <AllocationChart response={response} />
-              {response.plan && <Orders plan={response.plan} />}
+              {response.plan && <Orders plan={response.plan} pricedAt={response.generated_at} />}
             </>
           )}
         </div>
@@ -1205,7 +1213,7 @@ function TextReview({ response }: { response: PortfolioAnalysisResponse }) {
       ) : (
         <>
           <TargetTable response={response} />
-          {response.plan && <Orders plan={response.plan} />}
+          {response.plan && <Orders plan={response.plan} pricedAt={response.generated_at} />}
         </>
       )}
       <TextPoints title="Trade-offs and what would change the plan" items={report.considerations} />
@@ -1413,7 +1421,7 @@ function AccountPlans({
             ) : (
               <AllocationChart response={response} plan={plan} />
             )}
-            {placed && <Orders plan={placed} />}
+            {placed && <Orders plan={placed} pricedAt={response.generated_at} />}
           </section>
         )
       })}
@@ -1423,7 +1431,7 @@ function AccountPlans({
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
 
-function Orders({ plan }: { plan: RebalancePlan }) {
+function Orders({ plan, pricedAt }: { plan: RebalancePlan; pricedAt: string }) {
   const sells = plan.trades.filter((trade) => trade.action === 'sell')
   const buys = plan.trades.filter((trade) => trade.action === 'buy')
   const total = (trades: PlannedTrade[]) => trades.reduce((sum, t) => sum + t.value, 0)
@@ -1451,11 +1459,16 @@ function Orders({ plan }: { plan: RebalancePlan }) {
           <table className="data">
             <thead>
               <tr>
-                <th>Order</th>
+                <th>
+                  <span className="heading-with-info">
+                    Order
+                    <InfoTip topic="fractionalShares" />
+                  </span>
+                </th>
                 <th>Symbol</th>
                 <th className="num">Shares</th>
                 <th className="num">Price</th>
-                <th className="num">About</th>
+                <th className="num">Amount (est.)</th>
                 <th>Type</th>
               </tr>
             </thead>
@@ -1463,16 +1476,11 @@ function Orders({ plan }: { plan: RebalancePlan }) {
               {plan.trades.map((trade) => (
                 <tr key={`${trade.action}-${trade.symbol}`}>
                   <td>
-                    <span className="heading-with-info" style={{ gap: 6 }}>
+                    <span className="order-badges">
                       <span className={`badge ${trade.action === 'buy' ? 'good' : 'warning'}`}>
                         {trade.action === 'buy' ? 'Buy' : 'Sell'}
                       </span>
-                      {trade.fractional && (
-                        <>
-                          <span className="badge">Fractional</span>
-                          <InfoTip topic="fractionalShares" />
-                        </>
-                      )}
+                      {trade.fractional && <span className="badge">Fractional</span>}
                     </span>
                   </td>
                   <td>{trade.symbol}</td>
@@ -1491,16 +1499,26 @@ function Orders({ plan }: { plan: RebalancePlan }) {
         </div>
       )}
       <p className="disclaimer">
-        Sized at the latest prices from {money(plan.total_value)}, including any new cash;{' '}
-        {money(plan.cash_after)} would be left as cash
+        Sized at prices as of {dateTime(pricedAt)} from {money(plan.total_value)}, including any new
+        cash; {money(plan.cash_after)} would be left as cash
         {plan.cash_symbol ? `, in ${plan.cash_symbol}, which needs no order` : ''}. Prices move:
         check them, and place sells before buys.
       </p>
-      {(plan.notes ?? []).map((note) => (
-        <div key={note} style={{ marginTop: 8 }}>
-          <Notice tone="warning">{note}</Notice>
+      {(plan.notes ?? []).length > 0 && (
+        <div style={{ marginTop: 8 }}>
+          <Notice tone="warning">
+            {plan.notes!.length === 1 ? (
+              plan.notes![0]
+            ) : (
+              <ul className="notice-list">
+                {plan.notes!.map((note) => (
+                  <li key={note}>{note}</li>
+                ))}
+              </ul>
+            )}
+          </Notice>
         </div>
-      ))}
+      )}
     </div>
   )
 }

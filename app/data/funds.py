@@ -27,6 +27,7 @@ Tiingo's fund fees are for its enterprise clients alone.
 
 import asyncio
 import logging
+import re
 import time
 from datetime import date
 from typing import Any
@@ -151,6 +152,51 @@ AV_COST_NOTES: tuple[str, ...] = (
     "Your Alpha Vantage key has used",
 )
 """How the notes on Alpha Vantage's missing costs begin, dropped when Finnhub gave them."""
+
+
+SHARE_CLASS = re.compile(r"[\s,.\-]*\b(class|cl)[\s.\-]*[a-z]\b.*$", re.IGNORECASE)
+"""A share class at the end of a holding's name: "Class A", "-CL C", "Cl. B"."""
+
+
+def _company(name: str) -> str:
+    """A holding's name without its share class, to tell two classes of one company."""
+    return re.sub(r"[^a-z0-9]+", " ", SHARE_CLASS.sub("", name).lower()).strip()
+
+
+def merge_share_classes(holdings: list[FundHolding]) -> list[FundHolding]:
+    """A fund's holdings with a company's share classes as one, largest first.
+
+    A fund that holds Alphabet's Class A and Class C lists them apart, so either alone
+    understates the fund's stake in the company. The merged holding keeps the larger
+    class's ticker, is named for the company with the classes it joins, and weighs their
+    sum. Holdings with no share class in their names are left as they are.
+    """
+    groups: dict[str, list[FundHolding]] = {}
+    order: list[str] = []
+    for holding in holdings:
+        key = _company(holding.name) if SHARE_CLASS.search(holding.name) else f"#{len(order)}"
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(holding)
+    merged: list[FundHolding] = []
+    for key in order:
+        group = groups[key]
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        largest = max(group, key=lambda holding: holding.weight)
+        base = SHARE_CLASS.sub("", largest.name).strip()
+        tickers = [holding.symbol for holding in group if holding.symbol]
+        merged.append(
+            largest.model_copy(
+                update={
+                    "name": f"{base} ({', '.join(tickers) or 'all share classes'})",
+                    "weight": sum(holding.weight for holding in group),
+                }
+            )
+        )
+    return sorted(merged, key=lambda holding: -holding.weight)
 
 
 async def _alpha_vantage_profile(symbol: str, notes: list[str]) -> FundProfile | None:
@@ -669,4 +715,5 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
                 ]
             }
         )
-    return profile.model_copy(update={"holdings": profile.holdings[:TOP_HOLDINGS]})
+    holdings = merge_share_classes(profile.holdings)
+    return profile.model_copy(update={"holdings": holdings[:TOP_HOLDINGS]})

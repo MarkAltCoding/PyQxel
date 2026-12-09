@@ -212,7 +212,10 @@ def test_a_change_under_one_share_is_a_fraction_not_nothing() -> None:
 
     trades = {t.symbol: t for t in plan.trades}
     assert trades["BRK-A"].fractional and 0 < (trades["BRK-A"].shares or 0) < 1
-    assert trades["SPY"].shares == 55 and not trades["SPY"].fractional  # 27,500 more
+    # 27,500 more would need the whole 2,500 of BRK-A sold, but the sale rounds down to
+    # 0.0035 of a share, so the buy stops a share short rather than overspend.
+    assert trades["SPY"].shares == 54 and not trades["SPY"].fractional
+    assert plan.cash_after >= 0
     assert not any("day orders" in note for note in plan.notes)
 
 
@@ -403,7 +406,10 @@ def test_review_is_grounded_in_the_saved_holdings(market: list[PortfolioContext]
         json={"period": "1y", "profile": {"fractional_shares": False}},
     ).json()
     shares = {t["symbol"]: t["shares"] for t in whole["plan"]["trades"]}
-    assert shares == {"AAPL": 2, "MSFT": 1, "XOM": 2, "VXUS": 24}
+    # Whole-share sales raise 1,000, so the buy is held to 20 shares rather than spend
+    # cash the account does not have.
+    assert shares == {"AAPL": 2, "MSFT": 1, "XOM": 2, "VXUS": 20}
+    assert whole["plan"]["cash_after"] >= 0
     vxus = next(t for t in body["plan"]["trades"] if t["symbol"] == "VXUS")
     assert (vxus["order_type"], vxus["limit_price"]) == ("limit", 49.75)
 
@@ -1043,3 +1049,35 @@ def test_a_large_portfolio_keeps_enough_paths_on_a_shorter_horizon() -> None:
     from app.models.simulation import MAX_DRAWS
 
     assert horizon * paths * 200 <= MAX_DRAWS
+
+
+def test_a_plan_never_spends_more_cash_than_it_has() -> None:
+    """Sales rounded to the nearest unit can raise less than the buys were sized on; the
+    buys are trimmed so the cash left is never below zero, whole shares or fractions."""
+    import random
+
+    rng = random.Random(1)
+    for _ in range(500):
+        symbols = [f"S{i}" for i in range(rng.randint(2, 6))]
+        holdings = {
+            symbol: (
+                round(rng.uniform(0, 50), rng.choice([0, 2, 4])),
+                round(rng.uniform(5, 900), 2),
+            )
+            for symbol in symbols[:-1]
+        }
+        weights = [rng.random() for _ in symbols]
+        targets = {
+            symbol: Target(weight / sum(weights), "market", None, "")
+            for symbol, weight in zip(symbols, weights)
+        }
+        plan = plan_trades(
+            holdings,
+            targets,
+            {symbols[-1]: round(rng.uniform(5, 900), 2)},
+            cash=round(rng.uniform(0, 500), 2),
+            fractional=rng.random() < 0.7,
+            tidy=rng.random() < 0.5,
+        )
+        assert plan.cash_after >= -1e-6
+        assert all((trade.shares or 0) > 0 for trade in plan.trades)

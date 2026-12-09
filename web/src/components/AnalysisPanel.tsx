@@ -21,7 +21,7 @@ import type {
   RiskSummary,
 } from '../api/types'
 import { keepExport, keptExport } from '../lib/exportedPrompts'
-import { dateTime, percent, signedPercent, tone } from '../lib/format'
+import { dateTime, percent, signedPercent, spanWords, tone } from '../lib/format'
 import { useReportView } from '../lib/reportView'
 import { modelName } from '../lib/modelName'
 import { effectiveWait, useWaitChoice } from '../lib/waitForData'
@@ -32,13 +32,14 @@ import { contextForRequest, useAdditionalContext } from '../lib/additionalContex
 import { ExternalClaude } from './ExternalClaude'
 import { NoAnthropicKey } from './NoAnthropicKey'
 import { providerKeys } from '../lib/providerKeys'
-import { ErrorNotice, Notice } from './Notice'
+import { ErrorNotice } from './Notice'
 import { SavedReports } from './SavedReports'
 import {
   FinePrint,
   FullText,
   LevelMeter,
   PointColumn,
+  ReportHeading,
   ReportTabs,
   ReportViewToggle,
   RiskCards,
@@ -53,7 +54,7 @@ import { Segmented } from './Segmented'
 import { Stat } from './Stat'
 import { InfoTip } from './InfoTip'
 import { WaitingNote } from './WaitingNote'
-import { AiProgressDetail, WebSources } from './WebSearch'
+import { AiProgressDetail, ReportSources, WebSources } from './WebSearch'
 import { AiOptions } from './AiOptions'
 import { Card } from '../components/Card'
 
@@ -226,20 +227,6 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
         </div>
         <div className="filter-row">
           <Segmented label="Report kind" value={kind} options={KINDS} onChange={changeKind} />
-          {writing ? (
-            <button type="button" className="button" onClick={() => abort.current?.abort()}>
-              Cancel
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="button primary"
-              disabled={!providerKeys().anthropic}
-              onClick={() => write(!!report)}
-            >
-              {report ? 'Write a new report' : 'Write report'}
-            </button>
-          )}
         </div>
         <AiOptions
           webSearch={webSearch}
@@ -251,6 +238,22 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
           onContext={setExtra}
           disabled={writing}
         />
+      </div>
+      <div className="report-actions">
+        {writing ? (
+          <button type="button" className="button" onClick={() => abort.current?.abort()}>
+            Cancel
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button primary"
+            disabled={!providerKeys().anthropic}
+            onClick={() => write(!!report)}
+          >
+            {report ? 'Write a new report' : 'Write report'}
+          </button>
+        )}
       </div>
 
       {!providerKeys().anthropic && !writing && <NoAnthropicKey what="a report" />}
@@ -285,14 +288,11 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
         </div>
       ) : report ? (
         <>
-          {opened !== null && (
-            <div className="filter-row" style={{ alignItems: 'center' }}>
-              <Notice>An earlier report, opened from your saved ones.</Notice>
-              <button type="button" className="button" onClick={() => setOpened(null)}>
-                Show the latest
-              </button>
-            </div>
-          )}
+          <ReportHeading
+            label={opened !== null ? 'Saved report' : 'Latest report'}
+            at={report.generated_at}
+            onLatest={opened !== null ? () => setOpened(null) : undefined}
+          />
           <Report response={report} />
         </>
       ) : opened !== null && stored.error !== null ? (
@@ -329,23 +329,27 @@ function Report({ response }: { response: AnalysisResponse }) {
   const thesis = response.kind === 'thesis' ? (response.report as InvestmentThesis) : null
   const risk = response.kind === 'thesis' ? null : (response.report as RiskSummary)
   return (
-    <article className="report">
-      <ReportViewToggle view={view} onChange={setView} />
-      {thesis &&
-        (view === 'text' ? (
-          <TextThesis report={thesis} />
-        ) : (
-          <Thesis report={thesis} prices={prices} />
-        ))}
-      {risk &&
-        (view === 'text' ? <TextRisk report={risk} /> : <Risk report={risk} prices={prices} />)}
-      <WebSources research={response.context.web_research} />
-      <p className="disclaimer" style={{ marginTop: 16 }}>
-        Written by {modelName(response.model, response.effort)} · {dateTime(response.generated_at)}
-        {madeWith(response.app_version) && ` · ${madeWith(response.app_version)}`}
-        {response.cached && ' · reused, not billed again'} · {response.disclaimer}
-      </p>
-    </article>
+    <ReportSources research={response.context.web_research}>
+      <article className="report">
+        <ReportViewToggle view={view} onChange={setView} />
+        {thesis &&
+          (view === 'text' ? (
+            <TextThesis report={thesis} />
+          ) : (
+            <Thesis report={thesis} prices={prices} />
+          ))}
+        {risk &&
+          (view === 'text' ? <TextRisk report={risk} /> : <Risk report={risk} prices={prices} />)}
+        {view === 'text' && <WebSources research={response.context.web_research} />}
+        <p className="disclaimer" style={{ marginTop: 16 }}>
+          Written by {modelName(response.model, response.effort)} ·{' '}
+          {dateTime(response.generated_at)}
+          {madeWith(response.app_version) && ` · ${madeWith(response.app_version)}`}
+          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
+          {response.disclaimer}
+        </p>
+      </article>
+    </ReportSources>
   )
 }
 
@@ -360,6 +364,7 @@ function PriceFacts({ prices }: { prices: PriceSummary }) {
           label="Return over the window"
           value={signedPercent(prices.period_return)}
           className={tone(prices.period_return)}
+          detail={`Over ${spanWords(prices.start, prices.end)}`}
         />
       ) : (
         <Stat
@@ -367,6 +372,7 @@ function PriceFacts({ prices }: { prices: PriceSummary }) {
           label="Return, annualized"
           value={signedPercent(prices.annualized_return)}
           className={tone(prices.annualized_return)}
+          detail={`Over ${spanWords(prices.start, prices.end)}`}
         />
       )}
       <Stat

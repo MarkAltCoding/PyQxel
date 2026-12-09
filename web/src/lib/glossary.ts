@@ -1077,6 +1077,11 @@ const entries = {
     note: 'On by default. It adds a few cents and about a minute.',
     more: 'Anthropic bills about 1 cent per search, up to six searches, plus the tokens to read the results. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
   },
+  outsideClaude: {
+    title: 'Claude outside the app',
+    what: 'The exact prompt the app would send, with the same data, for a chat on your own Claude plan. It costs no API credit and does not count against your AI limits.',
+    note: 'With web search, Claude searches in that chat (turn it on under the + button) and names its sources in its answer, not as numbered links.',
+  },
   marketCalendar: {
     title: 'Market calendar',
     what: 'Dates that can move prices: Fed rate decisions, large companies’ earnings reports, IPOs, and market holidays.',

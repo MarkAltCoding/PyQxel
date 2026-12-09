@@ -2,12 +2,15 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'rea
 import { madeWith } from '../lib/appVersion'
 import type { RiskFactor } from '../api/types'
 import type { InfoKey } from '../lib/glossary'
+import { dateTime } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { paragraphs } from '../lib/reportText'
 import type { ReportView } from '../lib/reportView'
 import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE, type Tone } from '../lib/tones'
+import { useReportSources, splitCitations } from '../lib/reportSources'
 import { InfoTip } from './InfoTip'
 import { Segmented } from './Segmented'
+import { Citation, WebSources } from './WebSearch'
 
 // Building blocks of Claude's reports: a verdict up top, then tabs that each hold one
 // short part, so a report reads as a few scannable panels rather than a wall of text.
@@ -93,10 +96,29 @@ export interface Tab {
   content: ReactNode
 }
 
-/** Tabs for a report's parts, moved between with a click or the arrow keys. */
-export function ReportTabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+/** Tabs for a report's parts, moved between with a click or the arrow keys. A report
+ * that searched the web gets a last tab, Sources, which a citation in the text opens. */
+export function ReportTabs({ label, tabs: parts }: { label: string; tabs: Tab[] }) {
   const base = useId()
-  const [selected, setSelected] = useState(tabs[0]?.id)
+  const sources = useReportSources()
+  const tabs: Tab[] = sources
+    ? [
+        ...parts,
+        {
+          id: 'sources',
+          label: 'Sources',
+          count: sources.research.findings?.length ?? 0,
+          content: <WebSources research={sources.research} heading={false} />,
+        },
+      ]
+    : parts
+  // The tab chosen, and how many citations had been clicked by then. One clicked after,
+  // while these tabs are shown, opens Sources; one clicked before, in the full-text view,
+  // does not.
+  const requested = sources?.requested
+  const [choice, setChoice] = useState({ id: tabs[0]?.id, seq: requested?.seq ?? 0 })
+  const setSelected = (id: string) => setChoice({ id, seq: requested?.seq ?? 0 })
+  const selected = requested && requested.seq > choice.seq ? 'sources' : choice.id
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const current = tabs.find((tab) => tab.id === selected) ?? tabs[0]
   const move = (event: KeyboardEvent, index: number) => {
@@ -160,8 +182,17 @@ function rich(text: string): ReactNode {
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
     .split(/`([^`\n]+)`/)
-  // Splitting on the captured snippet puts the code at every odd index.
-  return parts.map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part))
+  // Splitting on the captured snippet puts the code at every odd index, and splitting the
+  // rest on citations puts each cited number at every odd index of its own.
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <code key={index}>{part}</code>
+    ) : (
+      splitCitations(part).map((piece, at) =>
+        at % 2 === 1 ? <Citation key={`${index}-${at}`} id={Number(piece)} /> : piece,
+      )
+    ),
+  )
 }
 
 /** Whether a line of a summary is an item of a list, as "- " or "* " starts one. */
@@ -379,7 +410,7 @@ export function TextRisks({ risks }: { risks: RiskFactor[] }) {
           <span className={`badge ${badgeTone(SEVERITY_TONE[risk.severity])}`}>
             {risk.severity}
           </span>
-          <div style={{ color: 'var(--text-secondary)' }}>{risk.evidence}</div>
+          <div style={{ color: 'var(--text-secondary)' }}>{rich(risk.evidence)}</div>
         </li>
       ))}
     </ul>
@@ -410,5 +441,30 @@ export function AskedFor({
       {items.join(' · ')} · <strong>written by</strong> {modelName(model, effort)}
       {made ? ` · ${made}` : ''}
     </p>
+  )
+}
+
+/** The line between a report's form and the report shown under it: which report it is
+ * and when it was written, with a way back to the latest when a saved one is open. */
+export function ReportHeading({
+  label,
+  at,
+  onLatest,
+}: {
+  label: string
+  at: string
+  /** Shows the latest again, for a saved report opened in its place. */
+  onLatest?: () => void
+}) {
+  return (
+    <div className="report-heading">
+      <h3>{label}</h3>
+      <span className="muted">{dateTime(at)}</span>
+      {onLatest && (
+        <button type="button" className="button small" onClick={onLatest}>
+          Show the latest
+        </button>
+      )}
+    </div>
   )
 }
