@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { ContactLink, LegalFooter } from '../components/LegalSection'
 
-const UPDATED = 'November 6, 2026'
+const UPDATED = 'December 9, 2026'
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -46,7 +46,8 @@ export function PrivacyPage() {
             has passed. The emails come from PyQxel’s Gmail account, pyqxel.app@gmail.com, so Google
             handles them. PyQxel also emails you when two-factor sign-in is turned on or off, a
             recovery code signs in, or you ask to turn it off by email (and when that finishes), and
-            sends no other email and no newsletters.
+            on an evening when automatic checks you turned on flag something in your picks. It sends
+            no other email and no newsletters.
           </p>
           <p>
             If you turn on two-factor sign-in, PyQxel keeps the secret your authenticator app shares
@@ -146,6 +147,16 @@ export function PrivacyPage() {
             your account, deletes the stored keys at once.
           </p>
           <p>
+            Automatic checks on a list of Claude’s Picks, also off unless you turn them on, look at
+            its prices, news, earnings dates, and SEC filings each trading evening while your
+            browser is closed. They never use your Anthropic key. They use the market data keys the
+            nightly refresh or scheduled picks already store, if either is on. Otherwise, and only
+            if you agree when turning them on, your market data keys are stored on PyQxel’s server,
+            encrypted, and decrypted only to check your picks; without them, only SEC filings are
+            checked. What each check flags is kept with the list. Those stored keys are deleted once
+            no list has checks on, when you turn them off, or when you delete your account.
+          </p>
+          <p>
             If you pay for the nightly refresh, you pay on Stripe’s pages, and your card or bank
             details go to Stripe, never to PyQxel. PyQxel keeps your Stripe customer ID, your credit
             left, your automatic top-up choices and the saved card’s brand and last four digits (the
@@ -205,11 +216,12 @@ export function PrivacyPage() {
         <Section title="Deleting Your Data">
           <p>
             To delete your account and everything it holds, including any keys the nightly screener
-            refresh stored, use Delete account in Settings. It takes effect at once and cannot be
-            undone. It also ends any subscription at the end of its period, billing the refreshes up
-            to then, has Stripe forget any saved card, and refunds the credit you have left to the
-            card that paid for it; Stripe keeps its own records of payments, as the law requires. To
-            delete only the stored keys, turn the nightly refresh off. If you can no longer sign in,
+            refresh, scheduled picks, or automatic checks stored, use Delete account in Settings. It
+            takes effect at once and cannot be undone. It also ends any subscription at the end of
+            its period, billing the refreshes up to then, has Stripe forget any saved card, and
+            refunds the credit you have left to the card that paid for it; Stripe keeps its own
+            records of payments, as the law requires. To delete only the stored keys, turn off the
+            nightly refresh, scheduled picks, and automatic checks. If you can no longer sign in,
             email <ContactLink /> and I will delete it for you. Removing PyQxel’s access in your
             GitHub or Google settings stops it signing you in, but does not by itself delete your
             account.
