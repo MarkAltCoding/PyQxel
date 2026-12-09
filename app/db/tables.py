@@ -795,6 +795,76 @@ class UserScreenerRunRecord(Base):
     job's time at the job's rates (:func:`app.db.billing.run_cost_micros`)."""
 
 
+class RefreshProgressRecord(Base):
+    """Where a nightly refresh run in one-minute bursts has got to, so that each burst, on
+    whichever instance sends it, carries on from the last one, and a crash or a deploy
+    partway resumes rather than starts over.
+
+    It exists only while the run is in progress: it is deleted, with the run's staged
+    metrics, when the run finishes, fails, or stops. The run's record
+    (:class:`UserScreenerRunRecord`) keeps everything released apps read.
+    """
+
+    __tablename__ = "user_screener_run_progress"
+
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("user_screener_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    stage: Mapped[str] = mapped_column(String(16))
+    """``snapshot``, ``stocks``, ``etfs``, ``quotes``, or ``finishing``
+    (:data:`app.db.refresh_progress.STAGES`)."""
+    remaining: Mapped[list[str]] = mapped_column(JSON)
+    """The symbols the current stage has still to ask Finnhub about, in order."""
+    retries: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    """Times each symbol was put back after Finnhub said the minute's limit was reached."""
+    ceiling: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    """The most requests a burst sends, lowered when Finnhub answered that the limit was
+    reached anyway; ``None`` for the key's own pace."""
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    """The listings the run chose, and the ETFs it asks about, from its first burst."""
+    snapshot: Mapped[dict[str, float] | None] = mapped_column(JSON, nullable=True)
+    """Tiingo's snapshot of the latest prices, taken in the first burst."""
+    snapshot_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    usage: Mapped[dict[str, int] | None] = mapped_column(JSON, nullable=True)
+    """Requests the bursts sent so far on each provider."""
+    key_ids: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
+    """A one-way hash (:func:`app.data.usage.key_id`) of each key the run started on, never
+    the key, so a key changed or unticked since stops it."""
+    bursts: Mapped[int] = mapped_column(Integer, default=0)
+    burst_seconds: Mapped[float] = mapped_column(Float, default=0.0)
+    """The time the bursts took on the server, which the run's cost counts."""
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_burst_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the last burst started; the next waits until a minute and a second after it."""
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """Until when the caller that claimed the run may work on it; no other may meanwhile."""
+    lease_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    """When the run last made progress; one with none for a while is ended as failed."""
+
+
+class StagedMetricRecord(Base):
+    """Finnhub's metrics for one stock or ETF, kept between a burst refresh's bursts until
+    its finishing stage reads them; deleted when the run finishes, fails, or stops."""
+
+    __tablename__ = "user_screener_staged_metrics"
+
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("user_screener_runs.id", ondelete="CASCADE"), primary_key=True
+    )
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(8))
+    """``stock`` or ``etf``."""
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON)
+    """The :class:`app.models.screener.ProviderScreenMetrics` read from Finnhub's answer."""
+
+
 class ProviderUsageRecord(Base):
     """Requests PyQxel sent on one provider key in one clock hour (UTC), and the bytes the
     answers took, for showing a plan's use where the provider reports none.

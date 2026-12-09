@@ -30,7 +30,9 @@ from app.db.tables import (
     IdentityRecord,
     NightlyRefreshRecord,
     PicksRecord,
+    RefreshProgressRecord,
     ScheduledPicksRecord,
+    StagedMetricRecord,
     PortfolioAnalysisRecord,
     SavedStateRecord,
     PortfolioRecord,
@@ -496,7 +498,8 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
     their holdings, stored backtests, analyses, portfolio reviews, Claude's Picks, and
     simulations, what it entered in the app (its saved state), its
     count of assistant answers, and its nightly screener refresh, with the encrypted keys
-    it stored, its runs, and its own screened universe, the price history kept for it, its
+    it stored, its runs (with the progress and staged metrics of one in progress), and its
+    own screened universe, the price history kept for it, its
     billing records, and its two-factor recovery codes, waiting sign-ins, recoveries
     by email, and wrong codes tried go with it. Rows are deleted
     explicitly rather than left to the foreign keys' cascades, which SQLite does not
@@ -520,6 +523,8 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
         SimulationRecord,
         NightlyRefreshRecord,
         ScheduledPicksRecord,
+        StagedMetricRecord,
+        RefreshProgressRecord,
         UserScreenerRunRecord,
         UserScreenerStockRecord,
         StoredHistoryRecord,

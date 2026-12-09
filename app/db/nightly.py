@@ -615,20 +615,34 @@ async def due_refreshes(session: AsyncSession, now: datetime) -> list[DueRefresh
                 "off and on again in Settings.",
             )
             continue
-        due.append(
-            DueRefresh(
-                user_id=record.user_id,
-                keys=keys,
-                price_history_limits=price_limits(
-                    list(record.providers), record.price_history_limits
-                ),
-                etfs_scanned_at=(
-                    None if record.etfs_scanned_at is None else as_utc(record.etfs_scanned_at)
-                ),
-                choice=UniverseChoice.of(record),
-            )
-        )
+        due.append(_due_refresh(record, keys))
     return due
+
+
+def _due_refresh(record: NightlyRefreshRecord, keys: ProviderKeys) -> DueRefresh:
+    """``record``'s refresh, to run on ``keys``."""
+    return DueRefresh(
+        user_id=record.user_id,
+        keys=keys,
+        price_history_limits=price_limits(list(record.providers), record.price_history_limits),
+        etfs_scanned_at=(
+            None if record.etfs_scanned_at is None else as_utc(record.etfs_scanned_at)
+        ),
+        choice=UniverseChoice.of(record),
+    )
+
+
+async def refresh_for(session: AsyncSession, user_id: str) -> DueRefresh | None:
+    """``user_id``'s refresh as now stored, with their decrypted keys, whether or not it
+    is due: for a refresh run in bursts, which reads the keys again for each burst. ``None``
+    when they turned the refresh off.
+
+    Raises:
+        CredentialsUnavailableError: If the stored keys cannot be decrypted.
+        ValueError: If they are not in the expected form.
+    """
+    record = await session.get(NightlyRefreshRecord, user_id, populate_existing=True)
+    return None if record is None else _due_refresh(record, _keys(record))
 
 
 async def mark_etfs_scanned(session: AsyncSession, user_id: str, when: datetime) -> None:

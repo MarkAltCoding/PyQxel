@@ -49,6 +49,8 @@ from app.db.tables import (
     UserRecord,
     UserScreenerRunRecord,
     UserScreenerStockRecord,
+    RefreshProgressRecord,
+    StagedMetricRecord,
 )
 from app.db.users import User, create_api_key
 from app.jobs import users as users_cli
@@ -602,6 +604,27 @@ def _give_data(user: User) -> None:
                 )
             )
             session.add(
+                RefreshProgressRecord(
+                    run_id=f"run-{user.id}",
+                    user_id=user.id,
+                    stage="stocks",
+                    remaining=["SPY"],
+                    bursts=1,
+                    burst_seconds=1.0,
+                    started_at=now,
+                    updated_at=now,
+                )
+            )
+            session.add(
+                StagedMetricRecord(
+                    run_id=f"run-{user.id}",
+                    symbol="AAPL",
+                    user_id=user.id,
+                    kind="stock",
+                    metrics={"market_cap": 1e12},
+                )
+            )
+            session.add(
                 StoredHistoryRecord(
                     user_id=user.id,
                     provider="tiingo",
@@ -753,6 +776,8 @@ def test_deleting_an_account_removes_everything_it_holds(
         "nightly_refreshes": 1,
         "scheduled_picks": 1,
         "user_screener_runs": 1,
+        "user_screener_run_progress": 1,
+        "user_screener_staged_metrics": 1,
         "user_screener_stocks": 1,
         "stored_price_history": 1,
         "billing_accounts": 1,
