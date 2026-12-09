@@ -11,10 +11,12 @@ given is measured as bought at the last close before the list was made.
 A list that rebuilds a portfolio starts with money already in its holdings, owned through
 the time before any order could fill (a weekend's or a night's move). That money is
 counted from the last close before the list, whether Claude kept the holding or sold it:
-a pick's part that was already held is measured from that close, not bought again, and
-each sale adds its holding's move from that close to the sale
-(:func:`app.stats.picks_orders.replay_sale`). Counting it for every holding, not only
-those kept, means no choice of what to keep can gain from a move already seen.
+a pick's part that was already held is measured from that close, not bought again,
+watched by the list's stop-loss and profit target from its first session
+(:func:`app.stats.picks_orders.replay_kept`), and each sale adds its holding's move from
+that close to the sale (:func:`app.stats.picks_orders.replay_sale`). Counting it for every
+holding, not only those kept, means no choice of what to keep can gain from a move already
+seen.
 
 The benchmark's money goes in when the list's does: the share counted from the last close
 from that close, the rest as a market order placed with the list's would have bought it
@@ -33,7 +35,15 @@ import pandas as pd
 
 from app.core.text import listed
 from app.core.clock import market_day
-from app.stats.picks_orders import market_twin, replay, replay_sale, sessions_after
+from app.stats.picks_orders import (
+    Replay,
+    bought_at_open,
+    market_twin,
+    replay,
+    replay_kept,
+    replay_sale,
+    sessions_after,
+)
 from app.stats.schedule import holding_window
 from app.models.picks import (
     BENCHMARK_NAMES,
@@ -259,22 +269,6 @@ def _entry_curve(
 FUNDING_TOLERANCE: float = 0.001
 """A share of the portfolio small enough to treat as rounding when matching buys with the
 money that pays for them."""
-
-
-def _bought_from(bars: pd.DataFrame | None, index: pd.Index, day: date) -> pd.Series | None:
-    """Money put in a security at the open of the first session on or after ``day``, from
-    its ``bars``, as a multiple of what it started as on ``index``: 1 before then."""
-    if bars is None:
-        return None
-    after = bars[bars.index >= pd.Timestamp(day)].dropna(subset=["Close"])
-    if after.empty:
-        return None
-    opened = _finite(after["Open"].iloc[0])
-    paid = opened if opened else float(after["Close"].iloc[0])
-    if paid <= 0:
-        return None
-    curve = after["Close"] / paid
-    return curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
 
 
 def _alternative(
@@ -508,11 +502,25 @@ def measure(
         latest = _finite(series.dropna().iloc[-1])
         held = min(1.0, kept_weights.get(pick.symbol, 0.0) / pick.weight) if pick.weight else 0.0
         frame = (bars or {}).get(pick.symbol)
+        # Dividends since lower the adjusted prices before them; scale the order's prices,
+        # set against the day's price, the same way.
+        then = seen.get(pick.symbol)
+        scale = base / then if then else 1.0
+        # What was already held, watched by the list's exits from its first session.
+        kept: Replay | None = None
+        kept_curve = relative
+        if (
+            held > 0
+            and pick.order is not None
+            and frame is not None
+            and (pick.order.stop_loss is not None or pick.order.take_profit is not None)
+        ):
+            kept = replay_kept(pick.order, frame, session, finish, base, scale)
+            if kept is not None:
+                opening = pd.Timestamp(kept.value.index[0])
+                kept_curve = pd.concat([relative[relative.index < opening], kept.value])
+        kept_sold = kept is not None and kept.sold_on is not None
         if pick.order is not None and frame is not None and held < 1:
-            # Dividends since lower the adjusted prices before them; scale the order's
-            # prices, set against the day's price, the same way.
-            then = seen.get(pick.symbol)
-            scale = base / then if then else 1.0
             other, exits = _alternative(pick, picks, window, bars, start)
             played = replay(pick.order, frame, session, finish, scale, during, other, exits)
             twin = replay(market_twin(pick.order), frame, session, finish, scale, during)
@@ -530,11 +538,19 @@ def measure(
                 )
             if played is not None and played.filled_on is not None and late.get(pick.symbol):
                 # Part of the money came from a sale that filled after the buy: that part
-                # is bought at the open on the day the sale filled.
+                # is bought at the open on the day the sale filled, guarded by the exits
+                # of what it was bought in.
                 owned = (bars or {}).get(played.switched_to or pick.symbol)
+                if played.switched_to is None:
+                    guards: tuple[float | None, float | None] = (
+                        None if pick.order.stop_loss is None else pick.order.stop_loss * scale,
+                        None if pick.order.take_profit is None else pick.order.take_profit * scale,
+                    )
+                else:
+                    guards = exits
                 parts: list[tuple[float, pd.Series]] = []
                 for share, day in late[pick.symbol]:
-                    curve = _bought_from(owned, played.value.index, day)
+                    curve = bought_at_open(owned, played.value.index, day, guards)
                     if curve is not None:
                         parts.append((share, curve))
                 if parts:
@@ -560,17 +576,33 @@ def measure(
                 status = played.status
                 note = played.note
                 bought = played.fill_price
+                sold_on, sold_by = played.sold_on, played.sold_by
+                exit_price = played.exit_price
                 if held > 0:
                     # What was already held is counted from the last close before the list,
                     # as it was owned through the time before the first order could fill.
-                    value = _aligned([(held, relative), (1 - held, played.value)])
+                    value = _aligned([(held, kept_curve), (1 - held, played.value)])
+                    exited = ""
+                    if kept is not None and kept_sold:
+                        name = "stop-loss" if kept.sold_by == "stop_loss" else "profit target"
+                        exited = (
+                            f", and its {name} sold that part {kept.sold_on:%b %-d} at "
+                            f"{_money((kept.exit_price or 0.0) / scale)}"
+                        )
                     note = (
                         f"{percent_text(held)} of it was already held, counted from the close "
-                        f"on {pd.Timestamp(first):%b %-d} at {_money(base / scale)}; the rest "
-                        f"was to be bought: {played.note or ''}"
+                        f"on {pd.Timestamp(first):%b %-d} at {_money(base / scale)}{exited}; "
+                        f"the rest was to be bought: {played.note or ''}"
                     ).strip()
                     if status in ("waiting", "not_filled"):
                         status = "held"
+                    if kept is not None and kept_sold and played.status != "held":
+                        # Nothing is left held: the exit sold the kept part, and the rest
+                        # was sold too or never bought.
+                        status = "sold"
+                        if played.sold_on is None:
+                            sold_on, sold_by = kept.sold_on, kept.sold_by
+                            exit_price = kept.exit_price
                     # The average price paid, weighting each part by its money.
                     bought = (
                         base
@@ -578,7 +610,12 @@ def measure(
                         else 1 / (held / base + (1 - held) / bought)
                     )
                 if next_day is not None:
-                    invested = [(pick.symbol, held * float(relative.iloc[-1]))] if held > 0 else []
+                    # Money an exit sold stays in cash to the next open.
+                    invested = (
+                        [(pick.symbol, held * float(kept_curve.iloc[-1]))]
+                        if held > 0 and not kept_sold
+                        else []
+                    )
                     if played.status == "held":
                         invested.append(
                             (
@@ -599,11 +636,9 @@ def measure(
                     )
                 else:
                     start_price = None if bought is None else round(bought / scale, 4)
-                    found = opened(pick.symbol) if played.exit_price is None else None
+                    found = opened(pick.symbol) if exit_price is None else None
                     last_price = (
-                        found[0]
-                        if found is not None
-                        else (played.exit_price if played.exit_price else latest)
+                        found[0] if found is not None else (exit_price if exit_price else latest)
                     )
                     latest_price = None if last_price is None else round(last_price / scale, 4)
                 performances.append(
@@ -615,15 +650,21 @@ def measure(
                         gain=round(last_value - 1, 6),
                         status=status,  # type: ignore[arg-type]
                         filled_on=played.filled_on,
-                        sold_on=played.sold_on,
-                        sold_by=played.sold_by,  # type: ignore[arg-type]
+                        sold_on=sold_on,
+                        sold_by=sold_by,  # type: ignore[arg-type]
                         switched_to=played.switched_to,
                         added_to_pick=played.added_to_pick,
                         note=note,
                     )
                 )
                 continue
-        if next_day is not None:
+        # Measured from the close: a pick from before orders, or one a rebuild kept whole,
+        # whose kept part an exit may have sold.
+        if held >= 1 and kept is not None:
+            relative = kept_curve
+        if kept_sold and kept is not None and held >= 1:
+            latest = kept.exit_price
+        elif next_day is not None:
             relative = to_open(relative, [(pick.symbol, float(relative.iloc[-1]))])
             found = opened(pick.symbol)
             if found is not None and latest is not None:
@@ -631,6 +672,8 @@ def measure(
         growth[pick.symbol] = relative
         from_close[pick.symbol] = 1.0
         gain = None if latest is None else float(relative.iloc[-1]) - 1
+        whole = held >= 1 and kept is not None
+        exit_by = kept.sold_by if whole and kept is not None else None
         performances.append(
             PickPerformance(
                 symbol=pick.symbol,
@@ -638,9 +681,13 @@ def measure(
                 start_price=round(base, 4),
                 latest_price=None if latest is None else round(latest, 4),
                 gain=None if gain is None else round(gain, 6),
+                status="sold" if whole and kept_sold else "held",
+                sold_on=kept.sold_on if whole and kept is not None else None,
+                sold_by=exit_by,  # type: ignore[arg-type]
                 note=(
                     f"Already held at its weight, so no order: counted from the close on "
                     f"{pd.Timestamp(first):%b %-d}, before the list was made."
+                    + (f" {kept.note}" if whole and kept is not None and kept.note else "")
                     if held >= 1 and pick.order is not None
                     else None
                 ),

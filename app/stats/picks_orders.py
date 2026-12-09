@@ -24,10 +24,16 @@ out. The replay takes the conservative reading where a bar allows two:
   the alternative, bought at that open, in place of the contingency. An alternative of
   kind ``add_to_pick`` is another pick: the money is added to it at that open and guarded
   by that pick's stop-loss and profit target from the next session.
-- Once bought, the stop-loss and profit target are watched from the next session on, since
-  a bar cannot say whether the fill came before the day's low or after it. A session that
-  reaches both sells at the stop-loss, unless it opened above the target. A gap through
-  either fills at the open.
+- Once bought, the stop-loss and profit target are watched as if placed with the fill (a
+  bracket order). On the fill day only what the bar proves came after the fill counts:
+  the whole day for a buy at the open; for a limit filled during the day (the open was
+  above it), a low at the stop-loss or a close at or above the target; for a stop-limit
+  filled during the day, only the close; nothing for a buy at the close. Every later
+  session counts whole: one that reaches both sells at the stop-loss, unless it opened
+  above the target, and a gap through either fills at the open.
+- What a rebuild kept of a holding is watched by the new list's stop-loss and profit
+  target from the list's first session, whole, as if bought at the last close before it
+  (:func:`replay_kept`).
 
 Prices are the provider's adjusted ones. Claude set the order's prices against the price
 on the day the list was made, and later dividends lower the adjusted prices before them,
@@ -302,6 +308,12 @@ def _money(value: float) -> str:
     return f"${value:,.2f}"
 
 
+Fill = Literal["open", "limit", "stop_limit", "close"]
+"""How a buy filled, which says what its fill day's bar proves happened after it: ``open``,
+at the open (the whole day came after); ``limit``, during the day by a limit the open was
+above; ``stop_limit``, during the day by a stop-limit; ``close``, at the close."""
+
+
 @dataclass(frozen=True)
 class _Held:
     """Money held from a fill until the end, or until an exit sold it."""
@@ -310,6 +322,53 @@ class _Held:
     sold_at: int | None = None
     exit_price: float | None = None
     sold_by: str | None = None
+
+
+def _day_exit(
+    open_: float,
+    high: float,
+    low: float,
+    stop_loss: float | None,
+    target: float | None,
+) -> tuple[float, str] | None:
+    """The exit a whole session held from its open would set off, and its price: a gap
+    through either level fills at the open, and a session reaching both sells at the
+    stop-loss unless it opened at or above the target."""
+    if target is not None and open_ >= target:
+        return open_, "take_profit"
+    if stop_loss is not None and low <= stop_loss:
+        return min(open_, stop_loss), "stop_loss"
+    if target is not None and high >= target:
+        return target, "take_profit"
+    return None
+
+
+def _fill_day_exit(
+    fill: Fill,
+    open_: float,
+    high: float,
+    low: float,
+    close: float,
+    stop_loss: float | None,
+    target: float | None,
+) -> tuple[float, str] | None:
+    """The exit the fill day's bar proves came after the fill, with the exits placed with
+    it (a bracket order), and its price. Bought at the open, the whole day counts. A limit
+    filled during the day was reached on the way down from an open above it, so a low at
+    the stop-loss came after the fill, and a close at or above the target shows the target
+    was too; a high above the target with a close below it could have come first, so it is
+    not counted. A stop-limit filled during the day may have seen the morning's low before
+    it, so only the close counts. Bought at the close, nothing came after it."""
+    if fill == "open":
+        return _day_exit(open_, high, low, stop_loss, target)
+    if fill == "close":
+        return None
+    reached = low if fill == "limit" else close
+    if stop_loss is not None and reached <= stop_loss:
+        return stop_loss, "stop_loss"
+    if target is not None and close >= target:
+        return target, "take_profit"
+    return None
 
 
 def _hold(
@@ -321,26 +380,41 @@ def _hold(
     price: float,
     stop_loss: float | None,
     target: float | None,
+    fill: Fill = "open",
 ) -> _Held:
     """The money bought at ``price`` on session ``fill_at``, as a multiple of what it
-    cost on each session from then on, watched by ``stop_loss`` and ``target`` from the
-    next session: a session reaching both sells at the stop-loss unless it opened above
-    the target, and a gap through either fills at the open."""
+    cost on each session from then on, watched by ``stop_loss`` and ``target``: on the fill
+    day as far as its bar shows what came after a fill made as ``fill`` says
+    (:func:`_fill_day_exit`), and every later session whole (:func:`_day_exit`)."""
+    remaining = len(closes) - fill_at
+    first = _fill_day_exit(
+        fill,
+        opens[fill_at],
+        highs[fill_at],
+        lows[fill_at],
+        closes[fill_at],
+        stop_loss,
+        target,
+    )
+    if first is not None:
+        return _Held([first[0] / price] * remaining, fill_at, first[0], first[1])
     values = [closes[fill_at] / price]
     for i in range(fill_at + 1, len(closes)):
-        exit_price: float | None = None
-        sold_by: str | None = None
-        if target is not None and opens[i] >= target:
-            exit_price, sold_by = opens[i], "take_profit"
-        elif stop_loss is not None and lows[i] <= stop_loss:
-            exit_price, sold_by = min(opens[i], stop_loss), "stop_loss"
-        elif target is not None and highs[i] >= target:
-            exit_price, sold_by = target, "take_profit"
-        if exit_price is not None:
-            values.extend([exit_price / price] * (len(closes) - i))
-            return _Held(values, i, exit_price, sold_by)
+        found = _day_exit(opens[i], highs[i], lows[i], stop_loss, target)
+        if found is not None:
+            values.extend([found[0] / price] * (len(closes) - i))
+            return _Held(values, i, found[0], found[1])
         values.append(closes[i] / price)
     return _Held(values)
+
+
+def _columns(frame: pd.DataFrame) -> tuple[Prices, Prices, Prices, Prices]:
+    """``frame``'s opens, highs, lows, and closes as numbers, a missing one the close."""
+    closes = frame["Close"].to_numpy(dtype=float)
+    opens = frame["Open"].fillna(frame["Close"]).to_numpy(dtype=float)
+    highs = frame["High"].fillna(frame["Close"]).to_numpy(dtype=float)
+    lows = frame["Low"].fillna(frame["Close"]).to_numpy(dtype=float)
+    return opens, highs, lows, closes
 
 
 def _exit_note(held: _Held, days: list[date], scale: float) -> str:
@@ -362,8 +436,8 @@ def _switched(
     """The pick's money put in its alternative (``order.instead``) at the open of ``day``,
     from ``alternative``'s bars, as a curve on ``index`` (the pick's sessions): 1 before
     ``day``. ``exits`` are the stop-loss and profit target, in the alternative's bars'
-    prices, that guard it from the next session: another pick's own, when the money is
-    added to it. ``None`` when the alternative has no bar on or after ``day``."""
+    prices, that guard it from that open, the whole day counting: another pick's own, when
+    the money is added to it. ``None`` when the alternative has no bar on or after ``day``."""
     assert order.instead is not None
     if alternative is None:
         return None
@@ -373,14 +447,11 @@ def _switched(
     ].dropna(subset=["Close"])
     if after.empty:
         return None
-    closes = after["Close"].to_numpy(dtype=float)
-    opens = after["Open"].fillna(after["Close"]).to_numpy(dtype=float)
-    highs = after["High"].fillna(after["Close"]).to_numpy(dtype=float)
-    lows = after["Low"].fillna(after["Close"]).to_numpy(dtype=float)
+    opens, highs, lows, closes = _columns(after)
     paid = float(opens[0])
     if paid <= 0:
         return None
-    held = _hold(opens, highs, lows, closes, 0, paid, *exits)
+    held = _hold(opens, highs, lows, closes, 0, paid, *exits, fill="open")
     curve = pd.Series(held.values, index=after.index)
     # On the pick's sessions: 1 before the switch, the alternative's last value after it.
     value = curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
@@ -440,10 +511,7 @@ def replay(
     if window.empty:
         return None
     days = [pd.Timestamp(day).date() for day in window.index]
-    opens = window["Open"].fillna(window["Close"]).to_numpy(dtype=float)
-    highs = window["High"].fillna(window["Close"]).to_numpy(dtype=float)
-    lows = window["Low"].fillna(window["Close"]).to_numpy(dtype=float)
-    closes = window["Close"].to_numpy(dtype=float)
+    opens, highs, lows, closes = _columns(window)
     limit = None if order.limit_price is None else order.limit_price * scale
     stop = None if order.stop_price is None else order.stop_price * scale
     cancel_after = order.cancel_after or first_session
@@ -456,7 +524,8 @@ def replay(
 
     fill_at: int | None = None
     price: float | None = None
-    triggered = False
+    fill: Fill = "open"
+    triggered_at: int | None = None
     for i, day in enumerate(days):
         if day > cancel_after:
             break
@@ -474,17 +543,26 @@ def replay(
                 return switched
         if order.order_type == "market":
             fill_at, price = i, closes[i] if during_session else opens[i]
+            fill = "close" if during_session else "open"
             break
-        if order.order_type == "stop_limit" and not triggered and stop is not None:
+        if order.order_type == "stop_limit" and triggered_at is None and stop is not None:
             if highs[i] < stop:
                 continue
-            triggered = True
+            triggered_at = i
             start = max(opens[i], stop)
             if limit is not None and start <= limit:
                 fill_at, price = i, start
+                fill = "open" if opens[i] >= stop else "stop_limit"
                 break
         if limit is not None and lows[i] <= limit:
             fill_at, price = i, min(opens[i], limit)
+            # Set off during the same day, the limit may have been reached before the stop.
+            if opens[i] <= limit:
+                fill = "open"
+            elif triggered_at == i and stop is not None and opens[i] < stop:
+                fill = "stop_limit"
+            else:
+                fill = "limit"
             break
 
     note: str | None = None
@@ -530,7 +608,7 @@ def replay(
 
     stop_loss = None if order.stop_loss is None else order.stop_loss * scale
     target = None if order.take_profit is None else order.take_profit * scale
-    held = _hold(opens, highs, lows, closes, fill_at, price, stop_loss, target)
+    held = _hold(opens, highs, lows, closes, fill_at, price, stop_loss, target, fill)
     return Replay(
         status="sold" if held.sold_at is not None else "held",
         value=pd.Series([1.0] * fill_at + held.values, index=window.index),
@@ -541,6 +619,65 @@ def replay(
         exit_price=held.exit_price,
         note=note + _exit_note(held, days, scale),
     )
+
+
+def replay_kept(
+    order: PickOrder,
+    bars: pd.DataFrame,
+    first_session: date,
+    finish: date,
+    base: float,
+    scale: float = 1.0,
+) -> Replay | None:
+    """The part of a pick already held when its list was made, valued from ``base`` (the
+    last close before the list, in ``bars``' prices) and watched by the list's stop-loss
+    and profit target (``order``'s, times ``scale``) from ``first_session`` to ``finish``:
+    as if bought at that close with the exits placed then, so the first session counts
+    whole, a gap through either level filling at the open. ``value`` is a multiple of
+    ``base`` on each session; ``None`` when there are no bars in that time."""
+    window = bars[
+        (bars.index >= pd.Timestamp(first_session)) & (bars.index <= pd.Timestamp(finish))
+    ].dropna(subset=["Close"])
+    if window.empty or base <= 0:
+        return None
+    days = [pd.Timestamp(day).date() for day in window.index]
+    opens, highs, lows, closes = _columns(window)
+    stop_loss = None if order.stop_loss is None else order.stop_loss * scale
+    target = None if order.take_profit is None else order.take_profit * scale
+    held = _hold(opens, highs, lows, closes, 0, base, stop_loss, target, "open")
+    return Replay(
+        status="sold" if held.sold_at is not None else "held",
+        value=pd.Series(held.values, index=window.index),
+        fill_price=base,
+        sold_on=None if held.sold_at is None else days[held.sold_at],
+        sold_by=held.sold_by,
+        exit_price=held.exit_price,
+        note=_exit_note(held, days, scale).strip() or None,
+    )
+
+
+def bought_at_open(
+    bars: pd.DataFrame | None,
+    index: pd.Index,
+    day: date,
+    exits: tuple[float | None, float | None] = (None, None),
+) -> pd.Series | None:
+    """Money put in a security at the open of the first session on or after ``day``, from
+    its ``bars``, as a multiple of what it started as on ``index``: 1 before then. ``exits``
+    are the stop-loss and profit target, in the bars' prices, watched from that open, the
+    whole day counting. ``None`` without a bar on or after ``day``."""
+    if bars is None:
+        return None
+    after = bars[bars.index >= pd.Timestamp(day)].dropna(subset=["Close"])
+    if after.empty:
+        return None
+    opens, highs, lows, closes = _columns(after)
+    paid = float(opens[0]) if math.isfinite(opens[0]) and opens[0] > 0 else float(closes[0])
+    if paid <= 0:
+        return None
+    held = _hold(opens, highs, lows, closes, 0, paid, *exits, fill="open")
+    curve = pd.Series(held.values, index=after.index)
+    return curve.reindex(index.union(curve.index)).ffill().reindex(index).fillna(1.0)
 
 
 def market_twin(order: PickOrder) -> PickOrder:

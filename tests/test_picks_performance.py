@@ -343,6 +343,87 @@ def test_a_rebuild_counts_what_was_held_from_the_close_whether_kept_or_sold() ->
     assert only.benchmark_return == pytest.approx(bench, abs=1e-6)
 
 
+def _cheap_stopped(holding_value: float, weeks: float = 52.18) -> PicksResponse:
+    """A rebuild holding ``holding_value`` of CHEAP in a $1,000 portfolio, its pick (a
+    quarter of the money) guarded by a stop-loss at $46, which CHEAP falls through on the
+    18th (its low that day is $45)."""
+    picks = _with_orders(
+        _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc), weeks=weeks),
+        rebuild=True,
+        portfolio_value=1000.0,
+        holdings=[
+            PicksHolding(
+                symbol="CHEAP",
+                shares=holding_value / 50,
+                accounts=["One"],
+                value=holding_value,
+                price=50.0,
+            )
+        ],
+    )
+    report = picks.report.model_copy(
+        update={
+            "picks": [
+                (
+                    p.model_copy(update={"order": p.order.model_copy(update={"stop_loss": 46.0})})
+                    if p.symbol == "CHEAP" and p.order is not None
+                    else p
+                )
+                for p in picks.report.picks
+            ]
+        }
+    )
+    return picks.model_copy(update={"report": report})
+
+
+def test_a_kept_pick_is_sold_by_its_stop_loss_mid_week() -> None:
+    bars = _daily_bars(["BIG", "CHEAP", "STEADY", "SPY"])
+
+    # Held at its whole weight: no order, but the list's stop-loss still watches it.
+    whole = track(_cheap_stopped(250.0), CLOSES, "SPY", date(2026, 11, 19), bars)
+    cheap = {p.symbol: p for p in whole.picks}["CHEAP"]
+
+    assert cheap.status == "sold" and cheap.sold_by == "stop_loss"
+    assert cheap.sold_on == date(2026, 11, 18)
+    assert cheap.gain == pytest.approx(46 / 50 - 1), "not the 20% fall to the 19th's close"
+    assert cheap.latest_price == pytest.approx(46.0)
+    assert "Already held" in (cheap.note or "") and "stop-loss sold it Nov 18" in (cheap.note or "")
+    assert whole.order_cost is not None, "the other picks' orders are still costed"
+
+    # 40% held: that part from Monday's close, the rest bought at Tuesday's open, $48, both
+    # sold at $46 on the 18th.
+    part = track(_cheap_stopped(100.0), CLOSES, "SPY", date(2026, 11, 19), bars)
+    cheap = {p.symbol: p for p in part.picks}["CHEAP"]
+
+    assert cheap.status == "sold" and cheap.sold_on == date(2026, 11, 18)
+    assert cheap.gain == pytest.approx(0.4 * 46 / 50 + 0.6 * 46 / 48 - 1, abs=1e-6)
+    assert "stop-loss sold that part Nov 18 at $46.00" in (cheap.note or "")
+
+
+def test_a_kept_part_an_exit_sold_stays_in_cash_to_the_next_open() -> None:
+    bars = _daily_bars(["BIG", "CHEAP", "STEADY", "SPY"])
+    # CHEAP bounces to $50 at the open after the period, which ends on the 18th.
+    bars["CHEAP"].loc[pd.Timestamp("2026-11-19"), "Open"] = 50.0
+
+    for held in (250.0, 100.0):
+        result = track(
+            _cheap_stopped(held, weeks=2 / 7),
+            CLOSES,
+            "SPY",
+            date(2026, 11, 20),
+            bars,
+            through_next_open=True,
+        )
+        cheap = {p.symbol: p for p in result.picks}["CHEAP"]
+        before = track(_cheap_stopped(held, weeks=2 / 7), CLOSES, "SPY", date(2026, 11, 20), bars)
+
+        assert result.next_open == date(2026, 11, 19)
+        assert cheap.status == "sold"
+        assert cheap.gain == pytest.approx(
+            {p.symbol: p for p in before.picks}["CHEAP"].gain, abs=1e-9
+        )
+
+
 def test_a_sell_limit_fills_at_the_limit_or_at_market_after_it_is_canceled() -> None:
     from app.stats.picks_orders import replay_sale
 

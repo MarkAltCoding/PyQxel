@@ -7,7 +7,13 @@ import pandas as pd
 import pytest
 
 from app.models.picks import Pick, PickAlternative, PickOrder
-from app.stats.picks_orders import replay, sessions_after, settle_order, settle_orders
+from app.stats.picks_orders import (
+    bought_at_open,
+    replay,
+    sessions_after,
+    settle_order,
+    settle_orders,
+)
 from app.stats.picks_performance import track
 from tests.test_picks_performance import CLOSES, _picks
 
@@ -189,7 +195,7 @@ def test_settling_keeps_only_an_alternative_that_can_be_bought() -> None:
     assert low.instead is not None and low.instead.switch_above is None
 
 
-def test_a_stop_loss_sells_from_the_next_session_and_a_gap_down_sells_at_the_open() -> None:
+def test_a_stop_loss_sells_on_a_later_session_and_a_gap_down_sells_at_the_open() -> None:
     order = _limit(100.0, stop_loss=95.0)
     bars = _bars([100, 99, 90, 92], [101, 100, 91, 95], [99, 96, 89, 91], [100, 98, 90, 93])
 
@@ -217,6 +223,117 @@ def test_a_stop_limit_buys_once_the_price_reaches_the_stop() -> None:
 
     assert played is not None and played.filled_on == date(2026, 11, 18)
     assert played.fill_price == 105.0
+
+
+MARKET_BUY = {
+    "order_type": "market",
+    "time_in_force": "day",
+    "if_unfilled": "skip",
+    "cancel_after": date(2026, 11, 16),
+}
+
+
+def test_a_buy_at_the_open_is_watched_the_whole_day() -> None:
+    order = PickOrder.model_validate({**MARKET_BUY, "stop_loss": 95.0, "take_profit": 110.0})
+    first = date(2026, 11, 16)
+
+    # The stop-loss is reached the day of the buy.
+    stopped = replay(order, _bars([100, 97], [101, 98], [94, 96], [96, 97]), first, first)
+    # Both levels: the stop-loss, unless it opened above the target.
+    both = replay(order, _bars([100], [111], [94], [100]), first, first)
+    gapped = replay(order, _bars([112], [113], [94], [100]), first, first)
+    # Bought at the close, during the session, nothing that day came after it.
+    at_close = replay(
+        order, _bars([100, 97], [101, 98], [94, 96], [96, 97]), first, date(2026, 11, 17), 1.0, True
+    )
+
+    assert stopped is not None and stopped.status == "sold" and stopped.sold_on == first
+    assert stopped.exit_price == 95.0 and list(stopped.value) == pytest.approx([0.95])
+    assert both is not None and both.sold_by == "stop_loss" and both.exit_price == 95.0
+    assert gapped is not None and gapped.sold_by == "take_profit" and gapped.exit_price == 112.0
+    assert at_close is not None and at_close.status == "held" and at_close.fill_price == 96.0
+    assert list(at_close.value) == pytest.approx([1.0, 97 / 96])
+
+
+def test_a_limit_filled_at_the_open_on_a_gap_is_watched_the_whole_day() -> None:
+    order = _limit(101.0, stop_loss=95.0, take_profit=110.0)
+
+    played = replay(order, _bars([100], [111], [99], [104]), date(2026, 11, 16), date(2026, 11, 16))
+
+    assert played is not None and played.fill_price == 100.0
+    assert played.sold_by == "take_profit" and played.exit_price == 110.0
+
+
+def test_a_limit_filled_during_the_day_counts_only_what_came_after_the_fill() -> None:
+    order = _limit(100.0, stop_loss=95.0, take_profit=110.0)
+    first = date(2026, 11, 16)
+
+    def played(high: float, low: float, close: float) -> tuple[str | None, float | None]:
+        found = replay(order, _bars([102], [high], [low], [close]), first, first)
+        assert found is not None and found.fill_price == 100.0
+        return found.sold_by, found.exit_price
+
+    # The price fell through the limit to the stop-loss: the stop came after the fill.
+    assert played(103, 94, 96) == ("stop_loss", 95.0)
+    # A close above the target: it rose there after the fill.
+    assert played(112, 99, 111) == ("take_profit", 110.0)
+    # A high above the target but a close below it may have come before the fill.
+    assert played(112, 99, 105) == (None, None)
+    # Both: the stop-loss.
+    assert played(112, 94, 111) == ("stop_loss", 95.0)
+
+
+def test_a_stop_limit_filled_during_the_day_counts_only_the_close() -> None:
+    order = _limit(
+        106.0, order_type="stop_limit", stop_price=105.0, stop_loss=100.0, take_profit=108.0
+    )
+    first = date(2026, 11, 16)
+
+    def played(high: float, low: float, close: float) -> tuple[str | None, float | None]:
+        found = replay(order, _bars([103], [high], [low], [close]), first, first)
+        assert found is not None and found.fill_price == 105.0
+        return found.sold_by, found.exit_price
+
+    # The morning's low may have come before the stop set the order off.
+    assert played(107, 95, 106) == (None, None)
+    assert played(107, 95, 99) == ("stop_loss", 100.0)
+    assert played(109, 102, 108.5) == ("take_profit", 108.0)
+
+
+def test_money_bought_at_the_next_open_or_in_the_alternative_is_watched_that_day() -> None:
+    unfilled = _limit(97.0, if_unfilled="buy_at_market", stop_loss=95.0)
+    bars = _bars([100, 101, 102, 100], [101, 102, 103, 101], [99.5, 100, 101, 94], [100] * 4)
+
+    bought = replay(unfilled, bars, date(2026, 11, 16), date(2026, 11, 19))
+
+    assert bought is not None and bought.filled_on == date(2026, 11, 19)
+    assert bought.sold_by == "stop_loss" and bought.sold_on == date(2026, 11, 19)
+    assert bought.exit_price == 95.0
+
+    # The alternative bought at the open of the switch sells that day at its stop-loss.
+    pick = _bars([100, 106], [101, 107], [99.5, 105], [100, 106])
+    other = _bars([50, 51], [51, 52], [49, 45], [50, 47])
+    switched = replay(
+        _limit(98.0, instead=_instead()),
+        pick,
+        date(2026, 11, 16),
+        date(2026, 11, 17),
+        alternative=other,
+        alternative_exits=(46.0, None),
+    )
+
+    assert switched is not None and switched.switched_to == "ALT"
+    assert switched.sold_on == date(2026, 11, 17) and switched.exit_price == 46.0
+
+
+def test_money_from_a_late_sale_is_watched_from_the_open_it_buys_at() -> None:
+    bars = _bars([100, 100, 98], [101, 101, 99], [99, 94, 97], [100, 97, 98])
+
+    curve = bought_at_open(bars, bars.index, date(2026, 11, 17), (95.0, None))
+    unguarded = bought_at_open(bars, bars.index, date(2026, 11, 17))
+
+    assert curve is not None and list(curve) == pytest.approx([1.0, 0.95, 0.95])
+    assert unguarded is not None and list(unguarded) == pytest.approx([1.0, 0.97, 0.98])
 
 
 def test_settling_turns_slips_into_something_a_broker_takes() -> None:
