@@ -53,32 +53,38 @@ FMP_TARGET = [
 ]  # fmt: skip
 AV_INSIDERS = {
     "data": [
-        # An open-market sale.
+        # An open-market sale; Alpha Vantage's "acquisition_or_disposal" is the Form 4 code.
         {"transaction_date": "2026-12-01", "ticker": "AAPL", "executive": "NEWSTEAD, JENNIFER",
-         "security_type": "Common Stock", "acquisition_or_disposal": "D", "shares": "2398.0",
+         "security_type": "Common Stock", "acquisition_or_disposal": "S", "shares": "2398.0",
          "share_price": "350.93"},
-        # Options exercised and sold the same day: neither is an open-market trade.
+        # Options exercised, then the shares sold: only the sale is an open-market trade.
         {"transaction_date": "2026-11-27", "ticker": "AAPL", "executive": "KHAN, SABIH",
-         "security_type": "Common Stock", "acquisition_or_disposal": "A", "shares": "1000.0",
+         "security_type": "Common Stock", "acquisition_or_disposal": "M", "shares": "1000.0",
          "share_price": "100.0"},
         {"transaction_date": "2026-11-27", "ticker": "AAPL", "executive": "KHAN, SABIH",
-         "security_type": "Common Stock", "acquisition_or_disposal": "D", "shares": "1000.0",
+         "security_type": "Common Stock", "acquisition_or_disposal": "S", "shares": "1000.0",
          "share_price": "349.0"},
-        # A grant, at no price.
+        # A grant, shares withheld for tax, and a gift.
         {"transaction_date": "2026-11-20", "ticker": "AAPL", "executive": "COOK, TIMOTHY",
          "security_type": "Common Stock", "acquisition_or_disposal": "A", "shares": "5000.0",
          "share_price": "0.0"},
-        # Options themselves, not shares.
+        {"transaction_date": "2026-11-20", "ticker": "AAPL", "executive": "COOK, TIMOTHY",
+         "security_type": "Common Stock", "acquisition_or_disposal": "F", "shares": "2000.0",
+         "share_price": "348.0"},
+        {"transaction_date": "2026-11-16", "ticker": "AAPL", "executive": "LEVINSON, ARTHUR",
+         "security_type": "Common Stock", "acquisition_or_disposal": "G", "shares": "500.0",
+         "share_price": "0.0"},
+        # Restricted stock units, not shares.
         {"transaction_date": "2026-11-19", "ticker": "AAPL", "executive": "COOK, TIMOTHY",
-         "security_type": "Stock Option", "acquisition_or_disposal": "A", "shares": "5000.0",
-         "share_price": "10.0"},
+         "security_type": "Restricted Stock Unit", "acquisition_or_disposal": "S",
+         "shares": "5000.0", "share_price": "10.0"},
         # A purchase.
         {"transaction_date": "2026-10-15", "ticker": "AAPL", "executive": "LEVINSON, ARTHUR",
-         "security_type": "Common Stock", "acquisition_or_disposal": "A", "shares": "100",
+         "security_type": "Common Stock", "acquisition_or_disposal": "P", "shares": "100",
          "share_price": "300"},
         # Before the window.
         {"transaction_date": "2026-01-15", "ticker": "AAPL", "executive": "LEVINSON, ARTHUR",
-         "security_type": "Common Stock", "acquisition_or_disposal": "A", "shares": "100",
+         "security_type": "Common Stock", "acquisition_or_disposal": "P", "shares": "100",
          "share_price": "200"},
     ]
 }  # fmt: skip
@@ -158,7 +164,7 @@ async def test_fmp_and_alpha_vantage_give_every_part_but_insider_sentiment(
     """A free FMP key answers for a large company: monthly ratings, the last reports and
     the next, and the price target, in one request each (the next report comes from the
     same answer as the results). Its insider trades need a paid plan, so Alpha Vantage's
-    free ones stand in, without the exercise sold the same day or the grant."""
+    free ones stand in: open-market purchases and sales alone."""
     fmp_asked: list[str] = []
     av_asked: list[str] = []
     monkeypatch.setattr(
@@ -197,6 +203,7 @@ async def test_fmp_and_alpha_vantage_give_every_part_but_insider_sentiment(
     assert found.price_target == PriceTarget(mean=341.03, median=352.5, high=400, low=245)
     assert [(trade.name, trade.code, trade.shares) for trade in found.insider_trades] == [
         ("Newstead, Jennifer", "S", -2398.0),
+        ("Khan, Sabih", "S", -1000.0),
         ("Levinson, Arthur", "P", 100.0),
     ]
     assert found.insider_window is not None
@@ -209,7 +216,6 @@ async def test_fmp_and_alpha_vantage_give_every_part_but_insider_sentiment(
     assert av_asked == ["INSIDER_TRANSACTIONS"]
     assert found.notice is not None
     assert "insider sentiment, which a Finnhub key would give" in found.notice
-    assert "options exercised and sold the same day" in found.notice
 
 
 @pytest.mark.asyncio

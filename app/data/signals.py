@@ -16,8 +16,8 @@ fails) is asked of the user's other keys, cheapest first, each part on its own:
   company (``EARNINGS_CALENDAR``, free), then EODHD's.
 - Insiders' trades: FMP's (``insider-trading/search``, a paid plan), then EODHD's
   (``insider-transactions``, a paid plan), then Alpha Vantage's (``INSIDER_TRANSACTIONS``,
-  free), which gives no transaction code, so a trade is counted as a purchase or a sale
-  by whether shares were acquired or disposed of at a price.
+  free), whose ``acquisition_or_disposal`` holds each trade's Form 4 code, as checked
+  against a free key on December 9, 2026.
 - The price target, which only a paid Finnhub plan gives: FMP's consensus
   (``price-target-consensus``, free for the sample), then EODHD's fundamentals, then Alpha
   Vantage's overview (paid plans).
@@ -457,34 +457,30 @@ async def av_next_earnings(symbol: str, today: date, api_key: str) -> EarningsDa
 
 
 def av_trades_from(payload: dict[str, Any], today: date) -> list[InsiderTrade]:
-    """Insiders' purchases and sales of common stock at a price over the window, from an
+    """Insiders' open-market purchases and sales of common stock over the window, from an
     Alpha Vantage ``INSIDER_TRANSACTIONS`` answer, newest first.
 
-    Alpha Vantage gives no Form 4 code, only whether shares were acquired (``A``) or
-    disposed of (``D``), so grants (at no price) and other securities are left out, and an
-    acquisition the same insider sold on the same day, as when options are exercised and
-    sold at once, is left out with that sale, since neither is an open-market trade."""
+    Despite its name, ``acquisition_or_disposal`` holds the Form 4 transaction code (``P``
+    a purchase, ``S`` a sale, ``M`` options exercised, ``A`` a grant, ``F`` shares withheld
+    for tax, ``G`` a gift; checked against a free key on December 9, 2026), so only
+    ``P`` and ``S`` are kept, as Finnhub's codes are read."""
     start = today - timedelta(days=finnhub.INSIDER_DAYS)
-    rows = []
+    trades = []
     for row in _rows(payload.get("data")):
-        day = _day(row.get("transaction_date"))
-        side = str(row.get("acquisition_or_disposal") or "").upper()
-        if day is None or day < start or side not in ("A", "D"):
+        code = str(row.get("acquisition_or_disposal") or "").upper()
+        if code not in ("P", "S"):
             continue
         if "common" not in str(row.get("security_type") or "").lower():
             continue
-        price = _positive(row.get("share_price"))
-        if price is None:
-            continue
-        rows.append((str(row.get("executive") or ""), day, side, _number(row.get("shares")), price))
-    sold_same_day = {(name, day) for name, day, side, _, _ in rows if side == "D"}
-    bought_same_day = {(name, day) for name, day, side, _, _ in rows if side == "A"}
-    exercised = sold_same_day & bought_same_day
-    trades = []
-    for name, day, side, shares, price in rows:
-        if (name, day) in exercised:
-            continue
-        trade = _trade(name, day, None, "P" if side == "A" else "S", shares, price, start)
+        trade = _trade(
+            str(row.get("executive") or ""),
+            _day(row.get("transaction_date")),
+            None,
+            code,
+            _number(row.get("shares")),
+            _positive(row.get("share_price")),
+            start,
+        )
         if trade is not None:
             trades.append(trade)
     return sorted(trades, key=lambda trade: trade.transaction_date, reverse=True)
@@ -638,16 +634,6 @@ async def fetch_signals(
         notice = parts.abroad_hint
     elif reasons:
         notice = f"Left out: {'; '.join(reasons.values())}."
-    if (
-        "alpha_vantage" in sources
-        and current["insider trades"]
-        and (parts is None or parts.insider_trades is None)
-    ):
-        trades_note = (
-            "Insider trades from Alpha Vantage, which does not mark how shares were bought or "
-            "sold, are those at a price, less options exercised and sold the same day."
-        )
-        notice = trades_note if notice is None else f"{notice} {trades_note}"
     trades = current["insider trades"]
     return MarketSignals(
         symbol=symbol,
