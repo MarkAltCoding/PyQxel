@@ -3,11 +3,17 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.version import __version__
-from app.db.tables import PicksRecord, as_utc, stated_effort
+from app.db.tables import (
+    PicksCheckRecord,
+    PicksCheckSettingsRecord,
+    PicksRecord,
+    as_utc,
+    stated_effort,
+)
 from app.models.picks import PicksList, PicksResponse, PicksSummary
 
 
@@ -145,10 +151,14 @@ async def recent_picks(session: AsyncSession, user_id: str, limit: int = 20) -> 
 
 
 async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> bool:
-    """Delete ``user_id``'s stored picks with ``picks_id``; return whether they existed."""
+    """Delete ``user_id``'s stored picks with ``picks_id``, and their checks; return whether
+    they existed."""
     record = await session.get(PicksRecord, str(picks_id))
     if record is None or record.user_id != user_id:
         return False
+    # Explicitly, since SQLite does not enforce the foreign keys' cascades.
+    for table in (PicksCheckRecord, PicksCheckSettingsRecord):
+        await session.execute(delete(table).where(table.picks_id == record.id))
     await session.delete(record)
     await session.commit()
     return True

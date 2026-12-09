@@ -71,6 +71,7 @@ from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limi
 from app.api.v1.endpoints.stocks import upstream_error
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
+from app.core.security import CredentialsUnavailableError
 from app.data.alternative import fetch_company_filings
 from app.data.articles import with_article_texts
 from app.core.text import listed
@@ -96,6 +97,7 @@ from app.data.markets import fetch_earnings_calendar, uncached_earnings_weeks
 from app.data.news import NEWS_DAYS, NewsFetchError, fetch_company_news
 from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
+from app.db.checks import start_for_new_list
 from app.db.picks import (
     delete_picks,
     recent_picks,
@@ -2959,6 +2961,21 @@ async def _remember(
         return response
 
 
+async def _start_checks(user_id: str, saved: PicksResponse, request: PicksRequest) -> None:
+    """Turn automatic checks on for a list just saved (or reused) when ``request`` asks,
+    storing the request's market data keys for them when none are stored yet; a failure
+    is logged and the list kept, its checks left for the person to switch on."""
+    if not request.automatic_checks or saved.id is None:
+        return
+    try:
+        async with get_sessionmaker()() as session:
+            await start_for_new_list(
+                session, user_id, saved.id, ends_on(saved), market_today(), current_provider_keys()
+            )
+    except (SQLAlchemyError, CredentialsUnavailableError) as exc:
+        logger.warning("Automatic checks were not turned on for list %s: %s", saved.id, exc)
+
+
 async def _finish(
     prepared: PreparedPicks, context: PicksContext, written: Written[PicksReport]
 ) -> PicksResponse:
@@ -2972,13 +2989,15 @@ async def _finish(
     except TooFewPicksError as exc:
         raise AnalysisError(str(exc)) from exc
     settings = get_settings()
-    return await _remember(
+    saved = await _remember(
         prepared.user_id,
         prepared.key,
         await _response(prepared.user_id, context, report, written.model),
         settings.anthropic_model,
         settings.anthropic_effort,
     )
+    await _start_checks(prepared.user_id, saved, prepared.request)
+    return saved
 
 
 @router.post("", response_model=PicksResponse, summary="Claude's Picks for a holding period")
@@ -3006,10 +3025,12 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
     Anthropic rate limits your account.
     """
     if prepared.cached is not None:
+        await _start_checks(prepared.user_id, prepared.cached, prepared.request)
         return prepared.cached
     async with request_slot(("picks", prepared.user_id, prepared.key)):
         again = await _recent_picks(prepared)
         if again is not None:
+            await _start_checks(prepared.user_id, again, prepared.request)
             return again
         assert prepared.api_key is not None and prepared.context is not None
         context = prepared.context
@@ -3043,12 +3064,14 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
     are sent as ``context`` then ``result`` alone.
     """
     if prepared.cached is not None:
+        await _start_checks(prepared.user_id, prepared.cached, prepared.request)
         yield ServerSentEvent(event="context", data=prepared.cached.context)
         yield ServerSentEvent(event="result", data=prepared.cached)
         return
     async with request_slot(("picks", prepared.user_id, prepared.key)):
         again = await _recent_picks(prepared)
         if again is not None:
+            await _start_checks(prepared.user_id, again, prepared.request)
             yield ServerSentEvent(event="context", data=again.context)
             yield ServerSentEvent(event="result", data=again)
             return
@@ -3498,7 +3521,7 @@ async def import_picks(
             session, user.id, body.request.holdings_portfolios, body.request.untaxed_portfolios
         )
         key = _request_key(body.request, await _universe(session, user.id), held)
-        return await save_picks(
+        saved = await save_picks(
             session,
             user.id,
             key,
@@ -3508,6 +3531,8 @@ async def import_picks(
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    await _start_checks(user.id, saved, body.request)
+    return saved
 
 
 @router.post(

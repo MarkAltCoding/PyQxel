@@ -269,6 +269,9 @@ class NightlyTriggerResponse(BaseModel):
         description="Refreshes started in one-minute bursts, which the once-a-minute tick "
         "carries on, when the server runs them that way.",
     )
+    checks: int = Field(
+        default=0, description="Runs of picks whose automatic check ran on this call."
+    )
 
 
 class NightlyTickResponse(BaseModel):

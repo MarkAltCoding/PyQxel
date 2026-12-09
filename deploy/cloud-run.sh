@@ -349,7 +349,8 @@ if [[ -n "$nightly_secret_flags" ]]; then
         step "Checking for due refreshes: $NIGHTLY_SCHEDULE (UTC)"
         # Scheduler calls the service, which is kept warm, and the service starts the job
         # only when someone's refresh is due, so the job does not start every hour to find
-        # nothing to do. The call carries an identity token for the scheduler's account.
+        # nothing to do. The call carries an identity token for the scheduler's account. It
+        # also runs the evening's automatic checks on picks, for up to two minutes.
         trigger="$url/internal/nightly-refresh"
         action=create
         if target="$(gc scheduler jobs describe "$NIGHTLY_JOB" --location "$REGION" \
@@ -367,7 +368,7 @@ if [[ -n "$nightly_secret_flags" ]]; then
             --uri "$trigger" --http-method POST \
             --oidc-service-account-email "$SCHEDULER_ACCOUNT" \
             --oidc-token-audience pyqxel-nightly-trigger \
-            --attempt-deadline 60s >/dev/null
+            --attempt-deadline 180s >/dev/null
     fi
 
     TICK_JOB="$SERVICE-nightly-tick"

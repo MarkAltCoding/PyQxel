@@ -41,7 +41,10 @@ from app.db.tables import (
     IdentityRecord,
     NightlyRefreshRecord,
     ScheduledPicksRecord,
+    PicksCheckRecord,
+    PicksCheckSettingsRecord,
     PicksRecord,
+    CheckCredentialsRecord,
     SavedStateRecord,
     StoredHistoryRecord,
     PortfolioAnalysisRecord,
@@ -573,6 +576,38 @@ def _give_data(user: User) -> None:
                 )
             )
             session.add(
+                PicksCheckSettingsRecord(
+                    picks_id=f"picks-{user.id}",
+                    user_id=user.id,
+                    automatic=True,
+                    ends_on=now.date(),
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            session.add(
+                PicksCheckRecord(
+                    id=f"check-{user.id}",
+                    picks_id=f"picks-{user.id}",
+                    user_id=user.id,
+                    created_at=now,
+                    market_day=now.date(),
+                    kind="automatic",
+                    flags=[],
+                    advice=[],
+                    buys=[],
+                )
+            )
+            session.add(
+                CheckCredentialsRecord(
+                    user_id=user.id,
+                    credentials="encrypted",
+                    providers=["finnhub"],
+                    created_at=now,
+                    keys_updated_at=now,
+                )
+            )
+            session.add(
                 SavedStateRecord(user_id=user.id, key="pyqxel.screen", value="{}", updated_at=now)
             )
             session.add(
@@ -770,6 +805,9 @@ def test_deleting_an_account_removes_everything_it_holds(
         "analyses": 0,
         "portfolio_analyses": 1,
         "claude_picks": 1,
+        "picks_check_settings": 1,
+        "picks_checks": 1,
+        "check_credentials": 1,
         "saved_state": 1,
         "assistant_requests": 1,
         "simulations": 0,

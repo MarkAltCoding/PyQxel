@@ -2160,6 +2160,52 @@
         "title": "AutoTopUpRequest",
         "type": "object"
       },
+      "AutomaticChecksSettings": {
+        "description": "Turns a run's automatic checks on or off.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "store_keys": {
+            "default": false,
+            "description": "Consent to store the request's market data keys, encrypted (never the Anthropic key), when no stored keys exist; deleted once no run has checks on. Without them, checks read only keyless SEC filings.",
+            "title": "Store Keys",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "AutomaticChecksSettings",
+        "type": "object"
+      },
+      "AutomaticChecksStatus": {
+        "description": "Whether automatic checks can run, and on which keys.",
+        "properties": {
+          "available": {
+            "description": "Whether this server can store keys for them.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/CheckKeys"
+          },
+          "runs": {
+            "description": "Lists with automatic checks on and time left.",
+            "minimum": 0.0,
+            "title": "Runs",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "keys",
+          "runs"
+        ],
+        "title": "AutomaticChecksStatus",
+        "type": "object"
+      },
       "BacktestList": {
         "description": "One page of stored backtests, newest first.",
         "properties": {
@@ -3048,6 +3094,220 @@
           "filed"
         ],
         "title": "CandidateFiling",
+        "type": "object"
+      },
+      "CheckAdvice": {
+        "description": "A Claude check's advice on one holding (automatic checks give none).",
+        "properties": {
+          "action": {
+            "enum": [
+              "keep",
+              "trim",
+              "sell"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, in a sentence or two.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "target_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its share of the run's money after a trim or sale, as a decimal.",
+            "title": "Target Weight"
+          }
+        },
+        "required": [
+          "symbol",
+          "action",
+          "reason"
+        ],
+        "title": "CheckAdvice",
+        "type": "object"
+      },
+      "CheckBuy": {
+        "description": "A buy a Claude check suggests with the money a sale frees (automatic checks give none).",
+        "properties": {
+          "kind": {
+            "description": "``candidate``: a security not yet held; ``add_to_pick``: more of a pick.",
+            "enum": [
+              "candidate",
+              "add_to_pick"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "order": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PickOrder"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The order to place, as a list's buy orders are given."
+          },
+          "reason": {
+            "description": "Why, and why its price is right.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "weight": {
+            "description": "Its share of the run's money, as a decimal.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "symbol",
+          "kind",
+          "weight",
+          "reason"
+        ],
+        "title": "CheckBuy",
+        "type": "object"
+      },
+      "CheckFlag": {
+        "description": "One thing a check found worth a look.",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day it happened or will happen.",
+            "title": "Day"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "More about it: the headline's source, the filing's items, or what the plan does next.",
+            "title": "Detail"
+          },
+          "key": {
+            "description": "What makes it the same flag on another evening, so it is raised once.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "stop_loss",
+              "take_profit",
+              "earnings",
+              "filing",
+              "news"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "title": {
+            "description": "One short line, such as \"Reached its stop-loss, $95.00\".",
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to read it, when it has a page.",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "symbol",
+          "title",
+          "key"
+        ],
+        "title": "CheckFlag",
+        "type": "object"
+      },
+      "CheckKeys": {
+        "description": "The market data keys automatic checks run on, since they run with no browser.",
+        "properties": {
+          "prices": {
+            "default": false,
+            "description": "Whether one of them gives daily prices, for stops and targets.",
+            "title": "Prices",
+            "type": "boolean"
+          },
+          "providers": {
+            "description": "The keys stored.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "nightly_refresh",
+                  "scheduled_picks",
+                  "checks"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where: the nightly refresh's keys, scheduled picks' (never their Anthropic key), or keys stored for checks alone.",
+            "title": "Source"
+          },
+          "stored": {
+            "description": "Whether any market data key is stored for them.",
+            "title": "Stored",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stored"
+        ],
+        "title": "CheckKeys",
         "type": "object"
       },
       "CheckoutLink": {
@@ -13072,6 +13332,225 @@
         "title": "PicksCandidateRow",
         "type": "object"
       },
+      "PicksCheck": {
+        "description": "One check of a run.",
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/CheckAdvice"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
+          "app_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Version"
+          },
+          "buys": {
+            "items": {
+              "$ref": "#/components/schemas/CheckBuy"
+            },
+            "title": "Buys",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort it was written at; null for an automatic check.",
+            "title": "Effort"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/CheckFlag"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "automatic",
+              "claude"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "market_day": {
+            "description": "The trading day whose prices and events it read.",
+            "format": "date",
+            "title": "Market Day",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Claude model that wrote it; null for an automatic check.",
+            "title": "Model"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it could not read, such as prices without a key.",
+            "title": "Notice"
+          },
+          "picks_id": {
+            "description": "The list of picks it checked.",
+            "format": "uuid",
+            "title": "Picks Id",
+            "type": "string"
+          },
+          "seen": {
+            "default": false,
+            "description": "Whether its notice was dismissed.",
+            "title": "Seen",
+            "type": "boolean"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The check in a line or two.",
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "id",
+          "picks_id",
+          "created_at",
+          "market_day",
+          "kind"
+        ],
+        "title": "PicksCheck",
+        "type": "object"
+      },
+      "PicksChecks": {
+        "description": "A run's checks and its automatic-check setting.",
+        "properties": {
+          "automatic": {
+            "description": "Whether automatic checks are on for this run.",
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "available": {
+            "description": "Whether this server can store keys for them.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "checked_through": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last trading day an automatic check read.",
+            "title": "Checked Through"
+          },
+          "checks": {
+            "description": "Its checks, newest first; automatic ones only when something was flagged.",
+            "items": {
+              "$ref": "#/components/schemas/PicksCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "ends_on": {
+            "description": "The run's last day.",
+            "format": "date",
+            "title": "Ends On",
+            "type": "string"
+          },
+          "keys": {
+            "$ref": "#/components/schemas/CheckKeys"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "last_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the last automatic check could not read.",
+            "title": "Last Notice"
+          },
+          "picks_id": {
+            "format": "uuid",
+            "title": "Picks Id",
+            "type": "string"
+          },
+          "running": {
+            "description": "Whether the run's holding period is still running, so they can be switched on or off.",
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "picks_id",
+          "automatic",
+          "running",
+          "ends_on",
+          "available",
+          "keys"
+        ],
+        "title": "PicksChecks",
+        "type": "object"
+      },
       "PicksContext": {
         "description": "The data a list of picks is written from. All of it is sent to Claude, the\ncandidates as a table.",
         "properties": {
@@ -14370,6 +14849,12 @@
             "maxProperties": 5,
             "title": "Amount By Portfolio",
             "type": "object"
+          },
+          "automatic_checks": {
+            "default": false,
+            "description": "Turn on automatic checks for the list once it is made: each trading evening until its holding period ends, PyQxel flags a stop-loss or profit target the day's prices reached and earnings, SEC filings, and news for its holdings, with no AI. They run with no browser open, so when no market data keys are stored already (for the nightly refresh or scheduled picks), the request's are stored, encrypted (never the Anthropic key), until no list has them on.",
+            "title": "Automatic Checks",
+            "type": "boolean"
           },
           "brief_articles": {
             "default": false,
@@ -25791,6 +26276,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -25860,6 +26346,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -25916,6 +26403,28 @@
         ]
       }
     },
+    "/api/v1/picks/checks/keys": {
+      "get": {
+        "description": "Say whether automatic checks have market data keys to run on (the nightly refresh's,\nscheduled picks', or ones stored for checks alone), whether this server can store\nkeys, and how many lists have automatic checks on. Returns 503 when the database is\nunavailable.",
+        "operationId": "read_check_keys_api_v1_picks_checks_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomaticChecksStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The keys automatic checks on picks run on",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
     "/api/v1/picks/first-pass/estimate": {
       "post": {
         "description": "Say what ``whole_screener`` would do for ``request``, before it is started: how many\nsecurities the screener holds and could be picked, the parts the first pass reads them\nin, about how many tokens it reads and what that costs on your Anthropic key at the\nmodel's base prices, about how long it takes, and what its shortlist adds to the main\npass. Built from the stored screener, so it costs nothing.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
@@ -25929,6 +26438,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -26040,6 +26550,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -26277,6 +26788,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -26388,6 +26900,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -26472,6 +26985,7 @@
                   "added_first": true,
                   "added_symbols": [],
                   "amount_by_portfolio": {},
+                  "automatic_checks": false,
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
@@ -26602,6 +27116,151 @@
           }
         },
         "summary": "A stored list of picks in full",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks": {
+      "get": {
+        "description": "Return the list's checks, newest first (automatic ones only from evenings something\nwas flagged), whether automatic checks are on, through which day they have read, and\nthe keys they run on. Returns 404 for unknown IDs and other accounts' picks, and 503\nwhen the database is unavailable.",
+        "operationId": "read_checks_api_v1_picks__picks_id__checks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksChecks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A stored list's checks and its automatic-check setting",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks/automatic": {
+      "put": {
+        "description": "Turn the list's automatic checks on or off while its holding period is running.\nEach trading evening they flag, with no AI, a stop-loss or profit target the day's\nprices reached and earnings, SEC filings, and news for its holdings, in the app and\nby email. They run on the market data keys already stored for the nightly refresh or\nscheduled picks; with none, and ``store_keys``, the request's market data keys are\nstored, encrypted (never the Anthropic key), and deleted once no list has checks on.\nWith no keys at all, they read only keyless SEC filings. Turning the last one off\ndeletes keys stored for checks alone.\n\nReturns 404 for unknown IDs and other accounts' picks, 409 when turning them on after\nthe holding period ended, and 503 when the database is unavailable or keys must be\nstored and this server cannot store them.",
+        "operationId": "switch_automatic_checks_api_v1_picks__picks_id__checks_automatic_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomaticChecksSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksChecks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn a list's automatic checks on or off",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/checks/{check_id}/seen": {
+      "post": {
+        "description": "Mark the check as seen, so its notice no longer shows on the list; it stays in the\nlist's checks. Returns 404 for unknown checks and other accounts', and 503 when the\ndatabase is unavailable.",
+        "operationId": "dismiss_check_api_v1_picks__picks_id__checks__check_id__seen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss a check's notice on the list",
         "tags": [
           "picks"
         ]

@@ -679,3 +679,50 @@ def stand_in_requests(symbol: str, finnhub_free: bool | None) -> dict[SignalsPro
     for provider, _ in asked:
         counts[provider] = counts.get(provider, 0) + 1
     return counts
+
+
+async def fetch_next_earnings_dates(
+    symbols: list[str], today: date, days: int
+) -> dict[str, EarningsDate | None]:
+    """Each of ``symbols``' next earnings report within ``days`` of ``today``, or ``None``
+    when it has none scheduled or none of the user's keys says: Finnhub's calendar for each
+    one first; for the rest, one request for every company's reports in that time from
+    FMP, Alpha Vantage, or EODHD (:func:`app.data.calendars.fetch_earnings_stand_in`);
+    then each one's own calendar from those keys, as the signals ask them. A symbol no key
+    could answer is left out."""
+    from app.data.calendars import fetch_earnings_stand_in
+
+    found: dict[str, EarningsDate | None] = {}
+    if finnhub_key() is not None:
+        for symbol in symbols:
+            try:
+                found[symbol] = await finnhub.fetch_next_earnings(symbol, today)
+            except ProviderNotConfiguredError, ProviderPlanError:
+                break
+            except DataFetchError as exc:
+                logger.info("Finnhub's earnings date for %s could not be fetched: %s", symbol, exc)
+    rest = [symbol for symbol in symbols if symbol not in found]
+    if not rest:
+        return found
+    try:
+        events, _ = await fetch_earnings_stand_in(today, today + timedelta(days=days))
+    except DataFetchError as exc:  # Each one's own calendar is asked below instead.
+        logger.info("The earnings calendar could not be fetched: %s", exc)
+    else:
+        for symbol in rest:
+            mine = sorted((e for e in events if e.symbol == symbol), key=lambda e: e.date)
+            found[symbol] = (
+                EarningsDate(
+                    date=mine[0].date, hour=mine[0].hour, year=mine[0].year, quarter=mine[0].quarter
+                )
+                if mine
+                else None
+            )
+        return found
+    for symbol in rest:
+        attempts = _attempts(symbol, today)["the earnings calendar"]
+        if attempts:
+            value, _, answered = await _first("the earnings calendar", attempts)
+            if answered:
+                found[symbol] = value
+    return found

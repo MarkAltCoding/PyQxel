@@ -119,6 +119,32 @@ def test_the_job_is_started_when_a_refresh_is_due(user: User, started: list[str]
     assert started == [JOB]
 
 
+def test_the_hourly_call_runs_the_checks_after_starting_the_job(
+    user: User, started: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.jobs import checks
+
+    order: list[str] = []
+
+    async def run(now: datetime) -> int:
+        order.append(f"checks after {started}")
+        return 2
+
+    monkeypatch.setattr(checks, "run_due_checks", run)
+    _opt_in(user, "00:00")
+
+    response = client.post(URL, headers=SIGNED)
+
+    assert response.json()["checks"] == 2 and order == [f"checks after {[JOB]}"]
+
+    async def broken(now: datetime) -> int:
+        raise RuntimeError("EDGAR is down")
+
+    monkeypatch.setattr(checks, "run_due_checks", broken)
+    response = client.post(URL, headers=SIGNED)
+    assert response.status_code == 200 and response.json()["checks"] == 0
+
+
 def test_a_refresh_still_running_is_not_due_until_it_is_taken_to_have_stopped(
     user: User,
 ) -> None:
@@ -235,7 +261,7 @@ def test_the_hourly_call_starts_due_refreshes_in_bursts_rather_than_the_job(
     response = client.post(URL, headers=SIGNED)
 
     assert response.status_code == 200
-    assert response.json() == {"started": False, "bursts_started": 1}
+    assert response.json() == {"started": False, "bursts_started": 1, "checks": 0}
     assert bursts_on == []  # The job is not started: the tick carries the bursts on.
     assert [row.stage for row in _progress_rows()] == ["snapshot"]
     assert asyncio.run(nightly.bursts_may_be_active())

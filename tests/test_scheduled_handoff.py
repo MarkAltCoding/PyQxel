@@ -40,7 +40,9 @@ def test_the_block_matches_the_webs_and_replaces_an_older_one() -> None:
 
 
 def test_the_note_and_the_orders_join_either_alone() -> None:
-    assert handoff_with_orders("Note.", "- BIG filled.") == f"Note.\n\n{ORDERS_HEADING}\n- BIG filled."
+    assert (
+        handoff_with_orders("Note.", "- BIG filled.") == f"Note.\n\n{ORDERS_HEADING}\n- BIG filled."
+    )
     assert handoff_with_orders(None, "- BIG filled.") == f"{ORDERS_HEADING}\n- BIG filled."
     assert handoff_with_orders(" Note. ", "  ") == "Note."
     assert handoff_with_orders(None, None) is None

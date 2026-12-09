@@ -7,6 +7,9 @@ hour to find nothing to do (see :mod:`app.core.cloud_run`). On a server that bil
 first reports to Stripe the refreshes' cost that subscriptions bill
 (:func:`app.billing.stripe_api.report_usage`), so the job itself never needs Stripe's key.
 
+The same call then runs the evening's automatic checks on lists of Claude's Picks that are
+due (:func:`app.jobs.checks.run_due_checks`), within its deadline; they need no job.
+
 With ``NIGHTLY_BURSTS`` on, that hourly call starts the due refreshes in one-minute bursts
 instead (:func:`app.jobs.nightly.start_burst_runs`), and starts the job only for scheduled
 picks. ``POST /internal/nightly-tick``, called every minute, then sends each refresh's
@@ -49,7 +52,8 @@ router = APIRouter(prefix="/internal", include_in_schema=False)
 async def start_nightly_refresh(
     authorization: Annotated[str | None, Header()] = None,
 ) -> NightlyTriggerResponse:
-    """Start the nightly refresh job if any user's refresh, or scheduled picks, are due.
+    """Start the nightly refresh job if any user's refresh, or scheduled picks, are due,
+    then run the automatic checks on picks that are due.
 
     Answers 404 when the server has no nightly job configured, 401 unless the call carries
     Cloud Scheduler's identity token, 503 when the database cannot be read, and 502 when
@@ -82,11 +86,18 @@ async def start_nightly_refresh(
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The database cannot be read."
         ) from exc
-    if not due:
-        return NightlyTriggerResponse(started=False, bursts_started=bursts_started)
-    await _start_job(job)
-    logger.info("A nightly refresh or scheduled picks are due, so the job was started.")
-    return NightlyTriggerResponse(started=True, bursts_started=bursts_started)
+    failure: HTTPException | None = None
+    if due:
+        try:
+            await _start_job(job)
+            logger.info("A nightly refresh or scheduled picks are due, so the job was started.")
+        except HTTPException as exc:
+            failure = exc
+    # After the job has started, so the checks never hold up a refresh or scheduled picks.
+    checks = await _run_checks(now)
+    if failure is not None:
+        raise failure
+    return NightlyTriggerResponse(started=due, bursts_started=bursts_started, checks=checks)
 
 
 @router.post("/nightly-tick", response_model=NightlyTickResponse)
@@ -154,6 +165,18 @@ async def _start_job(job: str) -> None:
     except JobStartError as exc:
         logger.warning("The nightly refresh job was not started: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The job was not started.") from exc
+
+
+async def _run_checks(now: datetime) -> int:
+    """Run the evening's automatic checks on picks that are due; a failure is logged and
+    the checks left run at the next call. Return how many runs were checked."""
+    from app.jobs.checks import run_due_checks
+
+    try:
+        return await run_due_checks(now)
+    except Exception as exc:  # Never stops the hourly call's other work.
+        logger.warning("Automatic checks on picks did not run: %s", exc)
+        return 0
 
 
 async def _top_up(session: AsyncSession) -> None:

@@ -766,6 +766,85 @@ class ScheduledPicksRecord(Base):
     """Why the last scheduled run made no picks; null when it did."""
 
 
+class PicksCheckSettingsRecord(Base):
+    """A run's automatic-check setting, one row per list of picks that ever had it on.
+
+    ``automatic`` is switched on or off by the person while the run's holding period
+    (to ``ends_on``) is still running. ``checked_through`` is the last trading day an
+    automatic check read events for and ``priced_through`` the last day whose prices it
+    read, so a day whose prices came late is still checked for exits the next evening.
+    """
+
+    __tablename__ = "picks_check_settings"
+
+    picks_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claude_picks.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    automatic: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    ends_on: Mapped[date] = mapped_column(Date)
+    checked_through: Mapped[date | None] = mapped_column(Date, nullable=True)
+    priced_through: Mapped[date | None] = mapped_column(Date, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_notice: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """What the last automatic check could not read, such as prices with no key stored."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PicksCheckRecord(Base):
+    """One check of a run: an automatic one (kept only when it flagged something) or one
+    Claude wrote. ``flags``, ``advice``, and ``buys`` are lists of
+    :class:`~app.models.checks.CheckFlag`, ``CheckAdvice``, and ``CheckBuy`` as JSON;
+    an automatic check has no advice or buys. Later Claude checks start from the state
+    the earlier ones' advice made, in ``created_at`` order."""
+
+    __tablename__ = "picks_checks"
+    __table_args__ = (Index("ix_picks_checks_picks_created_at", "picks_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    picks_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claude_picks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    market_day: Mapped[date] = mapped_column(Date)
+    kind: Mapped[str] = mapped_column(String(16))
+    """``automatic`` or ``claude``."""
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    effort: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    flags: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    advice: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    buys: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notice: Mapped[str | None] = mapped_column(Text, nullable=True)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When its notice on the run was dismissed."""
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
+
+class CheckCredentialsRecord(Base):
+    """Market data keys stored for automatic checks alone, when neither the nightly refresh
+    nor scheduled picks stores some: JSON encrypted with
+    :func:`app.core.security.encrypt_secret`, never an Anthropic key. Deleted once no run
+    has automatic checks on, or with the account."""
+
+    __tablename__ = "check_credentials"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    credentials: Mapped[str] = mapped_column(Text)
+    providers: Mapped[list[str]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    keys_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class UserScreenerRunRecord(Base):
     """One nightly refresh of a user's own screener, kept so its status can be shown."""
 

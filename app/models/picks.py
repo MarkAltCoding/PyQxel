@@ -243,6 +243,15 @@ class PicksRequest(BaseModel):
         "for answers pasted from outside the app: the main pass weighs its shortlist "
         "instead of making a new one. Used only with ``whole_screener``.",
     )
+    automatic_checks: bool = Field(
+        default=False,
+        description="Turn on automatic checks for the list once it is made: each trading "
+        "evening until its holding period ends, PyQxel flags a stop-loss or profit target "
+        "the day's prices reached and earnings, SEC filings, and news for its holdings, "
+        "with no AI. They run with no browser open, so when no market data keys are stored "
+        "already (for the nightly refresh or scheduled picks), the request's are stored, "
+        "encrypted (never the Anthropic key), until no list has them on.",
+    )
     untaxed_account: bool = Field(
         default=False,
         description="The picks are bought in an account where selling at a gain owes no tax "

@@ -1402,6 +1402,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/checks/keys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The keys automatic checks on picks run on
+     * @description Say whether automatic checks have market data keys to run on (the nightly refresh's,
+     *     scheduled picks', or ones stored for checks alone), whether this server can store
+     *     keys, and how many lists have automatic checks on. Returns 503 when the database is
+     *     unavailable.
+     */
+    get: operations['read_check_keys_api_v1_picks_checks_keys_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/first-pass/estimate': {
     parameters: {
       query?: never
@@ -1697,6 +1720,82 @@ export interface paths {
      *     unavailable.
      */
     delete: operations['remove_picks_api_v1_picks__picks_id__delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/checks': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * A stored list's checks and its automatic-check setting
+     * @description Return the list's checks, newest first (automatic ones only from evenings something
+     *     was flagged), whether automatic checks are on, through which day they have read, and
+     *     the keys they run on. Returns 404 for unknown IDs and other accounts' picks, and 503
+     *     when the database is unavailable.
+     */
+    get: operations['read_checks_api_v1_picks__picks_id__checks_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/checks/automatic': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Turn a list's automatic checks on or off
+     * @description Turn the list's automatic checks on or off while its holding period is running.
+     *     Each trading evening they flag, with no AI, a stop-loss or profit target the day's
+     *     prices reached and earnings, SEC filings, and news for its holdings, in the app and
+     *     by email. They run on the market data keys already stored for the nightly refresh or
+     *     scheduled picks; with none, and ``store_keys``, the request's market data keys are
+     *     stored, encrypted (never the Anthropic key), and deleted once no list has checks on.
+     *     With no keys at all, they read only keyless SEC filings. Turning the last one off
+     *     deletes keys stored for checks alone.
+     *
+     *     Returns 404 for unknown IDs and other accounts' picks, 409 when turning them on after
+     *     the holding period ended, and 503 when the database is unavailable or keys must be
+     *     stored and this server cannot store them.
+     */
+    put: operations['switch_automatic_checks_api_v1_picks__picks_id__checks_automatic_put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/checks/{check_id}/seen': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Dismiss a check's notice on the list
+     * @description Mark the check as seen, so its notice no longer shows on the list; it stays in the
+     *     list's checks. Returns 404 for unknown checks and other accounts', and 503 when the
+     *     database is unavailable.
+     */
+    post: operations['dismiss_check_api_v1_picks__picks_id__checks__check_id__seen_post']
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -4209,6 +4308,37 @@ export interface components {
       enabled: boolean
     }
     /**
+     * AutomaticChecksSettings
+     * @description Turns a run's automatic checks on or off.
+     */
+    AutomaticChecksSettings: {
+      /** Enabled */
+      enabled: boolean
+      /**
+       * Store Keys
+       * @description Consent to store the request's market data keys, encrypted (never the Anthropic key), when no stored keys exist; deleted once no run has checks on. Without them, checks read only keyless SEC filings.
+       * @default false
+       */
+      store_keys?: boolean
+    }
+    /**
+     * AutomaticChecksStatus
+     * @description Whether automatic checks can run, and on which keys.
+     */
+    AutomaticChecksStatus: {
+      /**
+       * Available
+       * @description Whether this server can store keys for them.
+       */
+      available: boolean
+      keys: components['schemas']['CheckKeys']
+      /**
+       * Runs
+       * @description Lists with automatic checks on and time left.
+       */
+      runs: number
+    }
+    /**
      * BacktestList
      * @description One page of stored backtests, newest first.
      */
@@ -4700,6 +4830,120 @@ export interface components {
        * @description What an 8-K reports, in words; empty otherwise.
        */
       items?: string[]
+    }
+    /**
+     * CheckAdvice
+     * @description A Claude check's advice on one holding (automatic checks give none).
+     */
+    CheckAdvice: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'keep' | 'trim' | 'sell'
+      /**
+       * Reason
+       * @description Why, in a sentence or two.
+       */
+      reason: string
+      /** Symbol */
+      symbol: string
+      /**
+       * Target Weight
+       * @description Its share of the run's money after a trim or sale, as a decimal.
+       */
+      target_weight?: number | null
+    }
+    /**
+     * CheckBuy
+     * @description A buy a Claude check suggests with the money a sale frees (automatic checks give none).
+     */
+    CheckBuy: {
+      /**
+       * Kind
+       * @description ``candidate``: a security not yet held; ``add_to_pick``: more of a pick.
+       * @enum {string}
+       */
+      kind: 'candidate' | 'add_to_pick'
+      /** @description The order to place, as a list's buy orders are given. */
+      order?: components['schemas']['PickOrder'] | null
+      /**
+       * Reason
+       * @description Why, and why its price is right.
+       */
+      reason: string
+      /** Symbol */
+      symbol: string
+      /**
+       * Weight
+       * @description Its share of the run's money, as a decimal.
+       */
+      weight: number
+    }
+    /**
+     * CheckFlag
+     * @description One thing a check found worth a look.
+     */
+    CheckFlag: {
+      /**
+       * Day
+       * @description The day it happened or will happen.
+       */
+      day?: string | null
+      /**
+       * Detail
+       * @description More about it: the headline's source, the filing's items, or what the plan does next.
+       */
+      detail?: string | null
+      /**
+       * Key
+       * @description What makes it the same flag on another evening, so it is raised once.
+       */
+      key: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'stop_loss' | 'take_profit' | 'earnings' | 'filing' | 'news'
+      /** Symbol */
+      symbol: string
+      /**
+       * Title
+       * @description One short line, such as "Reached its stop-loss, $95.00".
+       */
+      title: string
+      /**
+       * Url
+       * @description Where to read it, when it has a page.
+       */
+      url?: string | null
+    }
+    /**
+     * CheckKeys
+     * @description The market data keys automatic checks run on, since they run with no browser.
+     */
+    CheckKeys: {
+      /**
+       * Prices
+       * @description Whether one of them gives daily prices, for stops and targets.
+       * @default false
+       */
+      prices?: boolean
+      /**
+       * Providers
+       * @description The keys stored.
+       */
+      providers?: string[]
+      /**
+       * Source
+       * @description Where: the nightly refresh's keys, scheduled picks' (never their Anthropic key), or keys stored for checks alone.
+       */
+      source?: ('nightly_refresh' | 'scheduled_picks' | 'checks') | null
+      /**
+       * Stored
+       * @description Whether any market data key is stored for them.
+       */
+      stored: boolean
     }
     /**
      * CheckoutLink
@@ -9558,6 +9802,123 @@ export interface components {
       symbol: string
     }
     /**
+     * PicksCheck
+     * @description One check of a run.
+     */
+    PicksCheck: {
+      /** Advice */
+      advice?: components['schemas']['CheckAdvice'][]
+      /** App Version */
+      app_version?: string | null
+      /** Buys */
+      buys?: components['schemas']['CheckBuy'][]
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string
+      /**
+       * Effort
+       * @description The effort it was written at; null for an automatic check.
+       */
+      effort?: string | null
+      /** Flags */
+      flags?: components['schemas']['CheckFlag'][]
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'automatic' | 'claude'
+      /**
+       * Market Day
+       * Format: date
+       * @description The trading day whose prices and events it read.
+       */
+      market_day: string
+      /**
+       * Model
+       * @description The Claude model that wrote it; null for an automatic check.
+       */
+      model?: string | null
+      /**
+       * Notice
+       * @description What it could not read, such as prices without a key.
+       */
+      notice?: string | null
+      /**
+       * Picks Id
+       * Format: uuid
+       * @description The list of picks it checked.
+       */
+      picks_id: string
+      /**
+       * Seen
+       * @description Whether its notice was dismissed.
+       * @default false
+       */
+      seen?: boolean
+      /**
+       * Summary
+       * @description The check in a line or two.
+       */
+      summary?: string | null
+    }
+    /**
+     * PicksChecks
+     * @description A run's checks and its automatic-check setting.
+     */
+    PicksChecks: {
+      /**
+       * Automatic
+       * @description Whether automatic checks are on for this run.
+       */
+      automatic: boolean
+      /**
+       * Available
+       * @description Whether this server can store keys for them.
+       */
+      available: boolean
+      /**
+       * Checked Through
+       * @description The last trading day an automatic check read.
+       */
+      checked_through?: string | null
+      /**
+       * Checks
+       * @description Its checks, newest first; automatic ones only when something was flagged.
+       */
+      checks?: components['schemas']['PicksCheck'][]
+      /**
+       * Ends On
+       * Format: date
+       * @description The run's last day.
+       */
+      ends_on: string
+      keys: components['schemas']['CheckKeys']
+      /** Last Checked At */
+      last_checked_at?: string | null
+      /**
+       * Last Notice
+       * @description What the last automatic check could not read.
+       */
+      last_notice?: string | null
+      /**
+       * Picks Id
+       * Format: uuid
+       */
+      picks_id: string
+      /**
+       * Running
+       * @description Whether the run's holding period is still running, so they can be switched on or off.
+       */
+      running: boolean
+    }
+    /**
      * PicksContext
      * @description The data a list of picks is written from. All of it is sent to Claude, the
      *     candidates as a table.
@@ -10214,6 +10575,12 @@ export interface components {
       amount_by_portfolio?: {
         [key: string]: number
       }
+      /**
+       * Automatic Checks
+       * @description Turn on automatic checks for the list once it is made: each trading evening until its holding period ends, PyQxel flags a stop-loss or profit target the day's prices reached and earnings, SEC filings, and news for its holdings, with no AI. They run with no browser open, so when no market data keys are stored already (for the nightly refresh or scheduled picks), the request's are stored, encrypted (never the Anthropic key), until no list has them on.
+       * @default false
+       */
+      automatic_checks?: boolean
       /**
        * Brief Articles
        * @description Have the articles read for the picks written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.
@@ -16560,6 +16927,26 @@ export interface operations {
       }
     }
   }
+  read_check_keys_api_v1_picks_checks_keys_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['AutomaticChecksStatus']
+        }
+      }
+    }
+  }
   estimate_first_pass_api_v1_picks_first_pass_estimate_post: {
     parameters: {
       query?: never
@@ -16918,6 +17305,102 @@ export interface operations {
       header?: never
       path: {
         picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_checks_api_v1_picks__picks_id__checks_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksChecks']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  switch_automatic_checks_api_v1_picks__picks_id__checks_automatic_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AutomaticChecksSettings']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksChecks']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  dismiss_check_api_v1_picks__picks_id__checks__check_id__seen_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+        check_id: string
       }
       cookie?: never
     }

@@ -1,0 +1,157 @@
+"""Checks on a list of Claude's Picks: reviews of a run's picks partway through its
+holding period. PyQxel never trades; a check only advises.
+
+An automatic check runs each trading evening on a run that has them on, with no Claude:
+it flags a stop-loss or profit target the day's prices reached, and events (earnings, a
+new SEC filing, company news) for a holding. A Claude check, run by the person, reads the
+same and advises keeping, trimming, or selling each holding, and where the money freed
+should go (``advice`` and ``buys``, filled by Claude checks alone).
+"""
+
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.models.picks import PickOrder
+
+CheckKind = Literal["automatic", "claude"]
+"""``automatic``: the evening check, with no AI; ``claude``: one Claude wrote."""
+
+FlagKind = Literal["stop_loss", "take_profit", "earnings", "filing", "news"]
+"""What a flag is about: an exit the day's prices reached, or an event for a holding."""
+
+KeySource = Literal["nightly_refresh", "scheduled_picks", "checks"]
+"""Where the market data keys automatic checks run on are stored."""
+
+
+class CheckFlag(BaseModel):
+    """One thing a check found worth a look."""
+
+    kind: FlagKind
+    symbol: str
+    title: str = Field(description='One short line, such as "Reached its stop-loss, $95.00".')
+    detail: str | None = Field(
+        default=None,
+        description="More about it: the headline's source, the filing's items, or what the "
+        "plan does next.",
+    )
+    day: date | None = Field(default=None, description="The day it happened or will happen.")
+    url: str | None = Field(default=None, description="Where to read it, when it has a page.")
+    key: str = Field(
+        description="What makes it the same flag on another evening, so it is raised once."
+    )
+
+
+class CheckAdvice(BaseModel):
+    """A Claude check's advice on one holding (automatic checks give none)."""
+
+    symbol: str
+    action: Literal["keep", "trim", "sell"]
+    reason: str = Field(description="Why, in a sentence or two.")
+    target_weight: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Its share of the run's money after a trim or sale, as a decimal.",
+    )
+
+
+class CheckBuy(BaseModel):
+    """A buy a Claude check suggests with the money a sale frees (automatic checks give none)."""
+
+    symbol: str
+    kind: Literal["candidate", "add_to_pick"] = Field(
+        description="``candidate``: a security not yet held; ``add_to_pick``: more of a pick."
+    )
+    weight: float = Field(ge=0, le=1, description="Its share of the run's money, as a decimal.")
+    reason: str = Field(description="Why, and why its price is right.")
+    order: PickOrder | None = Field(
+        default=None, description="The order to place, as a list's buy orders are given."
+    )
+
+
+class PicksCheck(BaseModel):
+    """One check of a run."""
+
+    id: UUID
+    picks_id: UUID = Field(description="The list of picks it checked.")
+    created_at: datetime
+    market_day: date = Field(description="The trading day whose prices and events it read.")
+    kind: CheckKind
+    model: str | None = Field(
+        default=None, description="The Claude model that wrote it; null for an automatic check."
+    )
+    effort: str | None = Field(
+        default=None, description="The effort it was written at; null for an automatic check."
+    )
+    flags: list[CheckFlag] = Field(default_factory=list)
+    advice: list[CheckAdvice] = Field(default_factory=list)
+    buys: list[CheckBuy] = Field(default_factory=list)
+    summary: str | None = Field(default=None, description="The check in a line or two.")
+    notice: str | None = Field(
+        default=None, description="What it could not read, such as prices without a key."
+    )
+    seen: bool = Field(default=False, description="Whether its notice was dismissed.")
+    app_version: str | None = None
+
+
+class CheckKeys(BaseModel):
+    """The market data keys automatic checks run on, since they run with no browser."""
+
+    stored: bool = Field(description="Whether any market data key is stored for them.")
+    source: KeySource | None = Field(
+        default=None,
+        description="Where: the nightly refresh's keys, scheduled picks' (never their "
+        "Anthropic key), or keys stored for checks alone.",
+    )
+    providers: list[str] = Field(default_factory=list, description="The keys stored.")
+    prices: bool = Field(
+        default=False, description="Whether one of them gives daily prices, for stops and targets."
+    )
+
+
+class AutomaticChecksStatus(BaseModel):
+    """Whether automatic checks can run, and on which keys."""
+
+    available: bool = Field(description="Whether this server can store keys for them.")
+    keys: CheckKeys
+    runs: int = Field(ge=0, description="Lists with automatic checks on and time left.")
+
+
+class PicksChecks(BaseModel):
+    """A run's checks and its automatic-check setting."""
+
+    picks_id: UUID
+    automatic: bool = Field(description="Whether automatic checks are on for this run.")
+    running: bool = Field(
+        description="Whether the run's holding period is still running, so they can be "
+        "switched on or off."
+    )
+    ends_on: date = Field(description="The run's last day.")
+    checked_through: date | None = Field(
+        default=None, description="The last trading day an automatic check read."
+    )
+    last_checked_at: datetime | None = None
+    last_notice: str | None = Field(
+        default=None, description="What the last automatic check could not read."
+    )
+    available: bool = Field(description="Whether this server can store keys for them.")
+    keys: CheckKeys
+    checks: list[PicksCheck] = Field(
+        default_factory=list,
+        description="Its checks, newest first; automatic ones only when " "something was flagged.",
+    )
+
+
+class AutomaticChecksSettings(BaseModel):
+    """Turns a run's automatic checks on or off."""
+
+    enabled: bool
+    store_keys: bool = Field(
+        default=False,
+        description="Consent to store the request's market data keys, encrypted (never the "
+        "Anthropic key), when no stored keys exist; deleted once no run has checks on. "
+        "Without them, checks read only keyless SEC filings.",
+    )

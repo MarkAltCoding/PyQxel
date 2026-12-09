@@ -25,10 +25,13 @@ from app.db.tables import (
     BacktestRecord,
     BillingAccountRecord,
     BillingEntryRecord,
+    CheckCredentialsRecord,
     EmailLinkRecord,
     HoldingRecord,
     IdentityRecord,
     NightlyRefreshRecord,
+    PicksCheckRecord,
+    PicksCheckSettingsRecord,
     PicksRecord,
     RefreshProgressRecord,
     ScheduledPicksRecord,
@@ -496,7 +499,8 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
 
     Its API keys, sign-ins waiting for the native app, sign-in identities, portfolios and
     their holdings, stored backtests, analyses, portfolio reviews, Claude's Picks, and
-    simulations, what it entered in the app (its saved state), its
+    simulations, the checks on its picks (and the keys stored for them), what it entered
+    in the app (its saved state), its
     count of assistant answers, and its nightly screener refresh, with the encrypted keys
     it stored, its runs (with the progress and staged metrics of one in progress), and its
     own screened universe, the price history kept for it, its
@@ -517,12 +521,15 @@ async def delete_user(session: AsyncSession, user_id: str) -> bool:
         BacktestRecord,
         AnalysisRecord,
         PortfolioAnalysisRecord,
+        PicksCheckRecord,
+        PicksCheckSettingsRecord,
         PicksRecord,
         SavedStateRecord,
         AssistantRequestRecord,
         SimulationRecord,
         NightlyRefreshRecord,
         ScheduledPicksRecord,
+        CheckCredentialsRecord,
         StagedMetricRecord,
         RefreshProgressRecord,
         UserScreenerRunRecord,
