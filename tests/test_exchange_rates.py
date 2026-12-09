@@ -276,3 +276,30 @@ async def test_tiingos_free_rates_answer_before_alpha_vantage_either_way_round(
     monkeypatch.setitem(RATES, ("JPY", "USD"), 0.0063)
     assert await fetch_exchange_rate("JPY") == 0.0063
     assert _fake_rates == [("JPY", "USD")]
+
+
+@pytest.mark.asyncio
+async def test_eodhds_free_quote_answers_a_pair_tiingo_cannot(
+    monkeypatch: pytest.MonkeyPatch, _fake_rates: list[tuple[str, str]]
+) -> None:
+    """EODHD prices a pair as ``TWDUSD.FOREX``; with no price it tries the inverse, and a
+    pair it prices neither way goes on to Alpha Vantage."""
+    asked: list[str] = []
+
+    async def fake_eodhd(path: str, params: dict[str, str], api_key: str, client: Any = None) -> Any:
+        asked.append(path)
+        if path == "real-time/USDTWD.FOREX":
+            return {"code": "USDTWD.FOREX", "close": 32.0}
+        return {"code": path, "close": "NA"}
+
+    monkeypatch.setattr(exchange_rates, "eodhd_get", fake_eodhd)
+    use_provider_keys(ProviderKeys(eodhd=SecretStr("eodhd-key"), alpha_vantage=SecretStr("av")))
+
+    twd = await exchange_rates.fetch_sourced_exchange_rate("TWD")
+    assert twd.rate == pytest.approx(1 / 32.0) and twd.source == "EODHD's latest rate"
+    assert asked == ["real-time/TWDUSD.FOREX", "real-time/USDTWD.FOREX"]
+    assert _fake_rates == []
+
+    monkeypatch.setitem(RATES, ("JPY", "USD"), 0.0063)
+    assert await fetch_exchange_rate("JPY") == 0.0063
+    assert _fake_rates == [("JPY", "USD")]

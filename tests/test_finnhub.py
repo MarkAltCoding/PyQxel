@@ -324,7 +324,7 @@ def test_each_kind_of_data_tries_every_key_cheapest_first() -> None:
     assert order("intraday", "AAPL") == ["tiingo", "eodhd", "fmp", "alpha_vantage", "finnhub"]
     assert order("quote", "AAPL") == ["finnhub", "tiingo", "fmp", "eodhd", "alpha_vantage"]
     assert order("info", "AAPL") == ["fmp", "finnhub", "tiingo", "alpha_vantage", "eodhd"]
-    assert order("fx", "EURUSD") == ["fmp", "tiingo", "alpha_vantage"]
+    assert order("fx", "EURUSD") == ["fmp", "tiingo", "eodhd", "alpha_vantage"]
 
 
 @pytest.mark.asyncio

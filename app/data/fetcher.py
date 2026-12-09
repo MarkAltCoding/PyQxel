@@ -198,7 +198,7 @@ PROVIDER_ORDER: dict[tuple[DataKind, SymbolKind], tuple[Provider, ...]] = {
     ("info", "us"): ("fmp", "finnhub", "tiingo", "alpha_vantage", "eodhd"),
     ("info", "index"): ("fmp", "eodhd"),
     ("info", "international"): ("fmp", "eodhd", "alpha_vantage", "finnhub"),
-    ("fx", "us"): ("fmp", "tiingo", "alpha_vantage"),
+    ("fx", "us"): ("fmp", "tiingo", "eodhd", "alpha_vantage"),
 }
 """The providers that can answer each kind of data for each kind of symbol, cheapest
 first, as ``docs/data-sources.md`` sets out: a provider whose free plan covers the request

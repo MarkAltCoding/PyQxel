@@ -12,8 +12,9 @@ released weekly, so its latest rate is up to a week old. Only a currency neither
 is quoted by the providers whose keys the request carries: Financial Modeling Prep, on
 the user's FMP key or the screener's own while it refreshes (see
 :mod:`app.core.credentials`), then Tiingo's foreign exchange feed, which its free plan
-serves (tested December 9, 2026, for the Taiwan dollar and the yen), then Alpha Vantage
-on the user's key. FMP and Tiingo quote some pairs only one way round (``USDTWD`` but not
+serves (tested December 9, 2026, for the Taiwan dollar and the yen), then EODHD's
+real-time quote of the pair, which its free plan also serves (one of its 20 calls a day),
+then Alpha Vantage on the user's key. FMP and Tiingo quote some pairs only one way round (``USDTWD`` but not
 ``TWDUSD``), so the inverse pair is tried too.
 
 Every rate carries its source, which is named wherever the rate is shown. A provider's
@@ -43,6 +44,7 @@ from app.data.fetcher import (
     ProviderPlanError,
     SymbolNotFoundError,
     alpha_vantage_get,
+    eodhd_get,
     alpha_vantage_number,
     available_providers,
     first_success,
@@ -69,6 +71,7 @@ ECB_MAX_BYTES: int = 64 * 1024
 PROVIDER_SOURCES: dict[Provider, str] = {
     "fmp": "Financial Modeling Prep's latest quote",
     "tiingo": "Tiingo's latest rate",
+    "eodhd": "EODHD's latest rate",
     "alpha_vantage": "Alpha Vantage's latest rate",
     "finnhub": "Finnhub's latest quote",
 }
@@ -375,6 +378,22 @@ async def _tiingo_rate(base: str, quote: str, api_key: str) -> float:
     raise SymbolNotFoundError(f"Tiingo has no {base}/{quote} exchange rate.")
 
 
+async def _eodhd_rate(base: str, quote: str, api_key: str) -> float:
+    """The latest ``quote`` per ``base`` rate from EODHD's real-time quote of the pair
+    (``EURTWD.FOREX``), which its free plan serves (tested December 9, 2026), inverting the
+    reverse pair when EODHD has no price for the pair as asked.
+
+    Raises:
+        SymbolNotFoundError: If EODHD prices neither pair.
+    """
+    for pair, inverted in ((f"{base}{quote}", False), (f"{quote}{base}", True)):
+        payload: Any = await eodhd_get(f"real-time/{pair}.FOREX", {}, api_key)
+        price = _positive(payload.get("close")) if isinstance(payload, dict) else None
+        if price is not None:
+            return 1.0 / price if inverted else price
+    raise SymbolNotFoundError(f"EODHD has no {base}/{quote} exchange rate.")
+
+
 async def _alpha_vantage_rate(base: str, quote: str, api_key: str) -> float:
     """The latest ``quote`` per ``base`` rate from Alpha Vantage."""
     payload = await alpha_vantage_get(
@@ -449,6 +468,9 @@ async def fetch_sourced_exchange_rate(base: str, quote: str = "USD") -> Exchange
                 elif provider == "tiingo":
                     assert api_key is not None
                     rate = await _tiingo_rate(base, quote, api_key)
+                elif provider == "eodhd":
+                    assert api_key is not None
+                    rate = await _eodhd_rate(base, quote, api_key)
                 else:
                     assert api_key is not None
                     rate = await _alpha_vantage_rate(base, quote, api_key)
