@@ -155,3 +155,64 @@ class AutomaticChecksSettings(BaseModel):
         "Anthropic key), when no stored keys exist; deleted once no run has checks on. "
         "Without them, checks read only keyless SEC filings.",
     )
+
+
+HoldingStatus = Literal["held", "waiting", "not_filled", "sold", "unpriced", "check_sold"]
+"""Where a pick stands now: as :class:`app.models.picks.PickPerformance`'s ``status``, or
+``check_sold`` when an earlier Claude check's advice sold it."""
+
+
+class CheckHolding(BaseModel):
+    """One pick as it stands now, had the run's plan and every earlier check been followed."""
+
+    symbol: str
+    name: str | None = None
+    status: HoldingStatus
+    start_weight: float = Field(ge=0, le=1, description="Its share of the money at the start.")
+    share: float = Field(
+        ge=0,
+        description="Its share of the run's money now, as a decimal: what is still held, "
+        "at the latest price.",
+    )
+    gain: float | None = Field(
+        default=None, description="Its gain since the start, as a decimal, dividends counted."
+    )
+    latest_price: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    thesis: str | None = Field(default=None, description="Why it was picked.")
+    risk: str | None = Field(default=None, description="What would prove it wrong.")
+    note: str | None = Field(
+        default=None, description="What happened to its orders and earlier checks' advice."
+    )
+
+
+class EarlierAdvice(BaseModel):
+    """An earlier Claude check's sell or trim, and what came of it."""
+
+    market_day: date = Field(description="The trading day the check read.")
+    symbol: str
+    action: Literal["keep", "trim", "sell"]
+    reason: str
+    sold_on: date | None = Field(default=None, description="The open it sold at, once it has.")
+    price: float | None = Field(default=None, description="The price it sold at.")
+
+
+class CheckState(BaseModel):
+    """What a person holds now had they followed the run's plan and every earlier Claude
+    check exactly: the positions, and cash from fills missed, stops or targets hit, and
+    check sales. Automatic checks give no advice, so they never change it."""
+
+    as_of: date | None = Field(default=None, description="The last trading day priced.")
+    ends_on: date = Field(description="The run's last day.")
+    days_left: int = Field(ge=0, description="Calendar days left in the holding period.")
+    total_return: float | None = Field(
+        default=None, description="The run's gain since the start, as a decimal, checks applied."
+    )
+    cash: float = Field(
+        ge=0, description="The run's money held as cash now, as a share of its money."
+    )
+    holdings: list[CheckHolding] = Field(default_factory=list)
+    earlier: list[EarlierAdvice] = Field(
+        default_factory=list, description="Earlier Claude checks' advice, oldest first."
+    )
