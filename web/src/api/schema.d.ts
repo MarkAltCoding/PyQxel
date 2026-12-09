@@ -4738,9 +4738,16 @@ export interface components {
       metrics: components['schemas']['KeyMetrics']
       /**
        * Peers
-       * @description Symbols of companies in the same industry, as Finnhub lists them; empty when it has none.
+       * @description Symbols of companies in the same industry, as Finnhub lists them; empty when it has none, or when the metrics come from another key.
        */
       peers: string[]
+      /**
+       * Source
+       * @description Where the metrics come from: Finnhub's basic financials, else Financial Modeling Prep's (its free plan for large companies), EODHD's, or Alpha Vantage's (paid plans).
+       * @default finnhub
+       * @enum {string}
+       */
+      source?: 'finnhub' | 'fmp' | 'eodhd' | 'alpha_vantage'
       /** Symbol */
       symbol: string
     }

@@ -681,6 +681,11 @@ def _serve_analysis(
 
     monkeypatch.setattr(research, "fetch_company_news", fake_news)
     monkeypatch.setattr(research, "fetch_signals", fake_signals)
+
+    async def no_metrics(symbol: str) -> CompanyMetrics:
+        raise ProviderNotConfiguredError("No key gives key metrics.")
+
+    monkeypatch.setattr(research, "fetch_company_metrics", no_metrics)
     monkeypatch.setattr(research, "fit_garch", fake_garch)
 
     async def a_universe(session: object) -> object:

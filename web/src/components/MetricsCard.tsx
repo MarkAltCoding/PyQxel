@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError } from '../api/client'
 import { getMetrics } from '../api/endpoints'
@@ -104,7 +105,8 @@ const GROUPS: { title: string; rows: Row[] }[] = [
   },
 ]
 
-/** A company's key metrics and peers, from Finnhub's basic financials on the account's key. */
+/** A company's key metrics and peers, from Finnhub's basic financials on the account's key,
+ * else FMP's, EODHD's, or Alpha Vantage's. */
 export function MetricsCard({
   symbol,
   currency,
@@ -129,14 +131,15 @@ export function MetricsCard({
         <div>
           <h2>Key Metrics</h2>
           <div className="subtitle">
-            Trading, valuation, profitability, and balance sheet figures, from Finnhub and the
-            company’s filings
+            Trading, valuation, profitability, and balance sheet figures, from{' '}
+            {DATA_PROVIDER_NAMES[data?.source ?? 'finnhub']} and the company’s filings
           </div>
         </div>
       </div>
       {status === 403 ? (
         <div className="empty">
-          Add a Finnhub key in <Link to="/settings">Settings</Link> to see key metrics and peers.
+          Add a Finnhub key (free) in <Link to="/settings">Settings</Link> to see key metrics and
+          peers. A Financial Modeling Prep key gives large companies’ metrics on its free plan.
         </div>
       ) : status === 402 ? (
         // The server says why: for a listing abroad, which plan adds it and its US listing.

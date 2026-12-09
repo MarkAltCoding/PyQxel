@@ -15,7 +15,8 @@ from app.data.fetcher import (
     ProviderNotConfiguredError,
     finnhub_key,
 )
-from app.data.finnhub import fetch_company_metrics, fetch_key_metrics
+from app.data.finnhub import fetch_key_metrics
+from app.data.keyed_metrics import fetch_company_metrics
 from app.data.peers import fetch_fmp_peers
 from app.db.screener import PeerGroup, peer_group, universe_stocks, visible_universe
 from app.db.session import get_sessionmaker

@@ -228,6 +228,35 @@ export const DATA_FEATURES: DataFeature[] = [
     ],
   },
   {
+    id: 'metrics',
+    name: 'Key metrics: valuation, margins, returns, growth, and dividends',
+    steps: [
+      {
+        provider: 'finnhub',
+        free: 'any US company’s, with its peers',
+        freeIsFull: true,
+      },
+      {
+        provider: 'fmp',
+        free: 'large US companies’',
+        freeIsFull: false,
+        paid: 'a paid plan: every US company’s',
+      },
+      {
+        provider: 'eodhd',
+        free: null,
+        freeIsFull: false,
+        paid: 'Fundamentals or All-In-One: companies’ worldwide',
+      },
+      {
+        provider: 'alpha_vantage',
+        free: null,
+        freeIsFull: false,
+        paid: 'Premium (from $49.99 a month): any US company’s',
+      },
+    ],
+  },
+  {
     id: 'signals',
     name: 'Analyst ratings and price targets, earnings results and dates, and insider trades',
     steps: [

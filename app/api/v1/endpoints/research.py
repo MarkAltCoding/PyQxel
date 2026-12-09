@@ -88,7 +88,8 @@ from app.stats.evidence import (
     reading_seconds,
     report_articles,
 )
-from app.data.finnhub import fetch_company_metrics, is_cached
+from app.data.finnhub import is_cached
+from app.data.keyed_metrics import fetch_company_metrics
 from app.data.signals import fetch_signals
 from app.data.peers import fetch_fmp_peers
 from app.data.fetcher import (
@@ -423,20 +424,20 @@ def _signals_context(
 def _metrics_context(
     symbol: str, result: CompanyMetrics | BaseException
 ) -> tuple[CompanyMetrics | None, str | None]:
-    """Finnhub's key metrics and peers, or why they are missing.
+    """Key metrics (with Finnhub's peers), or why they are missing.
 
     They add context but are not essential, so a failure becomes a notice rather than an
-    error. Without a Finnhub key, the signals' notice already says so.
+    error. Without any key that gives them, the signals' notice already says so.
     """
-    left_out = "Finnhub's key metrics and peers were left out:"
+    left_out = "Key metrics and peers were left out:"
     if isinstance(result, ProviderNotConfiguredError):
         return None, None
     if isinstance(result, ProviderPlanError):
-        return None, f"{left_out} the account's Finnhub plan does not cover {symbol}."
+        return None, f"{left_out} the account's keys' plans do not cover {symbol}."
     if isinstance(result, SymbolNotFoundError):
-        return None, f"{left_out} Finnhub has none for {symbol}."
+        return None, f"{left_out} no key has them for {symbol}."
     if isinstance(result, DataFetchError):
-        return None, f"{left_out} Finnhub could not supply them."
+        return None, f"{left_out} the providers could not supply them."
     if isinstance(result, BaseException):
         raise result
     return result, None

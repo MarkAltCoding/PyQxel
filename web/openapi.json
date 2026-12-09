@@ -3120,12 +3120,24 @@
             "$ref": "#/components/schemas/KeyMetrics"
           },
           "peers": {
-            "description": "Symbols of companies in the same industry, as Finnhub lists them; empty when it has none.",
+            "description": "Symbols of companies in the same industry, as Finnhub lists them; empty when it has none, or when the metrics come from another key.",
             "items": {
               "type": "string"
             },
             "title": "Peers",
             "type": "array"
+          },
+          "source": {
+            "default": "finnhub",
+            "description": "Where the metrics come from: Finnhub's basic financials, else Financial Modeling Prep's (its free plan for large companies), EODHD's, or Alpha Vantage's (paid plans).",
+            "enum": [
+              "finnhub",
+              "fmp",
+              "eodhd",
+              "alpha_vantage"
+            ],
+            "title": "Source",
+            "type": "string"
           },
           "symbol": {
             "title": "Symbol",

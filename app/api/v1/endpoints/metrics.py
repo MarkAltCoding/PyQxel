@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from app.core.clock import market_today
 from app.api.v1.endpoints.stocks import Symbol, upstream_error
 from app.data.fetcher import DataFetchError, fetch_price_history
-from app.data.finnhub import fetch_company_metrics
+from app.data.keyed_metrics import fetch_company_metrics
 from app.data.fundamentals import fetch_financials
 from app.data.sec_edgar import FilingFetchError
 from app.models.fundamentals import Financials

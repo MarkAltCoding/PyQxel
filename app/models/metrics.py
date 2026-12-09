@@ -5,6 +5,7 @@ it gives in millions to units, as elsewhere in the API.
 """
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -68,6 +69,10 @@ class KeyMetrics(BaseModel):
     interest_coverage_ttm: float | None = None
 
 
+MetricsProvider = Literal["finnhub", "fmp", "eodhd", "alpha_vantage"]
+"""A provider that can give a company's key metrics."""
+
+
 class CompanyMetrics(BaseModel):
     """A company's key metrics and the companies Finnhub lists as its peers."""
 
@@ -75,5 +80,11 @@ class CompanyMetrics(BaseModel):
     metrics: KeyMetrics
     peers: list[str] = Field(
         description="Symbols of companies in the same industry, as Finnhub lists them; "
-        "empty when it has none."
+        "empty when it has none, or when the metrics come from another key."
+    )
+    source: MetricsProvider = Field(
+        default="finnhub",
+        description="Where the metrics come from: Finnhub's basic financials, else "
+        "Financial Modeling Prep's (its free plan for large companies), EODHD's, or Alpha "
+        "Vantage's (paid plans).",
     )
