@@ -154,7 +154,9 @@ describe('PicksPage', () => {
       'href',
       '/screener?picks=latest',
     )
-    expect(screen.getByText(/a saved copy of the same request, not billed again/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/a saved copy of the same request, not billed again/),
+    ).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('tab', { name: /Passed over/ }))
     expect(screen.getByText('TSLA: priced for more than it delivers.')).toBeInTheDocument()

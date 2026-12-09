@@ -3185,17 +3185,11 @@ li code {
 }
 
 /* The editor beside the equity curve, stacked above it on narrow screens. */
+/* The code editor at full width, so its lines do not wrap, and the result under it. */
 .strategy-workspace {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
-  align-items: start;
-}
-
-@media (max-width: 900px) {
-  .strategy-workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .code-output {
@@ -3938,4 +3932,62 @@ summary > .heading-with-info {
 
 .notice-list li + li {
   margin-top: 4px;
+}
+
+/* A choice that fills a field in one click, such as a preset list of tickers or a question
+   to ask: a pill that looks pressable. */
+.choice-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--accent-ink);
+  font: inherit;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.choice-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.choice-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.choice-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Groups of choice chips, each with its label at the start of its row. */
+.chip-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-group-label {
+  min-width: 104px;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+@media (pointer: coarse) {
+  .choice-chip {
+    min-height: 44px;
+  }
 }

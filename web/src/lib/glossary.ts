@@ -820,10 +820,10 @@ const entries = {
 
   // ── Backtests ──
   backtestMode: {
-    title: 'Single Ticker (or Two) or Across Tickers',
-    what: 'Single Ticker (or Two) tests a strategy on symbols you pick. Across Tickers ranks many stocks at each rebalance and holds the best, or runs code that trades every ticker it names.',
-    note: 'Use Single Ticker to time one investment or split money among a few. Use Across Tickers to test a rule for choosing among many.',
-    more: 'Single Ticker (or Two) runs a built-in rule on one stock, ETF, or fund, or your own code on it, with Also trade adding up to 19 more for the code to move money between. Across Tickers suits rules such as “hold the three sectors that rose most last quarter”.',
+    title: 'One or Two Tickers or Across Tickers',
+    what: 'One or Two Tickers tests a strategy on symbols you pick. Across Tickers ranks many stocks at each rebalance and holds the best, or runs code that trades every ticker it names.',
+    note: 'Use One or Two Tickers to time one investment or split money among a few. Use Across Tickers to test a rule for choosing among many.',
+    more: 'One or Two Tickers runs a built-in rule on one stock, ETF, or fund, or your own code on it, with Also trade adding up to 19 more for the code to move money between. Across Tickers suits rules such as “hold the three sectors that rose most last quarter”.',
   },
   backtestPerformance: {
     title: 'Performance',
@@ -1076,6 +1076,35 @@ const entries = {
     good: 'Worth it when recent news matters: around earnings, after a market move, or for short holding periods.',
     note: 'On by default. It adds a few cents and about a minute.',
     more: 'Anthropic bills about 1 cent per search, up to six searches, plus the tokens to read the results. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
+  },
+  barInterval: {
+    title: 'Daily or weekly prices',
+    what: 'Whether the backtest steps through each day’s closing price or each week’s. Settings counted in bars, such as a moving average’s length, are then days or weeks.',
+  },
+  tradingCostBps: {
+    title: 'Trading cost (bps)',
+    what: 'What each trade costs, in basis points: hundredths of a percent. 5 bps is 0.05% of the amount traded.',
+    typical: '1–10 bps',
+    note: 'Covers commissions and the gap between buy and sell prices. Small stocks cost more to trade.',
+  },
+  shortInsteadOfFlat: {
+    title: 'Short instead of flat',
+    what: 'When the rule says not to own the stock, bet on it falling (sell it short) rather than hold cash.',
+    note: 'A short loses when the price rises, with no limit on the loss.',
+  },
+  stocksPerLeg: {
+    title: 'Stocks per leg',
+    what: 'How many of the top-ranked tickers to buy, and with shorting on, how many of the bottom-ranked to sell short.',
+  },
+  shortBottomRanks: {
+    title: 'Short the bottom ranks too',
+    what: 'Also bet against the lowest-ranked tickers, so the test measures the gap between the best and worst ranks rather than the market’s move.',
+    note: 'A short loses when the price rises, with no limit on the loss.',
+  },
+  skipBars: {
+    title: 'Skip',
+    what: 'The most recent days (or weeks) left out of the momentum lookback, since very recent winners often fall back for a while.',
+    typical: '21 days (one month)',
   },
   outsideClaude: {
     title: 'Claude outside the app',

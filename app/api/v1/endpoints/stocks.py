@@ -80,6 +80,17 @@ Symbol = Annotated[
 ]
 
 
+def _window_words(period: str) -> str:
+    """A history period as a reader says it before "window": "10y" as "10-year", and "max"
+    as "full"."""
+    if period == "max":
+        return "full"
+    for suffix, unit in (("mo", "month"), ("y", "year"), ("d", "day")):
+        if period.endswith(suffix) and period[: -len(suffix)].isdigit():
+            return f"{period[: -len(suffix)]}-{unit}"
+    return period
+
+
 def _optional_float(value: object) -> float | None:
     """Return ``value`` as a float, mapping missing or NaN values to ``None``."""
     if value is None:
@@ -191,7 +202,7 @@ def short_history(
     if not steps:
         steps.append("Run it on the shorter history, or choose a shorter window")
     return (
-        f"Only part of the {period} window: {symbol}'s prices begin "
+        f"Only part of the {_window_words(period)} window: {symbol}'s prices begin "
         f"{first:%b} {first.day}, {first.year}. {notice}"
         + (f" {reasons}" if reasons else "")
         + f" What to do: {'; or '.join(steps)}."

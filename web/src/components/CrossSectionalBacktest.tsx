@@ -259,7 +259,7 @@ export function CrossSectionalBacktest() {
         <fieldset className="form-group">
           <legend>Tickers to rank</legend>
           <label className="field">
-            <span>Universe ({symbols.length} symbols)</span>
+            <span>Tickers ({symbols.length})</span>
             <textarea
               rows={2}
               spellCheck={false}
@@ -270,28 +270,36 @@ export function CrossSectionalBacktest() {
             {invalid.length > 0 && <small>Not ticker symbols: {invalid.join(', ')}</small>}
             {tooMany && <small>At most {MAX_SYMBOLS} symbols can be ranked at once.</small>}
           </label>
-          <div className="filter-row">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                className="button ghost small"
-                onClick={() => setSymbols(preset.symbols.join(' '))}
-              >
-                {preset.label}
-              </button>
-            ))}
-            {saved.map((portfolio) => (
-              <button
-                key={portfolio.portfolio}
-                type="button"
-                className="button ghost small"
-                disabled={holdings.isPending}
-                onClick={() => holdings.mutate(portfolio.portfolio)}
-              >
-                {saved.length > 1 ? portfolio.name : 'My holdings'}
-              </button>
-            ))}
+          <div className="chip-groups">
+            <div className="chip-group" role="group" aria-label="Presets">
+              <span className="chip-group-label">Presets</span>
+              {PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="choice-chip"
+                  onClick={() => setSymbols(preset.symbols.join(' '))}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            {saved.length > 0 && (
+              <div className="chip-group" role="group" aria-label="Your portfolios">
+                <span className="chip-group-label">Your portfolios</span>
+                {saved.map((portfolio) => (
+                  <button
+                    key={portfolio.portfolio}
+                    type="button"
+                    className="choice-chip"
+                    disabled={holdings.isPending}
+                    onClick={() => holdings.mutate(portfolio.portfolio)}
+                  >
+                    {saved.length > 1 ? portfolio.name : 'My holdings'}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           {holdings.error !== null && <ErrorNotice error={holdings.error} />}
         </fieldset>
@@ -314,14 +322,15 @@ export function CrossSectionalBacktest() {
             {(form.signal === 'momentum' || form.signal === 'risk_adjusted_momentum') && (
               <>
                 <NumberField
-                  label="Lookback (bars)"
+                  label="Lookback (days)"
                   value={form.lookback}
                   onChange={(v) => set('lookback', v)}
                   min={20}
                   max={756}
                 />
                 <NumberField
-                  label="Skip (bars)"
+                  label="Skip (days)"
+                  info="skipBars"
                   value={form.skip}
                   onChange={(v) => set('skip', v)}
                   min={0}
@@ -331,7 +340,7 @@ export function CrossSectionalBacktest() {
             )}
             {form.signal === 'reversal' && (
               <NumberField
-                label="Lookback (bars)"
+                label="Lookback (days)"
                 value={form.reversalLookback}
                 onChange={(v) => set('reversalLookback', v)}
                 min={2}
@@ -340,7 +349,7 @@ export function CrossSectionalBacktest() {
             )}
             {(form.signal === 'trend' || form.signal === 'low_volatility') && (
               <NumberField
-                label="Window (bars)"
+                label="Window (days)"
                 value={form.window}
                 onChange={(v) => set('window', v)}
                 min={form.signal === 'trend' ? 5 : 10}
@@ -371,6 +380,7 @@ export function CrossSectionalBacktest() {
             {form.legSize === 'count' ? (
               <NumberField
                 label="Stocks per leg"
+                info="stocksPerLeg"
                 value={form.topN}
                 onChange={(v) => set('topN', v)}
                 min={1}
@@ -422,6 +432,7 @@ export function CrossSectionalBacktest() {
             </label>
             <NumberField
               label="Trading cost (bps)"
+              info="tradingCostBps"
               value={form.costBps}
               onChange={(v) => set('costBps', v)}
               min={0}
@@ -434,6 +445,7 @@ export function CrossSectionalBacktest() {
                 onChange={(event) => set('longShort', event.target.checked)}
               />
               Short the bottom ranks too
+              <InfoTip topic="shortBottomRanks" />
             </label>
             <label className="checkbox">
               <input
@@ -449,7 +461,11 @@ export function CrossSectionalBacktest() {
               disabled={tooFew || tooMany || invalid.length > 0 || run.isPending}
               style={{ marginLeft: 'auto' }}
             >
-              {run.isPending ? 'Running…' : `Backtest ${symbols.length} symbols`}
+              {run.isPending
+                ? 'Running…'
+                : symbols.length === 0
+                  ? 'Add tickers to rank'
+                  : `Backtest ${symbols.length} tickers`}
             </button>
           </div>
         </fieldset>

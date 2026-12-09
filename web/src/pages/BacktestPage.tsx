@@ -129,7 +129,7 @@ const CUSTOM_ABOUT =
   'Your own Python or C++, run in this browser; only its positions are sent to PyQxel. Add symbols to split money between them.'
 
 const ACROSS_ABOUT =
-  'Your own Python or C++, run in this browser. Every ticker your code names is fetched; one your weights leave out is only a signal. Only the weights are sent to PyQxel, and compared with holding the traded tickers equally.'
+  'Your own Python or C++, run in this browser. Each ticker your code names is fetched, and only its weights are sent to PyQxel, which compares them with holding the traded tickers equally.'
 
 const UNIVERSE_ABOUT =
   'Your own Python or C++, run in this browser, weighting each symbol on every date. Only the weights are sent to PyQxel, and compared with holding the symbols equally.'
@@ -329,7 +329,7 @@ function strategyOf(form: Form): Strategy {
 type Mode = 'stock' | 'universe'
 
 const MODES: { value: Mode; label: string }[] = [
-  { value: 'stock', label: 'Single Ticker (or Two)' },
+  { value: 'stock', label: 'One or Two Tickers' },
   { value: 'universe', label: 'Across Tickers' },
 ]
 
@@ -414,6 +414,8 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
       readStored(draftKey(DEFAULTS.language, across ? 'across' : 'one')) ??
       starterCode(DEFAULTS.language, across ? 'across' : 'one'),
   }))
+  // Settings counted in bars read in the bars chosen: days for daily prices, weeks for weekly.
+  const unit = form.interval === '1wk' ? 'weeks' : 'days'
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((current) => ({ ...current, [key]: value }))
   const custom = across || form.type === 'custom'
@@ -773,8 +775,10 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
               <div className="field" style={{ width: 220 }}>
                 <span>Symbol</span>
                 <SearchBox
+                  key={form.symbol}
                   label="Symbol"
-                  placeholder={form.symbol || 'Ticker or company'}
+                  initialText={form.symbol}
+                  placeholder="Ticker or company"
                   onSelect={(symbol) => {
                     set('symbol', symbol)
                     if (form.extraSymbols.includes(symbol)) {
@@ -840,6 +844,53 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
               {about}
             </p>
           )}
+          {across && (
+            <div className="stack" style={{ gap: 8 }}>
+              <div
+                className="filter-row"
+                aria-label="Tickers fetched"
+                style={{ alignItems: 'center' }}
+              >
+                <span className="muted">Tickers fetched:</span>
+                {symbols.length === 0 && <span className="muted">none yet</span>}
+                {symbols.map((symbol) => (
+                  <span key={symbol} className="badge">
+                    {symbol}
+                    {!named.includes(symbol) && <span className="muted"> · added</span>}
+                    <button
+                      type="button"
+                      className="button ghost small"
+                      aria-label={`Leave out ${symbol}`}
+                      onClick={() => dropTicker(symbol)}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+              {form.excluded.length > 0 && (
+                <div
+                  className="filter-row"
+                  aria-label="Tickers left out"
+                  style={{ alignItems: 'center' }}
+                >
+                  <span className="muted">Left out:</span>
+                  {form.excluded.map((symbol) => (
+                    <button
+                      key={symbol}
+                      type="button"
+                      className="button ghost small"
+                      aria-label={`Bring back ${symbol}`}
+                      onClick={() => addTicker(symbol)}
+                    >
+                      {symbol} ↺
+                    </button>
+                  ))}
+                </div>
+              )}
+              {blocked && <small className="muted">{blocked}</small>}
+            </div>
+          )}
         </fieldset>
         {/* Left out (by CSS) when the strategy has no settings of its own. */}
         <fieldset className="form-group">
@@ -848,14 +899,14 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {form.type === 'sma_crossover' && (
               <>
                 <NumberField
-                  label="Fast (bars)"
+                  label={`Fast (${unit})`}
                   value={form.fast}
                   onChange={(v) => set('fast', v)}
                   min={2}
                   max={250}
                 />
                 <NumberField
-                  label="Slow (bars)"
+                  label={`Slow (${unit})`}
                   value={form.slow}
                   onChange={(v) => set('slow', v)}
                   min={3}
@@ -866,14 +917,15 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {(form.type === 'time_series_momentum' || form.type === 'dual_momentum') && (
               <>
                 <NumberField
-                  label="Lookback (bars)"
+                  label={`Lookback (${unit})`}
                   value={form.lookback}
                   onChange={(v) => set('lookback', v)}
                   min={5}
                   max={756}
                 />
                 <NumberField
-                  label="Skip (bars)"
+                  label={`Skip (${unit})`}
+                  info="skipBars"
                   value={form.skip}
                   onChange={(v) => set('skip', v)}
                   min={0}
@@ -884,7 +936,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {form.type === 'mean_reversion' && (
               <>
                 <NumberField
-                  label="Window (bars)"
+                  label={`Window (${unit})`}
                   value={form.window}
                   onChange={(v) => set('window', v)}
                   min={5}
@@ -923,7 +975,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {form.type === 'rsi' && (
               <>
                 <NumberField
-                  label="RSI period (bars)"
+                  label={`RSI period (${unit})`}
                   value={form.rsiPeriod}
                   onChange={(v) => set('rsiPeriod', v)}
                   min={2}
@@ -958,7 +1010,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                   </select>
                 </label>
                 <NumberField
-                  label="Window (bars)"
+                  label={`Window (${unit})`}
                   value={form.window}
                   onChange={(v) => set('window', v)}
                   min={5}
@@ -977,14 +1029,14 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {form.type === 'donchian_breakout' && (
               <>
                 <NumberField
-                  label="Entry (bars)"
+                  label={`Entry (${unit})`}
                   value={form.channelEntry}
                   onChange={(v) => set('channelEntry', v)}
                   min={5}
                   max={250}
                 />
                 <NumberField
-                  label="Exit (bars)"
+                  label={`Exit (${unit})`}
                   value={form.channelExit}
                   onChange={(v) => set('channelExit', v)}
                   min={2}
@@ -1002,7 +1054,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                   max={100}
                 />
                 <NumberField
-                  label="Window (bars)"
+                  label={`Window (${unit})`}
                   value={form.window}
                   onChange={(v) => set('window', v)}
                   min={5}
@@ -1028,21 +1080,21 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             {form.type === 'macd' && (
               <>
                 <NumberField
-                  label="Fast (bars)"
+                  label={`Fast (${unit})`}
                   value={form.macdFast}
                   onChange={(v) => set('macdFast', v)}
                   min={2}
                   max={100}
                 />
                 <NumberField
-                  label="Slow (bars)"
+                  label={`Slow (${unit})`}
                   value={form.macdSlow}
                   onChange={(v) => set('macdSlow', v)}
                   min={3}
                   max={250}
                 />
                 <NumberField
-                  label="Signal (bars)"
+                  label={`Signal (${unit})`}
                   value={form.macdSignal}
                   onChange={(v) => set('macdSignal', v)}
                   min={2}
@@ -1069,7 +1121,10 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
               </select>
             </label>
             <label className="field">
-              <span>Bars</span>
+              <span className="heading-with-info">
+                Prices
+                <InfoTip topic="barInterval" />
+              </span>
               <select
                 value={form.interval}
                 onChange={(event) => set('interval', event.target.value as Form['interval'])}
@@ -1080,6 +1135,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             </label>
             <NumberField
               label="Trading cost (bps)"
+              info="tradingCostBps"
               value={form.costBps}
               onChange={(v) => set('costBps', v)}
               min={0}
@@ -1093,6 +1149,7 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                   onChange={(event) => set('allowShort', event.target.checked)}
                 />
                 Short instead of flat
+                <InfoTip topic="shortInsteadOfFlat" />
               </label>
             )}
             <label className="checkbox">
@@ -1121,53 +1178,6 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
             </button>
           </div>
         </fieldset>
-        {across && (
-          <div className="stack" style={{ gap: 8 }}>
-            <div
-              className="filter-row"
-              aria-label="Tickers fetched"
-              style={{ alignItems: 'center' }}
-            >
-              <span className="muted">Tickers fetched:</span>
-              {symbols.length === 0 && <span className="muted">none yet</span>}
-              {symbols.map((symbol) => (
-                <span key={symbol} className="badge">
-                  {symbol}
-                  {!named.includes(symbol) && <span className="muted"> · added</span>}
-                  <button
-                    type="button"
-                    className="button ghost small"
-                    aria-label={`Leave out ${symbol}`}
-                    onClick={() => dropTicker(symbol)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-            {form.excluded.length > 0 && (
-              <div
-                className="filter-row"
-                aria-label="Tickers left out"
-                style={{ alignItems: 'center' }}
-              >
-                <span className="muted">Left out:</span>
-                {form.excluded.map((symbol) => (
-                  <button
-                    key={symbol}
-                    type="button"
-                    className="button ghost small"
-                    aria-label={`Bring back ${symbol}`}
-                    onClick={() => addTicker(symbol)}
-                  >
-                    {symbol} ↺
-                  </button>
-                ))}
-              </div>
-            )}
-            {blocked && <small className="muted">{blocked}</small>}
-          </div>
-        )}
         {universe && !across && (
           <div className="filter-row" aria-label="Symbols traded">
             {symbols.map((symbol, index) => (
@@ -1344,11 +1354,23 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                         {(item.symbols ?? [item.symbol]).join(' + ')}
                       </Link>
                     </td>
-                    <td>{STRATEGY_LABEL[item.strategy] ?? item.strategy}</td>
                     <td>
-                      {item.period} · {item.interval === '1d' ? 'daily' : 'weekly'}
+                      {STRATEGY_LABEL[item.strategy] ?? item.strategy}
+                      {(item.symbols?.length ?? 1) > 1 && (
+                        <div className="subtitle">
+                          {item.strategy === 'custom' ? 'Code across tickers' : 'Several tickers'}
+                        </div>
+                      )}
                     </td>
-                    <td className={`num ${tone(item.total_return) ?? ''}`}>
+                    <td>
+                      {PERIOD_WORDS[item.period] ?? item.period},{' '}
+                      {item.interval === '1d' ? 'daily' : 'weekly'}
+                    </td>
+                    {/* Marked by whether it beat its benchmark, not by its sign: +200% that
+                        trailed +600% from holding is no win. */}
+                    <td
+                      className={`num ${tone(item.total_return - (item.benchmark_total_return ?? item.total_return)) ?? ''}`}
+                    >
                       {signedPercent(item.total_return)}
                     </td>
                     <td className="num">{signedPercent(item.benchmark_total_return)}</td>
@@ -1356,9 +1378,6 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
                     <td className="num">{percent(item.max_drawdown)}</td>
                     <td className="muted" title={madeWith(item.app_version) ?? undefined}>
                       {dateTime(item.saved_at)}
-                      {item.app_version && (
-                        <div className="subtitle">PyQxel {item.app_version}</div>
-                      )}
                     </td>
                     <td>
                       <button
@@ -1382,6 +1401,15 @@ function SingleStockBacktest({ across = false }: { across?: boolean }) {
       </Card>
     </>
   )
+}
+
+/** A saved backtest's history as words. */
+const PERIOD_WORDS: Record<string, string> = {
+  '1y': '1 year',
+  '2y': '2 years',
+  '5y': '5 years',
+  '10y': '10 years',
+  max: 'all history',
 }
 
 function describe(strategy: BacktestResponse['strategy']): string {
@@ -1421,7 +1449,7 @@ function ResultChart({ result, refreshing }: { result: BacktestResponse; refresh
       id="result"
       info="equityChart"
       title={`${symbolsOf(result)}: ${describe(result.strategy)}`}
-      subtitle={`${shortDate(m.start)} to ${shortDate(m.end)} · ${result.trades} trades · average exposure ${percent(result.exposure, 0)} · ${result.cost_bps} bps per trade`}
+      subtitle={`${shortDate(m.start)} to ${shortDate(m.end)} · ${result.trades.toLocaleString()} trades · average exposure ${percent(result.exposure, 0)} · ${result.cost_bps} bps per trade`}
       refreshing={refreshing}
       legend={
         <Legend

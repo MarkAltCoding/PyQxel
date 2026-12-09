@@ -14,10 +14,19 @@ export function NumberField(props: {
   min: number
   max: number
   step?: number
+  /** An explanation for the label, for a setting a beginner may not know. */
+  info?: InfoKey
 }) {
   return (
     <label className="field" style={{ width: 120 }}>
-      <span>{props.label}</span>
+      {props.info ? (
+        <span className="heading-with-info">
+          {props.label}
+          <InfoTip topic={props.info} />
+        </span>
+      ) : (
+        <span>{props.label}</span>
+      )}
       <input
         type="number"
         required
@@ -112,15 +121,23 @@ export function AttributionCard({ attribution }: { attribution: BacktestResponse
             <h2>Return Attribution</h2>
             <InfoTip topic="attribution" />
           </div>
-          <div className="subtitle">The strategy's daily returns regressed on factor returns</div>
+          <div className="subtitle">
+            What drove the returns: the market, company size, value, and momentum
+          </div>
         </div>
       </div>
       {attribution ? (
         <table className="data">
           <tbody>
             <Row label="Alpha (annualized)" info="alpha">
-              {signedPercent(attribution.fit.alpha.estimate)} (t{' '}
-              {number(attribution.fit.alpha.t_stat)})
+              <span title={`t = ${number(attribution.fit.alpha.t_stat)}`}>
+                {signedPercent(attribution.fit.alpha.estimate)}
+              </span>
+              <div className="stat-detail">
+                {Math.abs(attribution.fit.alpha.t_stat ?? 0) >= 2
+                  ? 'clearly different from zero'
+                  : 'not clearly different from zero'}
+              </div>
             </Row>
             {attribution.fit.exposures.map((exposure) => (
               <Row

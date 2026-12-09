@@ -48,7 +48,7 @@ describe('StrategyAssistant', () => {
       />,
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Fix the error from my last run.' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fix the error from my last run' }))
 
     expect(await screen.findByText('Rolling means are NaN until they fill.')).toBeInTheDocument()
     expect(bodies[0]).toMatchObject({
@@ -127,7 +127,7 @@ describe('StrategyAssistant', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
     await screen.findByRole('button', { name: 'Copy prompt' })
     await userEvent.type(screen.getByLabelText('Claude’s answer'), 'the answer')
-    await userEvent.click(screen.getByRole('button', { name: 'Add answer' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save answer' }))
 
     expect(await screen.findByText('Pasted explanation.')).toBeInTheDocument()
     expect(screen.getByText('Add a stop.')).toBeInTheDocument()
@@ -160,7 +160,7 @@ describe('StrategyAssistant', () => {
       />,
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Explain what this strategy does.' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Explain what this strategy does' }))
 
     expect(await screen.findByText(/rate limited/)).toBeInTheDocument()
   })

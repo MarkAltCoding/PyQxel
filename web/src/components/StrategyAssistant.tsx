@@ -167,9 +167,9 @@ export function StrategyAssistant({
   const asking = progress !== null
   const failed = lastRun?.error_kind != null
   const suggestions = [
-    ...(failed ? ['Fix the error from my last run.'] : []),
-    'Explain what this strategy does.',
-    'Check this code for look-ahead bias.',
+    ...(failed ? ['Fix the error from my last run'] : []),
+    'Explain what this strategy does',
+    'Check this code for look-ahead bias',
   ]
   return (
     <div className="stack" style={{ gap: 10 }}>
@@ -262,13 +262,13 @@ export function StrategyAssistant({
       {error !== null && <ErrorNotice error={error} />}
 
       {!asking && (
-        <div className="filter-row">
+        <div className="chip-group" role="group" aria-label="Suggested questions">
           {suggestions.map((suggestion) => (
             <button
               key={suggestion}
               type="button"
-              className="button ghost small"
-              onClick={() => void ask(suggestion)}
+              className="choice-chip"
+              onClick={() => void ask(`${suggestion}.`)}
             >
               {suggestion}
             </button>
@@ -303,12 +303,7 @@ export function StrategyAssistant({
           Ask
         </button>
       </form>
-      <ExternalClaude
-        getPrompt={getPrompt}
-        onPaste={pasteAnswer}
-        saveLabel="Add answer"
-        disabled={asking}
-      />
+      <ExternalClaude getPrompt={getPrompt} onPaste={pasteAnswer} disabled={asking} />
     </div>
   )
 }

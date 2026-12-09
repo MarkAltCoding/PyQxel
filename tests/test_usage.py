@@ -457,7 +457,7 @@ def test_a_backtest_asks_before_running_on_a_shorter_history(
 
     assert refused.status_code == 409
     detail = refused.json()["detail"]
-    assert "Only part of the 10y window" in detail
+    assert "Only part of the 10-year window" in detail
     assert "Tiingo key has used its plan's requests" in detail
     assert " ET" in detail and "What to do" in detail
 

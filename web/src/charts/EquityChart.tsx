@@ -41,6 +41,18 @@ export function EquityChart({
   const option = useMemo(() => {
     const axis = axisStyle(theme)
     const dates = points.map((point) => point.timestamp.slice(0, 10))
+    const years = new Set(dates.map((date) => date.slice(0, 4)))
+    const yearTicks = years.size >= 3
+    // The first point of each year after the first, thinned so labels stay apart.
+    const step = Math.ceil(years.size / 10)
+    const yearStarts = new Set(
+      dates
+        .map((date, index) =>
+          index > 0 && date.slice(0, 4) !== dates[index - 1]!.slice(0, 4) ? index : -1,
+        )
+        .filter((index) => index > 0)
+        .filter((index) => Number(dates[index]!.slice(0, 4)) % step === 0),
+    )
     // Each mark on the first point on or after its day, as the series may be thinned.
     const marked = new Map<number, ChartMark[]>()
     for (const mark of marks) {
@@ -88,9 +100,16 @@ export function EquityChart({
         data: dates,
         boundaryGap: false,
         ...axis,
+        // Over two years or more, a label at each year's first day, named for its year;
+        // over less, the chart's own spacing of dates.
         axisLabel: {
           ...axis.axisLabel,
-          formatter: (_value: string, index: number) => dayName(index),
+          ...(yearTicks
+            ? {
+                interval: (index: number) => yearStarts.has(index),
+                formatter: (_value: string, index: number) => dates[index]!.slice(0, 4),
+              }
+            : { formatter: (_value: string, index: number) => dayName(index) }),
         },
         splitLine: { show: false },
       },

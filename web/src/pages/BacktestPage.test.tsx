@@ -156,14 +156,14 @@ describe('choosing what to backtest', () => {
     renderPage('/backtest')
 
     const modes = screen.getByRole('navigation', { name: 'What to backtest' })
-    expect(within(modes).getByRole('link', { name: 'Single Ticker (or Two)' })).toHaveAttribute(
+    expect(within(modes).getByRole('link', { name: 'One or Two Tickers' })).toHaveAttribute(
       'aria-current',
       'page',
     )
     expect(within(modes).getByRole('link', { name: 'Across Tickers' })).toBeInTheDocument()
     expect(screen.queryByText('Single security')).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'About Single Ticker (or Two) or Across Tickers' }),
+      screen.getByRole('button', { name: 'About One or Two Tickers or Across Tickers' }),
     ).toBeInTheDocument()
   })
 })
@@ -576,11 +576,11 @@ describe('backtests across tickers', () => {
     renderPage('/backtest')
 
     await userEvent.click(screen.getByRole('link', { name: 'Across Tickers' }))
-    const universe = screen.getByRole('textbox', { name: /Universe/ })
+    const universe = screen.getByRole('textbox', { name: /Tickers \(/ })
     await userEvent.clear(universe)
     await userEvent.type(universe, 'aaa, bbb ccc;aaa')
-    expect(screen.getByText('Universe (3 symbols)')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Backtest 3 symbols' }))
+    expect(screen.getByText('Tickers (3)')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Backtest 3 tickers' }))
 
     expect(
       await screen.findByRole('heading', { name: /3 symbols: Momentum \(252\/21 bars\)/ }),
@@ -612,11 +612,11 @@ describe('backtests across tickers', () => {
     serve({})
     renderPage('/backtest?mode=universe')
 
-    const universe = screen.getByRole('textbox', { name: /Universe/ })
+    const universe = screen.getByRole('textbox', { name: /Tickers \(/ })
     await userEvent.clear(universe)
     await userEvent.type(universe, 'AAA BBB')
 
-    expect(screen.getByRole('button', { name: 'Backtest 2 symbols' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Backtest 2 tickers' })).toBeDisabled()
   })
 })
 

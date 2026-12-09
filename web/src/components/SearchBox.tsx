@@ -14,6 +14,9 @@ interface Props {
   /** Clears the box after a choice, as when adding holdings one after another. */
   clearOnSelect?: boolean
   autoFocus?: boolean
+  /** Text the box starts with, such as the ticker already chosen, shown as typed text
+   * rather than a gray placeholder. */
+  initialText?: string
 }
 
 /**
@@ -27,9 +30,10 @@ export function SearchBox({
   label = 'Search stocks',
   clearOnSelect,
   autoFocus,
+  initialText = '',
 }: Props) {
   const id = useId()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText)
   const [debounced, setDebounced] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
