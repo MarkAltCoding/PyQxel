@@ -406,9 +406,7 @@ async def fetch_price_target(
     if finnhub_minute_limit(api_key) == FINNHUB_FREE_PER_MINUTE:
         return None
     try:
-        payload = await cached_get(
-            "stock/price-target", {"symbol": finnhub_symbol(symbol)}, client
-        )
+        payload = await cached_get("stock/price-target", {"symbol": finnhub_symbol(symbol)}, client)
     except ProviderPlanError:
         return None
     if not isinstance(payload, dict):

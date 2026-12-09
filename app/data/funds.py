@@ -404,9 +404,7 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
     av, filing = await asyncio.gather(_alpha_vantage_profile(symbol, notes), _filing(symbol, notes))
     # Finnhub's paid profiles stand in where Alpha Vantage has no costs, as for every
     # mutual fund.
-    finnhub = (
-        await _finnhub_fund(symbol, notes) if av is None or av.expense_ratio is None else None
-    )
+    finnhub = await _finnhub_fund(symbol, notes) if av is None or av.expense_ratio is None else None
     if finnhub is not None:
         notes[:] = [note for note in notes if not note.startswith(AV_COST_NOTES)]
     if av is None and finnhub is None and filing is None:

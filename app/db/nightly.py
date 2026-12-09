@@ -425,9 +425,8 @@ async def key_use(
         )
     for provider, limit in limits.items():
         take = counts.get(provider, left if limit is None else min(left, limit))
-        detail = (
-            "One request per stock given price-history columns, largest first, "
-            + ("until its plan stops it." if limit is None else f"up to {limit:,}.")
+        detail = "One request per stock given price-history columns, largest first, " + (
+            "until its plan stops it." if limit is None else f"up to {limit:,}."
         )
         metrics = next((use for use in found if use.provider == provider), None)
         if metrics is not None and provider not in counts:
