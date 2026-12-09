@@ -4,7 +4,7 @@ import { ApiError } from '../api/client'
 import { getPeers } from '../api/endpoints'
 import type { PeerRow } from '../api/types'
 import type { InfoKey } from '../lib/glossary'
-import { compact, number, percent, shortDate, signedPercent } from '../lib/format'
+import { compact, industryName, number, percent, shortDate, signedPercent } from '../lib/format'
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery'
 import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
@@ -81,7 +81,7 @@ export function PeersCard({ symbol }: { symbol: string }) {
           </div>
           <div className="subtitle">
             {table?.industry
-              ? `Competitors in ${table.industry} and those providers list`
+              ? `Competitors in ${industryName(table.industry)} and those providers list`
               : 'Competitors providers list, and stocks of its industry and size'}
           </div>
         </div>

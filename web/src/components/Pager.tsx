@@ -29,7 +29,8 @@ export function Pager({
   return (
     <nav className="pager" aria-label={`Pages of ${noun}`}>
       <span className="muted">
-        {first}–{last} of {total} {noun}
+        {first.toLocaleString('en-US')}–{last.toLocaleString('en-US')} of{' '}
+        {total.toLocaleString('en-US')} {noun}
       </span>
       <span className="pager-pages">
         <button

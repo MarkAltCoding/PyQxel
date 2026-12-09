@@ -249,20 +249,20 @@ describe('NightlyRefreshCard', () => {
     } as Parameters<typeof NightlyRefreshCard>[0]['usage']
     renderCard(true, { account: withTiingo, usage })
 
-    // Tiingo alone is used for prices until the user chooses, for its free plan's 50.
+    // Tiingo alone is used for prices until the user chooses, for its free plan's 44 (a little under its 50 an hour).
     expect(await screen.findByText(/about 5,500 requests/)).toBeInTheDocument()
     expect(
-      await screen.findByText(/5% of its 1,000 a day, 100% of its 50 an hour/),
+      await screen.findByText(/4% of its 1,000 a day, 88% of its 50 an hour/),
     ).toBeInTheDocument()
     expect(screen.getByText(/No daily limit/)).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'EODHD' })).not.toBeChecked()
 
-    // EODHD gets its own limit, starting at its free plan's 20, apart from Tiingo's.
+    // EODHD gets its own limit, starting at its free plan's 18, apart from Tiingo's.
     await userEvent.click(screen.getByRole('checkbox', { name: 'EODHD' }))
     const eodhd = await screen.findByRole('group', {
       name: /stocks and etfs eodhd fetches price histories for/i,
     })
-    expect(within(eodhd).getByRole('button', { name: '20 (free plan)' })).toHaveAttribute(
+    expect(within(eodhd).getByRole('button', { name: '18 (free plan)' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -275,7 +275,7 @@ describe('NightlyRefreshCard', () => {
       const put = fetch.mock.calls.find(([, init]) => init?.method === 'PUT')
       expect(JSON.parse(String(put![1]!.body))).toMatchObject({
         use_keys: ['finnhub', 'tiingo', 'eodhd'],
-        price_history_limits: { tiingo: 50, eodhd: null },
+        price_history_limits: { tiingo: 44, eodhd: null },
       })
     })
   })
@@ -284,18 +284,24 @@ describe('NightlyRefreshCard', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(OFF)))
     renderCard()
 
-    const nasdaq100 = await screen.findByRole('checkbox', { name: /^Nasdaq-100/ })
-    // Every US stock is ticked until the user chooses, and holds the Nasdaq-100.
-    expect(nasdaq100).toBeChecked()
-    expect(nasdaq100).toBeDisabled()
+    // Every US stock is ticked until the user chooses; the sets it holds are named in one
+    // line in place of their boxes.
+    await screen.findByRole('checkbox', { name: /^Every US stock/ })
+    expect(screen.queryByRole('checkbox', { name: /^Nasdaq-100/ })).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Every US stock includes stocks listed on Nasdaq, the S&P 500, the Nasdaq-100, and US-listed international stocks.',
+      ),
+    ).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('checkbox', { name: /^Every US stock/ }))
-    expect(nasdaq100).not.toBeChecked()
-    expect(nasdaq100).toBeEnabled()
+    expect(screen.getByRole('checkbox', { name: /^Nasdaq-100/ })).not.toBeChecked()
 
     await userEvent.click(screen.getByRole('checkbox', { name: /^Stocks listed on Nasdaq/ }))
-    expect(nasdaq100).toBeChecked()
-    expect(nasdaq100).toBeDisabled()
+    expect(screen.queryByRole('checkbox', { name: /^Nasdaq-100/ })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('Stocks listed on Nasdaq includes the Nasdaq-100.'),
+    ).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /^S&P 500/ })).not.toBeChecked()
   })
 })

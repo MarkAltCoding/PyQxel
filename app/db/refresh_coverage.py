@@ -195,6 +195,16 @@ async def refresh_tickers(session: AsyncSession, user_id: str) -> RefreshTickerL
     # A ticker held from settings since changed is still in the screener until the next
     # refresh; it is not listed, since the settings no longer cover it.
     tickers.sort(key=lambda t: (t.status != "in_screener", "added" not in t.sets, t.symbol))
+    unlisted = len(covered.held.keys() - covered.sets.keys())
+    if unlisted:
+        # Say so, since the screener's own count includes them.
+        covered.notes.append(
+            f"{unlisted:,} more {'ticker is' if unlisted == 1 else 'tickers are'} in your "
+            "screener from the last refresh but not listed here, since your settings or the "
+            "SEC's list of stocks no longer cover "
+            f"{'it' if unlisted == 1 else 'them'}; the next refresh drops or renames "
+            f"{'it' if unlisted == 1 else 'them'}."
+        )
     return RefreshTickerList(
         enabled=True,
         tickers=tickers,

@@ -106,7 +106,43 @@ const FIELDS: Record<
   },
 }
 
-const FIELD_NAMES = Object.keys(FIELDS) as ScreenField[]
+/** The filters' metrics in groups, for the Add a filter menu. */
+const FIELD_GROUPS: { label: string; fields: ScreenField[] }[] = [
+  { label: 'Size and trading', fields: ['market_cap', 'price', 'avg_dollar_volume'] },
+  {
+    label: 'Valuation',
+    fields: ['pe_ratio', 'forward_pe', 'pe_5y_avg', 'price_to_sales', 'ev_to_ebitda', 'fcf_yield'],
+  },
+  {
+    label: 'Profitability and quality',
+    fields: [
+      'gross_margin',
+      'operating_margin',
+      'net_margin',
+      'return_on_equity',
+      'roic',
+      'piotroski_f_score',
+      'net_debt_to_ebitda',
+    ],
+  },
+  {
+    label: 'Growth and earnings',
+    fields: ['revenue_growth', 'earnings_growth', 'eps_5y_avg', 'forward_eps', 'earnings_variability'],
+  },
+  { label: 'Returns and momentum', fields: ['return_1m', 'return_6m', 'momentum_12_1'] },
+  {
+    label: 'Risk and factors',
+    fields: [
+      'volatility',
+      'max_drawdown',
+      'beta_market',
+      'beta_size',
+      'beta_value',
+      'beta_momentum',
+      'factor_r_squared',
+    ],
+  },
+]
 
 /** The metrics of a price, which apply to an ETF as to a stock; the rest are a company's,
  * which an ETF does not have (as the API's ETF_FIELDS). */
@@ -413,10 +449,16 @@ export function ScreenerPage() {
               }}
             >
               <option value="">Choose a metric…</option>
-              {FIELD_NAMES.filter((f) => !state.filters.some((row) => row.field === f)).map((f) => (
-                <option key={f} value={f}>
-                  {FIELDS[f].label}
-                </option>
+              {FIELD_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.fields
+                    .filter((f) => !state.filters.some((row) => row.field === f))
+                    .map((f) => (
+                      <option key={f} value={f}>
+                        {FIELDS[f].label}
+                      </option>
+                    ))}
+                </optgroup>
               ))}
             </select>
           </label>

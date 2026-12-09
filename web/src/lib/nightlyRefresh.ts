@@ -33,10 +33,13 @@ export function otherTimeZones(): string[] {
   return all.filter((zone) => !us.has(zone))
 }
 
-/** `moment` as a date and time in `zone`, naming the zone, e.g. "Nov 3, 7:00 PM EST". */
+/** `moment` as a date and time in `zone`, naming the zone, e.g. "Nov 3, 7:00 PM ET". A
+ * US zone is named as the rest of the app names Eastern Time, without standard or
+ * daylight: ET, CT, MT, PT. */
 export function inTimeZone(moment: string, zone: string): string {
   try {
-    return new Date(moment).toLocaleString('en-US', {
+    return new Date(moment)
+      .toLocaleString('en-US', {
       timeZone: zone,
       month: 'short',
       day: 'numeric',
@@ -44,6 +47,7 @@ export function inTimeZone(moment: string, zone: string): string {
       minute: '2-digit',
       timeZoneName: 'short',
     })
+      .replace(/\b([ECMP])[SD]T$/, '$1T')
   } catch {
     return new Date(moment).toLocaleString('en-US')
   }
@@ -129,12 +133,13 @@ export async function resyncNightlyKeys(
 export const ALL_THE_PLAN_ALLOWS = 10_000
 
 /** Price histories each key fetches a night until the user chooses, as the server's
- * default: what its free plan answers, Tiingo's in an hour and the others' in a day. */
+ * default: about 90% of what its free plan answers, Tiingo's in an hour and the others'
+ * in a day, less the refresh's other requests on the key. */
 export const FREE_PLAN_HISTORIES: Record<PriceKey, number> = {
-  tiingo: 50,
-  fmp: 250,
-  eodhd: 20,
-  alpha_vantage: 25,
+  tiingo: 44,
+  fmp: 220,
+  eodhd: 18,
+  alpha_vantage: 19,
   finnhub: 0,
 }
 
@@ -143,22 +148,22 @@ export const FREE_PLAN_HISTORIES: Record<PriceKey, number> = {
  * Custom takes any other number. */
 export const PRICE_LIMIT_CHOICES: Record<PriceKey, { value: number; label: string }[]> = {
   tiingo: [
-    { value: 50, label: '50 (free plan)' },
+    { value: 44, label: '44 (free plan)' },
     { value: 1_000, label: '1,000 (paid plan)' },
     { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
   ],
   fmp: [
-    { value: 250, label: '250 (free plan)' },
+    { value: 220, label: '220 (free plan)' },
     { value: 3_000, label: '3,000 (paid plan)' },
     { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
   ],
   eodhd: [
-    { value: 20, label: '20 (free plan)' },
+    { value: 18, label: '18 (free plan)' },
     { value: 1_000, label: '1,000 (paid plan)' },
     { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
   ],
   alpha_vantage: [
-    { value: 25, label: '25 (free plan)' },
+    { value: 19, label: '19 (free plan)' },
     { value: 500, label: '500 (premium plan)' },
     { value: ALL_THE_PLAN_ALLOWS, label: 'All the plan allows' },
   ],

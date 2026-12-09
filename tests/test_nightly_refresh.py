@@ -1337,9 +1337,9 @@ def test_finnhub_fetches_price_histories_only_when_chosen_and_only_in_its_own_tu
     is stored for the metrics either way, so it fetches histories only with a limit chosen
     for it, last, after the cheaper keys, at the pace of its plan's limit; the other keys'
     misses never fall to it."""
-    assert storage.price_limits(["finnhub", "tiingo"], None) == {"tiingo": 50}
+    assert storage.price_limits(["finnhub", "tiingo"], None) == {"tiingo": 44}
     assert storage.price_limits(["finnhub", "tiingo"], {"finnhub": None}) == {
-        "tiingo": 50,
+        "tiingo": 44,
         "finnhub": None,
     }
     turns: list[tuple[str, str]] = []
@@ -1641,6 +1641,8 @@ def test_the_refresh_lists_every_ticker_it_covers_and_which_are_held(
     assert by_symbol["TINY"]["sets"] == ["added"]
     assert by_symbol["TINY"]["status"] == "next_refresh"
     assert by_symbol["BIG"]["sets"] == ["nasdaq"] and "MID" not in by_symbol
+    # The screener's own count includes MID, so the list says why it is short.
+    assert any("in your screener from the last refresh" in note for note in listed["notes"])
     # Checking a few tickers reads only their rows, and agrees with the whole list.
     checked = client.post(
         "/api/v1/me/nightly-refresh/coverage",

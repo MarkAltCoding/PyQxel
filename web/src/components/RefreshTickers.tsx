@@ -13,11 +13,11 @@ import { Pager } from './Pager'
 const PAGE_SIZE_KEY = 'pyqxel.refreshTickersPageSize'
 
 const SET_NAMES: Record<RefreshTicker['sets'][number], string> = {
-  added: 'added by you',
+  added: 'Added by you',
   sp500: 'S&P 500',
   nasdaq100: 'Nasdaq-100',
   nasdaq: 'Nasdaq',
-  international: 'international',
+  international: 'International',
   us_stocks: 'US stocks',
   us_etfs: 'US ETFs',
 }
@@ -44,7 +44,7 @@ function Status({ row }: { row: RefreshTicker }) {
   if (row.status === 'in_screener')
     return (
       <span className="badge good">
-        In screener{row.refreshed_at ? ` · ${shortDate(row.refreshed_at)}` : ''}
+        In screener
       </span>
     )
   if (row.status === 'next_refresh') return <span className="badge">Next refresh</span>
@@ -87,13 +87,13 @@ export function RefreshTickers() {
       >
         <summary>
           See every ticker the screener would refresh
-          {tickers.data ? ` (${all.length.toLocaleString()})` : ''}
+          {tickers.data ? ` (${all.length.toLocaleString('en-US')})` : ''}
         </summary>
         <div className="stack" style={{ gap: 8, marginTop: 8 }}>
           <div className="heading-with-info">
             <span className="disclaimer">
               {tickers.data
-                ? `${tickers.data.in_screener.toLocaleString()} of them are in your screener now${
+                ? `${tickers.data.in_screener.toLocaleString('en-US')} of them are in your screener now${
                     tickers.data.refreshed_at
                       ? `, from the refresh of ${shortDate(tickers.data.refreshed_at)}`
                       : ''
@@ -148,18 +148,34 @@ export function RefreshTickers() {
             </span>
           )}
           {shown.length > 0 && (
-            <ul className="refresh-ticker-list">
-              {shown.map((row) => (
-                <li key={row.symbol}>
-                  <Link to={`/stocks/${row.symbol}`} className="refresh-ticker-symbol">
-                    {row.symbol}
-                  </Link>
-                  <span>{row.name}</span>
-                  <Status row={row} />
-                  <span className="muted">{listed(row.sets.map((set) => SET_NAMES[set]))}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="table-wrap">
+              <table className="data refresh-ticker-table">
+                <thead>
+                  <tr>
+                    <th>Ticker</th>
+                    <th>Name</th>
+                    <th>Group</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((row) => (
+                    <tr key={row.symbol}>
+                      <td>
+                        <Link to={`/stocks/${row.symbol}`} className="refresh-ticker-symbol">
+                          {row.symbol}
+                        </Link>
+                      </td>
+                      <td>{row.name}</td>
+                      <td className="muted">{listed(row.sets.map((set) => SET_NAMES[set]))}</td>
+                      <td>
+                        <Status row={row} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           {rows.length > 0 && (
             <Pager

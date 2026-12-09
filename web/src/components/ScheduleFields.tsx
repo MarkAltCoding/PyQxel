@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { RefreshSchedule } from '../api/types'
 import {
   FREQUENCIES,
@@ -27,6 +27,7 @@ export function ScheduleFields({
   baseTime: string
   disabled?: boolean
 }) {
+  const frequencyId = useId()
   const [picking, setPicking] = useState(false)
   const frequency = schedule.frequency ?? 'nightly'
   const times = schedule.times ?? {}
@@ -41,23 +42,24 @@ export function ScheduleFields({
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-        <span className="heading-with-info" style={{ alignItems: 'flex-end' }}>
-          <label className="field" style={{ width: 260, maxWidth: '100%' }}>
-            <span>How often</span>
-            <select
-              value={frequency}
-              disabled={disabled}
-              onChange={(event) => set({ frequency: event.target.value as Frequency })}
-            >
-              {FREQUENCIES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <InfoTip topic="refreshSchedule" />
-        </span>
+        <div className="field" style={{ width: 260, maxWidth: '100%' }}>
+          <span className="heading-with-info">
+            <label htmlFor={frequencyId}>How often</label>
+            <InfoTip topic="refreshSchedule" />
+          </span>
+          <select
+            id={frequencyId}
+            value={frequency}
+            disabled={disabled}
+            onChange={(event) => set({ frequency: event.target.value as Frequency })}
+          >
+            {FREQUENCIES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
         {frequency === 'weekly' && (
           <label className="field" style={{ width: 160 }}>
             <span>On</span>

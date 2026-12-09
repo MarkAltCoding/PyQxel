@@ -204,3 +204,20 @@ export function spanWords(start: string, end: string): string {
   const years = Math.round((days / 365.25) * 2) / 2
   return `${years} year${years === 1 ? '' : 's'}`
 }
+
+/** An industry as a reader would write it. SEC filings name industries in SIC's style,
+ * "Services-Computer Programming, Data Processing, Etc.", which becomes "Computer
+ * programming and data processing services"; other names are left as they are. */
+export function industryName(industry: string): string {
+  const sic = /^([A-Za-z ]+)-(.+)$/.exec(industry.trim())
+  if (!sic) return industry
+  const kind = sic[1]!.trim().toLowerCase()
+  const parts = sic[2]!
+    .replace(/,?\s*Etc\.?$/i, '')
+    .split(/,\s*|\s*&\s*/)
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+  const what = listed(parts)
+  const named = kind === 'services' || kind === 'retail' ? `${what} ${kind}` : `${kind}: ${what}`
+  return named.charAt(0).toUpperCase() + named.slice(1)
+}

@@ -1049,6 +1049,24 @@ select:disabled {
      clipped by the scroll box instead of widening the page on phones. */
   position: relative;
   overflow-x: auto;
+  /* A shadow at an edge with more of the table beyond it, so a table wider than its card
+     shows it scrolls: the card-colored covers move with the table and hide each shadow
+     once that edge is reached. */
+  background:
+    linear-gradient(to right, var(--surface) 30%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 30%, transparent) right / 32px 100% no-repeat local,
+    radial-gradient(
+        farthest-side at 0 50%,
+        color-mix(in srgb, var(--text-primary) 18%, transparent),
+        transparent
+      )
+      left / 12px 100% no-repeat scroll,
+    radial-gradient(
+        farthest-side at 100% 50%,
+        color-mix(in srgb, var(--text-primary) 18%, transparent),
+        transparent
+      )
+      right / 12px 100% no-repeat scroll;
 }
 
 table.data {
@@ -1611,24 +1629,12 @@ table.data.sign-ins td:first-child {
 }
 
 /* Every ticker the screener refresh covers, on the Refresh Schedule tab. */
-.refresh-ticker-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.refresh-ticker-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
-.refresh-ticker-list .refresh-ticker-symbol {
+.refresh-ticker-table .refresh-ticker-symbol {
   font-weight: 600;
-  min-width: 4.5em;
+}
+
+.refresh-ticker-table .badge {
+  white-space: nowrap;
 }
 
 .key-feature-row {

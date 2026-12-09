@@ -54,12 +54,26 @@ def test_listings_keep_exchange_listed_common_stocks() -> None:
             [999, "Pink Sheet Co", "PINK", "OTC"],
             [998, "No Exchange Co", "NONE", None],
             [320193, "Apple Inc.", "AAPL", "Nasdaq"],
+            # Alphabet's classes A and C stay; its preferreds beside GOOG are dropped,
+            # while another company's ticker ending in N is kept.
+            [1652044, "Alphabet Inc.", "GOOGL", "Nasdaq"],
+            [1652044, "Alphabet Inc.", "GOOG", "Nasdaq"],
+            [1652044, "Alphabet Inc.", "GOOGM", "Nasdaq"],
+            [1652044, "Alphabet Inc.", "GOOGN", "Nasdaq"],
+            [997, "Other Co", "ABCDN", "Nasdaq"],
         ],
     }
 
     listings = parse_listings(payload)
 
-    assert [listing.symbol for listing in listings] == ["AAPL", "BRK-A", "BRK-B"]
+    assert [listing.symbol for listing in listings] == [
+        "AAPL",
+        "ABCDN",
+        "BRK-A",
+        "BRK-B",
+        "GOOG",
+        "GOOGL",
+    ]
     assert listings[0] == Listing("AAPL", 320193, "Apple Inc.", "Nasdaq")
 
 

@@ -58,6 +58,11 @@ COMMON_STOCK: re.Pattern[str] = re.compile(r"[A-Z]{1,5}(?:-[A-Z])?")
 NON_COMMON_SUFFIXES: frozenset[str] = frozenset({"W", "U", "R"})
 """Fifth letters Nasdaq gives warrants, units, and rights."""
 
+PREFERRED_SUFFIXES: frozenset[str] = frozenset({"M", "N", "O", "P"})
+"""Fifth letters Nasdaq gives a company's preferred shares (fourth to first class). They
+mark a preferred only beside the company's own four-letter ticker, as GOOGM and GOOGN
+beside GOOG, since other five-letter tickers end in these letters too."""
+
 NON_COMMON_NAME: re.Pattern[str] = re.compile(
     r"\bpreferred\b|\bnotes?\b|debentures?|\bwarrants?\b|\bunits?\b|\brights?\b|%",
     re.IGNORECASE,
@@ -131,7 +136,21 @@ def parse_listings(payload: dict[str, Any]) -> list[Listing]:
             name=tidy_name(str(row[index["name"]])),
             exchange=str(exchange),
         )
-    return sorted(listings.values(), key=lambda listing: listing.symbol)
+    # A company's preferreds take its ticker and a fifth letter, so the same company's
+    # four-letter ticker beside one marks it: Alphabet's GOOGM and GOOGN beside GOOG.
+    preferreds = {
+        symbol
+        for symbol, listing in listings.items()
+        if len(symbol) == 5
+        and listing.exchange == "Nasdaq"
+        and symbol[-1] in PREFERRED_SUFFIXES
+        and (root := listings.get(symbol[:4])) is not None
+        and root.cik == listing.cik
+    }
+    return sorted(
+        (listing for symbol, listing in listings.items() if symbol not in preferreds),
+        key=lambda listing: listing.symbol,
+    )
 
 
 def _number(value: object) -> float | None:

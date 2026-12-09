@@ -5,6 +5,7 @@ import {
   dateTime,
   dayOpen,
   exchangeName,
+  industryName,
   listed,
   marketDay,
   money,
@@ -116,5 +117,14 @@ describe('small values and long text', () => {
     expect(spanWords('2025-12-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('1 year')
     expect(spanWords('2021-12-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('5 years')
     expect(spanWords('2026-06-09T00:00:00Z', '2026-12-08T00:00:00Z')).toBe('6 months')
+  })
+})
+
+describe('industryName', () => {
+  it('writes an SEC industry in plain words and leaves others alone', () => {
+    expect(industryName('Services-Computer Programming, Data Processing, Etc.')).toBe(
+      'Computer programming and data processing services',
+    )
+    expect(industryName('Internet Content & Information')).toBe('Internet Content & Information')
   })
 })

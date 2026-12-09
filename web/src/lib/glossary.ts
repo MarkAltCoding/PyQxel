@@ -1782,8 +1782,8 @@ const entries = {
     title: 'With price history',
     what: 'How many of those stocks also have the columns that need a year of prices: 1-month return, momentum, volatility, drawdown, and factor betas.',
     good: 'Close to the number of stocks, which takes a paid price plan.',
-    note: 'Free plans allow some a day; for the rest, Finnhub’s figures stand in where they can.',
-    more: 'Finnhub’s 52-week return stands in for 12–1 momentum, its three-month volatility for the year’s, and its beta for the market beta. Drawdown and the size, value, and momentum betas stay empty.',
+    note: 'Low on free plans, which allow a few dozen a night: your holdings first, then the stocks Claude’s Picks would most likely weigh.',
+    more: 'For the rest, Finnhub’s 52-week return stands in for 12–1 momentum, its three-month volatility for the year’s, and its beta for the market beta. Drawdown and the size, value, and momentum betas stay empty.',
   },
   nightlyNextRefresh: {
     title: 'Next refresh',

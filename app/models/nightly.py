@@ -47,15 +47,16 @@ PRICE_KEY_ORDER: tuple[PriceKey, ...] = ("tiingo", "fmp", "eodhd", "alpha_vantag
 only its paid plans serve candles, and they are not adjusted for dividends."""
 
 FREE_PLAN_HISTORIES: dict[PriceKey, int] = {
-    "tiingo": 50,
-    "fmp": 250,
-    "eodhd": 20,
-    "alpha_vantage": 25,
+    "tiingo": 44,
+    "fmp": 220,
+    "eodhd": 18,
+    "alpha_vantage": 19,
     "finnhub": 0,
 }
-"""Price histories each key fetches a night unless the user chooses: what its free plan
-answers before it stops, Tiingo's in an hour and the others' in a day. Finnhub's free plan
-serves none."""
+"""Price histories each key fetches a night unless the user chooses: about 90% of what its
+free plan answers (Tiingo's in an hour, the others' in a day), less the refresh's few other
+requests on the key, so the user's own use the next day still has room. Finnhub's free
+plan serves none."""
 
 OPT_IN_PRICE_KEYS: frozenset[PriceKey] = frozenset({"finnhub"})
 """Price-history keys used only when the user chose a limit for them: the refresh always

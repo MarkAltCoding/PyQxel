@@ -19,7 +19,7 @@ import type {
   UsageResponse,
 } from '../api/types'
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
-import { dateTime, percent, shortDate } from '../lib/format'
+import { dateTime, listed, percent, shortDate } from '../lib/format'
 import { DATA_PROVIDER_NAMES, hasKey } from '../lib/keyCoverage'
 import {
   ALL_THE_PLAN_ALLOWS,
@@ -34,6 +34,7 @@ import {
   otherTimeZones,
   PRICE_KEYS,
   PRICE_LIMIT_CHOICES,
+  SET_HOLDS,
   slotFor,
   slotSpan,
   timeZoneLabel,
@@ -241,7 +242,7 @@ export function NightlyRefreshCard({
         </Notice>
       )}
       <div className="filter-row" style={{ alignItems: 'flex-end' }}>
-        <label className="filter-row" style={{ alignItems: 'center', gap: 10 }}>
+        <label className="filter-row" style={{ alignItems: 'center', gap: 10, flexBasis: '100%' }}>
           <input
             type="checkbox"
             // Checked only once the server says it is on: never before a Finnhub key is
@@ -378,39 +379,35 @@ export function NightlyRefreshCard({
               <InfoTip topic="nightlyUniverse" />
             </legend>
             <div className="filter-row" style={{ alignItems: 'center' }}>
-              {UNIVERSE_CHOICES.map((option) => {
-                // A set another ticked set holds entirely is ticked with it, and stays so
-                // until that one is unticked.
-                const holder = heldBy(option.value, shownUniverses)
-                const holderName = UNIVERSE_CHOICES.find((other) => other.value === holder)?.label
-                return (
-                  <label
-                    key={option.value}
-                    className="filter-row"
-                    style={{ alignItems: 'center', gap: 6 }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={holder !== null || shownUniverses.includes(option.value)}
-                      disabled={busy || holder !== null}
-                      onChange={(event) =>
-                        setUniverses(
-                          UNIVERSE_CHOICES.map((choice) => choice.value).filter((value) =>
-                            value === option.value
-                              ? event.target.checked
-                              : shownUniverses.includes(value),
-                          ),
-                        )
-                      }
-                    />
-                    <span>
-                      {option.label}
-                      {holderName && <span className="muted"> (in {holderName})</span>}
-                    </span>
-                  </label>
-                )
-              })}
+              {UNIVERSE_CHOICES.filter(
+                // A set another ticked set holds entirely is left out, and named in the
+                // line below, until that one is unticked.
+                (option) => heldBy(option.value, shownUniverses) === null,
+              ).map((option) => (
+                <label
+                  key={option.value}
+                  className="filter-row"
+                  style={{ alignItems: 'center', gap: 6 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={shownUniverses.includes(option.value)}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setUniverses(
+                        UNIVERSE_CHOICES.map((choice) => choice.value).filter((value) =>
+                          value === option.value
+                            ? event.target.checked
+                            : shownUniverses.includes(value),
+                        ),
+                      )
+                    }
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
             </div>
+            <HeldSets chosen={shownUniverses} />
             <div className="stack" style={{ gap: 6 }}>
               <div className="heading-with-info">
                 <span>Also refresh these tickers</span>
@@ -562,7 +559,7 @@ function RefreshStatus({ status }: { status: NightlyRefreshStatus }) {
           />
           <Stat
             info="nightlyStocks"
-            label="Stocks in your screener"
+            label="In your screener"
             value={success?.stocks?.toLocaleString() ?? '–'}
           />
           <Stat
@@ -609,7 +606,8 @@ function KeyUseTable({
       <ul className="stack" style={{ gap: 4, margin: 0, paddingLeft: 18 }}>
         {uses.map((use) => (
           <li key={use.provider}>
-            <strong>{DATA_PROVIDER_NAMES[use.provider]}:</strong> about{' '}
+            <strong>{DATA_PROVIDER_NAMES[use.provider]}</strong>, {keyPurpose(use.provider)}:
+            about{' '}
             {use.requests.toLocaleString('en-US')} requests.{' '}
             {shareOf(
               use,
@@ -649,18 +647,46 @@ function SharingNote({
         {!mine
           ? 'Choose a time to see how many other refreshes start with yours.'
           : mine.others === 0
-            ? `No other user’s refresh starts in the same hourly batch as yours (times from ${slotSpan(mine, zone)}), so yours would pay for all of its time.`
-            : `${count(mine.others)} start in the same hourly batch as yours (times from ${slotSpan(mine, zone)}) and split the server’s time with it.`}{' '}
+            ? 'No other refresh starts with yours, so it pays for all of its server time.'
+            : `${count(mine.others)} start with yours and split the server’s time with it.`}{' '}
         {busiest && busiest !== mine
-          ? `The most start for times from ${slotSpan(busiest, zone)} (${count(busiest.others)}).`
-          : !busiest
-            ? 'No one else refreshes yet.'
-            : ''}{' '}
-        Some times cost more or less than others, depending on whether yours is grouped with others.
-        The default, 7:00 PM Eastern Time, gives the best chance of sharing, but not a sure one: how
-        much sharing saves depends on how long the others run, and they can change their times.
+          ? `Most start from ${slotSpan(busiest, zone)}.`
+          : ''}
       </p>
     </div>
+  )
+}
+
+/** What a refresh uses `provider` for: Finnhub lists the stocks and supplies their
+ * metrics, and the rest fetch price histories. */
+function keyPurpose(provider: NightlyKeyUse['provider']): string {
+  return provider === 'finnhub' ? 'for the stock list and fundamentals' : 'for price histories'
+}
+
+/** The held sets' names as they read inside a sentence. */
+const HELD_NAMES: Partial<Record<NightlyUniverse, string>> = {
+  nasdaq: 'stocks listed on Nasdaq',
+  sp500: 'the S&P 500',
+  nasdaq100: 'the Nasdaq-100',
+  international: 'US-listed international stocks',
+}
+
+/** One line naming the sets each ticked set already holds, which are left out of the
+ * checkboxes while it is ticked. */
+function HeldSets({ chosen }: { chosen: NightlyUniverse[] }) {
+  const name = (value: NightlyUniverse) =>
+    UNIVERSE_CHOICES.find((choice) => choice.value === value)?.label ?? value
+  const lines = chosen
+    .filter((set) => heldBy(set, chosen) === null && (SET_HOLDS[set]?.length ?? 0) > 0)
+    .map(
+      (set) =>
+        `${name(set)} includes ${listed(SET_HOLDS[set]!.map((held) => HELD_NAMES[held] ?? name(held)))}.`,
+    )
+  if (lines.length === 0) return null
+  return (
+    <p className="muted" style={{ margin: 0 }}>
+      {lines.join(' ')}
+    </p>
   )
 }
 
