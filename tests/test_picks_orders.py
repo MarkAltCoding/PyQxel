@@ -77,6 +77,23 @@ def test_an_order_still_open_is_waiting() -> None:
     assert played is not None and played.status == "waiting"
 
 
+def test_an_order_whose_last_session_has_closed_is_no_longer_open() -> None:
+    """With bars through the order's last day, its last close has passed: it is not "open
+    until the close" any more. A market fallback waits for the next open; a skip is done."""
+    bars = _bars([100, 101, 102], [101, 102, 103], [99.5, 100, 101], [100, 101, 102])
+
+    fallback = replay(
+        _limit(97.0, if_unfilled="buy_at_market"), bars, date(2026, 11, 16), date(2026, 11, 18)
+    )
+    skipped = replay(_limit(97.0), bars, date(2026, 11, 16), date(2026, 11, 18))
+
+    assert fallback is not None and fallback.status == "waiting"
+    assert "at market at the next open" in (fallback.note or "")
+    assert "unfilled so far" not in (fallback.note or "")
+    assert skipped is not None and skipped.status == "not_filled"
+    assert "stayed in cash" in (skipped.note or "")
+
+
 def test_the_contingency_buys_at_the_next_open_after_the_order_is_canceled() -> None:
     bars = _bars([100, 101, 102, 103], [101, 102, 103, 105], [99.5, 100, 101, 102], [100] * 4)
 

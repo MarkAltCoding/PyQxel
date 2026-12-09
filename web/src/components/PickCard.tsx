@@ -103,7 +103,7 @@ export function PickCard({
         )}
         <span className="heading-with-info">
           <span className={`badge ${badgeTone(CONVICTION_TONE[pick.conviction])}`}>
-            {pick.conviction} conviction
+            {pick.conviction.charAt(0).toUpperCase() + pick.conviction.slice(1)} conviction
           </span>
           <InfoTip topic="pickConviction" />
         </span>

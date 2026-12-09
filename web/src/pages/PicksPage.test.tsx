@@ -142,7 +142,7 @@ describe('PicksPage', () => {
       'href',
       '/stocks/NVDA',
     )
-    expect(within(first!).getByText('high conviction')).toBeInTheDocument()
+    expect(within(first!).getByText('High conviction')).toBeInTheDocument()
     expect(within(first!).getByText('60%')).toBeInTheDocument()
     expect(within(first!).getByText('· about $6,000')).toBeInTheDocument()
     expect(within(first!).getByText('Revenue grew 60% with wide margins.')).toBeInTheDocument()

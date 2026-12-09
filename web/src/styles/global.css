@@ -2017,7 +2017,7 @@ table.data.sign-ins td:first-child {
 .run-check-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px 16px;
   min-width: 0;
 }
@@ -2894,6 +2894,9 @@ li code {
 .pick-plan dt {
   color: var(--text-muted);
   font-size: 0.85rem;
+  /* Each label sits at the top of its block, level with the block's first line. */
+  align-self: start;
+  padding-top: 0.15em;
 }
 
 .pick-plan dd {
@@ -3966,6 +3969,12 @@ summary > .heading-with-info {
   outline-offset: 2px;
 }
 
+.choice-chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
 .choice-chip:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -4001,4 +4010,11 @@ summary > .heading-with-info {
 /* Why a holding is sold, readable beside the order (muted text was too faint). */
 .pick-sell-reason {
   color: var(--text-secondary);
+}
+
+/* An order's note in a table wraps under its badge rather than running off the edge. */
+table.data td .pick-order-note {
+  white-space: normal;
+  min-width: 16em;
+  max-width: 28em;
 }

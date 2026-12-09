@@ -9,7 +9,7 @@ import { EquityChart, EquityTable, type ChartMark } from '../charts/EquityChart'
 import { useChartTheme } from '../charts/theme'
 import { usePicksChecks } from '../lib/checks'
 import { dateTime, dayOpen, money, percent, shortDate, signedPercent, tone } from '../lib/format'
-import { modelName } from '../lib/modelName'
+import { modelName, shortModelName } from '../lib/modelName'
 import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/picks'
 import { MAX_RECORD_LISTS, idleText, quickChoices, toggled } from '../lib/picksRecord'
 import { ListStats, PicksRecordPanel } from './PicksStats'
@@ -280,21 +280,6 @@ export function PicksPerformanceCard({
                   className={tone(data.sales_return)}
                 />
               )}
-              {data.order_cost != null && (
-                <Stat
-                  label="Orders vs. market buys"
-                  info="picksOrderCost"
-                  value={signedPercent(data.order_cost)}
-                  className={tone(data.order_cost)}
-                />
-              )}
-              {data.idle_money != null && (
-                <Stat
-                  label="Cash left idle"
-                  info="picksIdleCash"
-                  value={idleText(data.idle_money, data.idle_sessions)}
-                />
-              )}
               <Stat
                 label={
                   data.next_open
@@ -307,6 +292,34 @@ export function PicksPerformanceCard({
                 value={shortDate(data.next_open ?? data.ends_on)}
               />
             </div>
+            {(data.order_cost != null || data.idle_money != null) && (
+              <div className="stats">
+                {data.order_cost != null && (
+                  <Stat
+                    label="Orders vs. market buys"
+                    info="picksOrderCost"
+                    value={signedPercent(data.order_cost)}
+                    className={tone(data.order_cost)}
+                  />
+                )}
+                {data.idle_money != null && (
+                  <Stat
+                    label="Cash left idle"
+                    info="picksIdleCash"
+                    value={
+                      data.idle_money > 0 && data.idle_sessions
+                        ? percent(data.idle_money, 0)
+                        : 'None'
+                    }
+                    detail={
+                      data.idle_money > 0 && data.idle_sessions
+                        ? idleText(data.idle_money, data.idle_sessions).replace(/^\S+ /, '')
+                        : undefined
+                    }
+                  />
+                )}
+              </div>
+            )}
             {data.stats && <ListStats stats={data.stats} short={short} />}
             {data.notice && <Notice tone="warning">{data.notice}</Notice>}
             <div className="table-wrap">
@@ -360,7 +373,10 @@ export function PicksPerformanceCard({
                       </td>
                       <td>
                         <span className={`badge ${ORDER_STATUS[pick.status ?? 'held'].tone}`}>
-                          {ORDER_STATUS[pick.status ?? 'held'].label}
+                          {/* Held with no fill: owned before the list, not bought for it. */}
+                          {(pick.status ?? 'held') === 'held' && !pick.filled_on
+                            ? 'Held'
+                            : ORDER_STATUS[pick.status ?? 'held'].label}
                         </span>
                         {pick.note && <div className="pick-order-note">{pick.note}</div>}
                       </td>
@@ -428,21 +444,21 @@ export function SavedPicksCard({
           <h2>Saved Claude’s Picks</h2>
           <InfoTip topic="savedPicks" />
         </div>
-        <div className="filter-row">
-          <IncludeChecks checked={withChecks} onChange={setWithChecks} />
-          {rebuilds && (
-            <ScopeChoice
-              label="What every rebuild's performance counts"
-              value={scope}
-              onChange={onScope}
-            />
-          )}
-          <BenchmarkChoice
-            label="Compare saved picks with"
-            value={benchmark}
-            onChange={onBenchmark}
+      </div>
+      <div className="filter-row card-filters">
+        <IncludeChecks checked={withChecks} onChange={setWithChecks} />
+        {rebuilds && (
+          <ScopeChoice
+            label="What every rebuild's performance counts"
+            value={scope}
+            onChange={onScope}
           />
-        </div>
+        )}
+        <BenchmarkChoice
+          label="Compare saved picks with"
+          value={benchmark}
+          onChange={onBenchmark}
+        />
       </div>
       {saved.error !== null && <ErrorNotice error={saved.error} />}
       {saved.data?.notice && <Notice tone="warning">{saved.data.notice}</Notice>}
@@ -461,7 +477,7 @@ export function SavedPicksCard({
               <tr>
                 <th>
                   <span className="heading-with-info">
-                    <span className="visually-hidden">In the track record</span>
+                    Compare
                     <InfoTip topic="picksRecord" />
                   </span>
                 </th>
@@ -541,7 +557,9 @@ export function SavedPicksCard({
                     {item.risk_tolerance ? ` · ${item.risk_tolerance}` : ''}
                   </td>
                   <td>{item.symbols.join(', ')}</td>
-                  <td>{modelName(item.model, item.effort)}</td>
+                  <td title={modelName(item.model, item.effort)}>
+                    {shortModelName(item.model, item.effort)}
+                  </td>
                   <td className={`num ${tone(item.total_return) ?? ''}`}>
                     {signedPercent(item.total_return)}
                   </td>
@@ -603,7 +621,11 @@ export function SavedPicksCard({
               <button
                 key={choice.key}
                 type="button"
-                className="button ghost small"
+                className="choice-chip"
+                aria-pressed={
+                  choice.ids.length === selected.length &&
+                  choice.ids.every((id) => selected.includes(id))
+                }
                 onClick={() => setChosen(choice.ids)}
               >
                 {choice.label}

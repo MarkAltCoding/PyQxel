@@ -579,13 +579,33 @@ def replay(
         missed = _miss(lows, len(days) if after is None else after, limit, scale)
         given_up = "was given up unfilled after" if order.move_on else "did not fill by"
         if after is None:
-            waiting = days[-1] <= cancel_after
-            status = "waiting" if waiting else "not_filled"
-            note = (
-                f"The buy order is open until the close on {cancel_after:%b %-d}, unfilled so far."
-                if waiting
-                else "The buy order never filled, so the money stayed in cash." + missed
-            )
+            # A day's bar exists only once its session has closed, so an order whose last
+            # day is the latest bar has run out, though the next open has not come yet.
+            open_still = days[-1] < cancel_after
+            if open_still:
+                note = (
+                    f"The buy order is open until the close on {cancel_after:%b %-d}, "
+                    "unfilled so far."
+                )
+                status = "waiting"
+            elif instead is not None:
+                note = (
+                    f"The buy order {given_up} {cancel_after:%b %-d}; as planned, it moves to "
+                    "its alternative at the next open." + missed
+                )
+                status = "waiting"
+            elif order.if_unfilled != "skip":
+                note = (
+                    f"The buy order {given_up} {cancel_after:%b %-d}; as planned, it is bought "
+                    "at market at the next open." + missed
+                )
+                status = "waiting"
+            else:
+                note = (
+                    f"The buy order {given_up} {cancel_after:%b %-d}; as planned, the money "
+                    "stayed in cash." + missed
+                )
+                status = "not_filled"
             return Replay(status=status, value=pd.Series(1.0, index=window.index), note=note)
         if instead is not None:
             switched = _switched(

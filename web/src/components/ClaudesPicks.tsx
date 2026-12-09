@@ -391,7 +391,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
                 </div>
               )}
             </div>
-            <div className="filter-row" style={{ alignItems: 'flex-end' }}>
+            <div className="filter-row" style={{ alignItems: 'center' }}>
               {writing ? (
                 <button type="button" className="button" onClick={() => abort.current?.abort()}>
                   Cancel

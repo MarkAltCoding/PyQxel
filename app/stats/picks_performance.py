@@ -807,12 +807,19 @@ def measure(
 
     first_days = [g.index[0] for g in growth.values()]
     notices = []
-    unfilled = [p.symbol for p in performances if p.status in ("not_filled", "waiting")]
+    unfilled = [p.symbol for p in performances if p.status == "not_filled"]
     if unfilled:
         notices.append(
             f"{listed(unfilled)} {'was' if len(unfilled) == 1 else 'were'} not bought: "
             f"{'its' if len(unfilled) == 1 else 'their'} buy order did not fill, so "
             f"{'its' if len(unfilled) == 1 else 'their'} money counts as cash, earning nothing."
+        )
+    waiting = [p.symbol for p in performances if p.status == "waiting"]
+    if waiting:
+        notices.append(
+            f"{listed(waiting)} {'is' if len(waiting) == 1 else 'are'} not bought yet: until "
+            f"{'its' if len(waiting) == 1 else 'their'} order fills, "
+            f"{'its' if len(waiting) == 1 else 'their'} money counts as cash, earning nothing."
         )
     if missing:
         notices.append(
@@ -1026,6 +1033,16 @@ def record(
             )
             for day in days
         ]
+        # Start from nothing gained at the close the first list is measured from, as one
+        # list's chart does, so the record starts at its stake.
+        starts = [p.start for p, _ in measured if p.start is not None]
+        if starts and min(starts) < series[0].date:
+            series.insert(
+                0,
+                PerformancePoint(
+                    date=min(starts), picks=0.0, benchmark=None if bench_growth is None else 0.0
+                ),
+            )
     unmeasured = len(measured) - len(compared)
     # What the buy orders gained or cost against market buys, each list's, oldest first.
     costs = sorted(

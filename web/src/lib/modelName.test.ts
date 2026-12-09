@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelName } from './modelName'
+import { modelName, shortModelName } from './modelName'
 
 describe('modelName', () => {
   it('reads API model IDs and keeps what Claude named itself outside the app', () => {
@@ -24,5 +24,13 @@ describe('modelName with an effort', () => {
 
   it('leaves the effort out when there is none', () => {
     expect(modelName('claude (pasted)', null)).toBe('Claude outside the app (model not given)')
+  })
+})
+
+describe('shortModelName', () => {
+  it('fits a table cell', () => {
+    expect(shortModelName('claude-opus-5-5', 'max')).toBe('Opus 5.5 · max')
+    expect(shortModelName('Claude Opus 5.5 (outside the app)')).toBe('Opus 5.5 · outside app')
+    expect(shortModelName('claude-sonnet-5-5')).toBe('Sonnet 5.5')
   })
 })

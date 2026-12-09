@@ -34,3 +34,19 @@ function nameOf(model: string): string {
   const [, family = '', version = ''] = match
   return `Claude ${family.charAt(0).toUpperCase()}${family.slice(1)} ${version.replace(/-/g, '.')}`
 }
+
+/** A model's name short enough for a table cell: "Opus 5.5 · max · outside app" for
+ * "Claude Opus 5.5 at maximum effort (outside the app)". `modelName` gives the full name,
+ * for a tooltip. */
+export function shortModelName(model: string, effort?: string | null): string {
+  let name = nameOf(model).replace(/^Claude /, '')
+  const outside = name.endsWith(OUTSIDE)
+  if (outside) name = name.slice(0, -OUTSIDE.length)
+  return [
+    name,
+    effort ? (EFFORT_NAMES[effort] ?? effort).replace('maximum', 'max') : null,
+    outside ? 'outside app' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}

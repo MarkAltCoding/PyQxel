@@ -221,6 +221,9 @@ def test_chosen_lists_are_measured_as_one_record(
     assert found.status_code == 200, found.text
     body = found.json()
     assert body["lists"] == 1 and body["benchmark_name"]
+    # The chart starts at the stake, nothing gained, as one list's does.
+    if body["series"]:
+        assert body["series"][0]["picks"] == 0.0
     assert unknown.status_code == 404
 
 

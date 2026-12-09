@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksRecord } from '../api/endpoints'
 import type {
@@ -38,12 +39,15 @@ export function RiskStatsGrid({
   benchmark,
   short,
   waitNote,
+  leading,
 }: {
   picks: RiskStats
   benchmark?: RiskStats | null
   short: string
   /** What to say while there are too few days for the ratios. */
   waitNote: string
+  /** Tiles shown first in the same grid, so no tile sits alone on a row. */
+  leading?: ReactNode
 }) {
   const hasRatios = picks.volatility != null
   const drawdown = beside(
@@ -54,6 +58,7 @@ export function RiskStatsGrid({
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="stats">
+        {leading}
         <Stat label="Max drawdown" info="maxDrawdown" {...drawdown} />
         {hasRatios && (
           <>
@@ -116,39 +121,39 @@ export function RiskStatsGrid({
 export function ListStats({ stats, short }: { stats: PicksListStats; short: string }) {
   const days = stats.picks.trading_days
   return (
-    <div className="stack" style={{ gap: 8 }}>
-      <div className="stats">
-        <Stat
-          label={`Picks that beat ${short}`}
-          info="picksHitRate"
-          value={stats.priced ? `${stats.beat_benchmark} of ${stats.priced}` : '—'}
-        />
-        {stats.best_symbol && (
+    <RiskStatsGrid
+      picks={stats.picks}
+      benchmark={stats.benchmark}
+      short={short}
+      waitNote={`The ratios need about 20 trading days; this list has ${days}. Choose several lists in the track record below to measure them together.`}
+      leading={
+        <>
           <Stat
-            label="Best pick"
-            info="picksBestWorst"
-            value={stats.best_symbol}
-            detail={signedPercent(stats.best_gain)}
-            className={tone(stats.best_gain)}
+            label={`Picks that beat ${short}`}
+            info="picksHitRate"
+            value={stats.priced ? `${stats.beat_benchmark} of ${stats.priced}` : '—'}
           />
-        )}
-        {stats.worst_symbol && stats.worst_symbol !== stats.best_symbol && (
-          <Stat
-            label="Worst pick"
-            info="picksBestWorst"
-            value={stats.worst_symbol}
-            detail={signedPercent(stats.worst_gain)}
-            className={tone(stats.worst_gain)}
-          />
-        )}
-      </div>
-      <RiskStatsGrid
-        picks={stats.picks}
-        benchmark={stats.benchmark}
-        short={short}
-        waitNote={`The ratios need about 20 trading days; this list has ${days}. Choose several lists in the track record below to measure them together.`}
-      />
-    </div>
+          {stats.best_symbol && (
+            <Stat
+              label="Best pick"
+              info="picksBestWorst"
+              value={stats.best_symbol}
+              detail={signedPercent(stats.best_gain)}
+              className={tone(stats.best_gain)}
+            />
+          )}
+          {stats.worst_symbol && stats.worst_symbol !== stats.best_symbol && (
+            <Stat
+              label="Worst pick"
+              info="picksBestWorst"
+              value={stats.worst_symbol}
+              detail={signedPercent(stats.worst_gain)}
+              className={tone(stats.worst_gain)}
+            />
+          )}
+        </>
+      }
+    />
   )
 }
 
@@ -266,16 +271,21 @@ function RecordOrderCosts({ record }: { record: PicksRecord }) {
           className={tone(record.order_cost)}
         />
         <Stat
-          label="Idle sessions per list"
+          label="Idle cash per list"
           info="picksIdleCash"
-          value={number(record.idle_sessions, 2)}
+          value={
+            record.idle_sessions == null
+              ? 'None'
+              : `${number(record.idle_sessions, 1)} ${record.idle_sessions === 1 ? 'session' : 'sessions'}`
+          }
+          detail="As if all its money sat idle that long"
         />
       </div>
       <div className="table-wrap">
         <table className="data">
           <thead>
             <tr>
-              <th>List from</th>
+              <th>Measured from the close of</th>
               <th className="num">
                 <span className="heading-with-info">
                   Orders vs. market
