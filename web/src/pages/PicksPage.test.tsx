@@ -134,7 +134,9 @@ describe('PicksPage', () => {
     expect(await screen.findByText('Quality with momentum.')).toBeInTheDocument()
     // The picks are the list's own items; each holds a smaller list of its figures.
     const [first, second] = Array.from(
-      screen.getByRole('tabpanel').querySelectorAll<HTMLElement>('.pick-list > li'),
+      screen
+        .getByRole('tabpanel', { name: 'Picks' })
+        .querySelectorAll<HTMLElement>('.pick-list > li'),
     )
     expect(within(first!).getByRole('link', { name: 'NVDA' })).toHaveAttribute(
       'href',
@@ -459,6 +461,7 @@ describe('PicksPage', () => {
       await screen.findByText(/Period ended Dec 4, 2026; measured to the Dec 7 open/),
     ).toBeInTheDocument()
     expect(screen.queryByText(/tracking stopped then/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Performance' }))
     const card = document.getElementById('picks-performance')!
     const bnd = within(card).getByRole('cell', { name: 'BND' }).closest('tr')!
     expect(within(bnd).getAllByText('0.0%')).toHaveLength(2)

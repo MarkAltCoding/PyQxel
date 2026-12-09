@@ -1870,6 +1870,101 @@ table.data.sign-ins td:first-child {
   font-size: 0.72rem;
 }
 
+/* A selected list's sections (Picks, Performance, Saved Checks): a strip like the
+   segmented control's, bolder than the report's own tabs inside the Picks section. */
+.run-tablist {
+  display: flex;
+  gap: 2px;
+  max-width: 100%;
+  width: fit-content;
+  padding: 3px;
+  background: var(--surface-sunken);
+  border-radius: var(--radius-small);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.run-tablist [role='tab'] {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.run-tablist [role='tab'][aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+
+.run-tablist [role='tab']:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+@media (max-width: 759px) {
+  .run-tablist {
+    width: 100%;
+  }
+
+  .run-tablist [role='tab'] {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 8px;
+  }
+}
+
+/* A card shown as a section of the selected list (its performance) loses its own frame. */
+.run-panel > .card {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+/* A list's saved checks, each a small card of its flags. */
+.check-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-card {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  min-width: 0;
+}
+
+.check-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-flags {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .report-tablist {
   display: flex;
   gap: 2px;
@@ -2578,6 +2673,12 @@ li code {
 
 .horizon-part input {
   width: 64px;
+}
+
+/* Three number fields with their units outgrow a phone's width, so they wrap. */
+.horizon-fields .field-pair {
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 
 .field-problem {

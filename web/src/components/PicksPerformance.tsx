@@ -123,6 +123,7 @@ export function PicksPerformanceCard({
     <ChartCard
       id="picks-performance"
       title="How These Picks Have Done"
+      collapsible={false}
       info="picksPerformance"
       subtitle={
         data

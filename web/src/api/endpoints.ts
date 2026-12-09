@@ -1,6 +1,8 @@
 // One function per API route the pages use.
 import { api, ApiError, send } from './client'
 import type {
+  AutomaticChecksStatus,
+  PicksChecks,
   Account,
   ApiKeyInfo,
   PicksScheduleSettings,
@@ -316,6 +318,20 @@ export const getBacktest = (id: string) => api<BacktestResponse>(`${V1}/backtest
 export const deleteBacktest = (id: string) =>
   api<void>(`${V1}/backtests/${id}`, { method: 'DELETE' })
 
+/** A list's checks and its automatic-check setting. */
+export const getPicksChecks = (id: string) => api<PicksChecks>(`${V1}/picks/${id}/checks`)
+/** Turns a list's automatic checks on or off; `storeKeys` consents to storing the market
+ * data keys this browser sends, when none are stored for no-browser work. */
+export const setAutomaticChecks = (id: string, enabled: boolean, storeKeys = false) =>
+  api<PicksChecks>(`${V1}/picks/${id}/checks/automatic`, {
+    method: 'PUT',
+    body: { enabled, store_keys: storeKeys },
+  })
+/** Dismisses a check's notice on its list. */
+export const dismissCheck = (id: string, checkId: string) =>
+  api<void>(`${V1}/picks/${id}/checks/${checkId}/seen`, { method: 'POST' })
+/** The keys automatic checks run on, and how many lists have them on. */
+export const getCheckKeys = () => api<AutomaticChecksStatus>(`${V1}/picks/checks/keys`)
 export const getPortfolios = () => api<PortfolioList>(`${V1}/portfolio/portfolios`)
 export const getHoldings = (portfolio: number) =>
   api<HoldingsResponse>(`${V1}/portfolio/holdings`, { query: { portfolio } })

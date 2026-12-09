@@ -1,0 +1,47 @@
+// Checks on a list of Claude's Picks: the queries they share, and how their parts are
+// named. A check reviews a list partway through its holding period; PyQxel only advises.
+
+import { useQuery } from '@tanstack/react-query'
+import { getPicksChecks } from '../api/endpoints'
+import type { CheckFlag, CheckKeys, PicksCheck, PicksChecks } from '../api/types'
+
+/** The query holding a list's checks and its automatic-check setting. */
+export const checksKey = (id: string) => ['picks', 'checks', id] as const
+
+/** The query holding the keys automatic checks run on. */
+export const CHECK_KEYS_KEY = ['picks', 'check-keys'] as const
+
+/** Each kind of flag, as its badge names it. */
+export const FLAG_LABELS: Record<CheckFlag['kind'], string> = {
+  stop_loss: 'Stop-loss',
+  take_profit: 'Target',
+  earnings: 'Earnings',
+  filing: 'SEC filing',
+  news: 'News',
+}
+
+/** Where the keys checks run on are stored, in words. */
+export function keysWhere(source: CheckKeys['source']): string {
+  if (source === 'nightly_refresh') return 'your nightly refresh'
+  if (source === 'scheduled_picks') return 'your scheduled picks'
+  return 'your checks'
+}
+
+/** The newest automatic check that flagged something and was not dismissed, if it is the
+ * list's newest check; else null. */
+export function unseenFlags(data: PicksChecks | undefined): PicksCheck | null {
+  const newest = data?.checks?.[0]
+  if (!newest || newest.kind !== 'automatic' || newest.seen || (newest.flags ?? []).length === 0)
+    return null
+  return newest
+}
+
+/** A list's checks, shared by its switch, notice, and Saved Checks; nothing is asked for
+ * a list never saved (`id` null). */
+export function usePicksChecks(id: string | null) {
+  return useQuery({
+    queryKey: checksKey(id ?? ''),
+    queryFn: () => getPicksChecks(id!),
+    enabled: id !== null,
+  })
+}

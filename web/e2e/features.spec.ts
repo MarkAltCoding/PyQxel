@@ -207,6 +207,28 @@ test('Claude’s Picks are shown, and the screener can list them alone', async (
   ])
 })
 
+test('an automatic check’s flags are noticed on the list and kept under Saved Checks', async ({
+  page,
+}) => {
+  await page.goto('/picks')
+
+  // The seeded evening flagged an exit and an event; the notice never advises selling.
+  const notice = page
+    .locator('#picks')
+    .getByText(/BRAVO reached its stop-loss/)
+    .first()
+  await expect(notice).toBeVisible()
+  await expect(page.locator('#picks')).toContainText('not as a reason to sell')
+  await expect(page.getByRole('checkbox', { name: /Automatic checks/ })).toBeChecked()
+  await expect(page.getByText('Checked through Nov 12')).toBeVisible()
+
+  await page.getByRole('button', { name: 'See the checks' }).click()
+  const panel = page.getByRole('tabpanel', { name: /Saved Checks/ })
+  await expect(panel.getByText('Stop-loss', { exact: true })).toBeVisible()
+  await expect(panel.getByText('Charl wins a hospital contract')).toBeVisible()
+  await expect(panel.getByText(/Automatic/).first()).toBeVisible()
+})
+
 test('saved picks are listed, and outside Claude is told it may search the web', async ({
   page,
 }) => {
@@ -218,6 +240,8 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await expect(saved.getByRole('cell', { name: 'BRAVO, CHARL, BNDX' })).toBeVisible()
   // The test server has no price keys, so the lists stay listed without their returns.
   await expect(saved.getByText(/could not be priced/)).toBeVisible()
+  // The shown list's performance is a tab of its own.
+  await page.getByRole('tab', { name: 'Performance' }).click()
   await expect(page.locator('#picks-performance')).toBeVisible()
 
   // The track record of the chosen lists, with a month of days for its ratios.
@@ -313,7 +337,7 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
     })
   })
   await signIn(page)
-  await page.goto('/picks')
+  await page.goto('/picks#picks-performance')
 
   const card = page.locator('#picks-performance')
   await expect(card.getByText('Sales added')).toBeVisible()
@@ -394,7 +418,7 @@ test('one list can be measured to the next open, and its orders against market b
       },
     })
   })
-  await page.goto('/picks')
+  await page.goto('/picks#picks-performance')
 
   const card = page.locator('#picks-performance')
   await expect(card.getByText('Orders vs. market buys')).toBeVisible()

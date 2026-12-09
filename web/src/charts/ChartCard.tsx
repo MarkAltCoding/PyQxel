@@ -8,6 +8,8 @@ interface Props {
   /** The card's id, so a link ending in #id can point at it. */
   id?: string
   title: string
+  /** False for a card shown inside another, as a section of it, which is not set aside. */
+  collapsible?: boolean
   /** The glossary entry explaining what the chart shows: every chart needs one. */
   info: InfoKey
   subtitle?: ReactNode
@@ -29,7 +31,12 @@ export function ChartCard(props: Props) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const hasContent = Boolean(props.chart)
   return (
-    <Card id={props.id} title={props.title} aria-busy={props.loading || props.refreshing}>
+    <Card
+      id={props.id}
+      title={props.title}
+      collapsible={props.collapsible}
+      aria-busy={props.loading || props.refreshing}
+    >
       <div className="card-header">
         <div>
           <div className="heading-with-info">

@@ -1096,6 +1096,17 @@ const entries = {
     note: 'Turning this on stores your Anthropic and market data keys on PyQxel’s server, encrypted; turning it off deletes them.',
     more: 'Each list is billed to your Anthropic key like one you ask for, within your AI limits, web searches included. A run never starts during your screener refresh: it waits for it to finish, and when both fall due together, they run together.',
   },
+  automaticChecks: {
+    title: 'Automatic checks',
+    what: 'Each trading evening until the period ends, PyQxel checks the holdings with no AI: a stop-loss or target the day’s prices reached, earnings within a week, a new SEC filing, or company news.',
+    note: 'Only evenings something is flagged show a notice here and send an email. A flag never says to sell: run a Claude check to weigh it. Not billed.',
+    more: 'They run with your browser closed, on the market data keys stored for your nightly refresh or scheduled picks, or, if you agree, your keys stored for checks alone, encrypted, and deleted once no list has checks on. Your Anthropic key is never stored for them. With no price key, they read SEC filings alone.',
+  },
+  savedChecks: {
+    title: 'Saved checks',
+    what: 'Every check of this list, newest first: its day, whether it was automatic (no AI) or written by Claude, and what it flagged.',
+    note: 'An automatic check is kept only on evenings something was flagged. Checks advise; PyQxel never trades.',
+  },
   picksScheduleWebSearch: {
     title: 'Web search on scheduled picks',
     what: 'Whether Claude searches the web before each scheduled list, as with picks made here. It uses the form’s choice when you save the schedule.',

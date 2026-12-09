@@ -8,7 +8,9 @@ import type {
   PicksProfile,
   PicksReport,
   PicksScope,
+  PortfolioSummary,
 } from '../api/types'
+import { UNTAXED_SALES } from './accounts'
 import { listed, shortDate } from './format'
 import { readStored, writeStored } from './storage'
 
@@ -62,6 +64,8 @@ export interface PicksForm {
   wholeScreener: boolean
   /** Securities that first pass names for the main pass. */
   shortlist: number
+  /** Whether the list gets automatic checks each trading evening once it is made. */
+  automaticChecks: boolean
 }
 
 /** The shortlist sizes offered, as the API allows (50 to 400); 300 by default. */
@@ -95,6 +99,7 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   units: 'dollars',
   wholeScreener: false,
   shortlist: 300,
+  automaticChecks: false,
 }
 
 const KEY = 'pyqxel.picksProfile'
@@ -152,6 +157,7 @@ export function storedPicksForm(): PicksForm {
       shortlist: SHORTLIST_CHOICES.includes(kept.shortlist as (typeof SHORTLIST_CHOICES)[number])
         ? (kept.shortlist as number)
         : DEFAULT_SHORTLIST,
+      automaticChecks: kept.automaticChecks === true,
     }
   } catch {
     return DEFAULT_PICKS_FORM
@@ -386,3 +392,57 @@ export function sellsNote(sells: readonly Pick<PickSell, 'order_type'>[]): strin
       ? `${first} The limit sales can wait for their price.`
       : first
 }
+
+/** What the form's money and accounts choices come to, given the saved portfolios that
+ * hold something (`withHoldings`) and the boxes ticked for this list alone (`untaxedNow`):
+ * shared by the form's cards and the request they make. */
+export function picksMoney(
+  form: PicksForm,
+  withHoldings: PortfolioSummary[],
+  untaxedNow: Record<number, boolean>,
+) {
+  const shownHoldings = form.holdings.filter((n) => withHoldings.some((p) => p.portfolio === n))
+  // Rebuilding needs a portfolio to rebuild; the amount is then the portfolio's value.
+  const rebuilding = form.rebuild && shownHoldings.length > 0
+  // Each shown portfolio's sales count as untaxed when its saved account type says so,
+  // or when it is ticked here for this list alone.
+  const savedUntaxed = (n: number) => {
+    const type = withHoldings.find((p) => p.portfolio === n)?.account_type
+    return type != null && UNTAXED_SALES.has(type)
+  }
+  const untaxedPortfolios = shownHoldings.filter((n) => savedUntaxed(n) || untaxedNow[n] === true)
+  // Two or more portfolios are planned for each account apart: rebuilt with each one's
+  // cash, or given each one's new money unless one combined amount is chosen.
+  const several = shownHoldings.length >= 2
+  const cashByAccount = rebuilding && several
+  const moneyByAccount = !rebuilding && several && form.sizing === 'amount' && form.splitAmount
+  const newMoney = shownHoldings.reduce((sum, n) => sum + typedDollars(form.amountBy[n]), 0)
+  return {
+    shownHoldings,
+    rebuilding,
+    savedUntaxed,
+    untaxedPortfolios,
+    several,
+    cashByAccount,
+    moneyByAccount,
+    newMoney,
+  }
+}
+
+/** The result of {@link picksMoney}. */
+export type PicksMoney = ReturnType<typeof picksMoney>
+
+/** The risk tolerances offered. */
+export const PICKS_RISKS: { value: PicksRisk; label: string }[] = [
+  { value: 'unset', label: 'Not set' },
+  { value: 'conservative', label: 'Conservative' },
+  { value: 'moderate', label: 'Moderate' },
+  { value: 'aggressive', label: 'Aggressive' },
+]
+
+/** The kinds of security the picks may be chosen from. */
+export const PICKS_KINDS: { value: PicksKinds; label: string }[] = [
+  { value: '', label: 'Stocks and ETFs' },
+  { value: 'stock', label: 'Stocks only' },
+  { value: 'etf', label: 'ETFs only' },
+]

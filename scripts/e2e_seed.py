@@ -13,11 +13,15 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from app.db.checks import save_check, set_automatic, settings_of
 from app.db.holdings import replace_holdings
 from app.db.picks import save_picks
 from app.db.screener import finish_run, replace_universe, start_run
 from app.db.session import close_database, get_sessionmaker, init_db
 from app.db.users import create_api_key, create_user
+from app.models.checks import CheckFlag
+from app.stats.checks import EVENT_ADVICE
+from app.stats.picks_performance import ends_on
 from app.models.picks import (
     Horizon,
     Pick,
@@ -142,7 +146,41 @@ async def seed(key_file: Path) -> None:
             session, user.id, [HoldingShares(symbol="CHARL", shares=4)], 2, "Retirement"
         )
         await replace_universe(session, UNIVERSE)
-        await save_picks(session, user.id, "seeded", picks(), "claude-opus-5-5", "medium")
+        saved = await save_picks(session, user.id, "seeded", picks(), "claude-opus-5-5", "medium")
+        assert saved.id is not None
+        # Automatic checks on, with an evening that flagged an exit and an event.
+        await set_automatic(session, user.id, saved.id, ends_on(saved), True, date(2026, 11, 10))
+        await save_check(
+            session,
+            user.id,
+            str(saved.id),
+            date(2026, 11, 12),
+            "automatic",
+            [
+                CheckFlag(
+                    kind="stop_loss",
+                    symbol="BRAVO",
+                    title="Reached its stop-loss on Thu, Nov 12",
+                    detail="Sold at $42.00 by the plan's stop-loss.",
+                    day=date(2026, 11, 12),
+                    key="stop_loss:BRAVO:2026-11-12",
+                ),
+                CheckFlag(
+                    kind="news",
+                    symbol="CHARL",
+                    title="Charl wins a hospital contract",
+                    detail="Example Wire",
+                    day=date(2026, 11, 12),
+                    key="news:CHARL:seeded",
+                ),
+            ],
+            summary="BRAVO reached its stop-loss on Thu, Nov 12; 1 event for CHARL. "
+            + EVENT_ADVICE,
+        )
+        checked = await settings_of(session, user.id, saved.id)
+        assert checked is not None
+        checked.checked_through = checked.priced_through = date(2026, 11, 12)
+        await session.commit()
         run_id = await start_run(session)
         await finish_run(
             session, run_id, stocks=len(UNIVERSE), prices_as_of=date(2026, 11, 10), licensed=True

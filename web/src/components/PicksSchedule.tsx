@@ -307,6 +307,13 @@ function ScheduledRunUses({
       </p>
       <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
         <span>
+          Automatic checks each evening <strong>{shown.automatic_checks ? 'on' : 'off'}</strong>, as
+          chosen under What to Pick For.
+        </span>
+        <InfoTip topic="automaticChecks" />
+      </p>
+      <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
+        <span>
           Once a list’s week or month is over, the next run adds its handoff
           {recurring ? ' and how its limit buys went' : ''} to the additional context by itself.
         </span>
