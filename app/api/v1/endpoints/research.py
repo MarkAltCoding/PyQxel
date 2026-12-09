@@ -94,6 +94,7 @@ from app.data.fetcher import (
     finnhub_key,
     finnhub_patience,
     finnhub_requests_per_minute,
+    recall_finnhub_limit,
     finnhub_sent_this_minute,
     finnhub_symbol,
     DataFetchError,
@@ -875,6 +876,8 @@ async def _report_load(symbol: str) -> tuple[int | None, int, int, bool]:
     without one), the requests the report would send, the later minutes they spill into
     at that pace, and whether any key gives it news."""
     api_key = finnhub_key()
+    if api_key is not None:
+        await recall_finnhub_limit(api_key)
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
     needed = await report_finnhub_requests(symbol.upper(), market_today())
     later = 0

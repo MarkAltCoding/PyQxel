@@ -83,6 +83,7 @@ from app.data.fetcher import (
     finnhub_key,
     finnhub_patience,
     finnhub_requests_per_minute,
+    recall_finnhub_limit,
     finnhub_sent_this_minute,
 )
 from app.data.finnhub import (
@@ -388,6 +389,7 @@ async def plan_requests(
     api_key = finnhub_key()
     if api_key is None:
         return FetchPlan(news_wanted, days, 0, 1, None, 0)
+    await recall_finnhub_limit(api_key)
     per_minute = finnhub_requests_per_minute(api_key)
     minutes = 1 + int(max(wait_seconds, 0) // 60)
     today = market_today()
@@ -588,6 +590,8 @@ async def _minute_room() -> tuple[int | None, int]:
     """The Finnhub key's requests a minute (``None`` without a key), and how many it may
     still send this minute."""
     api_key = finnhub_key()
+    if api_key is not None:
+        await recall_finnhub_limit(api_key)
     per_minute = None if api_key is None else finnhub_requests_per_minute(api_key)
     if api_key is None or per_minute is None:
         return per_minute, 0

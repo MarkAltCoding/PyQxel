@@ -134,6 +134,12 @@ FINNHUB_REFUSAL_TTL_SECONDS: float = 24 * 60 * 60
 """How long a key's Finnhub plan is taken not to cover a request for a symbol."""
 FINNHUB_LIMIT_PAUSE_SECONDS: float = 60
 """How long Finnhub is left out for a key after it answers that the rate limit is reached."""
+FINNHUB_PLAN_TTL_SECONDS: float = 30 * 24 * 60 * 60
+"""How long the per-minute limit Finnhub last reported for a key is remembered, in this
+process and in Redis, so a process that has not yet had an answer on the key (a cold
+instance, or tonight's first burst) paces it at its plan's limit from the first request."""
+FINNHUB_PLAN_RESHARE_SECONDS: float = 24 * 60 * 60
+"""How often an unchanged limit is written to Redis again, to keep it from expiring."""
 FINNHUB_PROFILE_TTL_SECONDS: float = 24 * 60 * 60
 """How long a Finnhub company profile, used to fill in ticker info, is reused."""
 TIINGO_REFUSAL_TTL_SECONDS: float = 24 * 60 * 60
@@ -774,18 +780,70 @@ async def fmp_get(
     return response.json()
 
 
+_finnhub_plans: dict[str, tuple[float, int]] = {}
+"""Key digest -> (when, on the monotonic clock, it was learned or last shared; the
+per-minute limit Finnhub reported for the key)."""
+
+
+def _finnhub_plan_key(api_key: str) -> str:
+    return f"finnhub:plan:{_key_digest(api_key)}"
+
+
 def finnhub_minute_limit(api_key: str) -> int | None:
     """The requests a minute that ``api_key``'s Finnhub plan allows, as Finnhub's
     ``X-Ratelimit-Limit`` header last said (60 on the free plan, up to 900 on paid ones),
-    or ``None`` before it has answered recently. The header tells the plan the key is
-    really on, so a paid plan is used at its own pace and no other key is."""
+    or as remembered from an earlier answer (:func:`recall_finnhub_limit`); ``None`` when
+    neither is known. The header tells the plan the key is really on, so a paid plan is
+    used at its own pace and no other key is."""
     report = usage.reported("finnhub", api_key)
-    if report is None:
-        return None
-    for limit in report.limits:
+    for limit in report.limits if report is not None else []:
         if limit.window == "minute" and limit.unit == "requests" and limit.limit:
             return min(limit.limit, FINNHUB_MOST_PER_MINUTE)
-    return None
+    remembered = _finnhub_plans.get(_key_digest(api_key))
+    if remembered is None or time.monotonic() - remembered[0] > FINNHUB_PLAN_TTL_SECONDS:
+        return None
+    return min(remembered[1], FINNHUB_MOST_PER_MINUTE)
+
+
+def note_finnhub_limit(api_key: str, limit: int) -> None:
+    """Remember in this process that ``api_key``'s Finnhub plan allows ``limit`` requests
+    a minute, as learned from Redis or a stored refresh rather than from an answer."""
+    if limit > 0:
+        _finnhub_plans[_key_digest(api_key)] = (time.monotonic(), limit)
+
+
+async def recall_finnhub_limit(api_key: str) -> int | None:
+    """The per-minute limit of ``api_key``'s Finnhub plan: as this process knows it, or as
+    another instance last shared it through Redis, which this process then remembers;
+    ``None`` when neither knows it, until Finnhub's next answer says."""
+    known = finnhub_minute_limit(api_key)
+    if known is not None:
+        return known
+    shared = await cache_get(_finnhub_plan_key(api_key))
+    if shared is None or not shared.isdigit() or int(shared) <= 0:
+        return None
+    note_finnhub_limit(api_key, int(shared))
+    return finnhub_minute_limit(api_key)
+
+
+async def _share_finnhub_limit(api_key: str, headers: Any) -> None:
+    """Share the limit an answer's ``X-Ratelimit-Limit`` header reports for ``api_key``
+    with every instance, through Redis, when it is new to this process, has changed, or was
+    last shared a day ago."""
+    value = headers.get("x-ratelimit-limit") if headers is not None else None
+    try:
+        limit = int(float(value)) if value is not None else 0
+    except ValueError:
+        return
+    if limit <= 0:
+        return
+    digest = _key_digest(api_key)
+    kept = _finnhub_plans.get(digest)
+    now = time.monotonic()
+    if kept is not None and kept[1] == limit and now - kept[0] < FINNHUB_PLAN_RESHARE_SECONDS:
+        return
+    _finnhub_plans[digest] = (now, limit)
+    await cache_set(_finnhub_plan_key(api_key), str(limit), FINNHUB_PLAN_TTL_SECONDS)
 
 
 def finnhub_requests_per_minute(api_key: str, share: float = FINNHUB_PACE_SHARE) -> int:
@@ -846,7 +904,7 @@ async def _finnhub_slot(api_key: str) -> None:
             _finnhub_counts[digest, minute] = count
             for stale in [entry for entry in _finnhub_counts if entry[1] < minute]:
                 del _finnhub_counts[stale]
-        known = finnhub_minute_limit(api_key) is not None
+        known = await recall_finnhub_limit(api_key) is not None
         allowed = finnhub_requests_per_minute(api_key) if known else FINNHUB_REQUESTS_PER_MINUTE
         if count <= allowed:
             return
@@ -898,6 +956,7 @@ async def finnhub_get(
     except httpx2.HTTPError as exc:
         raise DataFetchError("Finnhub could not be reached.") from exc
     usage.record("finnhub", api_key, size=len(response.content), headers=response.headers)
+    await _share_finnhub_limit(api_key, response.headers)
     if response.status_code == 401:
         raise ProviderNotConfiguredError("Finnhub rejected your API key; update it in Settings.")
     if response.status_code == 403:
@@ -1503,13 +1562,14 @@ def no_longer_history(
 
 def clear_alpha_vantage_memory() -> None:
     """Forget Alpha Vantage answers, plan refusals, and request spacing kept in memory, and
-    every provider's refusals, pauses, and request counts."""
+    every provider's refusals, pauses, and request counts, and Finnhub's plan limits."""
     global _alpha_vantage_next_slot
     _alpha_vantage_memory.clear()
     _alpha_vantage_premium.clear()
     _alpha_vantage_next_slot = 0.0
     _recalled.clear()
     _finnhub_counts.clear()
+    _finnhub_plans.clear()
     _tiingo_meta_memory.clear()
     _store_memory.clear()
     _store_locks.clear()

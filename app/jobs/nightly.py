@@ -101,7 +101,10 @@ from app.data.exchange_rates import fetch_exchange_rates
 from app.data.factors import fetch_factors
 from app.data.fetcher import (
     DataFetchError,
+    finnhub_minute_limit,
     finnhub_requests_per_minute,
+    note_finnhub_limit,
+    recall_finnhub_limit,
     symbol_kind,
     tiingo_symbol,
     us_listings,
@@ -1312,6 +1315,7 @@ async def _advance(
         progress.plan = _plan_of(chosen, "us_etfs" in choice.universes)
         progress.remaining = [listing.symbol for listing, _ in chosen.listings]
         progress.stage = "stocks"
+    await _recall_plan(api_key, progress)
     asked = 0
     while progress.stage in ("stocks", "etfs"):
         plan = progress.plan or {}
@@ -1344,6 +1348,26 @@ async def _advance(
             break
         if not settled:
             break
+    if (limit := finnhub_minute_limit(api_key)) is not None and progress.plan is not None:
+        progress.plan = {**progress.plan, PLAN_LIMIT: limit}
+
+
+PLAN_LIMIT: str = "finnhub_limit"
+"""The entry of a run's stored plan that keeps the per-minute limit Finnhub last reported
+for the run's key, so a later burst on an instance that has not seen it, and cannot read it
+from Redis, still sends a paid plan's minute from its first request."""
+
+
+async def _recall_plan(api_key: str, progress: Progress) -> None:
+    """Make the limit of the run's Finnhub plan known before a burst is sized: as this
+    instance knows it, as another shared it through Redis, or as the run's earlier bursts
+    stored it. Without any, the burst starts at the free plan's pace and grows to the
+    plan's own as soon as Finnhub's first answer reports it."""
+    if await recall_finnhub_limit(api_key) is not None:
+        return
+    stored = (progress.plan or {}).get(PLAN_LIMIT)
+    if isinstance(stored, int) and stored > 0:
+        note_finnhub_limit(api_key, stored)
 
 
 async def start_burst_runs(now: datetime | None = None) -> int:

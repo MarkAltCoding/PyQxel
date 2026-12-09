@@ -4,6 +4,7 @@ limit partway, the finishing stage matching a refresh run whole, and that whole 
 as the fallback. A fake clock stands for the minutes between bursts."""
 
 import asyncio
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -12,9 +13,10 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import select
 
+from app.core.cache import clear_memory_cache, configure_cache
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys
-from app.data import screener_metrics
+from app.data import fetcher, screener_metrics
 from app.data.fetcher import FinnhubRateLimitError
 from app.data.screener_metrics import FINNHUB_RETRIES, FinnhubBurst, MetricKind
 from app.data.universe import RequestPacer
@@ -541,6 +543,62 @@ def test_a_burst_sends_no_more_than_its_allowance_and_stops_at_finnhubs_limit(
         screener_metrics.fetch_metrics_burst(["E"], "etf", 5, {"E": FINNHUB_RETRIES})
     )
     assert given_up.done == ["E"] and given_up.retry == []
+
+
+def test_a_burst_on_a_cold_instance_sends_a_paid_plans_minute_from_the_first_request(
+    user: User,
+    seen: dict[str, list[str]],
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paid plan's limit, which Finnhub reports only in its answers' headers, sizes the
+    first burst an instance sends: shared through Redis by the instance that saw it, or,
+    without Redis, kept in the run's own progress."""
+    _opt_in(user)
+    allowances: list[int] = []
+
+    async def burst(
+        symbols: Sequence[str], kind: MetricKind, allowance: int, retries: Mapping[str, int]
+    ) -> FinnhubBurst:
+        # One symbol a burst, so the run has more for the next.
+        take = list(symbols[:1]) if not allowances else []
+        allowances.append(allowance)
+        fetch = getattr(job, "fetch_screen_metrics" if kind == "stock" else "fetch_etf_metrics")
+        return FinnhubBurst(found=dict(await fetch(take)), done=take, retry=[], throttled=False)
+
+    monkeypatch.setattr(job, "fetch_metrics_burst", burst)
+    configure_cache(None, memory=True)  # The memory tier stands for Redis, shared.
+    # Another instance had an answer on the key, whose header said 300 a minute.
+    asyncio.run(fetcher._share_finnhub_limit(FINNHUB, {"x-ratelimit-limit": "300"}))
+    fetcher._finnhub_plans.clear()
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+    paid = math.floor(300 * screener_metrics.FINNHUB_NIGHTLY_SHARE)
+    assert allowances[0] == paid
+    progress = _progress(run_id)
+    assert progress is not None and progress.plan is not None
+    assert progress.plan[job.PLAN_LIMIT] == 300
+
+    # A fresh instance with no Redis to ask still has it, from the run's progress.
+    fetcher._finnhub_plans.clear()
+    clear_memory_cache()
+    allowances.clear()
+    assert _burst(run_id, clock.advance(61))
+    assert allowances[0] == paid
+
+
+def test_finnhubs_limit_is_shared_with_instances_that_have_not_seen_an_answer() -> None:
+    configure_cache(None, memory=True)  # The memory tier stands for Redis, shared.
+    assert fetcher.finnhub_requests_per_minute(FINNHUB) == fetcher.FINNHUB_REQUESTS_PER_MINUTE
+    asyncio.run(fetcher._share_finnhub_limit(FINNHUB, {"x-ratelimit-limit": "900"}))
+    fetcher._finnhub_plans.clear()
+    assert fetcher.finnhub_minute_limit(FINNHUB) is None
+    assert asyncio.run(fetcher.recall_finnhub_limit(FINNHUB)) == 900
+    assert fetcher.finnhub_requests_per_minute(FINNHUB) == math.floor(900 * 0.92)
+    # A plan changed back to the free one is shared the same way.
+    asyncio.run(fetcher._share_finnhub_limit(FINNHUB, {"x-ratelimit-limit": "60"}))
+    fetcher._finnhub_plans.clear()
+    assert asyncio.run(fetcher.recall_finnhub_limit(FINNHUB)) == 60
 
 
 # A run that stalls.

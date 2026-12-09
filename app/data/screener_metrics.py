@@ -38,6 +38,7 @@ from app.data.fetcher import (
     finnhub_symbol,
     finnhub_get,
     finnhub_requests_per_minute,
+    recall_finnhub_limit,
     tiingo_get,
     tiingo_symbol,
 )
@@ -303,6 +304,7 @@ async def _paced_finnhub(
     queue: asyncio.Queue[str] = asyncio.Queue()
     for symbol in symbols:
         queue.put_nowait(symbol)
+    await recall_finnhub_limit(api_key)
     pacer = RequestPacer(finnhub_requests_per_minute(api_key, FINNHUB_NIGHTLY_SHARE))
     # The most this refresh sends a minute, lowered each time Finnhub says it was too many.
     ceiling: float = float("inf")
