@@ -188,6 +188,19 @@ async def test_plan_refusal_is_remembered_for_the_symbol() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_premium_endpoint_refused_for_one_us_stock_is_not_asked_for_another() -> None:
+    """A free plan refuses paid endpoints for every symbol, so one refusal of a US stock's
+    candles saves the requests for the rest; abroad, it is remembered per symbol."""
+    client, requests = _finnhub({"stock/candle": lambda request: httpx2.Response(403)})
+
+    for symbol in ("AAPL", "MSFT", "SAP.DE", "BMW.DE"):
+        with pytest.raises(ProviderPlanError):
+            await finnhub_get("stock/candle", {"symbol": symbol}, KEY, client)
+
+    assert [r.url.params["symbol"] for r in requests] == ["AAPL", "SAP.DE", "BMW.DE"]
+
+
+@pytest.mark.asyncio
 async def test_rate_limit_pauses_the_key() -> None:
     """After a 429, Finnhub is not asked again for a minute."""
     client, requests = _finnhub(

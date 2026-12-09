@@ -142,6 +142,19 @@ FINNHUB_PLAN_RESHARE_SECONDS: float = 24 * 60 * 60
 """How often an unchanged limit is written to Redis again, to keep it from expiring."""
 FINNHUB_PROFILE_TTL_SECONDS: float = 24 * 60 * 60
 """How long a Finnhub company profile, used to fill in ticker info, is reused."""
+FINNHUB_PREMIUM_PATHS: frozenset[str] = frozenset(
+    {
+        "stock/candle",
+        "stock/price-target",
+        "etf/profile",
+        "etf/holdings",
+        "mutual-fund/profile",
+        "mutual-fund/holdings",
+    }
+)
+"""Finnhub endpoints only its paid plans serve (its free plan answered each with 403,
+December 9, 2026): a refusal for one US symbol is remembered for every symbol on the key,
+so a free key spends one request a day finding out, not one a stock."""
 TIINGO_REFUSAL_TTL_SECONDS: float = 24 * 60 * 60
 """How long a Tiingo key's plan is taken not to cover a request before asking again."""
 TIINGO_LIMIT_PAUSE_SECONDS: float = 60 * 60
@@ -931,11 +944,17 @@ async def finnhub_get(
     symbol = params.get("symbol", "")
     digest = _key_digest(api_key)
     refused, paused = f"finnhub:refused:{digest}:{path}:{symbol}", f"finnhub:paused:{digest}"
+    # A premium endpoint a plan refuses for a US symbol, it refuses for every one.
+    plan_wide = (
+        f"finnhub:refused:{digest}:{path}"
+        if path in FINNHUB_PREMIUM_PATHS and (not symbol or symbol_kind(symbol) == "us")
+        else None
+    )
     if (ends := await _recall(paused)) is not None:
         left = (ends - datetime.now(timezone.utc)).total_seconds()
         if not await _wait_for(max(left, 0.0) + FINNHUB_MINUTE_SLACK_SECONDS):
             raise FinnhubRateLimitError(finnhub_limit_message(api_key), resets_at=ends)
-    if await _recall(refused):
+    if await _recall(refused) or (plan_wide is not None and await _recall(plan_wide)):
         raise ProviderPlanError(
             f"Your Finnhub plan does not cover this request ({path} for {symbol}).",
             remembered=True,
@@ -960,7 +979,7 @@ async def finnhub_get(
     if response.status_code == 401:
         raise ProviderNotConfiguredError("Finnhub rejected your API key; update it in Settings.")
     if response.status_code == 403:
-        await _remember(refused, FINNHUB_REFUSAL_TTL_SECONDS)
+        await _remember(plan_wide or refused, FINNHUB_REFUSAL_TTL_SECONDS)
         raise ProviderPlanError(
             f"Your Finnhub plan does not cover this request ({path} for {symbol})."
         )
