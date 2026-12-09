@@ -49,9 +49,9 @@ const PERIODS = [
 type Period = (typeof PERIODS)[number]['value']
 
 const FACTOR_MODELS = [
-  { value: 'ff3', label: 'FF3' },
-  { value: 'carhart4', label: 'Carhart' },
-  { value: 'ff5', label: 'FF5' },
+  { value: 'ff3', label: '3 factors' },
+  { value: 'carhart4', label: '4 factors' },
+  { value: 'ff5', label: '5 factors' },
 ] as const
 type FactorModel = (typeof FACTOR_MODELS)[number]['value']
 

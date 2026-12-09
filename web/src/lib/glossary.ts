@@ -360,6 +360,7 @@ const entries = {
     what: 'A regression explaining the stock’s returns by a few broad forces: the market, small vs. large companies, cheap vs. expensive (value), and recent winners vs. losers (momentum).',
     formula: 'r − r_f = α + β_{mkt}·MKT + β_{smb}·SMB + β_{hml}·HML + β_{mom}·MOM + ε',
     note: 'Each whisker is a 95% range; one that crosses zero means that exposure could be nothing.',
+    more: '3 factors is Fama–French’s (market, size, value), 4 adds momentum (Carhart’s), and 5 adds profitability and investment instead (Fama–French five).',
   },
   marketBeta: {
     title: 'Market beta',
