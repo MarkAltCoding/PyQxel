@@ -20,6 +20,7 @@ from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import exchange_rates, fetcher, funds
 from app.data.fetcher import (
     ProviderPlanError,
+    SymbolNotFoundError,
     alpha_vantage_symbol,
     available_providers,
     exchange_name,
@@ -448,6 +449,76 @@ def test_a_mutual_fund_is_described_from_its_filing_without_any_key(
     assert body["stats_sources"] == ["Finnhub"] and body["stats_as_of"] is not None
     assert body["bonds"]["count"] == 2
     assert any("Alpha Vantage" in note for note in body["notes"])
+
+
+def test_a_paid_finnhub_plan_gives_a_mutual_funds_costs_and_holdings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Alpha Vantage has no costs for a mutual fund; a paid Finnhub plan's mutual fund
+    profile gives them, after its ETF profile answers empty. Untested against a live paid
+    key: the answers follow Finnhub's documented samples."""
+    asked: list[str] = []
+    answers: dict[str, Any] = {
+        "etf/profile": {"profile": {}, "symbol": "VFIAX"},
+        "mutual-fund/profile": {
+            "profile": {
+                "expenseRatio": 0.04,
+                "totalNav": 1.4e12,
+                "inceptionDate": "2000-11-13",
+                "turnover": 2.0,
+            },
+            "symbol": "VFIAX",
+        },
+        "mutual-fund/holdings": {
+            "atDate": "2026-09-30",
+            "numberOfHoldings": 504,
+            "holdings": [
+                {"symbol": "MSFT", "name": "Microsoft Corp", "percent": 6.5},
+                {"symbol": "NVDA", "name": "NVIDIA Corp", "percent": 7.25},
+            ],
+        },
+    }
+
+    async def cached(path: str, params: dict[str, str], client: Any, ttl: float) -> Any:
+        asked.append(path)
+        return answers[path]
+
+    async def no_filing(symbol: str) -> Any:
+        raise SymbolNotFoundError("No filing.")
+
+    async def figures(symbols: list[str]) -> dict[str, dict[str, float | None]]:
+        return {}
+
+    monkeypatch.setattr(funds, "finnhub_key", lambda: "finnhub-key")
+    monkeypatch.setattr(funds, "cached_get", cached)
+    monkeypatch.setattr(funds, "fetch_fund_filing", no_filing)
+    monkeypatch.setattr(funds, "_finnhub_figures", figures)
+
+    response = TestClient(app).get("/api/v1/stocks/VFIAX/fund")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert asked == ["etf/profile", "mutual-fund/profile", "mutual-fund/holdings"]
+    assert body["expense_ratio"] == pytest.approx(0.0004)
+    assert body["portfolio_turnover"] == pytest.approx(0.02)
+    assert (body["net_assets"], body["inception_date"]) == (1.4e12, "2000-11-13")
+    assert [h["symbol"] for h in body["holdings"]] == ["NVDA", "MSFT"]
+    assert body["holdings"][0]["weight"] == pytest.approx(0.0725)
+    assert (body["holdings_source"], body["holdings_count"]) == ("finnhub", 504)
+    assert body["source"] == "finnhub"
+    assert not any("Alpha Vantage" in note for note in body["notes"])
+
+
+def test_a_free_finnhub_plans_refusal_leaves_a_fund_to_its_other_sources(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refused(path: str, params: dict[str, str], client: Any, ttl: float) -> Any:
+        raise ProviderPlanError("Your Finnhub plan does not cover this request.")
+
+    monkeypatch.setattr(funds, "finnhub_key", lambda: "finnhub-key")
+    monkeypatch.setattr(funds, "cached_get", refused)
+    found = asyncio.run(funds._finnhub_fund("VOO", notes := []))
+    assert found is None and notes == []
 
 
 def test_a_funds_weight_counts_under_what_it_holds() -> None:

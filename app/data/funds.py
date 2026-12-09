@@ -14,8 +14,12 @@ Three sources are combined, every one the user can reach:
   free basic financials on the user's key for up to :data:`FINNHUB_LOOKUPS` of the largest
   holdings it lacks, each reused for a day.
 
-Tiingo's fund metrics need its mutual fund add-on and Finnhub's fund profiles a paid plan;
-FMP's could not be tested.
+* **Finnhub's** ETF and mutual fund profiles and holdings, which only its paid plans serve
+  (the free plan refused them, December 9, 2026), where Alpha Vantage has none, as for
+  every mutual fund: the expense ratio, net assets, inception, turnover, and holdings with
+  tickers. Written from Finnhub's documentation and untested against a paid key.
+
+Tiingo's fund fees are for its enterprise clients alone; FMP's could not be tested.
 """
 
 import asyncio
@@ -35,9 +39,12 @@ from app.data.fetcher import (
     _name_words,
     alpha_vantage_get,
     alpha_vantage_key,
+    ProviderPlanError,
     alpha_vantage_number,
+    finnhub_key,
     finnhub_symbol,
 )
+from app.data.finnhub import cached_get
 from app.data.fund_filings import FundFiling, fetch_fund_filing
 from app.data.sec_edgar import edgar_client
 from app.data.universe import fetch_listings
@@ -49,7 +56,7 @@ from app.stats.fund_stats import HARMONIC_FIELDS, MEAN_FIELDS, HeldCompany, hold
 
 logger = logging.getLogger(__name__)
 
-FUND_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage",)
+FUND_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage", "finnhub")
 """The providers on the user's keys that can answer a fund's holdings and costs, cheapest
 first, beside the SEC's public filings; Settings' list of what each key covers mirrors it
 (``web/src/lib/keyCoverage.ts``)."""
@@ -131,6 +138,14 @@ def parse_etf_profile(symbol: str, payload: dict[str, Any]) -> FundProfile:
     )
 
 
+AV_COST_NOTES: tuple[str, ...] = (
+    "Add an Alpha Vantage key",
+    "Alpha Vantage has no costs",
+    "Your Alpha Vantage key has used",
+)
+"""How the notes on Alpha Vantage's missing costs begin, dropped when Finnhub gave them."""
+
+
 async def _alpha_vantage_profile(symbol: str, notes: list[str]) -> FundProfile | None:
     """The fund's profile from Alpha Vantage, or ``None``, saying why in ``notes``."""
     api_key = alpha_vantage_key()
@@ -155,6 +170,91 @@ async def _alpha_vantage_profile(symbol: str, notes: list[str]) -> FundProfile |
     except (TypeError, ValueError) as exc:
         logger.warning("Alpha Vantage's fund profile of %s was unreadable: %s", symbol, exc)
         notes.append("Alpha Vantage's answer could not be read, so the fund's costs are left out.")
+    return None
+
+
+FINNHUB_FUND_TTL_SECONDS: float = 24 * 60 * 60
+"""How long a fund's profile and holdings from Finnhub are reused."""
+
+FINNHUB_FUND_REQUESTS: int = 3
+"""The most requests a fund's profile from Finnhub sends: the ETF profile, then, for a
+mutual fund, its own, and the holdings; a free plan's refusal stops at the first."""
+
+
+def _percent(value: object) -> float | None:
+    """A Finnhub percentage (0.0945 for 0.0945%) as a decimal, or ``None``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value) / 100
+
+
+def parse_finnhub_fund(
+    symbol: str, profile_payload: Any, holdings_payload: Any
+) -> FundProfile | None:
+    """Read Finnhub's ``etf/profile`` or ``mutual-fund/profile`` answer, with its holdings
+    answer if any; ``None`` when neither describes a fund. Finnhub writes rates as
+    percentages and net assets in dollars."""
+    found = profile_payload.get("profile") if isinstance(profile_payload, dict) else None
+    profile: dict[str, Any] = found if isinstance(found, dict) else {}
+    rows = holdings_payload.get("holdings") if isinstance(holdings_payload, dict) else None
+    holdings = [
+        FundHolding(
+            symbol=str(row.get("symbol")) if row.get("symbol") else None,
+            name=str(row.get("name") or row.get("symbol")),
+            weight=weight,
+        )
+        for row in (rows if isinstance(rows, list) else [])
+        if isinstance(row, dict)
+        and (row.get("name") or row.get("symbol"))
+        and (weight := _percent(row.get("percent"))) is not None
+        and weight > 0
+    ]
+    holdings.sort(key=lambda row: -row.weight)
+    assets = profile.get("aum", profile.get("totalNav"))
+    net_assets = float(assets) if isinstance(assets, (int, float)) and assets > 0 else None
+    expense = _percent(profile.get("expenseRatio"))
+    if not holdings and net_assets is None and expense is None:
+        return None
+    count = holdings_payload.get("numberOfHoldings") if isinstance(holdings_payload, dict) else None
+    return FundProfile(
+        symbol=symbol,
+        net_assets=net_assets,
+        expense_ratio=expense,
+        portfolio_turnover=_percent(profile.get("turnover")),
+        inception_date=_date(profile.get("inceptionDate")),
+        holdings=holdings,
+        holdings_count=count if isinstance(count, int) and count > 0 else len(holdings) or None,
+        holdings_as_of=_date(holdings_payload.get("atDate")) if holdings else None,
+        holdings_source="finnhub" if holdings else None,
+        source="finnhub",
+    )
+
+
+async def _finnhub_fund(symbol: str, notes: list[str]) -> FundProfile | None:
+    """The fund's profile and holdings from a paid Finnhub plan: as an ETF, else as a
+    mutual fund; ``None`` without a Finnhub key, on a plan that refuses them, or when
+    Finnhub has neither. Each answer is reused for a day, and a free plan's refusal is
+    remembered for the key, so it costs one request a day."""
+    if finnhub_key() is None:
+        return None
+    params = {"symbol": finnhub_symbol(symbol)}
+    for kind in ("etf", "mutual-fund"):
+        try:
+            profile = await cached_get(f"{kind}/profile", params, None, FINNHUB_FUND_TTL_SECONDS)
+            if not (isinstance(profile, dict) and profile.get("profile")):
+                continue
+            try:
+                holdings = await cached_get(
+                    f"{kind}/holdings", params, None, FINNHUB_FUND_TTL_SECONDS
+                )
+            except ProviderPlanError:
+                holdings = None
+            return parse_finnhub_fund(symbol, profile, holdings)
+        except ProviderPlanError:
+            return None
+        except DataFetchError as exc:
+            notes.append(f"The fund's profile from Finnhub is left out: {exc}")
+            return None
     return None
 
 
@@ -302,17 +402,40 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
     symbol = symbol.strip().upper()
     notes: list[str] = []
     av, filing = await asyncio.gather(_alpha_vantage_profile(symbol, notes), _filing(symbol, notes))
-    if av is None and filing is None:
+    # Finnhub's paid profiles stand in where Alpha Vantage has no costs, as for every
+    # mutual fund.
+    finnhub = (
+        await _finnhub_fund(symbol, notes) if av is None or av.expense_ratio is None else None
+    )
+    if finnhub is not None:
+        notes[:] = [note for note in notes if not note.startswith(AV_COST_NOTES)]
+    if av is None and finnhub is None and filing is None:
         if alpha_vantage_key() is None:
             raise ProviderNotConfiguredError(
                 f"The SEC has no holdings filing for {symbol}. Alpha Vantage, whose free plan "
                 "serves ETFs' holdings and costs, may: add an Alpha Vantage key in Settings."
             )
         raise SymbolNotFoundError(f"No holdings or costs could be found for {symbol}.")
-    profile = av or FundProfile(symbol=symbol, source="sec")
+    profile = av or finnhub or FundProfile(symbol=symbol, source="sec")
+    if av is not None and finnhub is not None:
+        profile = av.model_copy(
+            update={
+                field: getattr(finnhub, field)
+                for field in ("expense_ratio", "portfolio_turnover", "inception_date")
+                if getattr(av, field) is None and getattr(finnhub, field) is not None
+            }
+            | {"source": "alpha_vantage, finnhub"}
+        )
+        if not av.holdings and finnhub.holdings:
+            profile = profile.model_copy(
+                update={
+                    field: getattr(finnhub, field)
+                    for field in ("holdings", "holdings_count", "holdings_as_of", "holdings_source")
+                }
+            )
     stocks: list[tuple[str | None, str, float]]
-    if av is not None and av.holdings:
-        stocks = [(h.symbol, h.name, h.weight) for h in av.holdings if h.symbol]
+    if profile.holdings and profile.holdings_source != "sec":
+        stocks = [(h.symbol, h.name, h.weight) for h in profile.holdings if h.symbol]
     else:
         stocks = [(None, h.name, h.weight) for h in (filing.stocks if filing else [])]
     if filing is not None:
@@ -320,7 +443,7 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
             "net_assets": profile.net_assets or filing.net_assets,
             "asset_mix": [FundWeight(name=n, weight=w) for n, w in filing.asset_mix.items()],
             "bonds": filing.bonds,
-            "source": "alpha_vantage, sec" if av is not None else "sec",
+            "source": f"{profile.source}, sec" if profile.source != "sec" else "sec",
         }
         if not profile.holdings:
             update |= {

@@ -206,6 +206,12 @@ export const DATA_FEATURES: DataFeature[] = [
         free: 'expense ratio, yield, turnover, and current holdings of ETFs, one of its 25 requests a day each, kept for a day (mutual funds’ holdings come from their SEC filings, which need no key)',
         freeIsFull: true,
       },
+      {
+        provider: 'finnhub',
+        free: null,
+        freeIsFull: false,
+        paid: 'a paid plan: expense ratio, net assets, and holdings of ETFs and mutual funds',
+      },
     ],
   },
   {

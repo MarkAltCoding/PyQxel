@@ -155,7 +155,7 @@ class FundProfile(BaseModel):
         default=None, description="The date the holdings are reported as of, where known."
     )
     holdings_source: str | None = Field(
-        default=None, description="Where the holdings come from: alpha_vantage or sec."
+        default=None, description="Where the holdings come from: alpha_vantage, finnhub, or sec."
     )
     asset_mix: list[FundWeight] = Field(
         default_factory=list,
