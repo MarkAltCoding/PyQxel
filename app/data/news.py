@@ -24,7 +24,7 @@ import httpx2
 
 from app.core.clock import MARKET_ZONE, market_day
 from app.core.cache import cache_get, cache_set
-from app.data import alpha_vantage_news
+from app.data import alpha_vantage_news, tiingo_news
 from app.data.fetcher import (
     key_scope,
     finnhub_abroad_hint,
@@ -40,9 +40,10 @@ from app.models.news import CompanyNews, NewsArticle
 
 logger = logging.getLogger(__name__)
 
-NEWS_PROVIDERS: tuple[str, ...] = ("finnhub", "alpha_vantage")
-"""Where news comes from, in the order tried: Finnhub's free plan, then Alpha Vantage's
-market-wide feed, which needs a paid plan (``web/src/lib/keyCoverage.ts`` mirrors it)."""
+NEWS_PROVIDERS: tuple[str, ...] = ("finnhub", "tiingo", "alpha_vantage")
+"""Where news comes from, in the order tried: Finnhub's free plan, then Tiingo's news,
+one request a company on a paid plan, then Alpha Vantage's market-wide feed, which needs a
+paid plan (``web/src/lib/keyCoverage.ts`` mirrors it)."""
 
 NEWS_DAYS: int = 14
 """Days of news fetched for a company, today included."""
@@ -217,8 +218,15 @@ def _now() -> datetime:
 
 NO_NEWS_KEY: str = (
     "Company news comes from Finnhub on your own key (its free plan covers it): add it in "
-    "Settings. A paid Alpha Vantage plan can stand in."
+    "Settings. A paid Tiingo or Alpha Vantage plan can stand in."
 )
+
+
+async def _stand_in(symbol: str, days: int) -> CompanyNews | None:
+    """``symbol``'s news where Finnhub cannot supply it: Tiingo's, one request on a paid
+    plan, then Alpha Vantage's shared feed; ``None`` when neither key's plan covers it."""
+    found = await tiingo_news.fetch_company_news(symbol, days, _now())
+    return found if found is not None else await _from_alpha_vantage(symbol)
 
 
 async def _from_alpha_vantage(symbol: str) -> CompanyNews | None:
@@ -259,7 +267,7 @@ async def fetch_company_news(
     symbol = symbol.strip().upper()
     api_key = finnhub_key()
     if api_key is None:
-        stand_in = await _from_alpha_vantage(symbol)
+        stand_in = await _stand_in(symbol, days)
         if stand_in is not None:
             return stand_in
         raise NewsNotConfiguredError(NO_NEWS_KEY)
@@ -291,13 +299,13 @@ async def fetch_company_news(
             # Only the newest were kept, so the counts reach back only to the oldest of them.
             news.counted_from = news.articles[-1].published_at
     except NewsNotConfiguredError, NewsPlanError:
-        stand_in = await _from_alpha_vantage(symbol)
+        stand_in = await _stand_in(symbol, days)
         if stand_in is not None:
             return stand_in
         raise
     except NewsFetchError as exc:
         if kept is None:
-            stand_in = await _from_alpha_vantage(symbol)
+            stand_in = await _stand_in(symbol, days)
             if stand_in is not None:
                 return stand_in
             raise

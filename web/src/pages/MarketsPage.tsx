@@ -15,6 +15,7 @@ import { PresetOrCustom } from '../components/PresetOrCustom'
 import { Segmented } from '../components/Segmented'
 import { NEWS_ORDERS, sortNews, type NewsOrder } from '../lib/newsOrder'
 import { dateTime, listed, timeAgo } from '../lib/format'
+import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 import { safeUrl } from '../lib/safeUrl'
 import { PAGE_SIZES, storedPageSize } from '../lib/paging'
 import { writeStored } from '../lib/storage'
@@ -287,9 +288,11 @@ function MarketNewsCard({
           <h2>Market News</h2>
           <div className="subtitle">
             The latest market-wide headlines, from{' '}
-            {results.some((result) => result.data?.provider === 'alpha_vantage')
-              ? 'Alpha Vantage'
-              : 'Finnhub'}
+            {listed([
+              ...new Set(
+                results.map((result) => DATA_PROVIDER_NAMES[result.data?.provider ?? 'finnhub']),
+              ),
+            ])}
             {order === 'importance' ? ', the most market-moving first' : ', newest first'}
           </div>
         </div>
@@ -328,7 +331,8 @@ function MarketNewsCard({
       ) : noKey ? (
         <div className="empty">
           Add a Finnhub key in <Link to="/settings">Settings</Link> to see market news (the free
-          plan is enough). A paid Alpha Vantage plan also works; its free plan has no news.
+          plan is enough). A paid Tiingo plan gives the general market's news, and a paid Alpha
+          Vantage plan every kind; their free plans have no news.
         </div>
       ) : failedAll ? (
         <ErrorNotice error={errors[0]} />

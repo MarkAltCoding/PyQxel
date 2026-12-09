@@ -108,8 +108,9 @@ class MarketNews(BaseModel):
     fetched_at: datetime
     provider: NewsProvider = Field(
         default="finnhub",
-        description="Where the articles came from: Finnhub, or Alpha Vantage's feed (a "
-        "paid plan) when Finnhub cannot supply them.",
+        description="Where the articles came from: Finnhub, or when Finnhub cannot supply "
+        "them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's "
+        "feed (a paid plan).",
     )
 
 

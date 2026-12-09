@@ -6212,7 +6212,7 @@ export interface components {
       holdings_count?: number | null
       /**
        * Holdings Source
-       * @description Where the holdings come from: alpha_vantage or sec.
+       * @description Where the holdings come from: alpha_vantage, finnhub, or sec.
        */
       holdings_source?: string | null
       /**
@@ -7591,11 +7591,11 @@ export interface components {
       fetched_at: string
       /**
        * Provider
-       * @description Where the articles came from: Finnhub, or Alpha Vantage's feed (a paid plan) when Finnhub cannot supply them.
+       * @description Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's feed (a paid plan).
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
     }
     /**
      * MarketSignals
@@ -7966,7 +7966,7 @@ export interface components {
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
       /**
        * Start
        * Format: date
@@ -8101,7 +8101,7 @@ export interface components {
        * @default finnhub
        * @enum {string}
        */
-      provider?: 'finnhub' | 'alpha_vantage'
+      provider?: 'finnhub' | 'alpha_vantage' | 'tiingo'
       /**
        * Start
        * Format: date

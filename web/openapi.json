@@ -5997,7 +5997,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the holdings come from: alpha_vantage or sec.",
+            "description": "Where the holdings come from: alpha_vantage, finnhub, or sec.",
             "title": "Holdings Source"
           },
           "inception_date": {
@@ -8959,10 +8959,11 @@
           },
           "provider": {
             "default": "finnhub",
-            "description": "Where the articles came from: Finnhub, or Alpha Vantage's feed (a paid plan) when Finnhub cannot supply them.",
+            "description": "Where the articles came from: Finnhub, or when Finnhub cannot supply them, Tiingo's news (a paid plan; the general market's alone) or Alpha Vantage's feed (a paid plan).",
             "enum": [
               "finnhub",
-              "alpha_vantage"
+              "alpha_vantage",
+              "tiingo"
             ],
             "title": "Provider",
             "type": "string"
@@ -9675,7 +9676,8 @@
             "description": "Where the articles came from: Finnhub or Alpha Vantage.",
             "enum": [
               "finnhub",
-              "alpha_vantage"
+              "alpha_vantage",
+              "tiingo"
             ],
             "title": "Provider",
             "type": "string"
@@ -9928,7 +9930,8 @@
             "description": "Where the articles came from: Finnhub or Alpha Vantage.",
             "enum": [
               "finnhub",
-              "alpha_vantage"
+              "alpha_vantage",
+              "tiingo"
             ],
             "title": "Provider",
             "type": "string"

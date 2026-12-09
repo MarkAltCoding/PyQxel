@@ -6,11 +6,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, PrivateAttr
 
-NewsProvider = Literal["finnhub", "alpha_vantage"]
+NewsProvider = Literal["finnhub", "alpha_vantage", "tiingo"]
 
 Sentiment = Literal["positive", "negative", "neutral"]
 """Whether an article reads as good, bad, or neither for the company."""
-"""The providers news can come from: Finnhub first, then Alpha Vantage's paid feed."""
+"""The providers news can come from: Finnhub first, then Tiingo's and Alpha Vantage's
+paid plans."""
 
 
 class NewsArticle(BaseModel):
@@ -84,9 +85,9 @@ class CompanyNews(BaseModel):
     )
     provider: NewsProvider = Field(
         default="finnhub",
-        description="Where the articles came from: Finnhub's company news, or Alpha "
-        "Vantage's market-wide feed (a paid plan), which covers the companies the latest "
-        "thousand articles mention.",
+        description="Where the articles came from: Finnhub's company news, Tiingo's (a "
+        "paid plan), or Alpha Vantage's market-wide feed (a paid plan), which covers the "
+        "companies the latest thousand articles mention.",
     )
     counted_from: datetime | None = Field(
         default=None,

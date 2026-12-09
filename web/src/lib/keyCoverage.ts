@@ -225,6 +225,12 @@ export const DATA_FEATURES: DataFeature[] = [
         freeIsFull: true,
       },
       {
+        provider: 'tiingo',
+        free: null,
+        freeIsFull: false,
+        paid: 'Power ($30 a month): three months of any US company’s news, and the general market’s',
+      },
+      {
         provider: 'alpha_vantage',
         free: null,
         freeIsFull: false,

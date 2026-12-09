@@ -17,7 +17,7 @@ from typing import Any
 
 import httpx2
 
-from app.data import alpha_vantage_news
+from app.data import alpha_vantage_news, tiingo_news
 from app.data.fetcher import DataFetchError, ProviderNotConfiguredError, finnhub_key
 from app.data.finnhub import cached_get, is_cached
 from app.data.news import parse_articles
@@ -84,13 +84,14 @@ async def fetch_market_news(
 
 NO_MARKET_NEWS_KEY: str = (
     "Market news comes from Finnhub on your own key (its free plan covers it): add it in "
-    "Settings. A paid Alpha Vantage plan can stand in."
+    "Settings. A paid Tiingo or Alpha Vantage plan can stand in."
 )
 
 
 async def fetch_any_market_news(category: MarketNewsCategory) -> MarketNews:
     """The latest market news in ``category``: Finnhub's, or, when there is no Finnhub key
-    or Finnhub fails, Alpha Vantage's shared feed (one cached request, a paid plan).
+    or Finnhub fails, Tiingo's (the general market's alone, on a paid plan), then Alpha
+    Vantage's shared feed (one cached request, a paid plan).
 
     Raises:
         ProviderNotConfiguredError: If neither key can supply it, and Finnhub's is missing
@@ -103,6 +104,9 @@ async def fetch_any_market_news(category: MarketNewsCategory) -> MarketNews:
             return await fetch_market_news(category)
         except DataFetchError as exc:
             finnhub_error = exc
+    tiingo = await tiingo_news.fetch_market_news(category, datetime.now(timezone.utc))
+    if tiingo is not None:
+        return tiingo
     try:
         feed = await alpha_vantage_news.fetch_feed()
     except DataFetchError:

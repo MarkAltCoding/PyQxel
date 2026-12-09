@@ -1088,7 +1088,10 @@ async def tiingo_get(
         )
         ends = await _remember(paused, _seconds_until("tiingo", window))
         raise ProviderLimitError(f"Your Tiingo plan's limit was reached: {detail}", "tiingo", ends)
-    if response.status_code in (401, 403) and "plan" not in lowered and "subscri" not in lowered:
+    if response.status_code in (401, 403) and not any(
+        word in lowered for word in ("plan", "subscri", "permission")
+    ):
+        # "You do not have permission to access the News API" is a plan's refusal.
         raise ProviderNotConfiguredError("Tiingo rejected your API key; update it in Settings.")
     if response.status_code in (400, 402, 403):
         await _remember(refused, TIINGO_REFUSAL_TTL_SECONDS)

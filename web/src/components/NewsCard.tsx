@@ -7,6 +7,7 @@ import type { NewsArticle } from '../api/types'
 import { ChartCard } from '../charts/ChartCard'
 import { NewsChart, NewsTable } from '../charts/NewsChart'
 import { dateTime, number, shortDate, timeAgo } from '../lib/format'
+import { DATA_PROVIDER_NAMES } from '../lib/keyCoverage'
 import { PAGE_SIZES, storedPageSize } from '../lib/paging'
 import { writeStored } from '../lib/storage'
 import { InfoTip } from './InfoTip'
@@ -21,8 +22,9 @@ import { Segmented } from './Segmented'
 const PAGE_SIZE_KEY = 'pyqxel.marketNewsPerPage'
 
 /**
- * The last two weeks of news about a stock, from Finnhub on the account's own key (or a
- * paid Alpha Vantage plan's market-wide feed, which covers the most talked-about companies): how
+ * The last two weeks of news about a stock, from Finnhub on the account's own key (or a paid
+ * Tiingo plan's news, or a paid Alpha Vantage plan's market-wide feed, which covers the most
+ * talked-about companies): how
  * much coverage it drew, from whom, and its headlines, the most important or the newest
  * first.
  */
@@ -57,7 +59,7 @@ export function NewsCard({ symbol }: { symbol: string }) {
       title="News"
       subtitle={
         overview
-          ? `Last two weeks from ${data.provider === 'alpha_vantage' ? 'Alpha Vantage' : 'Finnhub'} · ${overview.total_articles} articles`
+          ? `Last two weeks from ${DATA_PROVIDER_NAMES[data.provider ?? 'finnhub']} · ${overview.total_articles} articles`
           : 'Last two weeks of company news'
       }
       loading={news.isLoading}
@@ -68,8 +70,8 @@ export function NewsCard({ symbol }: { symbol: string }) {
         noKey ? (
           <>
             Add a Finnhub key in <Link to="/settings">Settings</Link> to see company news here and
-            give it to AI reports. The free plan is enough. A paid Alpha Vantage plan also works;
-            its free plan has no news.
+            give it to AI reports. The free plan is enough. A paid Tiingo or Alpha Vantage plan also
+            works; their free plans have no news.
           </>
         ) : symbol.startsWith('^') ? (
           <>
@@ -88,8 +90,8 @@ export function NewsCard({ symbol }: { symbol: string }) {
             {overview.counted_from && (
               <p className="muted">
                 Counts begin {dateTime(overview.counted_from)}:{' '}
-                {data.provider === 'alpha_vantage' ? 'Alpha Vantage' : 'Finnhub'} sent only its
-                newest articles, so earlier days are not counted.
+                {DATA_PROVIDER_NAMES[data.provider ?? 'finnhub']} sent only its newest articles, so
+                earlier days are not counted.
               </p>
             )}
             {overview.total_articles > 0 && (
