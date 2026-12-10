@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.api.v1.endpoints import markets as markets_route
+from app.core.clock import market_today
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import fetcher, finnhub, fomc, markets
 from app.data.fomc import FALLBACK_MEETINGS, fetch_fomc_meetings, parse_meetings
@@ -339,7 +340,9 @@ def test_calendar_route(user: object, monkeypatch: pytest.MonkeyPatch) -> None:
 
     body = client.get("/api/v1/markets/calendar", params={"days": 60}).json()
 
-    assert body["fomc"] and all(m["end"] >= date.today().isoformat() for m in body["fomc"])
+    # The calendar starts on the market's day (Eastern Time), not the machine's.
+    today = market_today().isoformat()
+    assert body["fomc"] and all(m["end"] >= today for m in body["fomc"])
     assert [e["symbol"] for e in body["earnings"]] == ["AAPL"]
     assert [i["name"] for i in body["ipos"]] == ["Big Co"]
     assert [h["name"] for h in body["holidays"]] == ["Soon"]
