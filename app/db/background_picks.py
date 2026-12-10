@@ -3,13 +3,16 @@ which on a free Finnhub plan can take longer than a request to the app may last 
 so the nightly job makes it instead, with no browser open.
 
 Asking for one stores the user's Anthropic key and market data keys, encrypted together
-(:func:`encrypt_secret`), until the run ends, when they are deleted. Each user has at most
-one such run at a time; the row stays after it, to say how it went.
+(:func:`encrypt_secret`), until the run ends, when they are deleted. A run may instead
+make the prompt for Claude outside the app, with the same data; it stores no Anthropic
+key. Each user has at most one such run at a time; the row stays after it, to say how it
+went.
 """
 
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +22,12 @@ from app.core.redact import redact
 from app.core.security import encrypt_secret
 from app.db.scheduled_picks import STORED_KEYS, MissingAnthropicKeyError, stored_keys
 from app.db.tables import BackgroundPicksRecord, as_utc
-from app.models.picks import BackgroundPicksState, BackgroundPicksStatus, PicksRequest
+from app.models.picks import (
+    BackgroundKind,
+    BackgroundPicksState,
+    BackgroundPicksStatus,
+    PicksRequest,
+)
 
 BACKGROUND_RUN_SECONDS: int = 7 * 3600
 """Longest a background run may take, inside the nightly job's eight-hour task timeout
@@ -40,6 +48,7 @@ class DueBackgroundPicks:
     user_id: str
     keys: ProviderKeys
     request: PicksRequest
+    kind: BackgroundKind = "picks"
 
 
 def _going(record: BackgroundPicksRecord, now: datetime) -> bool:
@@ -56,11 +65,14 @@ async def start_background(
     keys: ProviderKeys,
     estimated_seconds: int | None,
     now: datetime | None = None,
+    kind: BackgroundKind = "picks",
 ) -> None:
-    """Ask for a background run of ``request`` for ``user_id``, storing ``keys`` encrypted.
+    """Ask for a background run of ``request`` for ``user_id``, storing ``keys`` encrypted:
+    a list of picks, or with ``kind`` ``prompt`` the prompt for Claude outside the app, for
+    which the Anthropic key is left out.
 
     Raises:
-        MissingAnthropicKeyError: If ``keys`` has no Anthropic key.
+        MissingAnthropicKeyError: If a list is asked for and ``keys`` has no Anthropic key.
         BackgroundRunGoingError: If one is already waiting or running.
         CredentialsUnavailableError: If the server has no encryption key.
     """
@@ -69,8 +81,9 @@ async def start_background(
         name: secret.get_secret_value()
         for name in STORED_KEYS
         if (secret := getattr(keys, name)) is not None
+        and not (kind == "prompt" and name == "anthropic")
     }
-    if "anthropic" not in plain:
+    if kind == "picks" and "anthropic" not in plain:
         raise MissingAnthropicKeyError(
             "Picks are written on your Anthropic key: add it in Settings first."
         )
@@ -89,6 +102,8 @@ async def start_background(
     record.estimated_seconds = estimated_seconds
     record.started_at = record.finished_at = None
     record.picks_id = record.error = None
+    record.kind = None if kind == "picks" else kind
+    record.prompt = None
     await session.commit()
 
 
@@ -106,7 +121,7 @@ async def background_status(
         state, error = "failed", "The run stopped before it finished. Try again."
     elif record.finished_at is None:
         state, error = ("waiting" if record.started_at is None else "running"), None
-    elif record.picks_id is not None:
+    elif record.picks_id is not None or record.prompt is not None:
         state, error = "done", None
     else:
         state = "canceled" if record.error == CANCELED else "failed"
@@ -120,7 +135,19 @@ async def background_status(
         estimated_seconds=record.estimated_seconds,
         picks_id=record.picks_id,
         error=error,
+        kind=_kind(record),
+        prompt_ready=record.prompt is not None,
     )
+
+
+def _kind(record: BackgroundPicksRecord) -> BackgroundKind:
+    return "prompt" if record.kind == "prompt" else "picks"
+
+
+async def background_prompt(session: AsyncSession, user_id: str) -> dict[str, Any] | None:
+    """The prompt ``user_id``'s latest background run made, if it made one."""
+    record = await session.get(BackgroundPicksRecord, user_id)
+    return None if record is None else record.prompt
 
 
 CANCELED: str = "Canceled before it started."
@@ -163,6 +190,7 @@ async def due_background(session: AsyncSession) -> list[DueBackgroundPicks]:
                 user_id=record.user_id,
                 keys=keys,
                 request=PicksRequest.model_validate(record.request),
+                kind=_kind(record),
             )
         )
     return found
@@ -194,15 +222,21 @@ async def claim_background(session: AsyncSession, user_id: str, now: datetime) -
 
 
 async def finish_background(
-    session: AsyncSession, user_id: str, picks_id: str | None, error: str | None
+    session: AsyncSession,
+    user_id: str,
+    picks_id: str | None,
+    error: str | None,
+    prompt: dict[str, Any] | None = None,
 ) -> None:
-    """Record how ``user_id``'s run ended, and delete the stored keys."""
+    """Record how ``user_id``'s run ended (the list or prompt it made, or why it made
+    none), and delete the stored keys."""
     record = await session.get(BackgroundPicksRecord, user_id)
     if record is None:
         return
     record.credentials = None
     record.finished_at = datetime.now(timezone.utc)
     record.picks_id = picks_id
+    record.prompt = prompt
     # An error can quote a request's address, and some providers take the key in it.
     record.error = redact(error) if error else None
     await session.commit()

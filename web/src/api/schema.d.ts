@@ -1403,9 +1403,13 @@ export interface paths {
      *     until the run ends, and then deleted. It is written on your Anthropic key, within your
      *     AI limits; on a server that bills, the job's time is charged at cost, as a refresh is.
      *
+     *     With ``kind`` ``prompt``, the run makes the prompt for Claude outside the app instead,
+     *     the same prompt with the same data, ready at ``GET /picks/background/prompt``; no
+     *     Anthropic key is stored, and nothing counts against your AI limits.
+     *
      *     Returns 409 while another is waiting or running, 402 when billing is on and your credit
-     *     would not cover it, 422 without an Anthropic key, and 503 when this server cannot store
-     *     keys or the database is unavailable.
+     *     would not cover it, 422 without an Anthropic key for a list, and 503 when this server
+     *     cannot store keys or the database is unavailable.
      */
     post: operations['make_background_picks_api_v1_picks_background_post']
     /**
@@ -1414,6 +1418,28 @@ export interface paths {
      *     once. One already running finishes. Returns 503 when the database is unavailable.
      */
     delete: operations['cancel_background_picks_api_v1_picks_background_delete']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/background/prompt': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The prompt your background run made for Claude outside the app
+     * @description The prompt your latest background run made, to paste into Claude outside the app;
+     *     send its answer to ``/picks/import`` with the ``context`` given here. Returns 404 when
+     *     no run has made one, and 503 when the database is unavailable.
+     */
+    get: operations['read_background_prompt_api_v1_picks_background_prompt_get']
+    put?: never
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -4505,6 +4531,13 @@ export interface components {
        * @description About how long the whole run should take, from the wait's plan, shown while it runs.
        */
       estimated_seconds?: number | null
+      /**
+       * Kind
+       * @description ``picks`` to have Claude write the list on your Anthropic key; ``prompt`` to make the prompt for Claude outside the app instead, with the same data, which needs no Anthropic key.
+       * @default picks
+       * @enum {string}
+       */
+      kind?: 'picks' | 'prompt'
       request: components['schemas']['PicksRequest']
     }
     /**
@@ -4529,10 +4562,23 @@ export interface components {
       /** Finished At */
       finished_at?: string | null
       /**
+       * Kind
+       * @description What the run makes.
+       * @default picks
+       * @enum {string}
+       */
+      kind?: 'picks' | 'prompt'
+      /**
        * Picks Id
        * @description The list it made, once done.
        */
       picks_id?: string | null
+      /**
+       * Prompt Ready
+       * @description Whether a ``prompt`` run's prompt is ready, at ``GET /picks/background/prompt``.
+       * @default false
+       */
+      prompt_ready?: boolean
       /** Started At */
       started_at?: string | null
       /**
@@ -17535,6 +17581,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['BackgroundPicksStatus']
+        }
+      }
+    }
+  }
+  read_background_prompt_api_v1_picks_background_prompt_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksPromptExport']
         }
       }
     }

@@ -101,6 +101,7 @@ from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
 from app.db.background_picks import (
     BackgroundRunGoingError,
+    background_prompt,
     background_status,
     cancel_background,
     start_background,
@@ -722,9 +723,13 @@ async def make_background_picks(
     until the run ends, and then deleted. It is written on your Anthropic key, within your
     AI limits; on a server that bills, the job's time is charged at cost, as a refresh is.
 
+    With ``kind`` ``prompt``, the run makes the prompt for Claude outside the app instead,
+    the same prompt with the same data, ready at ``GET /picks/background/prompt``; no
+    Anthropic key is stored, and nothing counts against your AI limits.
+
     Returns 409 while another is waiting or running, 402 when billing is on and your credit
-    would not cover it, 422 without an Anthropic key, and 503 when this server cannot store
-    keys or the database is unavailable.
+    would not cover it, 422 without an Anthropic key for a list, and 503 when this server
+    cannot store keys or the database is unavailable.
     """
     try:
         expected = run_cost_micros(body.estimated_seconds or PICKS_RUN_SECONDS)
@@ -735,7 +740,12 @@ async def make_background_picks(
                 "enough credit to cover it: add some in Settings.",
             )
         await start_background(
-            session, user.id, body.request, current_provider_keys(), body.estimated_seconds
+            session,
+            user.id,
+            body.request,
+            current_provider_keys(),
+            body.estimated_seconds,
+            kind=body.kind,
         )
         found = await background_status(session, user.id, encryption_available())
     except MissingAnthropicKeyError as exc:
@@ -754,6 +764,26 @@ async def make_background_picks(
         raise _database_error(exc) from exc
     await start_background_job()
     return found
+
+
+@router.get(
+    "/background/prompt",
+    response_model=PicksPromptExport,
+    summary="The prompt your background run made for Claude outside the app",
+)
+async def read_background_prompt(user: CurrentUser, session: Session) -> PicksPromptExport:
+    """The prompt your latest background run made, to paste into Claude outside the app;
+    send its answer to ``/picks/import`` with the ``context`` given here. Returns 404 when
+    no run has made one, and 503 when the database is unavailable."""
+    try:
+        found = await background_prompt(session, user.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No prompt was made in the background."
+        )
+    return PicksPromptExport.model_validate(found)
 
 
 @router.delete(
@@ -3731,8 +3761,18 @@ async def export_picks_prompt(
     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
     request carries an Anthropic key, else estimated.
     """
+    return await make_picks_prompt(session, user.id, request)
+
+
+async def make_picks_prompt(
+    session: AsyncSession, user_id: str, request: PicksRequest
+) -> PicksPromptExport:
+    """The prompt for Claude outside the app, for ``request``: the same prompt a list made
+    in the app sends, from the same data, gathered within :data:`RUN_LIMIT`. A request
+    and a run made in the background both make it here (:func:`picks_prompt` is the
+    prompt's text alone)."""
     try:
-        context = await picks_context(session, user.id, request)
+        context = await picks_context(session, user_id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     fitted = await fit_picks(context, request, current_provider_keys().anthropic, outside=True)

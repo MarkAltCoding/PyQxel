@@ -178,3 +178,55 @@ def test_the_wait_plans_name_the_wait_that_gathers_everything(
     assert not any(choice.complete for choice in plans.choices)
     assert plans.full is not None and plans.full.complete
     assert plans.full.wait_seconds == 89 * 60
+
+
+def test_a_prompt_is_made_in_the_background_without_the_anthropic_key(
+    user: User, key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A prompt for Claude outside the app gathers the same data with hours to wait,
+    stores only the market data keys, and is then read back to paste."""
+    body = {**BODY, "kind": "prompt"}
+    response = client.post(
+        URL, headers=_headers(key, anthropic=ANTHROPIC, finnhub=FINNHUB), json=body
+    )
+    assert response.status_code == 200, response.text
+    record = _stored(user)
+    assert record is not None and record.credentials
+    assert json.loads(decrypt_secret(record.credentials).get_secret_value()) == {
+        "finnhub": FINNHUB
+    }, "the Anthropic key is never stored for a prompt"
+    assert client.get(f"{URL}/prompt", headers=_headers(key)).status_code == 404
+
+    asked: list[tuple[PicksRequest, int]] = []
+    exported = {
+        "prompt": "# Claude's Picks",
+        "prompt_tokens": 1000,
+        "tokens_counted": False,
+        "filename": "pyqxel-claudes-picks-prompt.md",
+    }
+
+    async def prompt(session: Any, user_id: str, request: PicksRequest) -> Any:
+        asked.append((request, picks_route.RUN_LIMIT.get()))
+        return type("Exported", (), {"model_dump": lambda self, mode: {**exported}})()
+
+    async def no_picks(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("a prompt run writes no picks")
+
+    monkeypatch.setattr(job, "make_picks_prompt", prompt)
+    monkeypatch.setattr(job, "make_scheduled_picks", no_picks)
+
+    assert asyncio.run(job.run_background_picks_due()) == 1
+
+    request, limit = asked[0]
+    assert request.wait_seconds == 3 * 3600 and limit == storage.BACKGROUND_RUN_SECONDS
+    status = client.get(URL, headers=_headers(key)).json()
+    assert status["state"] == "done" and status["kind"] == "prompt" and status["prompt_ready"]
+    assert _stored(user).credentials is None  # type: ignore[union-attr]
+
+
+def test_a_prompt_needs_no_anthropic_key(key: str, started: list[bool]) -> None:
+    response = client.post(
+        URL, headers=_headers(key, finnhub=FINNHUB), json={**BODY, "kind": "prompt"}
+    )
+
+    assert response.status_code == 200 and response.json()["kind"] == "prompt"

@@ -151,7 +151,9 @@ export function PrivacyPage() {
             the data would take longer than the app can wait, stores your Anthropic key and your
             market data keys on PyQxel’s server, encrypted, along with the list’s settings, only
             until that list is made, fails, or is canceled. Then the keys are deleted. They are
-            decrypted only to make that list, and kept out of logs.
+            decrypted only to make that list, and kept out of logs. The prompt for Claude outside
+            the app can be built in the background the same way; it stores only your market data
+            keys, never your Anthropic key, and keeps the prompt until you make another.
           </p>
           <p>
             Automatic checks on a list of Claude’s Picks, also off unless you turn them on, look at

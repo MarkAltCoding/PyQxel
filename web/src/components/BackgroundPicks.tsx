@@ -13,8 +13,9 @@ import { clockTime, dateTime } from '../lib/format'
 import { longTime } from '../lib/waitForData'
 import { ErrorNotice, Notice } from './Notice'
 
-/** A note on Your Picks for a list made in the background: waiting (with Cancel), running
- * (with when it should be done), done (with a link to it), or failed (with why). */
+/** A note on Your Picks for a list or a prompt made in the background: waiting (with
+ * Cancel), running (with when it should be done), done (with a link to it), or failed
+ * (with why). */
 export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void }) {
   const status = useBackgroundPicks()
   const queryClient = useQueryClient()
@@ -41,6 +42,12 @@ export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void
             </button>
           </>
         )}
+        {data.state === 'done' && data.kind === 'prompt' && (
+          <>
+            {' '}
+            <Link to="/picks/new#outside-claude">Get it under Use Claude outside the app</Link>.
+          </>
+        )}
         {data.state === 'done' && data.picks_id && (
           <>
             {' '}
@@ -57,53 +64,70 @@ export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void
 
 function BackgroundLine({ status }: { status: BackgroundPicksStatus }) {
   const time = status.estimated_seconds != null ? longTime(status.estimated_seconds) : null
+  const prompt = status.kind === 'prompt'
+  const what = prompt ? 'Your prompt with all the data is' : 'Your picks with all the data are'
   switch (status.state) {
     case 'waiting':
       return (
         <>
-          Your picks with all the data are waiting to start in the background, usually within a few
-          minutes{time ? `, and take ${time}` : ''}. You may close PyQxel meanwhile.
+          {what} waiting to start in the background, usually within a few minutes
+          {time ? `, and take ${time}` : ''}. You may close PyQxel meanwhile.
         </>
       )
     case 'running': {
       const done = expectedDone(status)
       return (
         <>
-          Gathering all the data for your picks in the background
+          Gathering all the data for your {prompt ? 'prompt' : 'picks'} in the background
           {status.started_at ? ` since ${clockTime(status.started_at)}` : ''}
-          {done ? `; expected by ${dateTime(done.toISOString())}` : ''}. You may close PyQxel: the
-          list joins your saved picks when it is done.
+          {done ? `; expected by ${dateTime(done.toISOString())}` : ''}. You may close PyQxel
+          {prompt ? ' meanwhile.' : ': the list joins your saved picks when it is done.'}
         </>
       )
     }
     case 'done':
-      return <>Your picks made in the background are ready ({dateTime(status.finished_at)}).</>
+      return prompt ? (
+        <>Your prompt with all the data is ready ({dateTime(status.finished_at)}).</>
+      ) : (
+        <>Your picks made in the background are ready ({dateTime(status.finished_at)}).</>
+      )
     default:
       return (
-        <>Your picks made in the background failed: {status.error ?? 'the run stopped early'}.</>
+        <>
+          Your {prompt ? 'prompt' : 'picks'} made in the background failed:{' '}
+          {status.error ?? 'the run stopped early'}.
+        </>
       )
   }
 }
 
-/** The consent asked before a list is made in the background: its keys are stored,
- * encrypted, until it ends, and its server time is charged at cost. */
+/** The consent asked before a list or a prompt is made in the background: its keys are
+ * stored, encrypted, until it ends (for a prompt, the market data keys alone), and its
+ * server time is charged at cost. */
 export function BackgroundConsent({
   checked,
   onChange,
   going,
   shortfall,
+  prompt = false,
 }: {
   checked: boolean
   onChange: (checked: boolean) => void
   going: boolean
   /** Whether the credit may not cover the run's server time. */
   shortfall: boolean
+  /** For the prompt to paste into Claude outside the app, rather than a list. */
+  prompt?: boolean
 }) {
   return (
-    <div className="card stack background-consent" style={{ gap: 8 }}>
+    <div
+      className={prompt ? 'stack background-consent' : 'card stack background-consent'}
+      style={{ gap: 8 }}
+    >
       <p style={{ margin: 0 }}>
-        Gathering all the data takes longer than a run in the app may, so the list is made on
-        PyQxel’s server instead; you may close the app, and it joins your saved picks when done.
+        {prompt
+          ? 'Gathering all the data takes longer than the app may wait, so PyQxel’s server builds the prompt instead, the same one a list made in the app would send; you may close the app, and it is ready here when done.'
+          : 'Gathering all the data takes longer than a run in the app may, so the list is made on PyQxel’s server instead; you may close the app, and it joins your saved picks when done.'}
       </p>
       <label className="checkbox">
         <input
@@ -112,11 +136,12 @@ export function BackgroundConsent({
           onChange={(event) => onChange(event.target.checked)}
         />
         <span>
-          Keep my Anthropic and market data keys on the server, encrypted, until this list is done;
-          they are deleted then. Its server time is charged at cost, like the screener refresh.
+          {prompt
+            ? 'Keep my market data keys on the server, encrypted, until this prompt is done; they are deleted then. Its server time is charged at cost, like the screener refresh.'
+            : 'Keep my Anthropic and market data keys on the server, encrypted, until this list is done; they are deleted then. Its server time is charged at cost, like the screener refresh.'}
         </span>
       </label>
-      {going && <Notice>A list is already being made in the background. See Your Picks.</Notice>}
+      {going && <Notice>Something is already being made in the background. See Your Picks.</Notice>}
       {shortfall && (
         <Notice tone="warning">
           Your credit may not cover this run’s server time, and PyQxel never runs past it.{' '}

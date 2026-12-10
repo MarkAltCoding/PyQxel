@@ -88,7 +88,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import market_day
 from app.api.auth import uses_restricted_sources
-from app.api.v1.endpoints.picks import RUN_LIMIT, gather_candidates, make_scheduled_picks
+from app.api.v1.endpoints.picks import (
+    RUN_LIMIT,
+    gather_candidates,
+    make_scheduled_picks,
+    make_picks_prompt,
+)
 from app.api.v1.endpoints.research import check_ai_limits
 from app.core.cache import cache_get, cache_set, cache_shared
 from app.core.config import get_settings
@@ -1163,7 +1168,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
         if not await claim_background(session, due.user_id, datetime.now(timezone.utc)):
             return
         user = await get_user(session, due.user_id)
-    if user is None or due.keys.anthropic is None:
+    if user is None or (due.kind == "picks" and due.keys.anthropic is None):
         async with get_sessionmaker()() as session:
             await finish_background(session, due.user_id, None, "No Anthropic key was stored.")
         return
@@ -1178,21 +1183,33 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
     limit = RUN_LIMIT.set(BACKGROUND_RUN_SECONDS)
     clock = time.monotonic()
     picks_id: str | None = None
+    prompt: dict[str, Any] | None = None
     error: str | None = None
+    # "The prompt was not made" or "The picks were not made".
+    failed = "The prompt was not made" if due.kind == "prompt" else "The picks were not made"
     try:
-        await check_ai_limits(user)
-        made = await make_scheduled_picks(user.id, due.request, due.keys.anthropic, handoff=False)
-        picks_id = None if made.id is None else str(made.id)
+        if due.kind == "prompt":
+            # The same prompt a list made in the app sends, from the same data; no Claude.
+            async with get_sessionmaker()() as session:
+                exported = await make_picks_prompt(session, user.id, due.request)
+            prompt = exported.model_dump(mode="json")
+        else:
+            assert due.keys.anthropic is not None
+            await check_ai_limits(user)
+            made = await make_scheduled_picks(
+                user.id, due.request, due.keys.anthropic, handoff=False
+            )
+            picks_id = None if made.id is None else str(made.id)
     except HTTPException as exc:
-        error = f"The picks were not made: {exc.detail}"
+        error = f"{failed}: {exc.detail}"
     except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
-        logger.warning("User %s's picks in the background failed: %s", due.user_id, exc)
-        error = f"The picks were not made: {exc or type(exc).__name__}"
+        logger.warning("User %s's %s in the background failed: %s", due.user_id, due.kind, exc)
+        error = f"{failed}: {exc or type(exc).__name__}"
     finally:
         RUN_LIMIT.reset(limit)
     cost = run_cost_micros(time.monotonic() - clock)
     async with get_sessionmaker()() as session:
-        await finish_background(session, due.user_id, picks_id, error)
+        await finish_background(session, due.user_id, picks_id, error, prompt)
         if not user.is_admin:
             await charge_usage(session, user.id, cost, None)
     await usage.flush()

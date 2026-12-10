@@ -2222,6 +2222,16 @@
             "description": "About how long the whole run should take, from the wait's plan, shown while it runs.",
             "title": "Estimated Seconds"
           },
+          "kind": {
+            "default": "picks",
+            "description": "``picks`` to have Claude write the list on your Anthropic key; ``prompt`` to make the prompt for Claude outside the app instead, with the same data, which needs no Anthropic key.",
+            "enum": [
+              "picks",
+              "prompt"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "request": {
             "$ref": "#/components/schemas/PicksRequest"
           }
@@ -2287,6 +2297,16 @@
             ],
             "title": "Finished At"
           },
+          "kind": {
+            "default": "picks",
+            "description": "What the run makes.",
+            "enum": [
+              "picks",
+              "prompt"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "picks_id": {
             "anyOf": [
               {
@@ -2298,6 +2318,12 @@
             ],
             "description": "The list it made, once done.",
             "title": "Picks Id"
+          },
+          "prompt_ready": {
+            "default": false,
+            "description": "Whether a ``prompt`` run's prompt is ready, at ``GET /picks/background/prompt``.",
+            "title": "Prompt Ready",
+            "type": "boolean"
           },
           "started_at": {
             "anyOf": [
@@ -27228,7 +27254,7 @@
         ]
       },
       "post": {
-        "description": "Make a list of picks for ``body.request`` in the nightly job rather than in this\nrequest, so it may wait as long as gathering all the data takes, up to seven hours,\nwhere a request to the app stops at an hour. No browser need stay open: the list\njoins your saved picks when it is done.\n\nThe Anthropic key and market data keys this request carries are stored, encrypted,\nuntil the run ends, and then deleted. It is written on your Anthropic key, within your\nAI limits; on a server that bills, the job's time is charged at cost, as a refresh is.\n\nReturns 409 while another is waiting or running, 402 when billing is on and your credit\nwould not cover it, 422 without an Anthropic key, and 503 when this server cannot store\nkeys or the database is unavailable.",
+        "description": "Make a list of picks for ``body.request`` in the nightly job rather than in this\nrequest, so it may wait as long as gathering all the data takes, up to seven hours,\nwhere a request to the app stops at an hour. No browser need stay open: the list\njoins your saved picks when it is done.\n\nThe Anthropic key and market data keys this request carries are stored, encrypted,\nuntil the run ends, and then deleted. It is written on your Anthropic key, within your\nAI limits; on a server that bills, the job's time is charged at cost, as a refresh is.\n\nWith ``kind`` ``prompt``, the run makes the prompt for Claude outside the app instead,\nthe same prompt with the same data, ready at ``GET /picks/background/prompt``; no\nAnthropic key is stored, and nothing counts against your AI limits.\n\nReturns 409 while another is waiting or running, 402 when billing is on and your credit\nwould not cover it, 422 without an Anthropic key for a list, and 503 when this server\ncannot store keys or the database is unavailable.",
         "operationId": "make_background_picks_api_v1_picks_background_post",
         "requestBody": {
           "content": {
@@ -27263,6 +27289,28 @@
           }
         },
         "summary": "Make a list of picks in the background, gathering all the data",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/background/prompt": {
+      "get": {
+        "description": "The prompt your latest background run made, to paste into Claude outside the app;\nsend its answer to ``/picks/import`` with the ``context`` given here. Returns 404 when\nno run has made one, and 503 when the database is unavailable.",
+        "operationId": "read_background_prompt_api_v1_picks_background_prompt_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "The prompt your background run made for Claude outside the app",
         "tags": [
           "picks"
         ]

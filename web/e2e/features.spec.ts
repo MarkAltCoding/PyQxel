@@ -616,20 +616,32 @@ test('all the data past the hour is gathered in the background, with consent', a
       },
     }),
   )
-  let asked: unknown = null
-  let state = { available: true, state: 'none' }
+  let asked: { kind?: string } | null = null
+  let state: Record<string, unknown> = { available: true, state: 'none' }
   await page.route('**/api/v1/picks/background', async (route) => {
     if (route.request().method() === 'POST') {
       asked = route.request().postDataJSON()
       state = {
         available: true,
         state: 'running',
+        kind: asked?.kind ?? 'picks',
         started_at: new Date().toISOString(),
         estimated_seconds: 7400,
-      } as typeof state
+      }
     }
     await route.fulfill({ json: state })
   })
+  await page.route('**/api/v1/picks/background/prompt', (route) =>
+    route.fulfill({
+      json: {
+        prompt: '# Claude’s Picks, with all the data',
+        filename: 'pyqxel-claudes-picks-prompt.md',
+        prompt_tokens: 50000,
+        tokens_counted: false,
+        context: {},
+      },
+    }),
+  )
   await page.goto('/picks/new')
   const wait = page.getByRole('combobox', { name: 'Wait for more data' })
   await expect(wait.locator('option')).toHaveText([
@@ -643,13 +655,33 @@ test('all the data past the hour is gathered in the background, with consent', a
   await expect(start).toBeDisabled()
   await page.getByRole('checkbox', { name: /Keep my Anthropic and market data keys/ }).check()
   await page.locator('.action-bar').screenshot({ path: info.outputPath('background.png') })
-  await page.locator('.background-consent').screenshot({ path: info.outputPath('consent.png') })
+  await page
+    .locator('.card.background-consent')
+    .screenshot({ path: info.outputPath('consent.png') })
   await start.click()
   await expect(page).toHaveURL(/\/picks$/)
   await expect(
     page.getByText(/Gathering all the data for your picks in the background/),
   ).toBeVisible()
   expect(asked).toMatchObject({ request: { wait_seconds: 7200 } })
+
+  // The prompt for Claude outside the app is built in the background too, the same way.
+  state = { available: true, state: 'none' }
+  await page.goto('/picks/new#outside-claude')
+  const outside = page.locator('#outside-claude')
+  const get = outside.getByRole('button', { name: 'Get the prompt built in the background' })
+  await expect(get).toBeDisabled()
+  await outside.getByRole('checkbox', { name: /Keep my market data keys/ }).check()
+  await outside.getByRole('button', { name: 'Build the prompt in the background' }).click()
+  expect(asked).toMatchObject({ kind: 'prompt', request: { wait_seconds: 7200 } })
+  await page.goto('/picks')
+  await expect(page.getByText(/Gathering all the data for your prompt/)).toBeVisible()
+  state = { ...state, state: 'done', prompt_ready: true, finished_at: new Date().toISOString() }
+  await page.reload()
+  await page.getByRole('link', { name: 'Get it under Use Claude outside the app' }).click()
+  await get.click()
+  await expect(outside.getByLabel('Prompt for Claude')).toHaveValue(/with all the data/)
+
   // Left as the other tests expect.
   await page.goto('/picks/new')
   await wait.selectOption({ index: 1 })

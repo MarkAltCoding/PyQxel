@@ -12,6 +12,7 @@ import {
   getBilling,
   getPicksWaitPlans,
   startBackgroundPicks,
+  getBackgroundPrompt,
   getPicks,
   getPortfolios,
   getUniverseStatus,
@@ -101,6 +102,10 @@ function tabOfHash(hash: string): RunTab {
 }
 
 const EXPORT_NAME = 'picks'
+/** The request a prompt built in the background was made for. */
+const BACKGROUND_PROMPT_NAME = 'picksBackgroundPrompt'
+/** Seconds a request keeps free besides the wait (the server's RUN_MARGIN_SECONDS). */
+const PROMPT_MARGIN_SECONDS = 240
 const FIRST_PASS_NAME = 'picks-first-pass'
 
 /** What a first pass made outside the app was made for: another profile, kinds of
@@ -247,10 +252,21 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     : null
   const inBackground = canBackground && (fullRun?.total ?? 0) > IN_APP_SECONDS
   const [keysConsent, setKeysConsent] = useState(false)
+  // The prompt for Claude outside the app gathers the same data, with no writing after it:
+  // when that alone outlasts a request, PyQxel's server builds it in the background too.
+  const promptSeconds = allData
+    ? (fullPlan(waitPlans.data, canBackground)?.estimated_seconds ?? 0)
+    : 0
+  const promptInBackground = canBackground && promptSeconds > IN_APP_SECONDS - PROMPT_MARGIN_SECONDS
+  const promptReady =
+    background.data?.kind === 'prompt' &&
+    background.data.state === 'done' &&
+    Boolean(background.data.prompt_ready)
+  const [promptConsent, setPromptConsent] = useState(false)
   const billing = useQuery({
     queryKey: BILLING_QUERY_KEY,
     queryFn: getBilling,
-    enabled: inBackground,
+    enabled: inBackground || promptInBackground,
   })
   const shortfall = inBackground && creditShortfall(billing.data, 'picks') !== null
 
@@ -303,6 +319,26 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     }
   }
 
+  const buildPromptInBackground = async () => {
+    setError(null)
+    const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
+    try {
+      queryClient.setQueryData(
+        BACKGROUND_PICKS_KEY,
+        await startBackgroundPicks({
+          request: asked,
+          estimated_seconds: promptSeconds,
+          kind: 'prompt',
+        }),
+      )
+      // Kept so the pasted answer is saved with what it was asked for.
+      keepExport(BACKGROUND_PROMPT_NAME, asked)
+      setPromptConsent(false)
+    } catch (failure) {
+      setError(failure)
+    }
+  }
+
   const write = async () => {
     const controller = new AbortController()
     abort.current = controller
@@ -346,6 +382,13 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
 
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
+    if (promptInBackground) {
+      // The prompt PyQxel's server built with all the data, in place of one made now.
+      const exported = await getBackgroundPrompt()
+      const asked = keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ?? request(false)
+      keepExport(EXPORT_NAME, { request: asked, context: exported.context })
+      return exported
+    }
     const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
     try {
       const exported = await exportPicksPrompt(asked)
@@ -649,11 +692,55 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       {!providerKeys().anthropic && !writing && <NoAnthropicKey what="its picks" />}
       {error !== null && <ErrorNotice error={error} />}
       <ExternalClaude
+        id="outside-claude"
         getPrompt={getPrompt}
         onPaste={pasteAnswer}
         askEffort
         saveLabel="Save picks"
-        disabled={writing || problem !== null}
+        disabled={writing || problem !== null || (promptInBackground && !promptReady)}
+        promptLabel={promptInBackground ? 'Get the prompt built in the background' : undefined}
+        beforePrompt={
+          promptInBackground && (
+            <div className="stack" style={{ gap: 8 }}>
+              <BackgroundConsent
+                prompt
+                checked={promptConsent}
+                onChange={setPromptConsent}
+                going={backgroundGoing(background.data)}
+                shortfall={promptInBackground && creditShortfall(billing.data, 'picks') !== null}
+              />
+              <div className="filter-row" style={{ alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="button primary small"
+                  disabled={
+                    !promptConsent ||
+                    backgroundGoing(background.data) ||
+                    problem !== null ||
+                    (form.wholeScreener && keptFirstPass === null)
+                  }
+                  onClick={() => void buildPromptInBackground()}
+                >
+                  Build the prompt in the background
+                </button>
+                {backgroundGoing(background.data) && background.data?.kind === 'prompt' && (
+                  <span className="disclaimer">
+                    Building it now; Your Picks says when it is ready.
+                  </span>
+                )}
+                {promptReady && (
+                  <span className="disclaimer">
+                    The last one built is ready below
+                    {background.data?.finished_at
+                      ? ` (${dateTime(background.data.finished_at)})`
+                      : ''}
+                    .
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        }
         webSearch={webSearch}
         waitingForFirstStep={
           form.wholeScreener && keptFirstPass === null && firstPassEstimate.data?.needed !== false

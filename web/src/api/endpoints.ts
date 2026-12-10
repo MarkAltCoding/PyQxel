@@ -451,6 +451,8 @@ export const deletePicksSchedule = () =>
 export const getBackgroundPicks = () => api<BackgroundPicksStatus>(`${V1}/picks/background`)
 export const startBackgroundPicks = (body: BackgroundPicksRequest) =>
   api<BackgroundPicksStatus>(`${V1}/picks/background`, { method: 'POST', body })
+/** The prompt a background run made for Claude outside the app, once it is ready. */
+export const getBackgroundPrompt = () => api<PicksPromptExport>(`${V1}/picks/background/prompt`)
 export const cancelBackgroundPicks = () =>
   api<BackgroundPicksStatus>(`${V1}/picks/background`, { method: 'DELETE' })
 /** Where scheduled picks would start during the screener refresh, before either is saved. */

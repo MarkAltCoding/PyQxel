@@ -38,7 +38,16 @@ export function ExternalClaude({
   askEffort = false,
   firstStep,
   waitingForFirstStep = false,
+  id,
+  beforePrompt,
+  promptLabel,
 }: {
+  /** The section's id: a link ending in #id opens it. */
+  id?: string
+  /** Shown above the prompt's buttons, such as building it in the background first. */
+  beforePrompt?: ReactNode
+  /** The prompt button's name in place of "Get the prompt". */
+  promptLabel?: string
   /** A step to take before the main prompt, such as the whole screener's first pass;
    * the main prompt is then step 2, in a box of its own. */
   firstStep?: ReactNode
@@ -70,6 +79,9 @@ export function ExternalClaude({
   const [error, setError] = useState<unknown>(null)
   const [effort, setEffort] = useState(storedOutsideEffort)
   const effortId = useId()
+  // A link to this section (…#id) means the person wants it open. Read from the window,
+  // since the section is also drawn outside a router.
+  const linked = id !== undefined && window.location.hash === `#${id}`
   const locked = Boolean(firstStep) && waitingForFirstStep
   const note = (next: OutsideEffort | null) => {
     setEffort(next)
@@ -125,7 +137,7 @@ export function ExternalClaude({
   }
 
   return (
-    <details className="external-claude">
+    <details className="external-claude" id={id} open={linked || undefined}>
       <summary>
         <span className="external-claude-title">
           Use Claude outside the app, without API costs
@@ -170,6 +182,7 @@ export function ExternalClaude({
                 </span>
                 <InfoTip topic="outsideClaude" />
               </p>
+              {beforePrompt}
               <div className="filter-row" style={{ alignItems: 'center' }}>
                 <button
                   type="button"
@@ -181,7 +194,7 @@ export function ExternalClaude({
                     ? 'Gathering the data…'
                     : exported
                       ? 'Get a fresh prompt'
-                      : 'Get the prompt'}
+                      : (promptLabel ?? 'Get the prompt')}
                 </button>
                 {exported && (
                   <>

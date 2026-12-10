@@ -379,6 +379,9 @@ class PicksScheduleSettings(BaseModel):
         return self
 
 
+BackgroundKind = Literal["picks", "prompt"]
+"""What a background run makes: a list of picks, or the prompt for Claude outside the app."""
+
 BackgroundPicksState = Literal["none", "waiting", "running", "done", "failed", "canceled"]
 """Where a list made in the background stands: none asked for, waiting for the job to start
 it, running, done (its list saved), failed, or canceled before it started."""
@@ -395,6 +398,12 @@ class BackgroundPicksRequest(BaseModel):
         description="About how long the whole run should take, from the wait's plan, shown "
         "while it runs.",
     )
+    kind: BackgroundKind = Field(
+        default="picks",
+        description="``picks`` to have Claude write the list on your Anthropic key; "
+        "``prompt`` to make the prompt for Claude outside the app instead, with the same "
+        "data, which needs no Anthropic key.",
+    )
 
 
 class BackgroundPicksStatus(BaseModel):
@@ -408,6 +417,12 @@ class BackgroundPicksStatus(BaseModel):
     estimated_seconds: int | None = None
     picks_id: str | None = Field(default=None, description="The list it made, once done.")
     error: str | None = Field(default=None, description="Why it made no list, if it failed.")
+    kind: BackgroundKind = Field(default="picks", description="What the run makes.")
+    prompt_ready: bool = Field(
+        default=False,
+        description="Whether a ``prompt`` run's prompt is ready, at "
+        "``GET /picks/background/prompt``.",
+    )
 
 
 class PicksScheduleStatus(BaseModel):

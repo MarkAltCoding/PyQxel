@@ -793,6 +793,10 @@ class BackgroundPicksRecord(Base):
     """The list it made, once made."""
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     """Why it made no list; null when it did, or has not finished."""
+    kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    """``prompt`` for a prompt to paste into Claude outside the app; null for a list."""
+    prompt: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    """The prompt a ``prompt`` run made (a :class:`PicksPromptExport`), once made."""
 
 
 class PicksCheckSettingsRecord(Base):
