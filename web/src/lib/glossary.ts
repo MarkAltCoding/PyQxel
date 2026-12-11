@@ -1745,7 +1745,7 @@ const entries = {
     formula: 'Your cost per second = server price ÷ refreshes running',
     good: 'The busiest hour is usually cheapest; the default, 7:00 PM Eastern, is the likeliest to be shared.',
     note: 'Not guaranteed: others can change their times or turn theirs off.',
-    more: 'The server checks hourly and starts every due refresh. Each minute it sends their requests together, and a job finishes them, splitting its time the same way. The count is of other users’ paid refreshes at their next time. A long refresh beside short ones still pays most of its own time.',
+    more: 'The server checks hourly and starts every due refresh. Each minute it sends their requests together, and a job finishes them, splitting its time the same way. The count covers your runs over the next two weeks, with each other user’s paid refresh counted only on the days it runs. A long refresh beside short ones still pays most of its own time.',
   },
   roundShares: {
     title: 'Whole shares or round fractions',

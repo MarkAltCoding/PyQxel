@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  checkRefreshSharing,
   checkScheduleConflicts,
   disableNightlyRefresh,
   enableNightlyRefresh,
@@ -12,7 +13,6 @@ import {
 import type {
   Account,
   NightlyKeyUse,
-  NightlyTimeSlot,
   NightlyRefreshStatus,
   ProviderUsage,
   RefreshSchedule,
@@ -23,7 +23,6 @@ import { dateTime, listed, percent, shortDate } from '../lib/format'
 import { DATA_PROVIDER_NAMES, hasKey } from '../lib/keyCoverage'
 import {
   ALL_THE_PLAN_ALLOWS,
-  busiestSlot,
   DEFAULT_TIME_ZONE,
   heldBy,
   inTimeZone,
@@ -35,8 +34,7 @@ import {
   PRICE_KEYS,
   PRICE_LIMIT_CHOICES,
   SET_HOLDS,
-  slotFor,
-  slotSpan,
+  sharingSummary,
   timeZoneLabel,
   EVERYTHING,
   MAX_CUSTOM_SYMBOLS,
@@ -359,8 +357,8 @@ export function NightlyRefreshCard({
           </p>
         )}
 
-      {data?.available && hasFinnhub && (data.time_slots?.length ?? 0) > 0 && (
-        <SharingNote slots={data.time_slots ?? []} time={shownTime} zone={shownZone} />
+      {data?.available && hasFinnhub && (
+        <SharingNote time={shownTime} zone={shownZone} schedule={shownSchedule} />
       )}
 
       {data?.enabled && !hasFinnhub && (
@@ -619,23 +617,24 @@ function KeyUseTable({
   )
 }
 
-/** How many other refreshes start alongside one at `time` in `zone`, which split the
- * server's time with it, and the hour most others have chosen. */
+/** How many other users' refreshes start with each run of the schedule on screen, over
+ * the next two weeks, each counted only on the days it runs; and the hour most start in. */
 function SharingNote({
-  slots,
   time,
   zone,
+  schedule,
 }: {
-  slots: NightlyTimeSlot[]
   time: string
   zone: string
+  schedule: RefreshSchedule
 }) {
-  const mine = slotFor(slots, time, zone)
-  const busiest = busiestSlot(slots)
-  const count = (others: number) =>
-    others === 1
-      ? '1 other user’s refresh'
-      : `${others.toLocaleString('en-US')} other users’ refreshes`
+  const body = { refresh_time: time, time_zone: zone, schedule }
+  const sharing = useQuery({
+    queryKey: ['nightly-sharing', JSON.stringify(body)],
+    queryFn: () => checkRefreshSharing(body),
+    enabled: /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
+    placeholderData: keepPreviousData,
+  })
   return (
     <div className="stack" style={{ gap: 4 }}>
       <div className="heading-with-info">
@@ -643,12 +642,11 @@ function SharingNote({
         <InfoTip topic="nightlySharing" />
       </div>
       <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-        {!mine
-          ? 'Choose a time to see how many other refreshes start with yours.'
-          : mine.others === 0
-            ? 'No other refresh starts with yours, so it pays for all of its server time.'
-            : `${count(mine.others)} start with yours and split the server’s time with it.`}{' '}
-        {busiest && busiest !== mine ? `Most start from ${slotSpan(busiest, zone)}.` : ''}
+        {sharing.data
+          ? sharingSummary(sharing.data, zone)
+          : sharing.isError
+            ? 'Could not count the other refreshes just now.'
+            : 'Counting the other refreshes…'}
       </p>
     </div>
   )

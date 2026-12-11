@@ -258,6 +258,59 @@ class NightlyRefreshStatus(BaseModel):
     )
 
 
+class NightlySharingCheck(BaseModel):
+    """A refresh schedule being considered, to see which other users' refreshes would
+    start with each of its runs. Nothing is saved."""
+
+    refresh_time: str = Field(
+        default="20:30",
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        description="Local time of day the refresh starts, as HH:MM in 24-hour time.",
+    )
+    time_zone: str = Field(
+        default="America/New_York",
+        max_length=64,
+        description="IANA time zone ``refresh_time`` is in, e.g. America/Chicago.",
+    )
+    schedule: RefreshSchedule = Field(
+        default_factory=RefreshSchedule,
+        description="Which days it runs on, and a time of its own for some days of the week.",
+    )
+
+    @field_validator("time_zone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError, ValueError:
+            raise ValueError(f"Unknown time zone {value!r}.") from None
+        return value
+
+
+class NightlySharedRun(BaseModel):
+    """One run of the schedule being considered, and how many other users' refreshes the
+    same hourly check starts, which split the server's time with it."""
+
+    checks_at: datetime = Field(description="The hourly check that starts this run.")
+    others: int = Field(ge=0, description="Other users' refreshes that check also starts.")
+
+
+class NightlySharing(BaseModel):
+    """How a schedule being considered would share the server with other users'
+    refreshes over the coming days, counting each of their runs on the days they run."""
+
+    days: int = Field(ge=1, description="How many days ahead were counted.")
+    runs: list[NightlySharedRun] = Field(
+        default_factory=list, description="Each run of the schedule in those days, soonest first."
+    )
+    busiest: NightlyTimeSlot | None = Field(
+        default=None,
+        description="The hour of the day when most other refreshes start in those days: "
+        "its first check, with ``others`` the refreshes it starts over all of them. Null "
+        "while no one else refreshes.",
+    )
+
+
 class NightlyTriggerResponse(BaseModel):
     """What Cloud Scheduler's hourly call found: whether a refresh was due, and so the
     refresh job was started."""

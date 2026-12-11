@@ -45,13 +45,16 @@ from app.models.nightly import (
     NightlyRefreshStatus,
     NightlyRun,
     NightlyTimeSlot,
+    NightlySharedRun,
+    NightlySharing,
+    NightlySharingCheck,
     EVERYTHING,
     NightlyUniverse,
     RunStatus,
 )
 from app.models.schedule import RefreshSchedule
 from app.models.screener import ScreenedStock
-from app.stats.schedule import next_moment
+from app.stats.schedule import moments, next_moment
 
 RUNNING, SUCCEEDED, FAILED, STOPPED = "running", "succeeded", "failed", "stopped"
 """States of a user's refresh run."""
@@ -478,6 +481,51 @@ async def time_slots(session: AsyncSession, user_id: str, now: datetime) -> list
         if check in counts:
             counts[check] += 1
     return [NightlyTimeSlot(checks_at=check, others=others) for check, others in counts.items()]
+
+
+SHARING_DAYS: int = 14
+"""How many days ahead :func:`sharing` compares a schedule with other users' refreshes:
+two weeks, so a schedule that runs on some days only is matched against the others on
+those very days."""
+
+
+async def sharing(
+    session: AsyncSession, user_id: str, check: NightlySharingCheck, now: datetime
+) -> NightlySharing:
+    """Each run of ``check``'s schedule in the next :data:`SHARING_DAYS` days, with how
+    many refreshes of users other than ``user_id`` (turned on and paid for) the same hourly
+    check starts, every run of theirs in those days counted on the days it falls; and the
+    hour of the day when most of theirs start."""
+    first = check_for(now)
+    end = first + timedelta(days=SHARING_DAYS)
+
+    def checks(schedule: RefreshSchedule, refresh_time: str, time_zone: str) -> list[datetime]:
+        found = (
+            check_for(moment)
+            for moment in moments(schedule, refresh_time, time_zone, now, SHARING_DAYS + 1)
+        )
+        return sorted({moment for moment in found if first <= moment < end})
+
+    counts: dict[datetime, int] = {}
+    for record in list(await session.scalars(select(NightlyRefreshRecord))):
+        if record.user_id == user_id or not await refresh_paid_for(session, record.user_id):
+            continue
+        for moment in checks(schedule_of(record), record.refresh_time, record.time_zone):
+            counts[moment] = counts.get(moment, 0) + 1
+    runs = [
+        NightlySharedRun(checks_at=moment, others=counts.get(moment, 0))
+        for moment in checks(check.schedule, check.refresh_time, check.time_zone)
+    ]
+    by_hour: dict[int, list[datetime]] = {}
+    for moment in counts:
+        by_hour.setdefault(moment.hour, []).append(moment)
+    busiest = None
+    if by_hour:
+        hour = max(sorted(by_hour), key=lambda key: sum(counts[m] for m in by_hour[key]))
+        busiest = NightlyTimeSlot(
+            checks_at=min(by_hour[hour]), others=sum(counts[m] for m in by_hour[hour])
+        )
+    return NightlySharing(days=SHARING_DAYS, runs=runs, busiest=busiest)
 
 
 Preview = tuple[list[NightlyProvider], PriceLimits, UniverseChoice]

@@ -3551,6 +3551,18 @@
             "description": "For a check's buy: the trading day the check read.",
             "title": "Bought After"
           },
+          "exit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list's plan for when to sell it or look again.",
+            "title": "Exit"
+          },
           "filled_on": {
             "anyOf": [
               {
@@ -3621,6 +3633,18 @@
             ],
             "description": "What would prove it wrong.",
             "title": "Risk"
+          },
+          "sell_at_end": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the list's plan sells it when the holding period ends: false when the plan keeps it past the period, for as long as ``exit`` says; null for a check's buy, which has no plan beyond its order.",
+            "title": "Sell At End"
           },
           "share": {
             "description": "Its share of the run's money now, as a decimal: what is still held, at the latest price.",
@@ -3945,6 +3969,32 @@
             },
             "title": "Holdings",
             "type": "array"
+          },
+          "sessions_left": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trading sessions after the check's day through ``ends_on``, whose prices the holdings still ride.",
+            "title": "Sessions Left"
+          },
+          "sold_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The session after ``ends_on``: what the plan sells at the period's end is sold at its open, so it is held over the gap from ``ends_on``'s close.",
+            "title": "Sold At"
           },
           "total_return": {
             "anyOf": [
@@ -11534,6 +11584,89 @@
           "started_at"
         ],
         "title": "NightlyRun",
+        "type": "object"
+      },
+      "NightlySharedRun": {
+        "description": "One run of the schedule being considered, and how many other users' refreshes the\nsame hourly check starts, which split the server's time with it.",
+        "properties": {
+          "checks_at": {
+            "description": "The hourly check that starts this run.",
+            "format": "date-time",
+            "title": "Checks At",
+            "type": "string"
+          },
+          "others": {
+            "description": "Other users' refreshes that check also starts.",
+            "minimum": 0.0,
+            "title": "Others",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks_at",
+          "others"
+        ],
+        "title": "NightlySharedRun",
+        "type": "object"
+      },
+      "NightlySharing": {
+        "description": "How a schedule being considered would share the server with other users'\nrefreshes over the coming days, counting each of their runs on the days they run.",
+        "properties": {
+          "busiest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NightlyTimeSlot"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The hour of the day when most other refreshes start in those days: its first check, with ``others`` the refreshes it starts over all of them. Null while no one else refreshes."
+          },
+          "days": {
+            "description": "How many days ahead were counted.",
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "runs": {
+            "description": "Each run of the schedule in those days, soonest first.",
+            "items": {
+              "$ref": "#/components/schemas/NightlySharedRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "NightlySharing",
+        "type": "object"
+      },
+      "NightlySharingCheck": {
+        "description": "A refresh schedule being considered, to see which other users' refreshes would\nstart with each of its runs. Nothing is saved.",
+        "properties": {
+          "refresh_time": {
+            "default": "20:30",
+            "description": "Local time of day the refresh starts, as HH:MM in 24-hour time.",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Refresh Time",
+            "type": "string"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/RefreshSchedule",
+            "description": "Which days it runs on, and a time of its own for some days of the week."
+          },
+          "time_zone": {
+            "default": "America/New_York",
+            "description": "IANA time zone ``refresh_time`` is in, e.g. America/Chicago.",
+            "maxLength": 64,
+            "title": "Time Zone",
+            "type": "string"
+          }
+        },
+        "title": "NightlySharingCheck",
         "type": "object"
       },
       "NightlyTimeSlot": {
@@ -26673,6 +26806,48 @@
           }
         },
         "summary": "Add tickers to your screener refresh",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/nightly-refresh/sharing": {
+      "post": {
+        "description": "Say, for each run of a refresh schedule being considered over the next two weeks,\nhow many other users' refreshes start with it and split the server's time, counting\neach of theirs only on the days it runs; and when most of theirs start. Nothing is\nsaved.\n\nReturns 503 when the database is unavailable.",
+        "operationId": "check_refresh_sharing_api_v1_me_nightly_refresh_sharing_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NightlySharingCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NightlySharing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Which other refreshes would start with yours",
         "tags": [
           "account"
         ]

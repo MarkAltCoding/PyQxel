@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from types import SimpleNamespace
 from typing import Any
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -50,7 +51,12 @@ from app.db.users import User, create_api_key, update_own_restricted_sources
 from app.jobs import nightly as job
 from app.main import app
 from app.models.schedule import RefreshSchedule
-from app.models.nightly import NightlyRefreshSettings, NightlyUniverse
+from app.models.nightly import (
+    NightlyRefreshSettings,
+    NightlySharing,
+    NightlySharingCheck,
+    NightlyUniverse,
+)
 from app.models.screener import ProviderScreenMetrics
 from app.stats.screening import user_screen_metrics
 from app.stats.sectors import industry_name, sector_for_company, sector_for_sic
@@ -1455,7 +1461,9 @@ async def test_a_paid_finnhub_plan_paces_the_refresh_faster(
     assert rates == [51, 765, 765]
 
 
-def _opt_in_at(user: User, refresh_time: str, time_zone: str) -> None:
+def _opt_in_at(
+    user: User, refresh_time: str, time_zone: str, schedule: RefreshSchedule | None = None
+) -> None:
     async def enable() -> None:
         async with get_sessionmaker()() as session:
             await storage.enable(
@@ -1464,7 +1472,7 @@ def _opt_in_at(user: User, refresh_time: str, time_zone: str) -> None:
                 NightlyRefreshSettings(
                     refresh_time=refresh_time,
                     time_zone=time_zone,
-                    schedule=RefreshSchedule(frequency="nightly"),
+                    schedule=schedule or RefreshSchedule(frequency="nightly"),
                 ),
                 ProviderKeys(finnhub=SecretStr(FINNHUB)),
             )
@@ -1495,6 +1503,53 @@ def test_each_hourly_check_counts_the_other_refreshes_it_starts(user: User) -> N
     assert found[datetime(2026, 11, 12, 0, 7, tzinfo=timezone.utc)] == 2  # 7:07 PM EST
     assert found[datetime(2026, 11, 12, 1, 7, tzinfo=timezone.utc)] == 1
     assert sum(found.values()) == 3
+
+
+@pytest.mark.usefixtures("encryption")
+def test_sharing_counts_the_others_only_on_the_days_they_refresh(user: User) -> None:
+    """A schedule after each trading day shares its weekday runs with another user's
+    trading-day refresh at the same hour, but a Saturday run of a nightly schedule shares
+    with no one: each refresh is counted on the days it runs, two weeks ahead."""
+    _opt_in_at(
+        asyncio.run(make_user("weekdays@example.invalid")),
+        "19:00",
+        "America/New_York",
+        RefreshSchedule(frequency="trading_days"),
+    )
+    _opt_in_at(
+        asyncio.run(make_user("saturdays@example.invalid")),
+        "09:00",
+        "America/New_York",
+        RefreshSchedule(frequency="weekly", weekday=5),
+    )
+    now = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)  # Friday, 10:00 AM in New York
+
+    async def check(schedule: RefreshSchedule) -> NightlySharing:
+        async with get_sessionmaker()() as session:
+            return await storage.sharing(
+                session,
+                user.id,
+                NightlySharingCheck(
+                    refresh_time="19:00", time_zone="America/New_York", schedule=schedule
+                ),
+                now,
+            )
+
+    nightly = asyncio.run(check(RefreshSchedule(frequency="nightly")))
+    by_day = {
+        run.checks_at.astimezone(ZoneInfo("America/New_York")).date(): run.others
+        for run in nightly.runs
+    }
+
+    assert nightly.days == storage.SHARING_DAYS
+    assert by_day[date(2026, 12, 11)] == 1  # Friday
+    assert by_day[date(2026, 12, 12)] == 0  # Saturday: the other refreshes only after sessions
+    assert by_day[date(2026, 12, 14)] == 1  # Monday
+    assert len(nightly.runs) == 14 and max(by_day) == date(2026, 12, 24)
+    assert nightly.busiest is not None
+    assert nightly.busiest.checks_at == datetime(2026, 12, 12, 0, 7, tzinfo=timezone.utc)
+    weekly = asyncio.run(check(RefreshSchedule(frequency="weekly", weekday=5)))
+    assert [run.others for run in weekly.runs] == [0, 0]
 
 
 def test_the_check_minute_matches_the_deploy_schedule() -> None:

@@ -1,7 +1,12 @@
 // The nightly refresh of the user's own screener: its query key, the time zones a refresh
 // time can be in, and keeping the server's stored keys in step with the browser's.
 import { enableNightlyRefresh } from '../api/endpoints'
-import type { NightlyRefreshSettings, NightlyRefreshStatus, NightlyTimeSlot } from '../api/types'
+import type {
+  NightlyRefreshSettings,
+  NightlyRefreshStatus,
+  NightlySharing,
+  NightlyTimeSlot,
+} from '../api/types'
 
 export const NIGHTLY_QUERY_KEY = ['nightly-refresh'] as const
 
@@ -53,42 +58,31 @@ export function inTimeZone(moment: string, zone: string): string {
   }
 }
 
-/** Minutes past midnight of `moment` in `zone`. */
-function minutesIn(moment: string, zone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: zone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(moment))
-  const part = (type: string) => Number(parts.find((found) => found.type === type)?.value ?? 0)
-  return part('hour') * 60 + part('minute')
-}
-
-/** The server's hourly check that starts a refresh set for `time` (HH:MM) in `zone`: the
- * first check at or after it. Refreshes started by the same check share the server. */
-export function slotFor(
-  slots: NightlyTimeSlot[],
-  time: string,
-  zone: string,
-): NightlyTimeSlot | undefined {
-  const [hour = NaN, minute = NaN] = time.split(':').map(Number)
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return undefined
-  const chosen = hour * 60 + minute
-  try {
-    return slots.find((slot) => (minutesIn(slot.checks_at, zone) - chosen + 1440) % 1440 < 60)
-  } catch {
-    return undefined
+/** What a schedule's sharing of the server comes to, in a sentence or two: how many of
+ * its runs in the days counted start with other users' refreshes, and how many on
+ * average when they do, each of theirs counted only on the days it runs; and, when none
+ * of its runs falls in it, the hour most others start in, in `zone`. */
+export function sharingSummary(sharing: NightlySharing, zone: string): string {
+  const runs = sharing.runs ?? []
+  const days = sharing.days === 14 ? 'two weeks' : `${sharing.days} days`
+  if (runs.length === 0) return `Your schedule has no refresh in the next ${days}.`
+  const shared = runs.filter((run) => run.others > 0)
+  const ofRuns =
+    runs.length === 1 ? 'your one refresh' : `${shared.length} of your ${runs.length} refreshes`
+  let first: string
+  if (shared.length === 0) {
+    first = `No other refresh starts with ${runs.length === 1 ? 'yours' : 'any of yours'} in the next ${days}, so ${runs.length === 1 ? 'it pays' : 'each pays'} for all of its server time.`
+  } else {
+    const average = shared.reduce((sum, run) => sum + run.others, 0) / shared.length
+    const others = Number.isInteger(average) ? String(average) : average.toFixed(1)
+    first = `In the next ${days}, other refreshes start with ${ofRuns} (${others} ${average === 1 ? 'other' : 'others'} on average when they do) and split the server’s time with ${shared.length === 1 ? 'it' : 'them'}.`
   }
-}
-
-/** The check that starts the most other refreshes, the soonest of those tied; none while
- * no one else refreshes. */
-export function busiestSlot(slots: NightlyTimeSlot[]): NightlyTimeSlot | undefined {
-  return slots.reduce<NightlyTimeSlot | undefined>(
-    (best, slot) => (slot.others > (best?.others ?? 0) ? slot : best),
-    undefined,
-  )
+  const busiest = sharing.busiest
+  const hour = (moment: string) => new Date(moment).getUTCHours()
+  const inBusiest = busiest && runs.some((run) => hour(run.checks_at) === hour(busiest.checks_at))
+  return busiest && !inBusiest
+    ? `${first} Most others start from ${slotSpan(busiest, zone)}.`
+    : first
 }
 
 /** The span of refresh times one check starts, in `zone`, e.g. "6:08 to 7:07 PM": from

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { busiestSlot, inZoneAndEastern, slotFor, slotSpan } from './nightlyRefresh'
+import { inZoneAndEastern, sharingSummary, slotSpan } from './nightlyRefresh'
 
 // Checks at 7 past each UTC hour; in November, New York is five hours behind UTC.
 const slots = [
@@ -8,23 +8,35 @@ const slots = [
   { checks_at: '2026-11-12T02:07:00Z', others: 0 },
 ]
 
-describe('slotFor', () => {
-  it('finds the first check at or after a refresh time in its zone', () => {
-    expect(slotFor(slots, '19:00', 'America/New_York')).toBe(slots[0])
-    expect(slotFor(slots, '19:07', 'America/New_York')).toBe(slots[0])
-    expect(slotFor(slots, '19:10', 'America/New_York')).toBe(slots[1])
-    expect(slotFor(slots, '18:10', 'America/Chicago')).toBe(slots[1])
+describe('sharingSummary', () => {
+  const run = (checks_at: string, others: number) => ({ checks_at, others })
+
+  it('counts the runs others share and their average, on the days they run', () => {
+    const sharing = {
+      days: 14,
+      runs: [
+        run('2026-12-12T00:07:00Z', 2),
+        run('2026-12-13T00:07:00Z', 0),
+        run('2026-12-15T00:07:00Z', 1),
+      ],
+      busiest: slots[0],
+    }
+    expect(sharingSummary(sharing, 'America/New_York')).toBe(
+      'In the next two weeks, other refreshes start with 2 of your 3 refreshes (1.5 others on average when they do) and split the server’s time with them.',
+    )
   })
 
-  it('finds none for a time no listed check starts', () => {
-    expect(slotFor(slots, '08:00', 'America/New_York')).toBeUndefined()
+  it('names the busiest hour only when none of the runs falls in it', () => {
+    const sharing = { days: 14, runs: [run('2026-12-12T02:07:00Z', 0)], busiest: slots[0] }
+    expect(sharingSummary(sharing, 'America/New_York')).toBe(
+      'No other refresh starts with yours in the next two weeks, so it pays for all of its server time. Most others start from 6:08 PM to 7:07 PM.',
+    )
   })
-})
 
-describe('busiestSlot', () => {
-  it('picks the check with the most other refreshes, and none when no one else refreshes', () => {
-    expect(busiestSlot(slots)).toBe(slots[0])
-    expect(busiestSlot([{ checks_at: '2026-11-12T00:07:00Z', others: 0 }])).toBeUndefined()
+  it('says when the schedule has no run in the days counted', () => {
+    expect(sharingSummary({ days: 14, runs: [], busiest: null }, 'America/New_York')).toBe(
+      'Your schedule has no refresh in the next two weeks.',
+    )
   })
 })
 

@@ -11,6 +11,7 @@ user who opts in has their market data keys stored, encrypted, until they opt ou
 delete the account (see :mod:`app.db.nightly`).
 """
 
+from datetime import datetime, timezone
 import logging
 from typing import Annotated
 from uuid import UUID
@@ -73,6 +74,7 @@ from app.db.nightly import (
     disable,
     enable,
     refresh_status,
+    sharing,
 )
 from app.db.refresh_coverage import refresh_tickers, ticker_coverage
 from app.db.session import get_session
@@ -103,6 +105,8 @@ from app.models.nightly import (
     NightlyProvider,
     NightlyRefreshSettings,
     NightlyRefreshStatus,
+    NightlySharing,
+    NightlySharingCheck,
     NightlyUniverse,
     RefreshTickerList,
     TickerCoverageList,
@@ -438,6 +442,27 @@ async def add_refresh_symbols(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+
+
+@router.post(
+    "/nightly-refresh/sharing",
+    response_model=NightlySharing,
+    summary="Which other refreshes would start with yours",
+)
+async def check_refresh_sharing(
+    user: CurrentUser, session: Session, body: Annotated[NightlySharingCheck, Body()]
+) -> NightlySharing:
+    """Say, for each run of a refresh schedule being considered over the next two weeks,
+    how many other users' refreshes start with it and split the server's time, counting
+    each of theirs only on the days it runs; and when most of theirs start. Nothing is
+    saved.
+
+    Returns 503 when the database is unavailable.
+    """
+    try:
+        return await sharing(session, user.id, body, datetime.now(timezone.utc))
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
 

@@ -1058,6 +1058,31 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/me/nightly-refresh/sharing': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Which other refreshes would start with yours
+     * @description Say, for each run of a refresh schedule being considered over the next two weeks,
+     *     how many other users' refreshes start with it and split the server's time, counting
+     *     each of theirs only on the days it runs; and when most of theirs start. Nothing is
+     *     saved.
+     *
+     *     Returns 503 when the database is unavailable.
+     */
+    post: operations['check_refresh_sharing_api_v1_me_nightly_refresh_sharing_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/me/nightly-refresh/tickers': {
     parameters: {
       query?: never
@@ -5243,6 +5268,11 @@ export interface components {
        */
       bought_after?: string | null
       /**
+       * Exit
+       * @description The list's plan for when to sell it or look again.
+       */
+      exit?: string | null
+      /**
        * Filled On
        * @description For a check's buy: when it filled.
        */
@@ -5266,6 +5296,11 @@ export interface components {
        * @description What would prove it wrong.
        */
       risk?: string | null
+      /**
+       * Sell At End
+       * @description Whether the list's plan sells it when the holding period ends: false when the plan keeps it past the period, for as long as ``exit`` says; null for a check's buy, which has no plan beyond its order.
+       */
+      sell_at_end?: boolean | null
       /**
        * Share
        * @description Its share of the run's money now, as a decimal: what is still held, at the latest price.
@@ -5441,6 +5476,16 @@ export interface components {
       ends_on: string
       /** Holdings */
       holdings?: components['schemas']['CheckHolding'][]
+      /**
+       * Sessions Left
+       * @description Trading sessions after the check's day through ``ends_on``, whose prices the holdings still ride.
+       */
+      sessions_left?: number | null
+      /**
+       * Sold At
+       * @description The session after ``ends_on``: what the plan sells at the period's end is sold at its open, so it is held over the gap from ``ends_on``'s close.
+       */
+      sold_at?: string | null
       /**
        * Total Return
        * @description The run's gain since the start, as a decimal, checks applied.
@@ -9160,6 +9205,64 @@ export interface components {
       usage?: {
         [key: string]: number
       } | null
+    }
+    /**
+     * NightlySharedRun
+     * @description One run of the schedule being considered, and how many other users' refreshes the
+     *     same hourly check starts, which split the server's time with it.
+     */
+    NightlySharedRun: {
+      /**
+       * Checks At
+       * Format: date-time
+       * @description The hourly check that starts this run.
+       */
+      checks_at: string
+      /**
+       * Others
+       * @description Other users' refreshes that check also starts.
+       */
+      others: number
+    }
+    /**
+     * NightlySharing
+     * @description How a schedule being considered would share the server with other users'
+     *     refreshes over the coming days, counting each of their runs on the days they run.
+     */
+    NightlySharing: {
+      /** @description The hour of the day when most other refreshes start in those days: its first check, with ``others`` the refreshes it starts over all of them. Null while no one else refreshes. */
+      busiest?: components['schemas']['NightlyTimeSlot'] | null
+      /**
+       * Days
+       * @description How many days ahead were counted.
+       */
+      days: number
+      /**
+       * Runs
+       * @description Each run of the schedule in those days, soonest first.
+       */
+      runs?: components['schemas']['NightlySharedRun'][]
+    }
+    /**
+     * NightlySharingCheck
+     * @description A refresh schedule being considered, to see which other users' refreshes would
+     *     start with each of its runs. Nothing is saved.
+     */
+    NightlySharingCheck: {
+      /**
+       * Refresh Time
+       * @description Local time of day the refresh starts, as HH:MM in 24-hour time.
+       * @default 20:30
+       */
+      refresh_time?: string
+      /** @description Which days it runs on, and a time of its own for some days of the week. */
+      schedule?: components['schemas']['RefreshSchedule']
+      /**
+       * Time Zone
+       * @description IANA time zone ``refresh_time`` is in, e.g. America/Chicago.
+       * @default America/New_York
+       */
+      time_zone?: string
     }
     /**
      * NightlyTimeSlot
@@ -17084,6 +17187,39 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['NightlyRefreshStatus']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  check_refresh_sharing_api_v1_me_nightly_refresh_sharing_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NightlySharingCheck']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['NightlySharing']
         }
       }
       /** @description Validation Error */

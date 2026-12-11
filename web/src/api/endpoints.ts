@@ -37,6 +37,8 @@ import type {
   CheckoutLink,
   NightlyRefreshSettings,
   NightlyRefreshStatus,
+  NightlySharing,
+  NightlySharingCheck,
   RefreshTickerList,
   FirstPassEstimate,
   FirstPassImport,
@@ -247,6 +249,10 @@ export const checkRefreshCoverage = (symbols: string[]) =>
     method: 'POST',
     body: { symbols },
   })
+/** How many other users' refreshes would start with each run of a schedule being
+ * considered, over the next two weeks, each counted on the days it runs. */
+export const checkRefreshSharing = (body: NightlySharingCheck) =>
+  api<NightlySharing>(`${V1}/me/nightly-refresh/sharing`, { method: 'POST', body })
 /** Adds `symbols` to the tickers the refresh fetches, keeping every other setting. */
 export const addRefreshSymbols = (symbols: string[]) =>
   api<NightlyRefreshStatus>(`${V1}/me/nightly-refresh/custom-symbols`, {
