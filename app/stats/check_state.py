@@ -47,7 +47,8 @@ from app.models.picks import (
     PicksScope,
     PickSell,
 )
-from app.stats.picks_orders import Replay, given_up_on, replay, replay_sale
+from app.stats.schedule import is_trading_day
+from app.stats.picks_orders import Replay, given_up_on, replay, replay_sale, sessions_after
 from app.stats.picks_performance import ends_on, first_session, list_stats, measure, points_of
 
 HELD_STATUSES: frozenset[str] = frozenset({"held"})
@@ -265,6 +266,18 @@ def _close_before(frame: pd.DataFrame | None, day: date) -> tuple[date, float] |
     if window.empty:
         return None
     return pd.Timestamp(window.index[-1]).date(), float(window["Close"].iloc[-1])
+
+
+def _sessions_between(today: date, last: date) -> int:
+    """The NYSE sessions after ``today`` through ``last``: those whose prices a holding
+    still rides before the period ends."""
+    count = 0
+    day = today + timedelta(days=1)
+    while day <= last:
+        if is_trading_day(day):
+            count += 1
+        day += timedelta(days=1)
+    return count
 
 
 def _latest_close(frame: pd.DataFrame | None, today: date) -> float | None:
@@ -517,6 +530,8 @@ def check_state(
                 take_profit=order.take_profit if order is not None else None,
                 thesis=planned.thesis if planned is not None else None,
                 risk=planned.risk if planned is not None else None,
+                sell_at_end=planned.sell_at_end if planned is not None else None,
+                exit=planned.exit if planned is not None else None,
                 note=" ".join(notes) or None,
             )
         )
@@ -524,6 +539,8 @@ def check_state(
         as_of=performance.as_of,
         ends_on=last,
         days_left=max(0, (last - today).days),
+        sessions_left=_sessions_between(today, last),
+        sold_at=sessions_after(last + timedelta(days=1), 1),
         total_return=(
             None
             if performance.total_return is None

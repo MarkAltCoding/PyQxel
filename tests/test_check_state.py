@@ -204,3 +204,23 @@ def test_the_adjusted_performance_and_the_state_agree_on_the_last_day() -> None:
     assert set(held) == {("pick", "BIG"), ("pick", "STEADY"), ("check_buy", "SPY")}
     assert state.cash > 0, "the trim's money and what the missed buy gave back"
     assert sum(held.values()) + state.cash == pytest.approx(1.0, abs=1e-3)
+
+
+def test_the_state_says_when_the_period_ends_and_each_picks_own_exit() -> None:
+    """A check on the Thursday of a period that ends on Friday has one session left, and
+    what the plan sells at the end goes at Monday's open, after the weekend's gap."""
+    picks = _picks(datetime(2026, 11, 17, 15, tzinfo=timezone.utc))
+    picks.context.holding_until = datetime(2026, 11, 20, 21, tzinfo=timezone.utc)
+    kept = picks.report.picks[0].symbol
+    picks.report.picks[0] = picks.report.picks[0].model_copy(
+        update={"sell_at_end": False, "exit": "Hold until the March earnings report."}
+    )
+
+    state = check_state(picks, CLOSES, "SPY", date(2026, 11, 19), BARS, [])
+
+    assert state.ends_on == date(2026, 11, 20)
+    assert state.sessions_left == 1
+    assert state.sold_at == date(2026, 11, 23)
+    plans = {h.symbol: (h.sell_at_end, h.exit) for h in state.holdings}
+    assert plans[kept] == (False, "Hold until the March earnings report.")
+    assert all(sell for symbol, (sell, _) in plans.items() if symbol != kept)

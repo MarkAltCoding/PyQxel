@@ -194,6 +194,15 @@ class CheckHolding(BaseModel):
     take_profit: float | None = None
     thesis: str | None = Field(default=None, description="Why it was picked.")
     risk: str | None = Field(default=None, description="What would prove it wrong.")
+    sell_at_end: bool | None = Field(
+        default=None,
+        description="Whether the list's plan sells it when the holding period ends: false "
+        "when the plan keeps it past the period, for as long as ``exit`` says; null for a "
+        "check's buy, which has no plan beyond its order.",
+    )
+    exit: str | None = Field(
+        default=None, description="The list's plan for when to sell it or look again."
+    )
     note: str | None = Field(
         default=None, description="What happened to its orders and earlier checks' advice."
     )
@@ -233,6 +242,17 @@ class CheckState(BaseModel):
     as_of: date | None = Field(default=None, description="The last trading day priced.")
     ends_on: date = Field(description="The run's last day.")
     days_left: int = Field(ge=0, description="Calendar days left in the holding period.")
+    sessions_left: int | None = Field(
+        default=None,
+        ge=0,
+        description="Trading sessions after the check's day through ``ends_on``, whose "
+        "prices the holdings still ride.",
+    )
+    sold_at: date | None = Field(
+        default=None,
+        description="The session after ``ends_on``: what the plan sells at the period's end "
+        "is sold at its open, so it is held over the gap from ``ends_on``'s close.",
+    )
     total_return: float | None = Field(
         default=None, description="The run's gain since the start, as a decimal, checks applied."
     )

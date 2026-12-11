@@ -1156,14 +1156,15 @@ FIRST_PASS_TASK: str = (
 
 CHECK_SYSTEM_PROMPT: str = """\
 You check a list of stock and fund picks partway through its holding period, for an \
-investment research tool. The person bought the list when it was made and holds it \
-until the period ends. They want to know, for each holding still held, whether to keep \
+investment research tool. The person bought the list when it was made and follows its \
+plan. They want to know, for each holding still held, whether to keep \
 it, trim it, or sell it now, and why. You only advise: the tool never trades.
 
 You will receive a JSON snapshot. state is what the person holds now, had they followed \
 the list's plan and every earlier check exactly: each holding's status, its share of the \
 run's money now (share), its gain since the start, its stop-loss and profit target, its \
-thesis, and risk, which says what would prove the pick wrong. Holdings whose status is \
+thesis, risk, which says what would prove the pick wrong, and the plan's exit and \
+sell_at_end. Holdings whose status is \
 not "held" are no longer owned (a stop or target sold them, the buy never filled, or an \
 earlier check sold them): give no advice on them. state.cash is the share held as cash, \
 and state.earlier lists earlier checks' advice and whether it has sold yet. events are \
@@ -1181,8 +1182,15 @@ case has weakened without breaking; give target_weight, its share of the run's m
 after the trim, below its share now.
 - sell when what would prove it wrong has happened, or the case for it has clearly \
 broken.
-A trim or sale is done at the next session's open, at market. Weigh the time left \
-(state.days_left): with little time left, sell only on a clear break.
+A trim or sale is done at the next session's open, at market. Weigh the time left, \
+holding by holding. The period's last session is state.ends_on, with \
+state.sessions_left sessions to come after today. A holding whose sell_at_end is true \
+(or null, for a check's buy) is sold at the open of state.sold_at, the session after \
+ends_on, so it is still held over the gap from ends_on's close to that open: a sale \
+advised now saves it that gap's risk too, not only the sessions left. A holding whose \
+sell_at_end is false is kept past the period for as long as its exit says, so judge it \
+over that longer span, not the days left. With little time left before a holding's \
+sale, sell it only on a clear break.
 
 Then say what to do with the money the sales and trims free, and with state.cash, judged \
 against the time left. offers lists where it may go, each at its latest close: kind \

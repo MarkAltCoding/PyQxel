@@ -132,6 +132,12 @@ export function RunCheckButton({
                   onPaste={pasteAnswer}
                   askEffort
                   saveLabel="Save the check"
+                  beforePrompt={
+                    <p className="disclaimer" style={{ margin: 0 }}>
+                      Getting the prompt takes about 15 seconds, and Claude usually answers it
+                      within about ten minutes.
+                    </p>
+                  }
                 />
               </details>
             </>
