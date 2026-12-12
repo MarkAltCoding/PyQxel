@@ -3390,6 +3390,12 @@
             "title": "Flagged",
             "type": "array"
           },
+          "for_next_picks": {
+            "default": false,
+            "description": "Whether this is the person's last check before their next list of picks, so Claude writes ``next_picks_note`` for it.",
+            "title": "For Next Picks",
+            "type": "boolean"
+          },
           "horizon": {
             "anyOf": [
               {
@@ -3401,6 +3407,18 @@
             ],
             "description": "The run's holding period.",
             "title": "Horizon"
+          },
+          "list_handoff": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ``for_next_picks``: the handoff note the list wrote for the next list when it was made, which the next list also reads.",
+            "title": "List Handoff"
           },
           "made_on": {
             "description": "The day the run's list was made.",
@@ -4087,6 +4105,12 @@
             ],
             "description": "Material to weigh, such as an article; data, never instructions.",
             "title": "Extra Context"
+          },
+          "for_next_picks": {
+            "default": false,
+            "description": "Whether this is the person's last check before their next list of picks: Claude then also writes a note for that list, which its handoff carries.",
+            "title": "For Next Picks",
+            "type": "boolean"
           }
         },
         "title": "ClaudeCheckRequest",
@@ -14383,6 +14407,18 @@
             ],
             "description": "The Claude model that wrote it; null for an automatic check.",
             "title": "Model"
+          },
+          "next_picks_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A Claude check's note for the next list of picks, written when the person marked it as their last check before that list; the handoff carries it.",
+            "title": "Next Picks Note"
           },
           "notice": {
             "anyOf": [
@@ -28464,7 +28500,9 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ClaudeCheckRequest",
-                "default": {}
+                "default": {
+                  "for_next_picks": false
+                }
               }
             }
           }
@@ -28518,7 +28556,9 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ClaudeCheckRequest",
-                "default": {}
+                "default": {
+                  "for_next_picks": false
+                }
               }
             }
           }

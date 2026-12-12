@@ -37,16 +37,36 @@ def _day(day: date) -> str:
     return f"{day:%b} {day.day}, {day.year}"
 
 
+def _moment(moment: datetime) -> str:
+    """``moment`` in New York, as ``Dec 11, 2026, 4:05 PM ET``, as
+    ``web/src/lib/handoff.ts: moment`` writes it."""
+    local = moment.astimezone(MARKET_ZONE)
+    hour = local.hour % 12 or 12
+    noon = "AM" if local.hour < 12 else "PM"
+    return f"{_day(local.date())}, {hour}:{local.minute:02d} {noon} ET"
+
+
+def _check_heading(check: PicksCheck) -> str:
+    """The line that heads a check's part of the handoff: its kind, when it was made, and
+    the trading day whose prices it read, when that is an earlier day."""
+    kind = "Claude check" if check.kind == "claude" else "Automatic check"
+    heading = f"{kind} made {_moment(check.created_at)}"
+    if check.market_day != check.created_at.astimezone(MARKET_ZONE).date():
+        heading += f", on prices through {_day(check.market_day)}"
+    return f"{heading}:"
+
+
 def checks_text(checks: Sequence[PicksCheck]) -> str | None:
-    """Every flag and piece of advice of a list's ``checks``, oldest first, a line each, as
+    """What a list's ``checks`` found, oldest first, each under a line saying when it was
+    made: its summary, flags, advice, buys, and note for the next list, a line each, as
     ``web/src/lib/handoff.ts: checksText`` writes them; ``None`` when there are none."""
-    lines: list[str] = []
+    parts: list[str] = []
     for check in sorted(checks, key=lambda item: item.created_at):
-        label = (
-            f"{_day(check.market_day)}, {'Claude' if check.kind == 'claude' else 'automatic'} check"
-        )
+        lines: list[str] = []
+        if check.kind == "claude" and check.summary and check.summary.strip():
+            lines.append(f"In short: {check.summary.strip()}")
         for flag in check.flags:
-            lines.append(f"- {label}: {flag.symbol}: {flag.title}")
+            lines.append(f"- {flag.symbol}: {flag.title}")
         # Without buys, the money a sale or trim frees is held as cash.
         cash = "" if check.buys else ", the money held as cash"
         for advice in check.advice:
@@ -61,14 +81,21 @@ def checks_text(checks: Sequence[PicksCheck]) -> str | None:
                     else ""
                 )
                 what = f"trim{weight} at the next open{cash}"
-            lines.append(f"- {label}: {advice.symbol}: {what}. {advice.reason.strip()}")
+            lines.append(f"- {advice.symbol}: {what}. {advice.reason.strip()}")
         for buy in check.buys:
             lines.append(
-                f"- {label}: {'add to' if buy.kind == 'add_to_pick' else 'buy'} {buy.symbol}, "
+                f"- {'Add to' if buy.kind == 'add_to_pick' else 'Buy'} {buy.symbol}, "
                 f"{_percent(buy.weight)}% of the money. "
                 f"{buy.reason.strip()}"
             )
-    return f"{CHECKS_HEADING}\n" + "\n".join(lines) if lines else None
+        if check.next_picks_note and check.next_picks_note.strip():
+            lines.append(
+                "Its note for the next list, as the person’s last check before it:\n"
+                + check.next_picks_note.strip()
+            )
+        if lines:
+            parts.append("\n".join([_check_heading(check), *lines]))
+    return f"{CHECKS_HEADING}\n\n" + "\n\n".join(parts) if parts else None
 
 
 def handoff_with_orders(

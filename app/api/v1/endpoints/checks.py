@@ -277,7 +277,8 @@ async def check_context(
 ) -> CheckContext:
     """Everything a Claude check of the run is written from: the state had the plan and
     every earlier check been followed, on fresh prices, the holdings' events since the list
-    was made, what automatic checks flagged, and company figures.
+    was made, what automatic checks flagged, and company figures; for the person's last
+    check before their next list (``for_next_picks``), the list's own handoff note too.
 
     Raises:
         HTTPException: 404, 409 as :func:`_running_list`; 502 when nothing can be priced.
@@ -321,6 +322,10 @@ async def check_context(
         figures_as_of=as_of,
         offers=offers,
         additional_context=(request.extra_context or "").strip() or None,
+        for_next_picks=request.for_next_picks,
+        list_handoff=(
+            (picks.report.handoff or "").strip() or None if request.for_next_picks else None
+        ),
         notices=notices,
     )
 
@@ -359,6 +364,7 @@ async def _save(
             effort=effort,
             advice=report.advice,
             buys=report.buys,
+            next_picks_note=report.next_picks_note,
         )
 
 

@@ -32,6 +32,8 @@ export function RunCheckButton({
   const [open, setOpen] = useState(false)
   const [progress, setProgress] = useState<AiProgress | null>(null)
   const [error, setError] = useState<unknown>(null)
+  // The last check before the next list also writes a note for that list's handoff.
+  const [forNextPicks, setForNextPicks] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const button = useRef<HTMLButtonElement | null>(null)
   const exportName = `picks-check-${id}`
@@ -50,6 +52,7 @@ export function RunCheckButton({
   const finished = (check: PicksCheck) => {
     void queryClient.invalidateQueries({ queryKey: checksKey(id) })
     setOpen(false)
+    setForNextPicks(false)
     onDone()
     return check
   }
@@ -60,7 +63,9 @@ export function RunCheckButton({
     setError(null)
     setProgress(NO_PROGRESS)
     try {
-      const response = await streamClaudeCheck(id, controller.signal)
+      const response = await streamClaudeCheck(id, controller.signal, {
+        for_next_picks: forNextPicks,
+      })
       finished(await readAiStream<PicksCheck>(response, setProgress))
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure)
@@ -71,7 +76,7 @@ export function RunCheckButton({
   }
 
   const getPrompt = async () => {
-    const exported = await exportCheckPrompt(id)
+    const exported = await exportCheckPrompt(id, { for_next_picks: forNextPicks })
     keepExport<CheckContext>(exportName, exported.context)
     return exported
   }
@@ -118,6 +123,17 @@ export function RunCheckButton({
             </>
           ) : (
             <>
+              <span className="heading-with-info">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={forNextPicks}
+                    onChange={(event) => setForNextPicks(event.target.checked)}
+                  />
+                  My last check before my next picks
+                </label>
+                <InfoTip topic="checkForNextPicks" />
+              </span>
               <button type="button" className="button small" onClick={() => void run()}>
                 Run it in the app
               </button>

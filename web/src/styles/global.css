@@ -2030,6 +2030,13 @@ table.data.sign-ins td:first-child {
   overflow-wrap: anywhere;
 }
 
+/* A check's note for the next list keeps the lines Claude wrote it in. */
+.check-next-note {
+  margin: 4px 0 6px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .check-advice-list {
   display: grid;
   gap: 4px;

@@ -5,7 +5,7 @@
 // one back out without touching the rest.
 
 import type { PicksCheck } from '../api/types'
-import { shortDate } from './format'
+import { MARKET_TIME_ZONE, shortDate } from './format'
 
 /** The closing line of a handoff block. */
 export const HANDOFF_END = '[End of the handoff from Claude’s Picks]'
@@ -27,14 +27,50 @@ function day(iso: string): string {
   return `${MONTHS[month - 1]} ${date}, ${year}`
 }
 
-/** Every flag and piece of advice of a list's `checks`, oldest first, a line each, as the
+/** The parts of New York's clock, read the same on every device. */
+const NEW_YORK = new Intl.DateTimeFormat('en-US', {
+  timeZone: MARKET_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** A moment's New York day ("2026-12-11") and its time as "4:05 PM ET", as the server's
+ * `stats/handoff.py: _moment` writes it (built from parts, since browsers differ in the
+ * space they put before "PM"). */
+function newYork(iso: string): { day: string; time: string } {
+  const parts = Object.fromEntries(
+    NEW_YORK.formatToParts(new Date(iso)).map((part) => [part.type, part.value]),
+  )
+  const hour = Number(parts.hour) % 24
+  const time = `${hour % 12 || 12}:${parts.minute} ${hour < 12 ? 'AM' : 'PM'} ET`
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, time }
+}
+
+/** The line that heads a check's part of the handoff: its kind, when it was made, and the
+ * trading day whose prices it read, when that is an earlier day. */
+function checkHeading(check: PicksCheck): string {
+  const made = newYork(check.created_at)
+  const kind = check.kind === 'claude' ? 'Claude check' : 'Automatic check'
+  let heading = `${kind} made ${day(made.day)}, ${made.time}`
+  if (check.market_day !== made.day) heading += `, on prices through ${day(check.market_day)}`
+  return `${heading}:`
+}
+
+/** What a list's `checks` found, oldest first, each under a line saying when it was made:
+ * its summary, flags, advice, buys, and note for the next list, a line each, as the
  * server's `stats/handoff.py: checks_text` writes them; null when there are none. */
 export function checksText(checks: readonly PicksCheck[] | null | undefined): string | null {
-  const lines: string[] = []
+  const parts: string[] = []
   const ordered = [...(checks ?? [])].sort((a, b) => a.created_at.localeCompare(b.created_at))
   for (const check of ordered) {
-    const label = `${day(check.market_day)}, ${check.kind === 'claude' ? 'Claude' : 'automatic'} check`
-    for (const flag of check.flags ?? []) lines.push(`- ${label}: ${flag.symbol}: ${flag.title}`)
+    const lines: string[] = []
+    if (check.kind === 'claude' && check.summary?.trim())
+      lines.push(`In short: ${check.summary.trim()}`)
+    for (const flag of check.flags ?? []) lines.push(`- ${flag.symbol}: ${flag.title}`)
     // Without buys, the money a sale or trim frees is held as cash.
     const cash = (check.buys ?? []).length ? '' : ', the money held as cash'
     for (const advice of check.advice ?? []) {
@@ -45,14 +81,19 @@ export function checksText(checks: readonly PicksCheck[] | null | undefined): st
           advice.target_weight != null ? ` to ${Math.round(advice.target_weight * 100)}%` : ''
         what = `trim${weight} at the next open${cash}`
       }
-      lines.push(`- ${label}: ${advice.symbol}: ${what}. ${advice.reason.trim()}`)
+      lines.push(`- ${advice.symbol}: ${what}. ${advice.reason.trim()}`)
     }
     for (const buy of check.buys ?? [])
       lines.push(
-        `- ${label}: ${buy.kind === 'add_to_pick' ? 'add to' : 'buy'} ${buy.symbol}, ${Math.round(buy.weight * 100)}% of the money. ${buy.reason.trim()}`,
+        `- ${buy.kind === 'add_to_pick' ? 'Add to' : 'Buy'} ${buy.symbol}, ${Math.round(buy.weight * 100)}% of the money. ${buy.reason.trim()}`,
       )
+    if (check.next_picks_note?.trim())
+      lines.push(
+        `Its note for the next list, as the person’s last check before it:\n${check.next_picks_note.trim()}`,
+      )
+    if (lines.length) parts.push([checkHeading(check), ...lines].join('\n'))
   }
-  return lines.length ? `${CHECKS_HEADING}\n${lines.join('\n')}` : null
+  return parts.length ? `${CHECKS_HEADING}\n\n${parts.join('\n\n')}` : null
 }
 
 /** A list's handoff `note` with `orders`, how its limit buys went, and `checks`

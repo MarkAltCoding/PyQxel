@@ -278,6 +278,7 @@ def _check(record: PicksCheckRecord) -> PicksCheck:
         advice=[CheckAdvice.model_validate(item) for item in record.advice or []],
         buys=[CheckBuy.model_validate(item) for item in record.buys or []],
         summary=record.summary,
+        next_picks_note=record.next_picks_note,
         notice=record.notice,
         seen=record.seen_at is not None,
         app_version=record.app_version,
@@ -297,6 +298,7 @@ async def save_check(
     effort: str | None = None,
     advice: list[CheckAdvice] | None = None,
     buys: list[CheckBuy] | None = None,
+    next_picks_note: str | None = None,
 ) -> PicksCheck:
     """Store a check of the run ``picks_id``; return it."""
     record = PicksCheckRecord(
@@ -312,6 +314,7 @@ async def save_check(
         advice=[item.model_dump(mode="json") for item in advice or []],
         buys=[item.model_dump(mode="json") for item in buys or []],
         summary=summary,
+        next_picks_note=next_picks_note,
         notice=notice,
         app_version=__version__,
     )

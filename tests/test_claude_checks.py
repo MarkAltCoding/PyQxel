@@ -126,6 +126,32 @@ def test_a_check_streams_saves_its_advice_and_counts_as_ai(
 
 
 @pytest.mark.usefixtures("sources")
+def test_the_last_check_before_the_next_picks_writes_a_note_for_them(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    note = REPORT.model_copy(update={"next_picks_note": "  Keep BIG past the period.  "})
+    seen = _fake_claude(monkeypatch, note)
+    picks_id = _list()
+    url = f"{PICKS}/{picks_id}/checks/claude/stream"
+
+    unmarked = _sse_events(client.post(url, json={}).text)[-1][1]
+    marked = _sse_events(client.post(url, json={"for_next_picks": True}).text)[-1][1]
+
+    # A note no one asked for is dropped.
+    assert unmarked["next_picks_note"] is None  # type: ignore[index]
+    assert marked["next_picks_note"] == "Keep BIG past the period."  # type: ignore[index]
+    assert not seen[0].for_next_picks and seen[0].list_handoff is None
+    assert seen[1].for_next_picks
+    saved = client.get(f"{PICKS}/{picks_id}/checks").json()["checks"]
+    assert saved[0]["next_picks_note"] == "Keep BIG past the period."
+    exported = client.post(
+        f"{PICKS}/{picks_id}/checks/claude/prompt", json={"for_next_picks": True}
+    ).json()
+    assert exported["context"]["for_next_picks"] is True
+    assert "next_picks_note" in exported["prompt"]
+
+
+@pytest.mark.usefixtures("sources")
 def test_a_check_outside_the_app_saves_the_model_and_effort_named(
     screener: Any, user: User  # noqa: F811
 ) -> None:

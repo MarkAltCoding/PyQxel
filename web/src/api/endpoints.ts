@@ -4,6 +4,7 @@ import type {
   AutomaticChecksStatus,
   CheckPromptExport,
   ClaudeCheckImport,
+  ClaudeCheckRequest,
   PicksCheck,
   PicksChecks,
   Account,
@@ -346,11 +347,11 @@ export const deleteCheck = (id: string, checkId: string) =>
   api<PicksChecks>(`${V1}/picks/${id}/checks/${checkId}`, { method: 'DELETE' })
 /** The keys automatic checks run on, and how many lists have them on. */
 /** Streams a Claude check of a list: keep, trim, or sell each holding still held. */
-export const streamClaudeCheck = (id: string, signal: AbortSignal) =>
-  send(`${V1}/picks/${id}/checks/claude/stream`, { method: 'POST', body: {}, signal })
+export const streamClaudeCheck = (id: string, signal: AbortSignal, body: ClaudeCheckRequest = {}) =>
+  send(`${V1}/picks/${id}/checks/claude/stream`, { method: 'POST', body, signal })
 /** The prompt a Claude check would send, to run it outside the app. */
-export const exportCheckPrompt = (id: string) =>
-  api<CheckPromptExport>(`${V1}/picks/${id}/checks/claude/prompt`, { method: 'POST', body: {} })
+export const exportCheckPrompt = (id: string, body: ClaudeCheckRequest = {}) =>
+  api<CheckPromptExport>(`${V1}/picks/${id}/checks/claude/prompt`, { method: 'POST', body })
 /** Saves a check Claude wrote outside the app, from the exported prompt's context. */
 export const importClaudeCheck = (id: string, body: ClaudeCheckImport) =>
   api<PicksCheck>(`${V1}/picks/${id}/checks/claude/import`, { method: 'POST', body })

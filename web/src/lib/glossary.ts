@@ -1154,6 +1154,16 @@ const entries = {
     note: 'A trim or sale is for the next open; its money buys what the check suggests, or is held as cash. Uses your Anthropic key, or copy the prompt.',
     more: 'It starts from what you would hold had you followed the plan and every earlier check: fills, stops or targets hit, and earlier sales.',
   },
+  checkForNextPicks: {
+    title: 'Last check before your next picks',
+    what: 'Tick it on the check you run just before making your next list. Claude then also writes a note for that list: what held up, what broke, and what to check first.',
+    note: 'The note goes into this list’s handoff, which you add to the next list from “For your next picks” (scheduled picks add it themselves).',
+  },
+  checkNextPicksNote: {
+    title: 'Note for the next picks',
+    what: 'What this check tells your next list of picks: each holding it would keep, whether its case holds, and what to check first.',
+    note: 'It is part of this list’s handoff, dated with when the check was made.',
+  },
   checkAdvice: {
     title: 'Check advice',
     what: 'Keep: the case still holds. Trim: sell down to the share shown. Sell: what would prove it wrong has happened.',
@@ -1171,7 +1181,7 @@ const entries = {
   },
   picksScheduleHandoff: {
     title: 'Handoff on scheduled picks',
-    what: 'Each scheduled list starts from the last list for the same period: its note for the next list and, when recurring, how its limit buys went.',
+    what: 'Each scheduled list starts from the last list for the same period: its note for the next list, what its checks found, and, when recurring, how its limit buys went.',
     note: 'Added only once that list’s period is over. It replaces any older handoff in the additional context, and leaves the rest as you saved it.',
   },
   reviewWithPicks: {

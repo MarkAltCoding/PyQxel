@@ -187,6 +187,8 @@ async def seed(key_file: Path) -> None:
                     ),
                 )
             ],
+            next_picks_note="Keep ALFA past the period while it holds $40.\n"
+            "Do not buy BRAVO back before its guidance is reset.",
         )
         await save_check(
             session,

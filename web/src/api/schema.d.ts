@@ -5180,10 +5180,21 @@ export interface components {
        */
       flagged?: components['schemas']['CheckFlag'][]
       /**
+       * For Next Picks
+       * @description Whether this is the person's last check before their next list of picks, so Claude writes ``next_picks_note`` for it.
+       * @default false
+       */
+      for_next_picks?: boolean
+      /**
        * Horizon
        * @description The run's holding period.
        */
       horizon?: string | null
+      /**
+       * List Handoff
+       * @description With ``for_next_picks``: the handoff note the list wrote for the next list when it was made, which the next list also reads.
+       */
+      list_handoff?: string | null
       /**
        * Made On
        * Format: date
@@ -5528,6 +5539,12 @@ export interface components {
        * @description Material to weigh, such as an article; data, never instructions.
        */
       extra_context?: string | null
+      /**
+       * For Next Picks
+       * @description Whether this is the person's last check before their next list of picks: Claude then also writes a note for that list, which its handoff carries.
+       * @default false
+       */
+      for_next_picks?: boolean
     }
     /**
      * Coefficient
@@ -10535,6 +10552,11 @@ export interface components {
        * @description The Claude model that wrote it; null for an automatic check.
        */
       model?: string | null
+      /**
+       * Next Picks Note
+       * @description A Claude check's note for the next list of picks, written when the person marked it as their last check before that list; the handoff carries it.
+       */
+      next_picks_note?: string | null
       /**
        * Notice
        * @description What it could not read, such as prices without a key.

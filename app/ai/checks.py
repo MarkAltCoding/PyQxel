@@ -40,7 +40,8 @@ def settle_check(context: CheckContext, report: ClaudeCheckReport) -> ClaudeChec
     """``report`` with advice on holdings still held alone, one entry each, in the state's
     order: advice on anything else is dropped, a holding left out is kept, and a trim
     whose target is missing or not below the holding's share now is kept. Its buys are
-    settled by :func:`_settle_buys`."""
+    settled by :func:`_settle_buys`. Its note for the next list is kept only when the
+    check was asked for one (``context.for_next_picks``)."""
     # A pick and a check's buy of it are one holding: one piece of advice covers both.
     held = list({h.symbol: h for h in context.state.holdings if h.status == "held"}.values())
     shares: dict[str, float] = {}
@@ -62,8 +63,13 @@ def settle_check(context: CheckContext, report: ClaudeCheckReport) -> ClaudeChec
         elif item.action != "trim":
             item = item.model_copy(update={"target_weight": None})
         advice.append(item.model_copy(update={"symbol": holding.symbol}))
+    note = (report.next_picks_note or "").strip() if context.for_next_picks else ""
     return report.model_copy(
-        update={"advice": advice, "buys": _settle_buys(context, advice, report.buys)}
+        update={
+            "advice": advice,
+            "buys": _settle_buys(context, advice, report.buys),
+            "next_picks_note": note or None,
+        }
     )
 
 

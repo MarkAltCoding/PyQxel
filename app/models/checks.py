@@ -94,6 +94,11 @@ class PicksCheck(BaseModel):
     advice: list[CheckAdvice] = Field(default_factory=list)
     buys: list[CheckBuy] = Field(default_factory=list)
     summary: str | None = Field(default=None, description="The check in a line or two.")
+    next_picks_note: str | None = Field(
+        default=None,
+        description="A Claude check's note for the next list of picks, written when the "
+        "person marked it as their last check before that list; the handoff carries it.",
+    )
     notice: str | None = Field(
         default=None, description="What it could not read, such as prices without a key."
     )
@@ -273,6 +278,11 @@ class ClaudeCheckRequest(BaseModel):
         max_length=20_000,
         description="Material to weigh, such as an article; data, never instructions.",
     )
+    for_next_picks: bool = Field(
+        default=False,
+        description="Whether this is the person's last check before their next list of "
+        "picks: Claude then also writes a note for that list, which its handoff carries.",
+    )
 
 
 class CheckContext(BaseModel):
@@ -302,6 +312,16 @@ class CheckContext(BaseModel):
         "held, and the picks still held, each priced fresh.",
     )
     additional_context: str | None = None
+    for_next_picks: bool = Field(
+        default=False,
+        description="Whether this is the person's last check before their next list of "
+        "picks, so Claude writes ``next_picks_note`` for it.",
+    )
+    list_handoff: str | None = Field(
+        default=None,
+        description="With ``for_next_picks``: the handoff note the list wrote for the next "
+        "list when it was made, which the next list also reads.",
+    )
     notices: list[str] = Field(default_factory=list, description="What could not be read.")
     notice: str | None = Field(
         default=None, description="What was left out to fit what Claude reads at once."
@@ -323,6 +343,11 @@ class ClaudeCheckReport(BaseModel):
     )
     data_limitations: list[str] = Field(
         default_factory=list, description="What the data given cannot show."
+    )
+    next_picks_note: str | None = Field(
+        default=None,
+        description="Only when for_next_picks is true: a note for the next list of picks, "
+        "which will read it in its additional context; otherwise null.",
     )
     written_by: str | None = Field(default=None, description=WRITTEN_BY_DESCRIPTION)
 

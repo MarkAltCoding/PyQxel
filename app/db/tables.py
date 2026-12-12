@@ -854,6 +854,9 @@ class PicksCheckRecord(Base):
     advice: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     buys: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_picks_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """A Claude check's note for the next list of picks, when the person marked it as their
+    last check before that list."""
     notice: Mapped[str | None] = mapped_column(Text, nullable=True)
     seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     """When its notice on the run was dismissed."""

@@ -246,6 +246,9 @@ test('an automatic check’s flags are noticed on the list and kept under Saved 
   await expect(
     buys.getByText(/Limit \$30\.00 through Nov 13, 2026 · else cash · stop \$27\.00/),
   ).toBeVisible()
+  // The note the last check before the next picks wrote for them, its lines kept.
+  await expect(panel.getByText('For your next picks', { exact: true })).toBeVisible()
+  await expect(panel.getByText(/Keep ALFA past the period while it holds \$40\./)).toBeVisible()
 })
 
 test('a Claude check is offered beside the automatic checks, in the app or outside it', async ({
@@ -262,6 +265,11 @@ test('a Claude check is offered beside the automatic checks, in the app or outsi
   )
   await expect(page.getByRole('button', { name: 'Run it in the app' })).toBeVisible()
   await expect(page.getByText('Run it outside the app (copy the prompt)')).toBeVisible()
+  // Either way, it can be marked as the last check before the next picks.
+  const last = page.getByRole('checkbox', { name: 'My last check before my next picks' })
+  await expect(last).not.toBeChecked()
+  await last.check()
+  await expect(last).toBeChecked()
   // Nothing scrolls sideways on a phone.
   const wide = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(wide).toBeLessThanOrEqual(375)
@@ -1267,18 +1275,35 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
   await use.click()
   const added = picks.getByRole('button', { name: 'Added to the next picks' })
   await expect(added).toHaveAttribute('aria-pressed', 'true')
-  // The seeded checks' advice and flags go with the note.
+  // The seeded checks go with the note, each headed by when it was made (the seed's
+  // moment, so its time is matched by pattern) and the day whose prices it read.
+  const made = 'made [A-Z][a-z]{2} \\d{1,2}, \\d{4}, \\d{1,2}:\\d{2} [AP]M ET'
+  const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const checks = [
     'What checks on this list found, oldest first:',
-    '- Nov 11, 2026, Claude check: ALFA: keep. Its results beat estimates.',
-    '- Nov 11, 2026, Claude check: BRAVO: trim to 10% at the next open. Its guidance was cut, though the thesis holds.',
-    '- Nov 11, 2026, Claude check: add to CHARL, 5% of the money. Its contract news supports it, and $30 leaves room to its target.',
-    '- Nov 12, 2026, automatic check: BRAVO: Reached its stop-loss on Thu, Nov 12',
-    '- Nov 12, 2026, automatic check: CHARL: Charl wins a hospital contract',
+    '',
+    `Claude check ${made}, on prices through Nov 11, 2026:`,
+    escaped("In short: Most of the list holds up; BRAVO's case has weakened."),
+    escaped('- ALFA: keep. Its results beat estimates.'),
+    escaped(
+      '- BRAVO: trim to 10% at the next open. Its guidance was cut, though the thesis holds.',
+    ),
+    escaped(
+      '- Add to CHARL, 5% of the money. Its contract news supports it, and $30 leaves room to its target.',
+    ),
+    escaped('Its note for the next list, as the person’s last check before it:'),
+    escaped('Keep ALFA past the period while it holds $40.'),
+    escaped('Do not buy BRAVO back before its guidance is reset.'),
+    '',
+    `Automatic check ${made}, on prices through Nov 12, 2026:`,
+    escaped('- BRAVO: Reached its stop-loss on Thu, Nov 12'),
+    escaped('- CHARL: Charl wins a hospital contract'),
   ].join('\n')
-  const block = `From Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n\n${checks}\n[End of the handoff from Claude’s Picks]`
+  const block = new RegExp(
+    `^${escaped(`A research note on CHARL.\n\nFrom Claude’s Picks of Nov 10, 2026: its handoff for this list\n${note}\n\n`)}${checks}\n${escaped('[End of the handoff from Claude’s Picks]')}$`,
+  )
   await openMakePicks(page)
-  await expect(context).toHaveValue(`A research note on CHARL.\n\n${block}`)
+  await expect(context).toHaveValue(block)
 
   // It stays on after a reload, since it reads the stored context.
   await page.goto('/picks')

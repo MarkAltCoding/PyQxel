@@ -330,6 +330,15 @@ function CheckCard({ check, onDelete }: { check: PicksCheck; onDelete: () => voi
           </ul>
         </>
       )}
+      {check.next_picks_note && (
+        <>
+          <span className="heading-with-info">
+            <span className="muted">For your next picks</span>
+            <InfoTip topic="checkNextPicksNote" />
+          </span>
+          <p className="check-next-note">{check.next_picks_note}</p>
+        </>
+      )}
       {check.kind === 'claude' && sells && buys.length === 0 && (
         <p className="disclaimer" style={{ margin: '6px 0 0' }}>
           The money freed is held as cash.
