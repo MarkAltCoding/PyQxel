@@ -48,6 +48,7 @@ import pandas as pd
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.clock import market_today
+from app.stats.schedule import NYSE_ZONE, is_trading_day, session_close, session_open
 from app.core.text import listed
 from app.core.cache import cache_get, cache_increment, cache_set
 from app.core.credentials import current_provider_keys
@@ -72,7 +73,11 @@ QUOTE_TTL_SECONDS: float = 5.0
 """How long a fetched quote is reused before the provider is asked again."""
 
 INFO_TTL_SECONDS: float = 300.0
-"""How long ticker info stays in the shared cache."""
+"""How long ticker info stays in the shared cache while its price can still move."""
+INFO_SETTLED_HOUR: int = 20
+"""The hour in New York (8 p.m.) after which a US listing's price is final until the next
+session opens: two hours after the close's bars are ready, so funds' net asset values,
+published in the evening, are in too."""
 HISTORY_TTL_SECONDS: float = 300.0
 """How long daily and longer bars stay in the shared cache; the last bar moves intraday."""
 INTRADAY_HISTORY_TTL_SECONDS: float = 60.0
@@ -2262,7 +2267,9 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
             else:
                 assert api_key is not None
                 info = await _eodhd_info(symbol, api_key, client)
-            await cache_set(key, info.model_dump_json(), INFO_TTL_SECONDS)
+            await cache_set(
+                key, info.model_dump_json(), info_ttl(symbol, datetime.now(timezone.utc))
+            )
             return info
 
         return run
@@ -2809,6 +2816,32 @@ def _history_from_json(text: str) -> pd.DataFrame:
     if payload.get("notice"):
         frame.attrs[HISTORY_NOTICE] = payload["notice"]
     return frame
+
+
+def info_ttl(symbol: str, now: datetime) -> float:
+    """How long ticker info fetched at ``now`` is kept, in seconds: a US listing's (or a US
+    index's) until the next session opens once that evening's prices are final (after
+    :data:`INFO_SETTLED_HOUR` on a trading day, and all of a weekend or holiday), since its
+    price cannot change before; else :data:`INFO_TTL_SECONDS`. A listing abroad trades on
+    its own exchange's hours, so it always keeps the short time."""
+    if symbol_kind(symbol) == "international":
+        return INFO_TTL_SECONDS
+    local = now.astimezone(NYSE_ZONE)
+    day = local.date()
+    if is_trading_day(day):
+        if local < session_open(day):
+            # Before the open, the price is the last close's, final since last evening.
+            return max(INFO_TTL_SECONDS, (session_open(day) - local).total_seconds())
+        settled = max(
+            session_close(day),
+            local.replace(hour=INFO_SETTLED_HOUR, minute=0, second=0, microsecond=0),
+        )
+        if local < settled:
+            return INFO_TTL_SECONDS
+    following = day + timedelta(days=1)
+    while not is_trading_day(following):
+        following += timedelta(days=1)
+    return max(INFO_TTL_SECONDS, (session_open(following) - local).total_seconds())
 
 
 def _history_ttl(interval: str) -> float:

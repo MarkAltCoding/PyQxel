@@ -45,7 +45,9 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
   Tiingo, FMP, EODHD, Finnhub, Alpha Vantage. `web/src/lib/keyCoverage.ts` mirrors the order
   for Settings, and a test checks they match. Results
   are cached in each process's memory, and also in Redis when `REDIS_URL` is set
-  (`core/cache.py`), which shares them across instances. Data fetched on a user's key is
+  (`core/cache.py`), which shares them across instances. A US listing's ticker info
+  (its price) is kept until the next session opens once that evening's prices are final
+  (`fetcher.info_ttl`), so a weekend's or night's reloads send nothing. Data fetched on a user's key is
   cached under a hash of that key (`fetcher.key_scope`), so it is served again only on
   the same key; public data (SEC, Treasury, Fed, ECB, BLS, Ken French) is shared. Daily bars for a signed-in user go through their stored price
   history (`db/price_store.py`): fetched ten years back once, then only the days since,

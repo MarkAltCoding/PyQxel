@@ -8,7 +8,7 @@ import asyncio
 from dataclasses import replace
 import math
 from collections.abc import Callable, Iterator
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any
 
 import httpx2
@@ -687,3 +687,30 @@ async def test_an_index_without_a_tracking_etf_keeps_its_error() -> None:
 
     with pytest.raises(ProviderNotConfiguredError):
         await fetcher.fetch_price_history("^VIX", period="1y")
+
+
+def test_a_us_price_is_kept_until_the_next_open_once_it_is_final() -> None:
+    from zoneinfo import ZoneInfo
+
+    from app.data.fetcher import INFO_TTL_SECONDS, info_ttl
+
+    ny = ZoneInfo("America/New_York")
+
+    def hours(moment: datetime, symbol: str = "AAPL") -> float:
+        return info_ttl(symbol, moment.astimezone(timezone.utc)) / 3600
+
+    # Friday, Dec 11, 2026: open, then just after the close, still the short time.
+    assert info_ttl("AAPL", datetime(2026, 12, 11, 11, 0, tzinfo=ny)) == INFO_TTL_SECONDS
+    assert info_ttl("AAPL", datetime(2026, 12, 11, 17, 0, tzinfo=ny)) == INFO_TTL_SECONDS
+    # Friday at 9 p.m.: final, kept to Monday's 9:30 open.
+    assert hours(datetime(2026, 12, 11, 21, 0, tzinfo=ny)) == 60.5
+    # Saturday noon, an index too.
+    assert hours(datetime(2026, 12, 12, 12, 0, tzinfo=ny), "^GSPC") == 45.5
+    # Monday before the open.
+    assert hours(datetime(2026, 12, 14, 8, 30, tzinfo=ny)) == 1
+    # Christmas Eve closes early, but evening funds' prices still wait for 8 p.m.; then
+    # Christmas is skipped, and the 26th is a Saturday: kept to Monday the 28th.
+    assert info_ttl("VTSAX", datetime(2026, 12, 24, 15, 0, tzinfo=ny)) == INFO_TTL_SECONDS
+    assert hours(datetime(2026, 12, 24, 20, 0, tzinfo=ny)) == 85.5
+    # A listing abroad trades on its own exchange's hours.
+    assert info_ttl("VOD.L", datetime(2026, 12, 12, 12, 0, tzinfo=ny)) == INFO_TTL_SECONDS
