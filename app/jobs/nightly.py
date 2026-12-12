@@ -143,6 +143,7 @@ from app.db.billing import (
     run_budget,
     run_cost_micros,
 )
+from app.db import hourly_work  # noqa: F401  (ends the hourly check's quiet on a charge)
 from app.db import refresh_progress
 from app.db.nightly import (
     RUNNING,

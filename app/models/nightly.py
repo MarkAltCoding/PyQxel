@@ -318,6 +318,10 @@ class NightlyTriggerResponse(BaseModel):
     started: bool = Field(
         description="Whether a user's refresh was due, so the nightly refresh job was started."
     )
+    quiet: bool = Field(
+        default=False,
+        description="Whether nothing could be due yet, so the database was not read.",
+    )
     bursts_started: int = Field(
         default=0,
         description="Refreshes started in one-minute bursts, which the once-a-minute tick "

@@ -19,6 +19,7 @@ from app.core.cloud_run import JobStartError, caller_matches
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys
 from app.core.security import generate_encryption_key
+from app.db import hourly_work
 from app.db import nightly as storage
 from app.db import refresh_progress
 from app.db.session import get_sessionmaker
@@ -145,6 +146,70 @@ def test_the_hourly_call_runs_the_checks_after_starting_the_job(
     assert response.status_code == 200 and response.json()["checks"] == 0
 
 
+def test_the_hourly_call_reads_nothing_until_its_next_work(
+    user: User, started: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure_cache(FakeAsyncRedis(decode_responses=True))
+    _opt_in(user, "00:00")
+    _start_run(user, datetime.now(timezone.utc))
+
+    # A full pass, which finds the next refresh at midnight and keeps it.
+    first = client.post(URL, headers=SIGNED).json()
+    assert first["quiet"] is False and first["started"] is False
+
+    def unread() -> object:
+        raise AssertionError("The database was read while nothing could be due.")
+
+    monkeypatch.setattr(internal, "get_sessionmaker", unread)
+    second = client.post(URL, headers=SIGNED).json()
+    assert second == {"started": False, "bursts_started": 0, "checks": 0, "quiet": True}
+
+    # Changing the refresh, a watched table, ends the quiet at once.
+    async def change() -> bool:
+        async with get_sessionmaker()() as session:
+            await session.execute(
+                update(NightlyRefreshRecord)
+                .where(NightlyRefreshRecord.user_id == user.id)
+                .values(refresh_time="12:00")
+            )
+            await session.commit()
+        await hourly_work.settle()
+        return await hourly_work.is_quiet(datetime.now(timezone.utc))
+
+    assert asyncio.run(change()) is False
+
+
+def test_the_quiet_is_capped_and_needs_a_shared_cache() -> None:
+    now = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+
+    async def quiet_after(until: datetime | None, then: datetime) -> bool:
+        await hourly_work.set_quiet_until(now, until)
+        return await hourly_work.is_quiet(then)
+
+    # No Redis: never quiet, so nothing waits on a mark no other instance sees.
+    assert not asyncio.run(quiet_after(now + timedelta(hours=2), now))
+    configure_cache(FakeAsyncRedis(decode_responses=True))
+    assert asyncio.run(quiet_after(now + timedelta(hours=2), now + timedelta(hours=1)))
+    assert not asyncio.run(quiet_after(now + timedelta(hours=2), now + timedelta(hours=2)))
+    # At most six hours, however far off the next work is.
+    far = now + timedelta(days=3)
+    assert asyncio.run(quiet_after(far, now + timedelta(hours=5, minutes=59)))
+    assert not asyncio.run(quiet_after(far, now + hourly_work.MOST_QUIET))
+
+
+def test_work_waiting_now_keeps_the_hourly_call_awake(user: User) -> None:
+    _opt_in(user, "00:00")  # Never run, so due now.
+    now = datetime.now(timezone.utc)
+
+    async def next_work() -> datetime | None:
+        async with get_sessionmaker()() as session:
+            return await hourly_work.next_work_at(session, now, billing=False)
+
+    # A moment already past, so no quiet is kept.
+    found = asyncio.run(next_work())
+    assert found is not None and found <= now
+
+
 def test_a_refresh_still_running_is_not_due_until_it_is_taken_to_have_stopped(
     user: User,
 ) -> None:
@@ -261,7 +326,7 @@ def test_the_hourly_call_starts_due_refreshes_in_bursts_rather_than_the_job(
     response = client.post(URL, headers=SIGNED)
 
     assert response.status_code == 200
-    assert response.json() == {"started": False, "bursts_started": 1, "checks": 0}
+    assert response.json() == {"started": False, "bursts_started": 1, "checks": 0, "quiet": False}
     assert bursts_on == []  # The job is not started: the tick carries the bursts on.
     assert [row.stage for row in _progress_rows()] == ["snapshot"]
     assert asyncio.run(nightly.bursts_may_be_active())

@@ -8,7 +8,9 @@ first reports to Stripe the refreshes' cost that subscriptions bill
 (:func:`app.billing.stripe_api.report_usage`), so the job itself never needs Stripe's key.
 
 The same call then runs the evening's automatic checks on lists of Claude's Picks that are
-due (:func:`app.jobs.checks.run_due_checks`), within its deadline; they need no job.
+due (:func:`app.jobs.checks.run_due_checks`), within its deadline; they need no job. Then it
+notes when it next has work (:mod:`app.db.hourly_work`), and the calls before that answer
+from the cache without reading the database.
 
 With ``NIGHTLY_BURSTS`` on, that hourly call starts the due refreshes in one-minute bursts
 instead (:func:`app.jobs.nightly.start_burst_runs`), and starts the job only for scheduled
@@ -29,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.billing import stripe_api
 from app.core.cloud_run import JobStartError, run_job, verify_caller
 from app.core.config import get_settings
-from app.db import refresh_progress
+from app.db import hourly_work, refresh_progress
 from app.db.nightly import any_due
 from app.db.background_picks import any_background_due
 from app.db.scheduled_picks import any_picks_due
@@ -62,6 +64,11 @@ async def start_nightly_refresh(
     """
     settings = get_settings()
     job = await _check_caller(authorization, NIGHTLY_TRIGGER_AUDIENCE)
+    now = datetime.now(timezone.utc)
+    if await hourly_work.is_quiet(now):
+        # Nothing can be due before a moment still to come: the database is not read, so
+        # Neon's compute, billed while awake, can stay asleep.
+        return NightlyTriggerResponse(started=False, quiet=True)
     bursts_started = 0
     try:
         async with get_sessionmaker()() as session:
@@ -69,7 +76,6 @@ async def start_nightly_refresh(
                 await _report_usage(session)
                 # Before the due check, so a refresh the top-up pays for runs this hour.
                 await _top_up(session)
-            now = datetime.now(timezone.utc)
             if settings.nightly_bursts:
                 from app.jobs import nightly
 
@@ -100,9 +106,21 @@ async def start_nightly_refresh(
             failure = exc
     # After the job has started, so the checks never hold up a refresh or scheduled picks.
     checks = await _run_checks(now)
+    await _note_next_work(now)
     if failure is not None:
         raise failure
     return NightlyTriggerResponse(started=due, bursts_started=bursts_started, checks=checks)
+
+
+async def _note_next_work(now: datetime) -> None:
+    """Keep when the hourly call next has work, so the calls before it read nothing; a
+    failure is logged, and the next call does a full pass again."""
+    try:
+        async with get_sessionmaker()() as session:
+            until = await hourly_work.next_work_at(session, now, stripe_api.billing_enabled())
+        await hourly_work.set_quiet_until(now, until)
+    except SQLAlchemyError as exc:
+        logger.warning("When the hourly check next has work could not be read: %s", exc)
 
 
 @router.post("/nightly-tick", response_model=NightlyTickResponse)
