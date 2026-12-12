@@ -176,6 +176,7 @@ from app.db.refresh_progress import (
     BURST_SPACING,
     BURST_STAGES,
     FINISHING_STAGES,
+    PLAN_LIMIT,
     Progress,
     Stage,
 )
@@ -1396,17 +1397,26 @@ async def _advance(
         chosen, _ = await _choose(choice)
         progress.snapshot = await _price_snapshot(choice, limits)
         progress.snapshot_at = now if progress.snapshot else None
+        progress.snapshot_loaded = True
         progress.plan = _plan_of(chosen, "us_etfs" in choice.universes)
+        progress.plan_loaded = True
         progress.remaining = [listing.symbol for listing, _ in chosen.listings]
         progress.stage = "stocks"
     await _recall_plan(api_key, progress)
     asked = 0
+    # The ETFs still to ask are set from the plan's ETFs as they are chosen, so ETFs left
+    # to ask mean they were chosen, and the plan need not be read to know it.
+    etfs_chosen = progress.stage == "etfs" and bool(progress.remaining)
     while progress.stage in ("stocks", "etfs"):
+        if progress.stage == "etfs" and not etfs_chosen:
+            await _read_plan(progress)
         plan = progress.plan or {}
-        if progress.stage == "etfs" and "etfs" not in plan:
-            etfs = await _etf_plan(progress, due)
-            progress.plan = {**plan, "etfs": etfs}
-            progress.remaining = [row[0] for row in [*etfs["listings"], *etfs["added"]]]
+        if progress.stage == "etfs" and not etfs_chosen:
+            etfs_chosen = True
+            if "etfs" not in plan:
+                etfs = await _etf_plan(progress, due)
+                progress.plan = {**plan, "etfs": etfs}
+                progress.remaining = [row[0] for row in [*etfs["listings"], *etfs["added"]]]
         if not progress.remaining:
             progress.stage = "etfs" if progress.stage == "stocks" else "finishing"
             continue
@@ -1432,14 +1442,20 @@ async def _advance(
             break
         if not settled:
             break
-    if (limit := finnhub_minute_limit(api_key)) is not None and progress.plan is not None:
-        progress.plan = {**progress.plan, PLAN_LIMIT: limit}
+    if (limit := finnhub_minute_limit(api_key)) is not None:
+        if not progress.plan_loaded and limit != progress.stored_limit:
+            await _read_plan(progress)
+        if progress.plan_loaded and progress.plan is not None:
+            progress.plan = {**progress.plan, PLAN_LIMIT: limit}
 
 
-PLAN_LIMIT: str = "finnhub_limit"
-"""The entry of a run's stored plan that keeps the per-minute limit Finnhub last reported
-for the run's key, so a later burst on an instance that has not seen it, and cannot read it
-from Redis, still sends a paid plan's minute from its first request."""
+async def _read_plan(progress: Progress) -> None:
+    """Read the run's stored plan into ``progress``, if its burst has not read it yet."""
+    if progress.plan_loaded:
+        return
+    async with get_sessionmaker()() as session:
+        progress.plan = await refresh_progress.load_plan(session, progress.run_id)
+    progress.plan_loaded = True
 
 
 async def _recall_plan(api_key: str, progress: Progress) -> None:
@@ -1449,7 +1465,10 @@ async def _recall_plan(api_key: str, progress: Progress) -> None:
     plan's own as soon as Finnhub's first answer reports it."""
     if await recall_finnhub_limit(api_key) is not None:
         return
-    stored = (progress.plan or {}).get(PLAN_LIMIT)
+    if progress.plan_loaded:
+        stored = (progress.plan or {}).get(PLAN_LIMIT)
+    else:
+        stored = progress.stored_limit
     if isinstance(stored, int) and stored > 0:
         note_finnhub_limit(api_key, stored)
 
@@ -1580,7 +1599,7 @@ async def run_burst(
         token = await refresh_progress.claim_burst(session, run_id, now)
         if token is None:
             return False
-        progress = await refresh_progress.load(session, run_id)
+        progress = await refresh_progress.load_for_burst(session, run_id)
         run = await session.get(UserScreenerRunRecord, run_id, populate_existing=True)
     if progress is None:
         return False

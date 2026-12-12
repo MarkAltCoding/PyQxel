@@ -49,6 +49,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from typing import cast
 from zoneinfo import ZoneInfo
 
 import httpx2
@@ -82,6 +83,7 @@ from app.data.universe import (
 from app.db.screener import (
     finish_run,
     fundamentals_refreshed_at,
+    fundamentals_status,
     load_companies,
     load_fundamentals,
     previous_share_counts,
@@ -278,7 +280,7 @@ async def _refresh_fundamentals(ciks: set[int], force: bool) -> bool:
 async def _fill_missing_fundamentals(ciks: set[int], symbols: dict[int, str]) -> None:
     """Fetch the financials of companies new to the universe since the last bulk rebuild."""
     async with get_sessionmaker()() as session:
-        stored = await load_fundamentals(session, ciks)
+        stored = await fundamentals_status(session, ciks)
     missing = sorted(ciks - set(stored))[:MAX_SINGLE_FETCHES]
     if not missing:
         return
@@ -302,15 +304,15 @@ async def _catch_up_fundamentals(ciks: set[int], symbols: dict[int, str], today:
     simply late filers are checked again on each run, up to :data:`MAX_CATCH_UPS`.
     """
     async with get_sessionmaker()() as session:
-        stored = await load_fundamentals(session, ciks)
+        stored = await fundamentals_status(session, ciks)
     behind = [
         cik
-        for cik, company in stored.items()
-        if company.latest_period_end is not None
-        and (today - company.latest_period_end).days
-        > BEHIND_AFTER_DAYS[company.accounting_standard or "US GAAP"]
+        for cik, (period_end, standard) in stored.items()
+        if period_end is not None
+        and (today - period_end).days
+        > BEHIND_AFTER_DAYS[cast(AccountingStandard, standard or "US GAAP")]
     ]
-    behind.sort(key=lambda cik: stored[cik].latest_period_end or date.min, reverse=True)
+    behind.sort(key=lambda cik: stored[cik][0] or date.min, reverse=True)
     caught_up: list[Financials] = []
     async with edgar_client() as client:
         for cik in behind[:MAX_CATCH_UPS]:
@@ -319,7 +321,7 @@ async def _catch_up_fundamentals(ciks: set[int], symbols: dict[int, str], today:
             except FilingFetchError as exc:
                 logger.debug("Could not refetch %s: %s", symbols[cik], exc)
                 continue
-            previous = stored[cik].latest_period_end
+            previous = stored[cik][0]
             if fetched.latest_period_end and previous and fetched.latest_period_end > previous:
                 caught_up.append(fetched)
     async with get_sessionmaker()() as session:

@@ -23,7 +23,9 @@ from app.db.screener import (
     load_companies,
     load_listings,
     finish_run,
+    fundamentals_status,
     load_fundamentals,
+    save_fundamentals,
     start_run,
     universe_is_licensed,
     universe_status,
@@ -252,6 +254,25 @@ async def test_companies_behind_are_caught_up_and_valued_in_dollars(
     big = (await _stored())["BIG"]
     # $2T over 100 EUR of net income at $2 per euro.
     assert big.pe_ratio == pytest.approx(2e12 / 200.0)
+
+
+@pytest.mark.asyncio
+async def test_the_fundamentals_status_reads_only_the_period_end_and_standard(
+    fakes: Fakes,
+) -> None:
+    end = date(2026, 6, 30)
+    async with get_sessionmaker()() as session:
+        await save_fundamentals(
+            session,
+            [
+                sample_financials(cik=7, accounting_standard="IFRS", latest_period_end=end),
+                sample_financials(cik=8, latest_period_end=None),
+            ],
+            datetime.now(timezone.utc),
+        )
+        status = await fundamentals_status(session, [7, 8, 9])
+    assert status[7] == (end, "IFRS")
+    assert status[8][0] is None and 9 not in status
 
 
 @pytest.mark.asyncio

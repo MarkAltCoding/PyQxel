@@ -577,7 +577,7 @@ def test_a_burst_on_a_cold_instance_sends_a_paid_plans_minute_from_the_first_req
     assert allowances[0] == paid
     progress = _progress(run_id)
     assert progress is not None and progress.plan is not None
-    assert progress.plan[job.PLAN_LIMIT] == 300
+    assert progress.plan[refresh_progress.PLAN_LIMIT] == 300
 
     # A fresh instance with no Redis to ask still has it, from the run's progress.
     fetcher._finnhub_plans.clear()
@@ -647,6 +647,46 @@ def test_each_burst_stages_what_it_found_until_the_run_finishes(
     assert _staged_symbols(run_id) == ["BIG", "DUAL"]
     _until_done(run_id, clock)
     assert _staged_symbols(run_id) == ["BIG", "DUAL", "MID", "SPY", "THIN", "TINY"]
+
+
+def test_bursts_read_the_plan_only_to_choose_the_etfs_and_keep_it_stored(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The plan and snapshot are hundreds of kilobytes, read across the network: a burst
+    between the first and the ETFs leaves them unread, and stored as they were."""
+    _opt_in(user)
+    reads: list[str] = []
+    load_plan = refresh_progress.load_plan
+
+    async def counted(session: Any, run_id: str) -> dict[str, Any] | None:
+        reads.append(run_id)
+        return await load_plan(session, run_id)
+
+    async def snapshot(*args: Any) -> dict[str, float]:
+        return {"BIG": 10.0}
+
+    monkeypatch.setattr(refresh_progress, "load_plan", counted)
+    monkeypatch.setattr(job, "_price_snapshot", snapshot)
+    run_id = _start(clock)
+    assert _burst(run_id, clock.now)
+    first = _progress(run_id)
+    assert first is not None and first.plan and first.snapshot_at is not None
+    assert first.stage == "stocks" and first.remaining
+    assert _burst(run_id, clock.advance(61))
+    after = _progress(run_id)
+    assert after is not None and reads == []
+    assert (after.plan, after.snapshot, after.snapshot_at) == (
+        first.plan,
+        first.snapshot,
+        first.snapshot_at,
+    )
+    _until_done(run_id, clock)
+    # Read once, when the stocks were done, to choose the ETFs.
+    assert len(reads) == 1
 
 
 # Billing.

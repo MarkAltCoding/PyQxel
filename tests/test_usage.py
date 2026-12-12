@@ -22,6 +22,7 @@ from app.data.fetcher import (
     HISTORY_STALE,
     fetch_price_history,
 )
+from app.db import price_store
 from app.db.session import get_sessionmaker
 from app.db.tables import StoredHistoryRecord
 from app.db.users import User
@@ -327,6 +328,36 @@ async def test_concurrent_pages_share_one_fetch(monkeypatch: pytest.MonkeyPatch)
     await asyncio.gather(*(fetch_price_history("MU", period) for period in ("1y", "2y", "5y")))
 
     assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_remembered_history_still_stored_is_not_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Past the memory's minutes, only whether the database holds the same history is read,
+    not its bars again, and a read is noted once in a while rather than every time."""
+    use_provider_keys(_keys())
+    seen = _serve(monkeypatch, lambda request: httpx2.Response(200, json=_tiingo_bars(request)))
+    first = await fetch_price_history("MU", "1y")
+    async with get_sessionmaker()() as session:
+        # Unreadable bars, the history otherwise unchanged: reading them again would fail.
+        await session.execute(update(StoredHistoryRecord).values(data=b"not bars"))
+        await session.commit()
+    for entry, (_, histories) in list(fetcher._store_memory.items()):
+        fetcher._store_memory[entry] = (0.0, histories)  # Long past the memory's minutes.
+    notes: list[str] = []
+
+    async def mark_read(session: Any, user_id: str, provider: str, symbol: str) -> None:
+        notes.append(symbol)
+
+    monkeypatch.setattr(price_store, "mark_read", mark_read)
+    fetcher._read_notes.clear()
+
+    again = await fetch_price_history("MU", "1y")
+    await fetch_price_history("MU", "2y")
+
+    assert len(seen) == 1 and again.equals(first)
+    assert notes == ["MU"], "noted once, not on each read"
 
 
 async def _age_stored(days: int) -> None:

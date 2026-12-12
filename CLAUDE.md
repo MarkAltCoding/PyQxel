@@ -126,6 +126,11 @@ people use the website and installed apps. Every change must keep it secure and 
   uvicorn's `--proxy-headers` takes the first `X-Forwarded-For` entry, which the client
   writes; Cloud Run appends the real one last. Compare emails through
   `core/identity.normalize_email`.
+- Every byte the server reads from Neon counts against its monthly network transfer (5 GB
+  on the free plan). Select only the columns a step uses, never load a row with a large
+  JSON or binary column (`stored_price_history.data`, a refresh's `plan` and `snapshot`,
+  `screener_fundamentals.financials`) just to check or update a small field (use an
+  `UPDATE`, or `defer`), and reuse what one request already read.
 - The shell is zsh: an unquoted `$VAR` holding several words is not split into arguments.
 - Provider keys are never stored on the server, except, encrypted, for work a user opts
   in to that runs with no browser: the nightly refresh (market data keys only),

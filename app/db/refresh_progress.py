@@ -54,6 +54,11 @@ start another (:func:`claim_for_job`)."""
 STALLED_AFTER: timedelta = timedelta(minutes=30)
 """How long a run may go without progress before it is ended as failed."""
 
+PLAN_LIMIT: str = "finnhub_limit"
+"""The entry of a run's stored plan that keeps the per-minute limit Finnhub last reported
+for the run's key, so a later burst on an instance that has not seen it, and cannot read it
+from Redis, still sends a paid plan's minute from its first request."""
+
 
 @dataclass
 class Progress:
@@ -74,6 +79,15 @@ class Progress:
     burst_seconds: float
     started_at: datetime
     lease_token: str | None
+    plan_loaded: bool = True
+    """Whether ``plan`` was read. A burst reads it only when it needs the listings (as
+    when its stocks are done), since the plan is hundreds of kilobytes and every byte
+    read crosses the network; :func:`save_burst` then leaves the stored plan as it is."""
+    snapshot_loaded: bool = True
+    """Whether ``snapshot`` and ``snapshot_at`` were read, or set by the burst; a burst
+    after the first never needs them, and :func:`save_burst` keeps the stored ones."""
+    stored_limit: int | None = None
+    """The plan's :data:`PLAN_LIMIT`, read alone when the plan itself was not."""
 
 
 def _progress(record: RefreshProgressRecord) -> Progress:
@@ -120,6 +134,63 @@ async def load(session: AsyncSession, run_id: str) -> Progress | None:
     """Run ``run_id``'s progress, or ``None`` when it is not in progress."""
     record = await session.get(RefreshProgressRecord, run_id, populate_existing=True)
     return None if record is None else _progress(record)
+
+
+async def load_for_burst(session: AsyncSession, run_id: str) -> Progress | None:
+    """Run ``run_id``'s progress as a burst needs it, or ``None`` when it is not in
+    progress: everything but its plan and snapshot, which are left unread
+    (``plan_loaded`` and ``snapshot_loaded`` false), with the plan's Finnhub limit read
+    alone (``stored_limit``). :func:`load_plan` reads the plan when a burst needs it."""
+    table = RefreshProgressRecord
+    row = (
+        await session.execute(
+            select(
+                table.run_id,
+                table.user_id,
+                table.stage,
+                table.remaining,
+                table.retries,
+                table.ceiling,
+                table.usage,
+                table.key_ids,
+                table.bursts,
+                table.burst_seconds,
+                table.started_at,
+                table.lease_token,
+                table.plan[PLAN_LIMIT].as_integer(),
+            ).where(table.run_id == run_id)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return Progress(
+        run_id=row[0],
+        user_id=row[1],
+        stage=cast(Stage, row[2]),
+        remaining=list(row[3] or []),
+        retries=dict(row[4] or {}),
+        ceiling=row[5],
+        plan=None,
+        snapshot=None,
+        snapshot_at=None,
+        usage=dict(row[6] or {}),
+        key_ids=dict(row[7] or {}),
+        bursts=row[8] or 0,
+        burst_seconds=row[9] or 0.0,
+        started_at=as_utc(row[10]),
+        lease_token=row[11],
+        plan_loaded=False,
+        snapshot_loaded=False,
+        stored_limit=row[12],
+    )
+
+
+async def load_plan(session: AsyncSession, run_id: str) -> dict[str, Any] | None:
+    """Run ``run_id``'s stored plan, for a burst that read its progress without it."""
+    plan: dict[str, Any] | None = await session.scalar(
+        select(RefreshProgressRecord.plan).where(RefreshProgressRecord.run_id == run_id)
+    )
+    return plan
 
 
 def _lease_free(now: datetime) -> Any:
@@ -245,29 +316,33 @@ async def save_burst(
     transaction, only if the lease ``token`` is still held; return whether it was.
 
     A burst whose lease ran out, as when it stalled for minutes, stores nothing, since
-    another caller may already have taken the run on from the last save.
+    another caller may already have taken the run on from the last save. A plan or
+    snapshot the burst did not read is left as stored.
     """
+    values: dict[str, Any] = {
+        "stage": progress.stage,
+        "remaining": progress.remaining,
+        "retries": progress.retries or None,
+        "ceiling": progress.ceiling,
+        "usage": progress.usage or None,
+        "bursts": progress.bursts,
+        "burst_seconds": progress.burst_seconds,
+        "updated_at": now,
+        "lease_until": None,
+        "lease_token": None,
+    }
+    if progress.plan_loaded:
+        values["plan"] = progress.plan
+    if progress.snapshot_loaded:
+        values["snapshot"] = progress.snapshot
+        values["snapshot_at"] = progress.snapshot_at
     result = await session.execute(
         update(RefreshProgressRecord)
         .where(
             RefreshProgressRecord.run_id == progress.run_id,
             RefreshProgressRecord.lease_token == token,
         )
-        .values(
-            stage=progress.stage,
-            remaining=progress.remaining,
-            retries=progress.retries or None,
-            ceiling=progress.ceiling,
-            plan=progress.plan,
-            snapshot=progress.snapshot,
-            snapshot_at=progress.snapshot_at,
-            usage=progress.usage or None,
-            bursts=progress.bursts,
-            burst_seconds=progress.burst_seconds,
-            updated_at=now,
-            lease_until=None,
-            lease_token=None,
-        )
+        .values(**values)
         .execution_options(synchronize_session=False)
     )
     if getattr(result, "rowcount", 0) != 1:

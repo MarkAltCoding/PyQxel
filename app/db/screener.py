@@ -217,6 +217,28 @@ async def load_fundamentals(session: AsyncSession, ciks: Iterable[int]) -> dict[
     return found
 
 
+async def fundamentals_status(
+    session: AsyncSession, ciks: Iterable[int]
+) -> dict[int, tuple[date | None, str | None]]:
+    """The latest period end and accounting standard of each of ``ciks`` with stored
+    financials: what deciding which companies to fetch needs, without reading every
+    company's whole financials, tens of megabytes in all."""
+    table = ScreenerFundamentalsRecord
+    wanted = list(set(ciks))
+    found: dict[int, tuple[date | None, str | None]] = {}
+    for first in range(0, len(wanted), 500):
+        rows = await session.execute(
+            select(
+                table.cik,
+                table.latest_period_end,
+                table.financials["accounting_standard"].as_string(),
+            ).where(table.cik.in_(wanted[first : first + 500]))
+        )
+        for cik, period_end, standard in rows:
+            found[cik] = (period_end, standard)
+    return found
+
+
 async def foreign_companies(session: AsyncSession, ciks: Iterable[int] | None = None) -> set[int]:
     """The CIKs of foreign companies among those with stored financials (only ``ciks``
     when given): each that files as a foreign private issuer (20-F or 40-F), or reports

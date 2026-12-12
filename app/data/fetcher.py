@@ -1638,6 +1638,7 @@ def clear_alpha_vantage_memory() -> None:
     _finnhub_plans.clear()
     _tiingo_meta_memory.clear()
     _store_memory.clear()
+    _read_notes.clear()
     _store_locks.clear()
 
 
@@ -2835,7 +2836,16 @@ STORE_TAIL_MAX_DAYS: int = 300
 """A stored history older than this is fetched again in full rather than extended."""
 STORE_MEMORY_SECONDS: float = 120.0
 """How long a stored history read from the database is reused from memory, so one page's
-several requests for the same symbol read it once."""
+several requests for the same symbol read it once. After that the database is asked again,
+but only whether it still holds the same history: its bars are read again only when it has
+changed (:func:`app.db.price_store.load_histories`)."""
+STORE_MEMORY_SIZE: int = 1024
+"""The most (user, symbol) entries of stored histories kept in memory, each holding its
+bars, tens of kilobytes a provider."""
+READ_NOTE_SECONDS: float = 6 * 3600.0
+"""How often one instance notes a read of the same stored history: the note only keeps a
+history from being deleted after :data:`app.db.price_store.UNREAD_DAYS` unread, so once in
+a few hours is as good as on every read."""
 DAILY_BAR_READY_HOUR: int = 18
 """Local hour at the exchange after which a trading day's bar is expected from providers."""
 SPLIT_RATIO: float = 1.2
@@ -2857,6 +2867,8 @@ _store_memory: "OrderedDict[tuple[str, str], tuple[float, dict[str, StoredHistor
     OrderedDict()
 )
 """(user, symbol) -> (when read, the stored histories by provider)."""
+_read_notes: "OrderedDict[tuple[str, str, str], float]" = OrderedDict()
+"""(user, provider, symbol) -> when this instance last noted a read of that history."""
 _store_locks: dict[tuple[str, str], asyncio.Lock] = {}
 """(user, symbol) -> the lock that makes concurrent requests for it share one fetch."""
 
@@ -2865,6 +2877,8 @@ def forget_stored_prices(user_id: str) -> None:
     """Drop the user's stored prices kept in memory, as after they delete them."""
     for entry in [entry for entry in _store_memory if entry[0] == user_id]:
         del _store_memory[entry]
+    for noted in [noted for noted in _read_notes if noted[0] == user_id]:
+        del _read_notes[noted]
 
 
 def _pack(frame: pd.DataFrame) -> bytes:
@@ -2956,20 +2970,23 @@ async def _load_stored(
     user_id: str, symbol: str, providers: Sequence[str]
 ) -> dict[str, StoredHistory]:
     """The user's stored histories of ``symbol`` from ``providers``, from memory if read in
-    the last :data:`STORE_MEMORY_SECONDS`; none if the database cannot be read."""
+    the last :data:`STORE_MEMORY_SECONDS`; none if the database cannot be read. Histories
+    remembered from longer ago are reused when the database still holds the same ones."""
     entry = (user_id, symbol)
     remembered = _store_memory.get(entry)
     if remembered is not None and time.monotonic() - remembered[0] < STORE_MEMORY_SECONDS:
         return {p: h for p, h in remembered[1].items() if p in providers}
     try:
         async with get_sessionmaker()() as session:
-            found = await price_store.load_histories(session, user_id, symbol, providers)
+            found = await price_store.load_histories(
+                session, user_id, symbol, providers, None if remembered is None else remembered[1]
+            )
     except SQLAlchemyError as exc:
         logger.warning("Could not read stored prices of %s: %s", symbol, exc)
         return {}
     _store_memory[entry] = (time.monotonic(), dict(found))
     _store_memory.move_to_end(entry)
-    while len(_store_memory) > RECALL_MEMORY_SIZE:
+    while len(_store_memory) > STORE_MEMORY_SIZE:
         _store_memory.popitem(last=False)
     return found
 
@@ -3001,6 +3018,16 @@ async def _save_stored(
 
 
 async def _note_read(user_id: str, provider: str, symbol: str) -> None:
+    """Note a read of the user's stored history, at most once in :data:`READ_NOTE_SECONDS`
+    on this instance."""
+    noted = (user_id, provider, symbol)
+    last = _read_notes.get(noted)
+    if last is not None and time.monotonic() - last < READ_NOTE_SECONDS:
+        return
+    _read_notes[noted] = time.monotonic()
+    _read_notes.move_to_end(noted)
+    while len(_read_notes) > RECALL_MEMORY_SIZE:
+        _read_notes.popitem(last=False)
     try:
         async with get_sessionmaker()() as session:
             await price_store.mark_read(session, user_id, provider, symbol)
