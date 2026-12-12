@@ -137,6 +137,8 @@ from app.db.billing import (
     PICKS_RUN_SECONDS,
     burst_cost_micros,
     charge_usage,
+    database_cost_micros,
+    database_run_micros,
     refresh_paid_for,
     run_budget,
     run_cost_micros,
@@ -1046,7 +1048,7 @@ async def refresh_user(
                     due.user_id, now, due.price_history_limits, due.etfs_scanned_at, due.choice
                 ),
                 due,
-                lambda: run_cost_micros(clock.seconds(counting)),
+                lambda: run_cost_micros(clock.seconds(counting)) + _database_so_far(now),
                 budget,
             )
         except Exception as exc:
@@ -1057,6 +1059,7 @@ async def refresh_user(
                 logger.warning("User %s's nightly refresh failed: %s", due.user_id, exc)
             cost = run_cost_micros(clock.stop(counting))
             async with get_sessionmaker()() as session:
+                cost += await database_run_micros(session, run_id, now, _now())
                 await finish_run(
                     session,
                     run_id,
@@ -1070,6 +1073,7 @@ async def refresh_user(
             return
     cost = run_cost_micros(clock.stop(counting))
     async with get_sessionmaker()() as session:
+        cost += await database_run_micros(session, run_id, now, _now())
         if result.scanned_etfs:
             await mark_etfs_scanned(session, due.user_id, now)
         await finish_run(
@@ -1087,6 +1091,13 @@ async def refresh_user(
     logger.info(
         "User %s: %d stocks, %d with price history.", due.user_id, result.stocks, result.priced
     )
+
+
+def _database_so_far(started: datetime) -> int:
+    """What the database's time since ``started`` has cost, were the refresh alone in
+    keeping it awake: the most it can owe so far, against which its credit is checked as
+    it runs. What it is charged at the end is its share (:func:`database_run_micros`)."""
+    return database_cost_micros(max(0.0, (_now() - started).total_seconds()))
 
 
 async def _charge(session: AsyncSession, user: User | None, run_id: str, cost: int) -> None:
@@ -1563,9 +1574,11 @@ async def _end_run(
 ) -> None:
     """End a refresh run in bursts as failed with ``error`` (or ``stopped``, saying why),
     keeping the user's universe from before, charging what its bursts (and ``job_micros``
-    of the nightly job) cost, and deleting its progress and staged metrics."""
+    of the nightly job) and its share of the database's time cost, and deleting its
+    progress and staged metrics."""
     cost = burst_cost_micros(progress.burst_seconds) + job_micros
     async with get_sessionmaker()() as session:
+        cost += await database_run_micros(session, progress.run_id, progress.started_at, _now())
         user = await get_user(session, progress.user_id)
         await finish_run(
             session,
@@ -1619,7 +1632,10 @@ async def run_burst(
         await _end_run(progress, UNREADABLE_KEYS.format(error=exc))
         return True
     if reason is None and budget is not None:
-        if burst_cost_micros(progress.burst_seconds) >= budget:
+        so_far = burst_cost_micros(progress.burst_seconds) + database_cost_micros(
+            max(0.0, (now - progress.started_at).total_seconds())
+        )
+        if so_far >= budget:
             reason = OUT_OF_CREDIT
     if reason is not None or due is None:
         logger.info("User %s's nightly refresh was stopped: %s", progress.user_id, reason)
@@ -1805,7 +1821,7 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
             result = await _unless_stopped(
                 work(),
                 replace(due, keys=running_on),
-                lambda: bursts_micros + job_micros(),
+                lambda: bursts_micros + job_micros() + _database_so_far(progress.started_at),
                 budget,
                 beat,
             )
@@ -1826,6 +1842,7 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
         _add_usage(progress, sent)
     cost = bursts_micros + run_cost_micros(clock.stop(counting))
     async with get_sessionmaker()() as session:
+        cost += await database_run_micros(session, run_id, progress.started_at, _now())
         if result.scanned_etfs:
             await mark_etfs_scanned(session, progress.user_id, progress.started_at)
         await finish_run(

@@ -112,8 +112,14 @@ almost all of it waiting on Finnhub's limit a minute. The server does not wait w
 a minute it sends that minute's requests in a few seconds, stores the answers, and stops,
 and a short job then finishes the refresh. It is paid for those seconds alone, at Cloud
 Run's prices: about 2 cents for every US stock and ETF (estimated; it was about 20 cents
-while the server waited), and less than a cent for the S&P 500. You pay what it costs, with
-nothing added, through Stripe, under **Settings → Spending**:
+while the server waited), and less than a cent for the S&P 500. The refresh also keeps the
+database awake while it runs (its compute sleeps when nothing reads it), so once the
+database is on a paid plan each refresh pays its share of that time too, from its start to
+the five minutes after its end that the database stays awake, split with the refreshes
+running beside it: on Neon's Launch plan, about 2.7 cents an hour alone, so about 8 cents
+for a three-hour refresh of everything. The database's network transfer is not charged:
+the paid plan includes far more than PyQxel uses. You pay what it costs, with nothing
+added, through Stripe, under **Settings → Spending**:
 
 * **Prepaid credit** ($5 to $500), bought by hand or **automatically**: a top-up can save its
   card, and the same credit is then bought whenever the credit falls below an amount you

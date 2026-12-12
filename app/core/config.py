@@ -330,6 +330,26 @@ class Settings(BaseSettings):
     nightly_job_memory_gib: float = Field(
         default=1.0, gt=0, description="The memory the nightly job runs with, in GiB."
     )
+    database_cu_hour_usd: float = Field(
+        default=0.0,
+        ge=0,
+        description="What the database host charges for one compute-unit-hour, in dollars: "
+        "0 while Neon's free plan covers the database, 0.106 on Neon's Launch plan. The "
+        "database's compute sleeps when nothing reads it, so a nightly refresh, which reads "
+        "it through its run, pays its share of the time it keeps it awake, at cost.",
+    )
+    database_compute_units: float = Field(
+        default=0.25,
+        gt=0,
+        description="The compute units the database runs at while a refresh keeps it awake: "
+        "Neon's smallest size, where autoscaling rests under a refresh's light load.",
+    )
+    database_suspend_seconds: float = Field(
+        default=300.0,
+        ge=0,
+        description="How long the database's compute stays awake after its last query "
+        "before it sleeps (Neon's scale-to-zero delay), which a refresh's end also costs.",
+    )
     web_search_max_uses: int = Field(
         default=6,
         ge=1,

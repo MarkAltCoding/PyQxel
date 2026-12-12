@@ -1751,8 +1751,8 @@ const entries = {
   },
   nightlySharing: {
     title: 'Sharing the server',
-    what: 'Refreshes running at the same time split the server’s cost, so each pays less: with 3 running, each pays a third.',
-    formula: 'Your cost per second = server price ÷ refreshes running',
+    what: 'Refreshes running at the same time split the server’s and the database’s cost, so each pays less: with 3 running, each pays a third.',
+    formula: 'Your cost per second = server and database price ÷ refreshes running',
     good: 'The busiest hour is usually cheapest; the default, 7:00 PM Eastern, is the likeliest to be shared.',
     note: 'Not guaranteed: others can change their times or turn theirs off.',
     more: 'The server checks hourly and starts every due refresh. Each minute it sends their requests together, and a job finishes them, splitting its time the same way. The count covers your runs over the next two weeks, with each other user’s paid refresh counted only on the days it runs. A long refresh beside short ones still pays most of its own time.',
@@ -1805,8 +1805,8 @@ const entries = {
   // ── Billing ──
   billing: {
     title: 'Billing',
-    what: 'What you pay for the nightly screener refresh: its server time at cost, plus Stripe’s fees on your payments. Everything else is free.',
-    good: 'The S&P 500 costs about a cent a night; every US stock and ETF about 25–30 cents.',
+    what: 'What you pay for the nightly screener refresh: its server and database time at cost, plus Stripe’s fees on your payments. Everything else is free.',
+    good: 'The S&P 500 costs about a cent a night; every US stock and ETF up to about 10 cents.',
     note: 'With neither credit nor a subscription, the refresh pauses; nothing else changes.',
   },
   billingCredit: {
@@ -1818,7 +1818,7 @@ const entries = {
   billingLast30Days: {
     title: 'Last 30 days',
     what: 'What your refreshes cost in the last 30 days, and how many ran.',
-    formula: 'Cost = Σ refresh seconds × Google Cloud’s price ÷ refreshes sharing',
+    formula: 'Cost = Σ refresh seconds × (server + database price) ÷ refreshes sharing',
     note: 'Failed refreshes are billed too, usually a fraction of a cent.',
   },
   billingTopUp: {

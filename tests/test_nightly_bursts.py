@@ -23,7 +23,12 @@ from app.data.universe import RequestPacer
 from app.db import nightly as storage
 from app.db import refresh_progress
 from app.db.refresh_progress import BURST_LEASE, BURST_SPACING, STALLED_AFTER
-from app.db.billing import burst_cost_micros
+from app.db.billing import (
+    burst_cost_micros,
+    database_cost_micros,
+    database_run_micros,
+    shared_seconds,
+)
 from app.db.session import get_sessionmaker
 from app.db.tables import (
     BillingAccountRecord,
@@ -761,3 +766,67 @@ def test_a_refresh_costs_its_bursts_and_its_share_of_the_finishing_job(
     assert seconds[-1] > 0  # The bursts' time, at the service's rates.
     # The owner, who pays the cloud bill, is never charged.
     assert _credit(user) == (1_000_000 if owner else 1_000_000 - 1_007)
+
+
+def test_a_refresh_pays_its_share_of_the_databases_time(
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(get_settings(), "nightly_billed", True)
+    _billing_account(user, 1_000_000)
+    _opt_in(user)
+    asked: list[tuple[str, datetime, datetime]] = []
+
+    async def database(session: Any, run_id: str, started: datetime, ended: datetime) -> int:
+        asked.append((run_id, started, ended))
+        return 50
+
+    monkeypatch.setattr(job, "burst_cost_micros", lambda total: 1_000)
+    monkeypatch.setattr(job, "run_cost_micros", lambda share: 7)
+    monkeypatch.setattr(job, "database_run_micros", database)
+    _bursts_on(monkeypatch)
+
+    assert asyncio.run(job.refresh_due_users()) == 1
+
+    run = _run(_run_ids()[0])
+    assert run.cost_micros == 1_057 and _credit(user) == 1_000_000 - 1_057
+    assert [item[0] for item in asked] == [run.id]
+    assert asked[0][1] < asked[0][2], "from the run's start to its end"
+
+
+def test_the_database_is_shared_by_the_refreshes_awake_beside_it(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_settings()
+    # Free while the rate is 0, as on Neon's free plan.
+    assert database_cost_micros(3600) == 0
+    monkeypatch.setattr(settings, "database_cu_hour_usd", 0.106)
+    # An hour at 0.25 compute units of Neon's Launch plan: 2.65 cents.
+    assert database_cost_micros(3600) == 26_500
+    start = datetime(2026, 12, 14, 22, tzinfo=timezone.utc)
+    hour = timedelta(hours=1)
+    # Alone for half its hour, shared with one other for the other half.
+    assert shared_seconds((start, start + hour), [(start + hour / 2, start + 2 * hour)]) == (
+        pytest.approx(1800 + 900)
+    )
+    assert shared_seconds((start, start + hour), []) == 3600
+
+    async def charged() -> int:
+        async with get_sessionmaker()() as session:
+            # Another refresh ran beside it for its whole hour and the five minutes after.
+            session.add(
+                UserScreenerRunRecord(
+                    id="other",
+                    user_id=user.id,
+                    started_at=start,
+                    finished_at=start + hour,
+                    status="succeeded",
+                )
+            )
+            await session.commit()
+            return await database_run_micros(session, "own", start, start + hour)
+
+    assert asyncio.run(charged()) == database_cost_micros((3600 + 300) / 2)

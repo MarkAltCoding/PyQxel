@@ -76,7 +76,7 @@ One-time setup:
      gcloud secrets create pyqxel-credentials-key --data-file=-  # for nightly refreshes and scheduled picks
    gcloud secrets create pyqxel-redis-url --data-file=-          # optional: an Upstash rediss:// URL
    ```
-3. Optionally, [bill for nightly refreshes](accounts-and-billing.md#paying-for-the-nightly-refresh): with a Stripe restricted key, `STRIPE_SECRET_KEY=rk_... PUBLIC_URL=https://YOUR_URL venv/bin/python -m app.jobs.billing setup --webhook-url https://YOUR_URL/webhooks/stripe` makes the catalog and the webhook; store the key and the printed signing secret as `pyqxel-stripe-secret-key` and `pyqxel-stripe-webhook-secret`.
+3. Optionally, [bill for nightly refreshes](accounts-and-billing.md#paying-for-the-nightly-refresh): with a Stripe restricted key, `STRIPE_SECRET_KEY=rk_... PUBLIC_URL=https://YOUR_URL venv/bin/python -m app.jobs.billing setup --webhook-url https://YOUR_URL/webhooks/stripe` makes the catalog and the webhook; store the key and the printed signing secret as `pyqxel-stripe-secret-key` and `pyqxel-stripe-webhook-secret`. Once the database is on a paid plan, deploy once with `DATABASE_CU_HOUR_USD` set to its price per compute-unit-hour (0.106 on Neon's Launch plan), and each refresh pays its share of the database's time too; later deploys keep it.
 
 Deploy, and redeploy after each change:
 

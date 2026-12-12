@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { ContactLink, LegalFooter, LegalSection } from '../components/LegalSection'
 
-const UPDATED = 'November 10, 2026'
+const UPDATED = 'December 11, 2026'
 
 /** When and how payments for the nightly refresh are refunded. Public, as Stripe requires. */
 export function RefundPage() {
@@ -28,10 +28,10 @@ export function RefundPage() {
 
       <LegalSection title="Refreshes That Already Ran">
         <p>
-          A refresh is charged for the server time it used, so refreshes that already ran, whether
-          paid from credit or by a subscription bill, are not refunded. Turn automatic top-ups off,
-          cancel any subscription, or turn the nightly refresh off in Settings to stop future
-          charges.
+          A refresh is charged for the server and database time it used, so refreshes that already
+          ran, whether paid from credit or by a subscription bill, are not refunded. Turn automatic
+          top-ups off, cancel any subscription, or turn the nightly refresh off in Settings to stop
+          future charges.
         </p>
         <p>
           If a refresh failed because of a fault in PyQxel itself, rather than your keys or a data

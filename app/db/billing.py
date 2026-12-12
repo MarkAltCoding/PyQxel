@@ -1,6 +1,8 @@
 """Each user's prepaid credit, automatic top-ups, usage subscription, and their history.
 
-PyQxel charges users what their nightly refreshes cost it to compute, at cost. A
+PyQxel charges users what their nightly refreshes cost it to compute, at cost: the
+server's and the nightly job's time on Cloud Run, and the time the refresh keeps the
+database's compute awake (:func:`database_run_micros`, once the database is paid for). A
 refresh's cost is paid from the user's prepaid credit first; what credit does not cover is
 billed through their usage subscription, if they have one, by reporting it to Stripe's
 meter (:func:`app.billing.stripe_api.report_usage`).
@@ -20,6 +22,7 @@ Amounts are kept in millionths of a dollar ("micros"), since one night's refresh
 a fraction of a cent.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -73,6 +76,10 @@ FIRST_RUN_SECONDS: float = 30 * 60
 """What a user's first refresh is expected to take, before any has been timed: the
 longest a refresh of every US stock and ETF on a free Finnhub plan usually takes."""
 
+FIRST_RUN_DATABASE_SECONDS: float = 3 * 3600
+"""How long a user's first refresh is expected to keep the database awake, from its start
+to its end: about three hours for every US stock and ETF at a free Finnhub plan's pace."""
+
 PICKS_RUN_SECONDS: float = 15 * 60
 """What a run of scheduled picks is expected to take, at most, waiting out a free plan's
 per-minute limits."""
@@ -106,6 +113,68 @@ def burst_cost_micros(seconds: float) -> int:
     return round(seconds * per_second * MICROS_PER_DOLLAR)
 
 
+def database_cost_micros(seconds: float) -> int:
+    """What ``seconds`` of the database's compute cost, in millionths of a dollar, at the
+    host's rate per compute-unit-hour (0 while its free plan covers it)."""
+    settings = get_settings()
+    hours = seconds / 3600
+    return round(
+        hours * settings.database_compute_units * settings.database_cu_hour_usd * MICROS_PER_DOLLAR
+    )
+
+
+def shared_seconds(
+    own: tuple[datetime, datetime], others: Iterable[tuple[datetime, datetime]]
+) -> float:
+    """The seconds of ``own`` (a start and an end), each second divided by how many spans,
+    ``own`` and those of ``others`` that overlap it, cover it: what a refresh pays of the
+    time the database was awake for it and for the refreshes beside it."""
+    start, end = own
+    if end <= start:
+        return 0.0
+    events: list[tuple[datetime, int]] = []
+    for other_start, other_end in others:
+        if other_end > start and other_start < end:
+            events.append((max(other_start, start), 1))
+            events.append((min(other_end, end), -1))
+    events.sort()
+    shared = 0.0
+    covering = 1
+    moment = start
+    for when, change in events:
+        shared += (when - moment).total_seconds() / covering
+        covering += change
+        moment = when
+    return shared + (end - moment).total_seconds() / covering
+
+
+async def database_run_micros(
+    session: AsyncSession, run_id: str, started: datetime, ended: datetime
+) -> int:
+    """What refresh ``run_id``, from ``started`` to ``ended``, owes for the database's
+    compute: the time from its start to :attr:`Settings.database_suspend_seconds` after its
+    end, when the database falls asleep unless something else reads it, shared with the
+    other refreshes awake at the same time (:func:`shared_seconds`); one still running is
+    counted as running until ``ended``. 0 while the database's rate is 0."""
+    settings = get_settings()
+    if settings.database_cu_hour_usd <= 0:
+        return 0
+    tail = timedelta(seconds=settings.database_suspend_seconds)
+    started, ended = _aware(started), _aware(ended)
+    rows = await session.execute(
+        select(UserScreenerRunRecord.started_at, UserScreenerRunRecord.finished_at).where(
+            UserScreenerRunRecord.id != run_id,
+            UserScreenerRunRecord.started_at < ended + tail,
+            UserScreenerRunRecord.started_at > started - timedelta(days=2),
+        )
+    )
+    others = [
+        (_aware(other_start), (ended if other_end is None else _aware(other_end)) + tail)
+        for other_start, other_end in rows
+    ]
+    return database_cost_micros(shared_seconds((started, ended + tail), others))
+
+
 def can_refresh(account: BillingAccountRecord | None, expected_micros: int = 1) -> bool:
     """Whether a run expected to cost ``expected_micros`` may start for ``account``: it has
     a subscription that bills usage, or credit that covers the run."""
@@ -131,7 +200,9 @@ async def expected_run_micros(session: AsyncSession, user_id: str) -> int:
         )
         if cost is not None
     ]
-    return max(costs) if costs else run_cost_micros(FIRST_RUN_SECONDS)
+    if costs:
+        return max(costs)
+    return run_cost_micros(FIRST_RUN_SECONDS) + database_cost_micros(FIRST_RUN_DATABASE_SECONDS)
 
 
 async def is_billed(session: AsyncSession, user_id: str) -> bool:
