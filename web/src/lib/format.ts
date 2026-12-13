@@ -53,6 +53,17 @@ export function money(value: number | null | undefined, currency = 'USD', digits
   })
 }
 
+/** A dollar change with its sign: +$312.40, -$45.10, $0.00. */
+export function signedMoney(
+  value: number | null | undefined,
+  currency = 'USD',
+  digits = 2,
+): string {
+  if (missing(value)) return DASH
+  const text = money(value, currency, digits)
+  return value >= 0.5 * 10 ** -digits ? `+${text}` : text
+}
+
 /** 1.2T, 340.5B, 12.0M: for market caps and volumes. */
 export function compact(value: number | null | undefined, prefix = '$'): string {
   if (missing(value)) return DASH

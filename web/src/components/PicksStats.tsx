@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksRecord } from '../api/endpoints'
 import type {
@@ -9,7 +9,7 @@ import type {
   PicksRecord,
   RiskStats,
 } from '../api/types'
-import { EquityChart } from '../charts/EquityChart'
+import { EquityExplorer } from '../charts/EquityExplorer'
 import { number, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { PICKS_BENCHMARKS } from '../lib/picks'
 import { idleText } from '../lib/picksRecord'
@@ -194,6 +194,7 @@ export function PicksRecordPanel({
   })
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
   const data = record.data
+  const series = useMemo(() => (data ? points(data) : []), [data])
   if (sorted.length === 0)
     return (
       <p className="muted">Tick lists above, or use a quick choice, to measure them together.</p>
@@ -230,8 +231,8 @@ export function PicksRecordPanel({
             />
           </div>
           {(data.series ?? []).length > 1 && (
-            <EquityChart
-              points={points(data)}
+            <EquityExplorer
+              points={series}
               strategyLabel="Chosen lists"
               benchmarkLabel={data.benchmark_name}
               benchmarkShort={short}

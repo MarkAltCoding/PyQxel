@@ -91,7 +91,12 @@ export function PriceChart({ bars, currency }: { bars: OHLCVBar[]; currency: str
           : []),
       ],
       dataZoom: [
-        { type: 'inside', xAxisIndex: hasVolume ? [0, 1] : [0], zoomOnMouseWheel: 'ctrl' },
+        {
+          type: 'inside',
+          xAxisIndex: hasVolume ? [0, 1] : [0],
+          zoomOnMouseWheel: 'ctrl',
+          minValueSpan: 1,
+        },
       ],
       series: [
         {

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getPicksPerformance, getSavedPicks } from '../api/endpoints'
 import type { EquityPoint, PicksBenchmark, PicksPerformance, PicksScope } from '../api/types'
 
 type PickPerformance = NonNullable<PicksPerformance['picks']>[number]
 import { ChartCard, Legend } from '../charts/ChartCard'
-import { EquityChart, EquityTable, type ChartMark } from '../charts/EquityChart'
+import { EquityTable, type ChartMark } from '../charts/EquityChart'
+import { EquityExplorer } from '../charts/EquityExplorer'
 import { useChartTheme } from '../charts/theme'
 import { usePicksChecks } from '../lib/checks'
 import { dateTime, dayOpen, money, percent, shortDate, signedPercent, tone } from '../lib/format'
@@ -174,6 +175,9 @@ export function PicksPerformanceCard({
     onOrderReview?.(review)
   }, [review, onOrderReview])
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
+  // Kept between renders, so the chart keeps its zoom while the card redraws.
+  const series = useMemo(() => (data ? points(data) : []), [data])
+  const marks = useMemo(() => (data ? checkMarks(data) : []), [data])
   return (
     <ChartCard
       id="picks-performance"
@@ -230,21 +234,21 @@ export function PicksPerformanceCard({
         />
       }
       chart={
-        data && (data.series ?? []).length > 0 ? (
-          <EquityChart
-            points={points(data)}
+        data && series.length > 0 ? (
+          <EquityExplorer
+            points={series}
             strategyLabel="Claude’s Picks"
             benchmarkLabel={data.benchmark_name}
             benchmarkShort={short}
             lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
-            marks={checkMarks(data)}
+            marks={marks}
           />
         ) : undefined
       }
       table={
-        data && (data.series ?? []).length > 0 ? (
+        data && series.length > 0 ? (
           <EquityTable
-            points={points(data)}
+            points={series}
             strategyLabel="Claude’s Picks"
             benchmarkLabel={data.benchmark_name}
             lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}

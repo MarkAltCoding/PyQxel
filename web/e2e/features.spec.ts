@@ -554,6 +554,103 @@ test('one switch turns off the warnings before every page spends requests', asyn
   for (const box of await each.all()) await expect(box).toBeChecked()
 })
 
+test('a list’s chart zooms to any stretch and measures a drag between two days', async ({
+  page,
+}, info) => {
+  // Sixty trading days, rising steadily, against a benchmark rising half as fast.
+  const series: { date: string; picks: number; benchmark: number }[] = []
+  const day = new Date('2026-09-01T12:00:00Z')
+  while (series.length < 60) {
+    if (day.getUTCDay() % 6 !== 0)
+      series.push({
+        date: day.toISOString().slice(0, 10),
+        picks: series.length * 0.001,
+        benchmark: series.length * 0.0005,
+      })
+    day.setUTCDate(day.getUTCDate() + 1)
+  }
+  await page.route('**/api/v1/picks/*/performance?*', (route) =>
+    route.fulfill({
+      json: {
+        id: '00000000-0000-0000-0000-000000000001',
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        start: series[0]!.date,
+        as_of: series.at(-1)!.date,
+        ends_on: '2027-03-01',
+        ended: false,
+        total_return: 0.059,
+        benchmark_return: 0.0295,
+        excess_return: 0.0295,
+        picks: [],
+        series,
+        notice: null,
+        stats: null,
+        scope: 'portfolio',
+        rebuild: false,
+        through_next_open: false,
+        next_open: null,
+      },
+    }),
+  )
+  await page.goto('/picks#picks-performance')
+  const card = page.locator('#picks-performance')
+  await expect(card.getByText('Drag across the chart to measure')).toBeVisible()
+
+  // A quick choice zooms to the last week and measures it: five days of 0.1% steps.
+  await card.getByRole('button', { name: 'Last week' }).click()
+  await expect(card.getByText(/^Shown:/)).toBeVisible()
+  const readout = card.locator('.span-readout')
+  await expect(readout.getByText('+$50.00 (+0.47%)')).toBeVisible()
+  await expect(readout.getByText('+$25.00 (+0.24%)')).toBeVisible()
+  // The axis names the days shown, not the list's first days.
+  await expect(card.locator('.chart text', { hasText: /^Nov 1\d, 2026$/ }).first()).toBeAttached()
+  await expect(card.locator('.chart text', { hasText: 'Sep 1, 2026' })).toHaveCount(0)
+  await page.screenshot({ path: `test-results/zoom-week-${info.project.name}.png` })
+
+  // The last trading day alone: its close against the one before.
+  await card.getByRole('button', { name: 'Last trading day' }).click()
+  await expect(readout.getByText('+$10.00 (+0.09%)')).toBeVisible()
+  await page.screenshot({ path: `test-results/zoom-day-${info.project.name}.png` })
+
+  // Back to the whole period, then a drag across the chart measures without zooming.
+  await card.getByRole('button', { name: 'Show all' }).click()
+  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  const chart = card.locator('.chart')
+  const box = (await chart.boundingBox())!
+  const y = box.y + box.height * 0.4
+  await page.mouse.move(box.x + box.width * 0.2, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.4, y, { steps: 5 })
+  await page.mouse.move(box.x + box.width * 0.6, y, { steps: 5 })
+  await page.mouse.up()
+  await expect(card.getByText(/^Measured:/)).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.screenshot({ path: `test-results/measure-${info.project.name}.png` })
+
+  // The marked stretch can be zoomed to, and the measure cleared with Esc.
+  await card.getByRole('button', { name: 'Zoom to this' }).click()
+  await expect(card.getByText(/^Shown:/)).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await chart.click({ position: { x: box.width * 0.3, y: box.height * 0.4 } })
+  await page.mouse.move(box.x + box.width * 0.3, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.5, y, { steps: 5 })
+  await page.mouse.up()
+  await expect(card.getByText(/^Measured:/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card.getByText(/^Shown:/)).toBeVisible()
+})
+
 test('Claude’s Picks offer only the waits that gather more, then all data, each with its time', async ({
   page,
 }, info) => {

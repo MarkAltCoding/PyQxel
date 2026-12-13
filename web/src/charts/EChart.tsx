@@ -5,6 +5,7 @@ import {
   AxisPointerComponent,
   DataZoomComponent,
   GridComponent,
+  MarkAreaComponent,
   MarkLineComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -19,6 +20,7 @@ echarts.use([
   AxisPointerComponent,
   DataZoomComponent,
   GridComponent,
+  MarkAreaComponent,
   MarkLineComponent,
   TooltipComponent,
   VisualMapComponent,
@@ -26,18 +28,26 @@ echarts.use([
 ])
 
 export type ChartOption = echarts.EChartsCoreOption
+/** A drawn chart, for a chart that listens to the pointer or changes its zoom itself. */
+export type ChartInstance = echarts.ECharts
 
 interface Props {
   option: ChartOption
   height: number
   /** Describes the chart for screen readers; the table view carries the values. */
   label: string
+  /** Given the chart once it is drawn (and null when it goes), to listen to it. */
+  onChart?: (chart: ChartInstance | null) => void
 }
 
 /** Renders an ECharts option, resizing with its container. */
-export function EChart({ option, height, label }: Props) {
+export function EChart({ option, height, label, onChart }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const chart = useRef<echarts.ECharts | null>(null)
+  const told = useRef(onChart)
+  useEffect(() => {
+    told.current = onChart
+  })
 
   useEffect(() => {
     if (!element.current) return
@@ -49,11 +59,15 @@ export function EChart({ option, height, label }: Props) {
       observer.disconnect()
       instance.dispose()
       chart.current = null
+      told.current?.(null)
     }
   }, [])
 
   useEffect(() => {
-    chart.current?.setOption(option, { notMerge: true })
+    if (!chart.current) return
+    chart.current.setOption(option, { notMerge: true })
+    // Told after the first option is set, so a listener finds the axes drawn.
+    told.current?.(chart.current)
   }, [option])
 
   return <div ref={element} className="chart" style={{ height }} role="img" aria-label={label} />

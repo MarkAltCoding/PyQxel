@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { EquityPoint } from '../api/types'
 import { money, shortDate, signedPercent } from '../lib/format'
-import { EChart } from './EChart'
+import type { Span } from '../lib/chartSpan'
+import { EChart, type ChartInstance } from './EChart'
 import { axisStyle, escapeHtml, tooltipRow, tooltipStyle, useChartTheme } from './theme'
 
 interface Props {
@@ -17,6 +18,15 @@ interface Props {
   lastLabel?: string
   /** Events marked on the first line, such as a check's sales and buys. */
   marks?: ChartMark[]
+  /**
+   * The points shown, first and last, when the chart can be zoomed and measured: a slider
+   * under it picks any stretch, and a drag across it marks one to measure.
+   */
+  zoom?: Span
+  onZoom?: (zoom: Span) => void
+  /** The stretch marked by a drag, shaded; null when none is. */
+  selection?: Span | null
+  onSelection?: (selection: Span | null) => void
 }
 
 /** An event marked on the first line on its day, named in the tooltip. */
@@ -36,8 +46,14 @@ export function EquityChart({
   strategyLabel = 'Strategy',
   lastLabel,
   marks = [],
+  zoom,
+  onZoom,
+  selection = null,
+  onSelection,
 }: Props) {
   const theme = useChartTheme()
+  const explore = zoom !== undefined
+  const [chart, setChart] = useState<ChartInstance | null>(null)
   const option = useMemo(() => {
     const axis = axisStyle(theme)
     const dates = points.map((point) => point.timestamp.slice(0, 10))
@@ -72,6 +88,8 @@ export function EquityChart({
       textStyle: { fontFamily: theme.font },
       tooltip: {
         trigger: 'axis',
+        // Kept inside the chart, so on a phone it never runs off the screen.
+        confine: true,
         ...tooltipStyle(theme),
         formatter: (params: { dataIndex: number }[]) => {
           const point = points[params[0]?.dataIndex ?? -1]
@@ -94,7 +112,8 @@ export function EquityChart({
           )
         },
       },
-      grid: { left: 8, right: 110, top: 12, bottom: 4, containLabel: true },
+      // Room under the axis for the slider, when the chart has one.
+      grid: { left: 8, right: 110, top: 12, bottom: explore ? 48 : 4, containLabel: true },
       xAxis: {
         type: 'category',
         data: dates,
@@ -107,9 +126,13 @@ export function EquityChart({
           ...(yearTicks
             ? {
                 interval: (index: number) => yearStarts.has(index),
-                formatter: (_value: string, index: number) => dates[index]!.slice(0, 4),
+                formatter: (value: string) => value.slice(0, 4),
               }
-            : { formatter: (_value: string, index: number) => dayName(index) }),
+            : {
+                // Named by the date itself: a label's index counts from the zoom's start.
+                formatter: (value: string) =>
+                  lastLabel && value === dates[dates.length - 1] ? lastLabel : shortDate(value),
+              }),
         },
         splitLine: { show: false },
       },
@@ -120,23 +143,57 @@ export function EquityChart({
         axisLine: { show: false },
         axisLabel: { ...axis.axisLabel, formatter: (v: number) => money(v, 'USD', 0) },
       },
-      dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl' }],
+      dataZoom: explore
+        ? [
+            // A drag measures instead of moving the chart; the slider moves it, and a pinch
+            // or Ctrl with the wheel zooms. One day, two points, is the closest zoom.
+            {
+              type: 'inside',
+              zoomOnMouseWheel: 'ctrl',
+              moveOnMouseMove: false,
+              minValueSpan: 1,
+            },
+            {
+              type: 'slider',
+              minValueSpan: 1,
+              height: 22,
+              bottom: 6,
+              showDetail: false,
+              brushSelect: false,
+              borderColor: theme.grid,
+              fillerColor: 'rgba(128, 128, 128, 0.12)',
+              dataBackground: {
+                lineStyle: { color: theme.axis },
+                areaStyle: { color: theme.grid },
+              },
+              selectedDataBackground: {
+                lineStyle: { color: theme.series1 },
+                areaStyle: { color: theme.seq100 },
+              },
+              handleStyle: { color: theme.surface, borderColor: theme.axis },
+              moveHandleStyle: { color: theme.axis },
+              textStyle: { color: theme.textSecondary },
+            },
+          ]
+        : [{ type: 'inside', zoomOnMouseWheel: 'ctrl', minValueSpan: 1 }],
       series: [
         {
+          id: 'strategy',
           name: strategyLabel,
           type: 'line',
           data: points.map((point) => point.strategy * start),
-          showSymbol: false,
+          showSymbol: points.length <= FEW_POINTS,
           lineStyle: { width: 2, color: theme.series1 },
           itemStyle: { color: theme.series1 },
           endLabel: endLabel(strategyLabel === 'Strategy' ? 'Strategy' : 'Picks'),
           z: 3,
         },
         {
+          id: 'benchmark',
           name: benchmarkLabel,
           type: 'line',
           data: points.map((point) => point.benchmark * start),
-          showSymbol: false,
+          showSymbol: points.length <= FEW_POINTS,
           lineStyle: { width: 2, color: theme.series2 },
           itemStyle: { color: theme.series2 },
           endLabel: endLabel(benchmarkShort),
@@ -172,14 +229,152 @@ export function EquityChart({
           : []),
       ],
     }
-  }, [points, start, benchmarkLabel, benchmarkShort, strategyLabel, lastLabel, marks, theme])
+  }, [
+    points,
+    start,
+    benchmarkLabel,
+    benchmarkShort,
+    strategyLabel,
+    lastLabel,
+    marks,
+    theme,
+    explore,
+  ])
+
+  // The zoom chosen outside the chart (a preset, or zooming to a marked stretch), set on
+  // it, and again after a new option redraws it. Skipped when the chart already shows it,
+  // so the slider's own moves, told back through onZoom, never interrupt its drag.
+  const [zoomStart, zoomEnd] = zoom ?? [0, 0]
+  useEffect(() => {
+    if (!chart || !explore) return
+    const shown = shownSpan(chart)
+    if (shown && shown[0] === zoomStart && shown[1] === zoomEnd) return
+    chart.dispatchAction({ type: 'dataZoom', startValue: zoomStart, endValue: zoomEnd })
+  }, [chart, option, explore, zoomStart, zoomEnd])
+
+  // The marked stretch, shaded on the first line's series.
+  const [selectedStart, selectedEnd] = selection ?? [-1, -1]
+  useEffect(() => {
+    if (!chart || !explore) return
+    const dates = points.map((point) => point.timestamp.slice(0, 10))
+    chart.setOption({
+      series: [
+        {
+          id: 'strategy',
+          markArea: {
+            silent: true,
+            itemStyle: {
+              color: theme.seq100,
+              opacity: 0.55,
+              borderColor: theme.axis,
+              borderWidth: 1,
+            },
+            data:
+              selectedStart >= 0 && dates[selectedStart] && dates[selectedEnd]
+                ? [[{ xAxis: dates[selectedStart] }, { xAxis: dates[selectedEnd] }]]
+                : [],
+          },
+        },
+      ],
+    })
+  }, [chart, option, explore, points, theme, selectedStart, selectedEnd])
+
+  // The pointer: a drag across the plot marks a stretch, a click clears it, and the
+  // slider's moves are told back as the zoom.
+  const told = useRef({ onZoom, onSelection })
+  useEffect(() => {
+    told.current = { onZoom, onSelection }
+  })
+  useEffect(() => {
+    if (!chart) return
+    // Dots on both lines while few enough points are shown to keep them apart, so a
+    // short stretch reads as points rather than labels floating at a level.
+    let dotted = points.length <= FEW_POINTS
+    const dots = () => {
+      const shown = shownSpan(chart)
+      const few = (shown ? shown[1] - shown[0] + 1 : points.length) <= FEW_POINTS
+      if (few === dotted) return
+      dotted = few
+      chart.setOption({
+        series: [
+          { id: 'strategy', showSymbol: few },
+          { id: 'benchmark', showSymbol: few },
+        ],
+      })
+    }
+    dots()
+    chart.on('datazoom', dots)
+    return () => {
+      chart.off('datazoom', dots)
+    }
+  }, [chart, option, points])
+  useEffect(() => {
+    if (!chart || !explore) return
+    const zr = chart.getZr()
+    let anchor: number | null = null
+    let moved = false
+    // The point under x, kept within the points shown.
+    const pointAt = (x: number): number | null => {
+      const shown = shownSpan(chart)
+      const value = Number(chart.convertFromPixel({ xAxisIndex: 0 }, x))
+      if (!shown || !Number.isFinite(value)) return null
+      return Math.min(shown[1], Math.max(shown[0], Math.round(value)))
+    }
+    const down = (event: { offsetX: number; offsetY: number }) => {
+      if (!chart.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
+      anchor = pointAt(event.offsetX)
+      moved = false
+    }
+    const move = (event: { offsetX: number }) => {
+      if (anchor === null) return
+      const here = pointAt(event.offsetX)
+      if (here === null || here === anchor) return
+      moved = true
+      told.current.onSelection?.(here > anchor ? [anchor, here] : [here, anchor])
+    }
+    const up = () => {
+      if (anchor !== null && !moved) told.current.onSelection?.(null)
+      anchor = null
+    }
+    const zoomed = () => {
+      const shown = shownSpan(chart)
+      if (shown) told.current.onZoom?.(shown)
+    }
+    zr.on('mousedown', down)
+    zr.on('mousemove', move)
+    zr.on('mouseup', up)
+    // A drag let go outside the chart ends there too.
+    window.addEventListener('mouseup', up)
+    chart.on('datazoom', zoomed)
+    return () => {
+      zr.off('mousedown', down)
+      zr.off('mousemove', move)
+      zr.off('mouseup', up)
+      window.removeEventListener('mouseup', up)
+      chart.off('datazoom', zoomed)
+    }
+  }, [chart, explore])
+
   return (
     <EChart
       option={option}
-      height={320}
+      height={explore ? 360 : 320}
       label={`Growth of $10,000: ${strategyLabel.toLowerCase()} and ${benchmarkLabel}`}
+      onChart={setChart}
     />
   )
+}
+
+/** At most this many points shown, the lines get a dot at each. */
+const FEW_POINTS = 40
+
+/** The first and last points the chart shows, as its zoom has them. */
+function shownSpan(chart: ChartInstance): Span | null {
+  const zooms = (chart.getOption() as { dataZoom?: { startValue?: number; endValue?: number }[] })
+    .dataZoom
+  const first = zooms?.[0]
+  if (first?.startValue == null || first.endValue == null) return null
+  return [Math.round(first.startValue), Math.round(first.endValue)]
 }
 
 export function EquityTable({

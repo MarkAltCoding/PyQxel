@@ -1373,6 +1373,29 @@ const entries = {
     what: 'Every list Claude made for you, newest first, with its return, the benchmark’s, and the difference. Open one to see it pick by pick.',
     note: 'A list is tracked until its holding period ends, then stays as it was that day.',
   },
+  chartZoom: {
+    title: 'Zooming and measuring',
+    what: 'Pick a stretch with the slider under the chart or a quick choice. Drag across the chart to measure from one day to another without zooming.',
+    note: 'A click on the chart clears the measure; Esc does too.',
+    more: 'The closest zoom is one trading day: the close before it to its close. A pinch, or Ctrl with the scroll wheel, zooms as well.',
+  },
+  spanChange: {
+    title: 'Change over the stretch',
+    what: 'How much the line moved from the stretch’s first day to its last: in dollars on the chart’s $10,000, and in percent of where it stood on the first day.',
+    note: 'Each point is a close, except a last point named as an open.',
+  },
+  spanExcess: {
+    title: 'Versus the benchmark, over the stretch',
+    what: 'The picks’ change over the stretch less the benchmark’s, in percentage points.',
+    good: 'Above zero: the picks beat the index over these days.',
+    bad: 'Below zero: the index did better over these days.',
+  },
+  spanDrop: {
+    title: 'Largest drop in the stretch',
+    what: 'The picks’ biggest fall from a high to a later low within the stretch, as a percent of the high.',
+    typical: 'For a stock portfolio, −5% to −15% over a few months.',
+    note: '0% means the line never fell below an earlier high in the stretch.',
+  },
   picksPerformance: {
     title: 'How the picks have done',
     what: '$10,000 put into the picks in Claude’s weights and never rebalanced, beside the same money in the benchmark fund. Dividends count.',

@@ -78,7 +78,7 @@ export function VolatilityChart({ fit, since }: { fit: Fit; since?: string }) {
         axisLine: { show: false },
         axisLabel: { ...axis.axisLabel, formatter: (v: number) => percent(v, 0) },
       },
-      dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl' }],
+      dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl', minValueSpan: 1 }],
       series: [
         {
           name: 'Conditional volatility',

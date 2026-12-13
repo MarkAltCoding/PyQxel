@@ -4078,3 +4078,81 @@ table.data td .pick-order-note {
   min-width: 16em;
   max-width: 28em;
 }
+
+/* ── An equity chart that zooms and measures (charts/EquityExplorer) ── */
+.span-zoom {
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.span-zoom-label {
+  margin-right: 4px;
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+}
+
+.span-zoom .choice-chip {
+  min-width: 40px;
+  justify-content: center;
+}
+
+/* A sideways drag measures, so only an up-and-down one scrolls the page. */
+.equity-explorer .chart {
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.span-measure {
+  min-height: 52px;
+  margin-top: 8px;
+}
+
+/* The measured stretch, set apart from the card's own figures under it. */
+.span-measure:has(.span-readout) {
+  padding: 10px 14px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.span-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 28px;
+  margin: 0;
+}
+
+.span-readout dt {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.span-readout dd {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.span-readout dd span {
+  font-weight: 500;
+}
+
+.span-measure-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+}
+
+.span-measure-header .filter-row {
+  gap: 4px;
+}
+
+.span-measure-hint {
+  margin: 0;
+  font-size: 0.84rem;
+}
