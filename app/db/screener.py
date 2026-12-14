@@ -1,6 +1,6 @@
 """Storage of the screened universe, its fundamentals and refresh runs, and screening."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
@@ -497,10 +497,13 @@ async def screen(
     request: ScreenRequest,
     universe: Universe | None = None,
     index_classes: Mapping[int, int] | None = None,
+    skips: Callable[[str], bool] | None = None,
 ) -> ScreenResponse:
     """Return the page of stocks in ``universe`` (the shared one by default) matching
     ``request``, in its sort order. A screen of the S&P 500 needs ``index_classes``, the
-    share classes of each company in it (CIK -> count).
+    share classes of each company in it (CIK -> count). ``skips``, given a security's
+    name, leaves out those it is true for before the results are ranked and paged; it
+    reads every match's name, so pass it only for screens with few matches, such as ETFs'.
 
     Results are counted, ranked, and paged by company, so a page of 50 holds 50
     companies, with the matching share classes of each together under one rank."""
@@ -551,7 +554,10 @@ async def screen(
     losses_last = case((pe.is_(None), 2), (pe < 0, 1), else_=0)
     matches = await session.execute(
         query.with_only_columns(
-            column("symbol"), column("cik"), column("avg_dollar_volume")
+            column("symbol"),
+            column("cik"),
+            column("avg_dollar_volume"),
+            *([column("name")] if skips is not None else []),
         ).order_by(
             *([losses_last] if request.sort.field == "pe_ratio" else []),
             (order.desc() if request.sort.descending else order.asc()).nulls_last(),
@@ -564,7 +570,9 @@ async def screen(
     # the company (app.stats.share_classes).
     companies: dict[int | str, list[str]] = {}
     volumes: dict[str, float] = {}
-    for symbol, cik, volume in matches:
+    for symbol, cik, volume, *name in matches:
+        if skips is not None and skips(name[0] or ""):
+            continue
         companies.setdefault(symbol if cik is None else cik, []).append(symbol)
         volumes[symbol] = volume or 0.0
     page = [

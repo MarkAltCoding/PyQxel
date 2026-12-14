@@ -8,8 +8,9 @@ Claude judges between them. Nothing here reads the database: the endpoint runs e
 screen and hands the results to :func:`merge_candidates`.
 """
 
+import re
 import statistics
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TypeVar
@@ -56,6 +57,42 @@ MIN_PRICE: float = 2.0
 """Lowest share price offered, leaving out penny stocks."""
 
 
+GEARED_FUND_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        # A multiple of a day's move: 2x, 3X, 1.5x, -1x.
+        r"\b\d+(\.\d+)?x\b",
+        r"-\d+(\.\d+)?x\b",
+        # ProShares' names for twice or three times a day's move, or its opposite; an
+        # "ultra-short" or "ultra short" bond fund is not one.
+        r"\bultrapro\b",
+        r"\bultrashort\b",
+        r"\bultra\b(?![- ]short)",
+        r"\bleveraged\b",
+        r"\binverse\b",
+        r"\bbull\b",
+        r"\bbear\b",
+        r"\bdaily\b",
+        r"\bvix\b",
+        r"volatility futures",
+        # A fund that goes short, not one holding short-term or short-dated bonds.
+        r"\bshort\b(?!-| term| treasury| duration| maturity| bond| income)",
+    )
+)
+"""Words in a fund's name that mark it as leveraged, inverse, or holding volatility
+futures: see :func:`is_geared_fund`."""
+
+
+def is_geared_fund(name: str) -> bool:
+    """Whether a fund named ``name`` is leveraged, inverse, or holds volatility futures.
+
+    Such funds reset every day, so over weeks their return drifts from the multiple of the
+    market they follow, worst when it swings: tools for day traders, not for a portfolio
+    followed for months. A wrong match only keeps a fund out of the lenses; one the person
+    adds or holds still reaches Claude."""
+    return any(pattern.search(name) for pattern in GEARED_FUND_PATTERNS)
+
+
 @dataclass(frozen=True)
 class Lens:
     """One measure the screener's leaders are taken on."""
@@ -84,6 +121,13 @@ class Lens:
             sort=ScreenSort(field=self.field, descending=self.descending),
             limit=self.count,
         )
+
+    @property
+    def skips(self) -> Callable[[str], bool] | None:
+        """Which names the screen leaves out before it ranks: leveraged, inverse, and
+        volatility-futures funds from a lens of ETFs (a stock lens holds none, and
+        reading every stock's name would cost the database transfer for nothing)."""
+        return is_geared_fund if self.asset_type == "etf" else None
 
 
 def _bounded(

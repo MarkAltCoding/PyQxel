@@ -65,6 +65,7 @@ from app.stats.picks import (
     LENSES,
     candidate_events,
     events_shortlist,
+    is_geared_fund,
     lenses_for,
     merge_candidates,
     sector_snapshots,
@@ -201,6 +202,111 @@ def test_lenses_cover_the_kinds_asked_for() -> None:
     assert {f.field for f in stock.filters} == {"avg_dollar_volume", "price", "market_cap"}
     etf = next(lens for lens in LENSES if lens.asset_type == "etf").request()
     assert "market_cap" not in {f.field for f in etf.filters}, "an ETF has no market cap"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ProShares UltraPro QQQ",
+        "ProShares UltraPro Short QQQ",
+        "ProShares Ultra QQQ",
+        "ProShares UltraShort S&P500",
+        "ProShares Short S&P500",
+        "ProShares Short 20+ Year Treasury",
+        "ProShares Short High Yield",
+        "Direxion Daily Semiconductor Bull 3X Shares",
+        "Direxion Daily Small Cap Bear 3X Shares",
+        "Direxion Daily TSLA Bull 2X Shares",
+        "ProShares Ultra VIX Short-Term Futures ETF",
+        "ProShares VIX Short-Term Futures ETF",
+        "ProShares Short VIX Short-Term Futures ETF",
+        "iPath Series B S&P 500 VIX Short-Term Futures ETN",
+        "GraniteShares 2x Long NVDA Daily ETF",
+        "T-Rex 2X Long MSTR Daily Target ETF",
+        "-1x Short VIX Futures ETF",
+        "AXS 1.25x NVDA Bear Daily ETF",
+        "MicroSectors FANG+ Index 3X Leveraged ETNs",
+        "Tuttle Capital Short Innovation ETF",
+        "ProShares Ultra Bloomberg Natural Gas",
+        "Direxion Daily 20+ Year Treasury Bull 3X Shares",
+    ],
+)
+def test_leveraged_inverse_and_volatility_funds_are_named_geared(name: str) -> None:
+    assert is_geared_fund(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "SPDR S&P 500 ETF Trust",
+        "Vanguard Total Stock Market ETF",
+        "Invesco QQQ Trust, Series 1",
+        "Invesco S&P 500 Low Volatility ETF",
+        "iShares MSCI USA Min Vol Factor ETF",
+        "iShares Short Treasury Bond ETF",
+        "Vanguard Short-Term Bond ETF",
+        "Vanguard Short-Term Corporate Bond ETF",
+        "SPDR Bloomberg Short Term High Yield Bond ETF",
+        "JPMorgan Ultra-Short Income ETF",
+        "Vanguard Ultra-Short Bond ETF",
+        "iShares Ultra Short Duration Bond Active ETF",
+        "PGIM Ultra Short Bond ETF",
+        "PIMCO Enhanced Short Maturity Active ETF",
+        "iShares 0-3 Month Treasury Bond ETF",
+        "SPDR Bloomberg 1-3 Month T-Bill ETF",
+        "iShares 20+ Year Treasury Bond ETF",
+        "Financial Select Sector SPDR Fund",
+        "Global X Uranium ETF",
+        "JPMorgan Equity Premium Income ETF",
+        "ARK Innovation ETF",
+        "SPDR Gold Shares",
+    ],
+)
+def test_ordinary_funds_are_not_named_geared(name: str) -> None:
+    assert not is_geared_fund(name)
+
+
+GEARED = ScreenedStock(
+    symbol="TRIPLE",
+    name="Daily Market Bull 3X Shares",
+    exchange="NYSE",
+    asset_type="etf",
+    market_cap_source="provider",
+    price=80.0,
+    avg_dollar_volume=9e9,
+    volatility=0.6,
+    momentum_12_1=0.9,
+)
+
+
+def test_geared_funds_never_lead_a_lens_but_stay_when_added(
+    screener: list[PicksContext],
+) -> None:
+    _store([*STOCKS, GEARED])
+
+    client.post(PICKS, json={"profile": {"asset_types": ["etf"]}})
+    client.post(PICKS, json={"profile": {"asset_types": ["etf"]}, "added_symbols": ["TRIPLE"]})
+
+    assert {c.symbol for c in screener[0].candidates} == {"MKT"}, "TRIPLE outranks MKT"
+    added = {c.symbol: c for c in screener[1].candidates}
+    assert "TRIPLE" in added and added["TRIPLE"].lenses == [], "the person asked for it"
+
+
+def test_a_lens_fills_its_count_past_the_funds_it_leaves_out() -> None:
+    _store([*STOCKS, GEARED])
+    lens = next(lens for lens in LENSES if lens.name == "most traded ETFs")
+
+    async def leaders(skips: bool) -> list[str]:
+        async with get_sessionmaker()() as session:
+            request = lens.request().model_copy(update={"limit": 1})
+            found = await screener_storage.screen(
+                session, request, skips=lens.skips if skips else None
+            )
+            return [stock.symbol for stock in found.items]
+
+    assert asyncio.run(leaders(False)) == ["TRIPLE"]
+    assert asyncio.run(leaders(True)) == ["MKT"]
+    assert next(lens for lens in LENSES if lens.asset_type == "stock").skips is None
 
 
 def test_candidates_are_each_listed_once_with_every_lens_they_led() -> None:

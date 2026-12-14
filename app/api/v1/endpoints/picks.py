@@ -1737,7 +1737,7 @@ async def _leaders(
         return list(found[1])
     leaders = merge_candidates(
         [
-            (lens, (await screen(session, lens.request(), universe)).items)
+            (lens, (await screen(session, lens.request(), universe, skips=lens.skips)).items)
             for lens in lenses_for(list(kinds))  # type: ignore[arg-type]
         ]
     )
