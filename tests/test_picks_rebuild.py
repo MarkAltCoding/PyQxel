@@ -217,7 +217,7 @@ def test_a_rebuild_may_keep_more_positions_than_new_picks() -> None:
         picks=picks,
     )
     assert len(settle_report(report, _context([])).picks) == 20
-    assert len(settle_report(report, _context([], rebuild=False)).picks) == 12
+    assert len(settle_report(report, _context([], rebuild=False)).picks) == 15
 
 
 def test_a_recurring_rebuild_is_held_within_its_limits_without_a_taxed_sale() -> None:

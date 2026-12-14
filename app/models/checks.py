@@ -292,6 +292,14 @@ class CheckContext(BaseModel):
     today: date = Field(description="The day the check was made, in New York.")
     made_on: date = Field(description="The day the run's list was made.")
     horizon: str | None = Field(default=None, description="The run's holding period.")
+    horizon_weeks: float | None = Field(
+        default=None, description="The run's holding period in weeks; null on older checks."
+    )
+    recurring: bool = Field(
+        default=False,
+        description="Whether the person makes a new list every period, so the next list "
+        "weighs every holding again.",
+    )
     state: CheckState
     events: list[CheckFlag] = Field(
         default_factory=list,

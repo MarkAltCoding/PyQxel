@@ -315,6 +315,8 @@ async def check_context(
         today=today,
         made_on=start_day(picks.generated_at),
         horizon=picks.context.horizon,
+        horizon_weeks=picks.context.horizon_weeks,
+        recurring=picks.context.profile.recurring,
         state=state,
         events=events,
         flagged=[flag for check in earlier if check.kind == "automatic" for flag in check.flags],

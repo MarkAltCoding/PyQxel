@@ -5191,6 +5191,11 @@ export interface components {
        */
       horizon?: string | null
       /**
+       * Horizon Weeks
+       * @description The run's holding period in weeks; null on older checks.
+       */
+      horizon_weeks?: number | null
+      /**
        * List Handoff
        * @description With ``for_next_picks``: the handoff note the list wrote for the next list when it was made, which the next list also reads.
        */
@@ -5221,6 +5226,12 @@ export interface components {
        * Format: uuid
        */
       picks_id: string
+      /**
+       * Recurring
+       * @description Whether the person makes a new list every period, so the next list weighs every holding again.
+       * @default false
+       */
+      recurring?: boolean
       state: components['schemas']['CheckState']
       /**
        * Today
@@ -11280,7 +11291,7 @@ export interface components {
       passed_over: string[]
       /**
        * Picks
-       * @description Five to ten picks, best first; weights sum to 1.
+       * @description Five to ten picks for a list that is not recurring, eight to fifteen positions for a recurring one, best first; weights sum to 1.
        */
       picks: components['schemas']['Pick'][]
       /**

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
-from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK
+from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK, RECURRING_TASK
 from app.core.text import listed
 from app.models.picks import (
     PickCandidate,
@@ -114,6 +114,8 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
         exclude={"candidates", "holding_figures", "competitor_figures"}
     )
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
+    if context.profile.recurring and not context.profile.sell_at_end:
+        task = f"{task} {RECURRING_TASK}"
     content = (
         f"{task}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
         f"<candidates>\n{candidates_table(context.candidates, ranked_columns(context.candidates))}"

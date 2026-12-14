@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.version import __version__
+from app.core.text import listed
 from app.ai import web
 from app.ai.claude import AIRefusalError, Written
 from app.ai.picks import (
@@ -1554,12 +1555,77 @@ def test_picks_aim_for_the_highest_return_for_the_risk_over_time() -> None:
     prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
 
     assert "The goal is the highest return over time for the risk taken" in prompt
-    assert "as limits on the same goal rather than a different strategy" in prompt
-    assert "Each list is then the next step of a lasting strategy" in prompt
+    assert "Where the profile gives none, there is no personal limit on swings" in prompt
+    assert "Conservative and moderate keep the same goal within limits" in prompt
+    assert "Aggressive is a deliberate choice to give up some return for the risk" in prompt
+    assert "Each list is the next step of one lasting portfolio, not a fresh bet" in prompt
     assert "Every holding may be replaced entirely" in prompt
     assert "When rebuild is false, the picks are for new money" in prompt
     assert "highest return" in PICKS_TASK and "highest return" in REBUILD_TASK
     assert "highest return over time" in " ".join(FIRST_PASS_SYSTEM_PROMPT.split())
+
+
+def test_a_recurring_list_is_told_how_to_rebuild_one_lasting_portfolio() -> None:
+    prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
+
+    assert "Owning a holding is no reason to keep it" in prompt
+    assert "There is no set limit on how much to change" in prompt
+    assert "Do not chase." in prompt
+    assert "hold between eight and fifteen positions" in prompt
+    assert "Leave out leveraged and inverse funds" in prompt
+    assert "set a stop_loss only where you judge it improves" in prompt
+    assert "at about the 90th and the 10th percentile of the outcomes" in prompt
+    assert "purchases, above all by several insiders at once, say more" in prompt
+    assert "read return_1m against the candidate's headlines" in prompt
+    assert "what moves prices over such a stretch is momentum" not in prompt
+    assert "\\" not in PICKS_SYSTEM_PROMPT, "every line continues"
+
+
+def test_the_prompts_limits_are_the_ones_the_app_holds_a_list_to() -> None:
+    from app.stats.picks_limits import LIMITS
+
+    prompt = " ".join(PICKS_SYSTEM_PROMPT.split())
+    order = [LIMITS["conservative"], LIMITS["moderate"], LIMITS[None], LIMITS["aggressive"]]
+
+    def shown(value: float) -> str:
+        return f"{value * 100:g}%"
+
+    caps = [shown(limit.name_cap) for limit in order]
+    assert (
+        f"at most {caps[0]} of the money for a conservative profile, {caps[1]} for a moderate "
+        f"one or one with no risk tolerance set, and {caps[3]} for an aggressive one" in prompt
+    )
+    risks = [shown(limit.risk_cap) for limit in order]
+    assert (
+        f"at most {risks[0]} (conservative), {risks[1]} (moderate), {risks[2]} (none set), "
+        f"or {risks[3]} (aggressive) divided by its annual volatility" in prompt
+    )
+    at_40 = [shown(min(limit.name_cap, limit.risk_cap / 0.4)) for limit in order]
+    # The prompt rounds the conservative 6.25% to "about 6%".
+    assert f"holds at most about {listed(at_40, 'or').replace('6.25%', '6%')}" in prompt
+    sectors = [shown(limit.sector_cap) for limit in order]
+    assert f"may hold at most {listed(sectors, 'or')} together" in prompt
+
+
+def test_a_recurring_list_kept_past_its_period_is_given_the_recurring_task(
+    screener: list[PicksContext],
+) -> None:
+    from app.ai.prompts import RECURRING_TASK
+
+    kept = {"horizon": {"weeks": 1}, "recurring": True, "sell_at_end": False}
+    client.post(PICKS, json={"profile": kept})
+    client.post(PICKS, json={"profile": {**kept, "sell_at_end": True}})
+    client.post(PICKS, json={"profile": {"horizon": {"weeks": 1}}})
+    exported = client.post(f"{PICKS}/prompt", json={"profile": kept}).json()["prompt"]
+
+    tasks = [cast(str, picks_messages(context)[0]["content"]) for context in screener]
+    assert RECURRING_TASK in tasks[0]
+    assert RECURRING_TASK not in tasks[1] and RECURRING_TASK not in tasks[2]
+    # A list made outside the app is asked the same.
+    assert RECURRING_TASK in exported
+    assert " ".join(PICKS_SYSTEM_PROMPT.split()[:40]) in " ".join(exported.split())
+    assert "Owning a holding is no reason to keep it" in exported
+    assert "eight to fifteen positions for a recurring one" in exported
 
 
 def test_every_report_treats_fetched_text_as_data_not_instructions() -> None:

@@ -1561,9 +1561,9 @@ const entries = {
   },
   picksRisk: {
     title: 'Risk tolerance',
-    what: 'How large a swing you could sit through without selling. It limits Claude’s best ideas rather than changing them: the riskiest are left out or made smaller as it falls. Unset means moderate.',
-    note: 'Higher risk means larger possible losses as well as gains, not a higher return.',
-    more: 'Conservative leaves out the most volatile stocks and those with the deepest falls, keeps volatile ones small, and spreads the money more; bond or broad funds only where they truly do better for the risk. Aggressive may put more in the highest-conviction picks and hold more volatile ones. Every level avoids all-or-nothing bets.',
+    what: 'How large a swing you could sit through without selling. Not set, Claude aims for the best return for the risk (the highest Sharpe and Sortino ratios), with no personal limit on swings.',
+    note: 'Conservative and moderate keep that aim within limits on swings. Aggressive gives up some return for the risk to aim higher, with larger losses and gains.',
+    more: 'Conservative leaves out the most volatile stocks and those with the deepest falls, keeps volatile ones small, and spreads the money more. Moderate keeps the swings near the market’s. Aggressive may put more in the highest-conviction picks. A recurring list holds each stock and sector within limits that rise with the tolerance. Every level avoids all-or-nothing bets.',
   },
   reviewRisk: {
     title: 'Risk tolerance',

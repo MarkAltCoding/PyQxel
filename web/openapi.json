@@ -3408,6 +3408,18 @@
             "description": "The run's holding period.",
             "title": "Horizon"
           },
+          "horizon_weeks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's holding period in weeks; null on older checks.",
+            "title": "Horizon Weeks"
+          },
           "list_handoff": {
             "anyOf": [
               {
@@ -3458,6 +3470,12 @@
             "format": "uuid",
             "title": "Picks Id",
             "type": "string"
+          },
+          "recurring": {
+            "default": false,
+            "description": "Whether the person makes a new list every period, so the next list weighs every holding again.",
+            "title": "Recurring",
+            "type": "boolean"
           },
           "state": {
             "$ref": "#/components/schemas/CheckState"
@@ -15823,7 +15841,7 @@
             "type": "array"
           },
           "picks": {
-            "description": "Five to ten picks, best first; weights sum to 1.",
+            "description": "Five to ten picks for a list that is not recurring, eight to fifteen positions for a recurring one, best first; weights sum to 1.",
             "items": {
               "$ref": "#/components/schemas/Pick"
             },

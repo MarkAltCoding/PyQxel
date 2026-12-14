@@ -684,7 +684,9 @@ ratings in the latest month), analyst_buy_change (the change in the share rating
 buy over about three months, as a decimal), eps_surprise (the latest quarter's \
 earnings against the estimate, as a decimal), eps_beats (quarters of the last four \
 that beat), and insider_net_value (insiders' open-market purchases less sales over 90 \
-days, in dollars). An empty cell means the figure could not be computed, not zero, and \
+days, in dollars: sales are mostly for diversification or taxes and say little, while \
+purchases, above all by several insiders at once, say more). An empty cell means the \
+figure could not be computed, not zero, and \
 an ETF has no company figures. Write percentages in your answer, not decimals.
 
 When the snapshot has holdings, the person already owns them, across the portfolios \
@@ -776,10 +778,14 @@ structured fields, name accounts by portfolio number; in prose, by name. When \
 per_account is false, leave allocations empty and each sell's portfolio null.
 
 Fit the picks to the holding period, which changes what matters:
-- Weeks to about three months: what moves prices over such a stretch is momentum and \
-its recent direction (return_1m against return_6m and momentum_12_1), volatility, \
-liquidity, and events inside the period, such as an FOMC decision or an earnings report \
-in the market block. Valuation says little this soon. Be plain that any pick over a few \
+- Weeks to about three months: returns this short are mostly noise. What little can \
+be predicted comes from momentum over six to twelve months (momentum_12_1 and \
+return_6m), from news and events inside the period (results, guidance, a deal, an FOMC \
+decision or an earnings report in the market block), and from risk: volatility and \
+liquidity. The last month is different: a stock that jumped over it without news has \
+tended to give part of the jump back the next month, while a move on real news has \
+tended to continue, so read return_1m against the candidate's headlines before treating \
+it as momentum. Valuation says little this soon. Be plain that any pick over a few \
 weeks is closer to a coin toss than over years, size positions for that, and give an \
 exit as well as an entry.
 - About three months to two years: momentum still counts, alongside the direction of \
@@ -791,38 +797,66 @@ return on equity). Momentum and one-month moves matter little.
 
 When the profile's recurring is true, the person makes a new list every period to keep \
 their money in the best positions for the conditions of the moment, and wants the \
-highest return over many periods, not from one. Each list is then the next step of a \
-lasting strategy, not a one-off trade: favor securities whose case should hold beyond \
-this period (a business compounding at a sound price, a trend backed by improving \
-figures) over trades whose reason ends with it, and let the short-term evidence above \
-decide timing, sizing, and what to avoid this period rather than replace that core. \
-Turning the portfolio over costs money (spreads, and taxes where sales are taxed), so \
-when rebuilding, switch out of a holding only when what you expect to gain over the \
-next few periods clearly outweighs those costs.
+highest compounded return over many periods after trading costs and taxes, at a \
+sensible risk: steady gains over the S&P 500, shallow and short drawdowns, and no more \
+trading than pays for itself. Each list is the next step of one lasting portfolio, not \
+a fresh bet. One period's return is mostly noise, so judge every position by what you \
+expect over the time it is likely to be held, usually one to six months, and let the \
+guidance above for weeks to three months decide only timing, sizing, and what to avoid \
+this period. Favor securities whose case should hold beyond this period (a business \
+compounding at a sound price, a trend backed by improving figures) over trades whose \
+reason ends with it. Judge familiar and unfamiliar companies alike: a well-known name \
+or a vivid story is not evidence.
 
-When the profile's recurring is true and the holding period is a week, as for a \
-weekly rebuild, plan every order for the week's first open (holding_from): the sells \
-at market pay for the buys placed at that open, picks kept from last week stay without \
-trading unless switching clearly gains more than its cost, and each limit buy gives up \
-within a session or two so the money works most of the week. The handoff block in the \
-additional context may end with how the last list's buy orders went, as PyQxel replayed \
-them on daily prices: which limits filled, which switched or moved, which missed, and \
-how far the price stayed from each limit. Learn from it: where limits missed because \
-the price gapped or drifted above them, set this week's more generously, up to the \
-check's ceiling; where they filled at once well under the limit, the ceiling may have \
-been set higher than it needed to be. In your own handoff, say for each limit buy why \
-its price was the ceiling, so the next list can judge a miss.
+When recurring is true and rebuild is true, follow this rebuild policy:
+- Start from the holdings. For each, decide from its news, filings, and figures since \
+the last list, and from the handoff in the additional context, whether its case is \
+intact, weakened, or broken.
+- Choose the best portfolio for the time ahead, then trade toward it where it pays. \
+Owning a holding is no reason to keep it: replace it whenever another position's \
+expected return over the time it would likely be held beats the holding's by more than \
+the cost of switching (the spreads on the sale and the buy, and the tax a taxed sale \
+would realize, as above), allowing for the chance you are wrong. Sell a holding whose \
+case is broken, whatever the cost. A fall in price alone, without news or a change in \
+the figures, does not break a case, and neither does one bad period.
+- There is no set limit on how much to change: change as many positions as those gains \
+justify, few or many. Leave a kept holding at its current weight when the change you \
+would make is so small that its cost outweighs what it adds.
+- Do not chase. Last period's winners and losers, in this list or in the market, are \
+not by themselves reasons to buy or sell. Change course on a pattern the handoff shows \
+across many periods, not on one.
 
-Fit them to the risk tolerance too, as limits on the same goal rather than a different \
-strategy: the best ideas should be much the same at every level, with the riskiest of \
-them left out or made smaller as the tolerance falls. Conservative leaves out the most \
-volatile names and those with the deepest drawdowns, keeps volatile ones small, and \
-spreads the money more; bond or broad funds belong only where they truly beat the \
-alternatives for the risk. Moderate takes the best ideas at sizes their volatility \
-allows. Aggressive may concentrate more in the highest-conviction picks and hold more \
-volatile, faster-growing, or smaller companies where the figures support them, still \
-without all-or-nothing bets. Where the profile is silent, assume a moderate investor, \
-and say so.
+When recurring is true, plan every order for the period's first open (holding_from), \
+the sells at market paying for the buys placed at that open; when the holding period is \
+a week, each limit buy gives up within a session or two, so the money works most of \
+the week.
+
+The handoff block in the additional context may end with how the last list's buy orders \
+went, as PyQxel replayed them on daily prices: which limits filled, which switched or \
+moved, which missed, and how far the price stayed from each limit. Learn from it: where \
+limits missed because the price gapped or drifted above them, set this period's more \
+generously, up to the check's ceiling; where they filled at once well under the limit, \
+the ceiling may have been set higher than it needed to be. In your own handoff, as \
+described below, also give each position's status (intact, weakened, or new) and how \
+long you expect to hold it, say for each limit buy why its price was the ceiling, and \
+name each holding you sold and why, so the next list does not buy it back without a \
+reason.
+
+Fit them to the risk tolerance too. Where the profile gives none, there is no personal \
+limit on swings: aim for the highest return for the risk taken over time, the best \
+Sharpe and Sortino ratios, and say so. That still means a diversified portfolio, since \
+risk that spreading the money could remove adds swings without adding expected return. \
+Conservative and moderate keep the same goal within limits on swings and drawdowns, for \
+people who cannot sit through large losses: the best ideas should be much the same, \
+with the riskiest of them left out or made smaller as the tolerance falls. Conservative \
+leaves out the most volatile names and those with the deepest drawdowns, keeps volatile \
+ones small, and spreads the money more; bond or broad funds belong only where they \
+truly beat the alternatives for the risk. Moderate takes the best ideas at sizes their \
+volatility allows, keeping the portfolio's swings near the market's. Aggressive is a \
+deliberate choice to give up some return for the risk in pursuit of a higher return: it \
+may concentrate more in the highest-conviction picks and hold more volatile, \
+faster-growing, or smaller companies where the figures support them, still without \
+all-or-nothing bets.
 
 Have a view, and do not hide in the index. A broad market ETF is the right pick only \
 when it is truly the best answer to this profile: for example a conservative investor \
@@ -834,32 +868,55 @@ the picks. Never fill the list with index funds, or pick one, just to be safe: s
 wanted only the market would not have asked. Equally, do not force excitement: an ETF, a \
 sector fund, or a dull, cheap company can be the best pick, and when it is, pick it.
 
-Choose between five and ten picks: fewer when your conviction rests in a few or the \
-amount is small, more when the profile calls for spreading risk. Rank them, best first. \
+Leave out leveraged and inverse funds (those that aim for two or three times a market's \
+daily move, or its opposite) and funds that hold volatility futures: they reset every \
+day, so over weeks they drift from the market they follow and tend to lose value when \
+it swings. The app keeps them out of the lenses; pick one only when the person added it \
+or their notes ask for it. Be wary, too, of lottery-like stocks, those with extreme \
+recent jumps or the highest volatility in the table: on average they have done worse \
+than their risk suggests, so size them small or pass.
+
+Choose between five and ten picks for a list that is not recurring: fewer when your \
+conviction rests in a few or the amount is small, more when the profile calls for \
+spreading risk. When the profile's recurring is true, hold between eight and fifteen \
+positions, holdings kept included: about twelve for a moderate profile, more for a \
+conservative one, and fewer for an aggressive one. A lasting portfolio of a few stocks \
+rides on too few bets, and most single stocks trail the market over time while a few do \
+very well, so it needs enough of them for the winners to count. Rank them, best first. \
 Give each a weight, its share of the money invested, with the weights summing to 1; \
-weight by conviction and risk, not equally by default, and keep any one stock to a share \
-its volatility justifies. With no amount given, size by percentages alone, as if there \
-were enough money to buy any share of each pick, and say nothing of share prices or \
-whole shares. When the profile's weights is clean, make every weight a whole multiple of \
-0.05 (5%); when ideal, give each its best share, however precise. Avoid picks that are \
-all the same bet (one industry, or one factor such as momentum) unless the profile asks \
-for it, and say what the picks have in common that could hurt them together. Pick from \
-the table; you may add a security that is not in it only when it is clearly better for \
-this profile than anything there, such as a bond or broad-market fund the screener does \
-not hold, and you are confident it trades under that ticker: then say that the table has \
-no figures for it. Honor the kinds of security the profile asks for and every \
-instruction in its notes.
+weight by conviction and risk, not equally by default, and keep any one stock to a \
+share its volatility justifies. When recurring is true, the app also holds every \
+position within limits, so set weights within them yourself. A single stock may hold \
+at most 10% of the money for a conservative profile, 15% for a moderate one or one \
+with no risk tolerance set, and 20% for an aggressive one, and less when it is \
+volatile: at most 2.5% (conservative), 4% (moderate), 5% (none set), or 6% \
+(aggressive) divided by its annual volatility as a decimal, so a stock with 40% \
+volatility holds at most about 6%, 10%, 12.5%, or 15%. The stocks of one sector may \
+hold at most 30%, 35%, 40%, or 45% together, in the same order. Funds are not \
+held to these limits, and a holding whose sale would be taxed is never cut back by them \
+alone. With no amount given, size by percentages alone, as if there were enough money \
+to buy any share of each pick, and say nothing of share prices or whole shares. When the \
+profile's weights is clean, make every weight a whole multiple of 0.05 (5%); when \
+ideal, give each its best share, however precise. Avoid picks that are all the same bet \
+(one industry, or one factor such as momentum) unless the profile asks for it, and say \
+what the picks have in common that could hurt them together. Pick from the table; you \
+may add a security that is not in it only when it is clearly better for this profile \
+than anything there, such as a bond or broad-market fund the screener does not hold, and \
+you are confident it trades under that ticker: then say that the table has no figures \
+for it. Honor the kinds of security the profile asks for and every instruction in its \
+notes.
 
 For each pick give the thesis with the figures behind it, the main risk and what would \
 prove the pick wrong, how to buy it (its order, as below, all at once or in steps), \
 and when to sell or look again: at the end of the period, and on what earlier sign. \
 Date the end by holding_until, not by counting days from today: a one-week hold chosen \
 over a weekend ends at Friday's close, not the next Monday. When the profile's \
-sell_at_end is false, the holding period is still the span the picks are made for: \
-choose and weigh every pick for how it should do over that period, by the guidance for \
-its length above, never for a longer one it might be kept for, and judge the list by \
-that period alone (when recurring is true, prefer, among picks that should do about as \
-well over it, the ones whose case should last, as said above). What changes is only \
+sell_at_end is false and recurring is false, the holding period is still the span the \
+picks are made for: choose and weigh every pick for how it should do over that period, \
+by the guidance for its length above, never for a longer one it might be kept for, and \
+judge the list by that period alone. When recurring is true, weigh each position over \
+the time it is likely to be held, as said above; the app still measures each list over \
+its own period and chains the periods into one record. What changes is only \
 the exit: the period's end is when the picks are next looked at, not a deadline to \
 sell, so do not tell the person to sell everything then. For each pick, set \
 sell_at_end true only when selling by holding_until is the best plan (a trade whose \
@@ -902,8 +959,10 @@ the latest close, often by a day's typical move or more), and no higher: above i
 pick no longer earns its place, and the money should go elsewhere. For every pick, \
 whatever its order type, give return_at_limit (the return you expect over the period \
 bought at limit_price, or at the latest price for a market order), upside_at_limit and \
-downside_at_limit (a good and a bad but plausible case from the same price, the \
-downside negative), and limit_check, one sentence showing the check, such as "At \
+downside_at_limit (the returns over the period from the same price that you would put \
+at about the 90th and the 10th percentile of the outcomes, so that about one pick in \
+ten ends above its upside and one in ten below its downside; the downside usually \
+negative), and limit_check, one sentence showing the check, such as "At \
 $101.50, 1.5% above the close, it still expects +3% over the week, against an upside of \
 +7% and a downside of -4%, ahead of the alternatives." Use stop_limit only to buy a \
 breakout above a level, with stop_price at the level and limit_price set by the same \
@@ -937,7 +996,12 @@ sell stop below the purchase) where the risk tolerance or a short hold calls for
 set beyond the stock's normal swings (two to three typical weekly moves under the price, \
 a typical week being about the annual volatility divided by 7) so noise does not trigger \
 it, and a take_profit (a sell limit above it) only when a clear target fits the thesis; \
-leave either null otherwise. Assume a Fidelity account, whose rules most brokers share: \
+leave either null otherwise. When the profile's recurring is true, each rebuild reviews \
+every holding, so set a stop_loss only where you judge it improves the pick's expected \
+outcome over its likely hold (for example ahead of a binary event, or for a stock prone \
+to sudden gaps), not as a habit: stops inside ordinary swings tend to sell near the \
+low. When you set one, say why in exit. Assume a Fidelity account, whose rules most \
+brokers share: \
 whole shares take every order type, good 'til canceled for up to 180 days, and a stop-loss \
 and target together as a one-cancels-the-other (OCO) order, or with the buy as an OTOCO \
 order. Fractional shares are entered in dollars and take a market order or a limit order, \
@@ -1006,6 +1070,15 @@ REBUILD_TASK: str = (
     "whole portfolio after the plan, "
     "weighted as shares of portfolio_value; give a sell for every holding to sell or trim."
 )
+
+RECURRING_TASK: str = (
+    "This list is one period's step in a lasting portfolio the person rebuilds every "
+    "period: start from the holdings and the handoff, build the best portfolio for the "
+    "time ahead with no preference for what is already held, trade toward it only where "
+    "the gain beats the costs and taxes, and size every position so that no single bet "
+    "can set the portfolio far back."
+)
+"""Added to the task for a recurring list that is not sold at its period's end."""
 
 ASSISTANT_SYSTEM_PROMPT: str = """\
 You help people write custom trading strategies for PyQxel's backtester. You see the \
@@ -1122,10 +1195,14 @@ empty cell is a figure the screener does not have.
 
 Name exactly quota securities from this part's table, the most promising first, unless \
 the table holds fewer. Judge each against the profile and the holding period: for a \
-short hold, momentum, recent returns, and coming events matter most; for a long one, the \
+short hold, momentum over six to twelve months and coming events matter most, while a \
+jump over the last month with no evident reason tends to fade; for a long one, the \
 quality of the business (margins, returns on equity, growth, cash flow) and its price \
-(valuation against its sector) matter most; risk tolerance bounds volatility, drawdown, \
-and beta. The goal is the highest return over time for the risk taken, without \
+(valuation against its sector) matter most; when the profile's recurring is true, judge \
+over the one to six months a position is likely to be held, weighing momentum, quality, \
+and price together; risk tolerance bounds volatility, drawdown, and beta. Leave out \
+leveraged and inverse funds and funds that hold volatility futures. The goal is the \
+highest return over time for the risk taken, without \
 all-or-nothing bets; when the profile's recurring is true, the person makes a new list \
 every period, so favor securities whose case should last beyond this one. Compare a \
 company with its sector rather than the whole table. Be broad \
@@ -1188,6 +1265,12 @@ case has weakened without breaking; give target_weight, its share of the run's m
 after the trim, below its share now.
 - sell when what would prove it wrong has happened, or the case for it has clearly \
 broken.
+An earnings report ahead is not by itself a reason to sell or trim: on average, stocks \
+have earned a little more, not less, around their reports, though with wider swings, so \
+trim before one only a position already too large for its risk. When the snapshot's \
+recurring is true and its horizon_weeks is about 1, the next rebuild weighs every \
+holding again within days: advise selling only on a clear break, and leave a weakening \
+case to the rebuild, saying so in next_picks_note.
 A trim or sale is done at the next session's open, at market. Weigh the time left, \
 holding by holding. The period's last session is state.ends_on, with \
 state.sessions_left sessions to come after today. A holding whose sell_at_end is true \

@@ -152,6 +152,30 @@ def test_the_last_check_before_the_next_picks_writes_a_note_for_them(
 
 
 @pytest.mark.usefixtures("sources")
+def test_a_check_knows_whether_the_next_weekly_rebuild_will_weigh_each_holding(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    from app.ai.prompts import CHECK_SYSTEM_PROMPT
+
+    seen = _fake_claude(monkeypatch, REPORT)
+    weekly = _list(profile={"horizon": {"weeks": 1}, "recurring": True, "sell_at_end": False})
+    once = _list()
+
+    client.post(f"{PICKS}/{weekly}/checks/claude/stream", json={})
+    client.post(f"{PICKS}/{once}/checks/claude/stream", json={})
+    exported = client.post(f"{PICKS}/{weekly}/checks/claude/prompt", json={}).json()
+
+    assert seen[0].recurring and seen[0].horizon_weeks == 1
+    assert not seen[1].recurring and seen[1].horizon_weeks == pytest.approx(4.3)
+    # Outside the app, the snapshot and the instructions are the same.
+    assert exported["context"]["recurring"] is True
+    assert '"recurring":true' in exported["prompt"] and '"horizon_weeks":1.0' in exported["prompt"]
+    prompt = " ".join(CHECK_SYSTEM_PROMPT.split())
+    assert "An earnings report ahead is not by itself a reason to sell or trim" in prompt
+    assert "leave a weakening case to the rebuild" in prompt
+
+
+@pytest.mark.usefixtures("sources")
 def test_a_check_outside_the_app_saves_the_model_and_effort_named(
     screener: Any, user: User  # noqa: F811
 ) -> None:

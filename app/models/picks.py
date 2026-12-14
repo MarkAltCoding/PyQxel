@@ -49,10 +49,12 @@ MAX_HORIZON_YEARS: int = 60
 """Longest holding period, as a portfolio review's horizon."""
 
 MIN_PICKS: int = 3
-"""Fewest picks a list may hold; Claude is asked for five to ten."""
+"""Fewest picks a list may hold; Claude is asked for five to ten, or eight to fifteen
+for a recurring list."""
 
-MAX_PICKS: int = 12
-"""Most picks kept from an answer."""
+MAX_PICKS: int = 15
+"""Most picks kept from an answer that rebuilds nothing: the most a recurring list is
+asked for."""
 
 MAX_CANDIDATES: int = 640
 """Most candidates the screener offers Claude for one list of picks: room for every lens's
@@ -945,7 +947,10 @@ class PicksAnswer(BaseModel):
         description="A paragraph on how the picks were chosen for this period and risk "
         "tolerance, the assumptions made, and what the picks have in common."
     )
-    picks: list[Pick] = Field(description="Five to ten picks, best first; weights sum to 1.")
+    picks: list[Pick] = Field(
+        description="Five to ten picks for a list that is not recurring, eight to fifteen "
+        "positions for a recurring one, best first; weights sum to 1."
+    )
     sells: list[PickSell] = Field(
         default_factory=list,
         description="When rebuilding a portfolio: each holding to sell or trim, with its "
