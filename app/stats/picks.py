@@ -60,14 +60,19 @@ MIN_PRICE: float = 2.0
 GEARED_FUND_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        # A multiple of a day's move: 2x, 3X, 1.5x, -1x.
+        # A multiple of a day's move: 2x, 3X, 1.5x, -1x, or cut short in a stored name,
+        # where it runs into the words around it: "BL3X" (bull), "BR3X" (bear), "B2X",
+        # "2XL", "2XLNG", "2XSHT", "3XE", "BL3".
         r"\b\d+(\.\d+)?x\b",
         r"-\d+(\.\d+)?x\b",
-        # ProShares' names for twice or three times a day's move, or its opposite; an
-        # "ultra-short" or "ultra short" bond fund is not one.
-        r"\bultrapro\b",
-        r"\bultrashort\b",
-        r"\bultra\b(?![- ]short)",
+        r"(?<![a-z0-9])(bl|br)\s?\d(\.\d+)?x?e?\b",
+        r"(?<![a-z0-9])b\d(\.\d+)?x\b",
+        r"\b\d(\.\d+)?x(l|lng|long|s|sht|short)\b",
+        r"\b\d\.\d+ (long|short)\b",
+        # ProShares' names for twice or three times a day's move, or its opposite: Ultra,
+        # UltraPro, UltraShort (cut to "Ultpro", "Ultrashrt", "Ultshrt"). Other funds use
+        # "ultra" for ultra-short bonds or a deep buffer, so only a ProShares name counts.
+        r"\bprosh\w*\b.*\bult(ra)?(pro|short|shrt)?\b",
         r"\bleveraged\b",
         r"\binverse\b",
         r"\bbull\b",
@@ -75,8 +80,13 @@ GEARED_FUND_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\bdaily\b",
         r"\bvix\b",
         r"volatility futures",
-        # A fund that goes short, not one holding short-term or short-dated bonds.
-        r"\bshort\b(?!-| term| treasury| duration| maturity| bond| income)",
+        r"volatility premium",
+        # A fund that goes short ("SHRT" and "SHT" in a cut name), not one holding
+        # short-term or short-dated bonds ("Short DUR", "SHRT TRM", "Short Muni"), a
+        # long/short fund, or one whose cut name ends at the word.
+        r"(?<!long/)(?<!long-)(?<!muni )(?<!ult-)(?<!ult )(?<!ultr )(?<!ultra )(?<!ultra-)"
+        r"\b(short|shrt|sht)\b"
+        r"(?!-| term| trm| treas| dur| mat| bond| income| muni| tax|\s*$)",
     )
 )
 """Words in a fund's name that mark it as leveraged, inverse, or holding volatility
