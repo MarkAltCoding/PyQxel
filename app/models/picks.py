@@ -932,8 +932,9 @@ class Pick(BaseModel):
     )
 
 
-class PicksReport(BaseModel):
-    """Claude's Picks for a holding period, ranked, with how they were chosen."""
+class PicksAnswer(BaseModel):
+    """Claude's Picks for a holding period, ranked, with how they were chosen: what Claude
+    writes, and the schema its answer is held to, in the app and in an exported prompt."""
 
     headline: str = Field(description="One sentence naming the idea behind the picks.")
     market_view: str = Field(
@@ -969,6 +970,19 @@ class PicksReport(BaseModel):
         default=None,
         description="Set by the app; leave null. What was changed in the plan for each "
         "account to make it fit, or why it is shown as one combined plan instead.",
+    )
+
+
+class PicksReport(PicksAnswer):
+    """Claude's Picks for a holding period, ranked, with how they were chosen, and what
+    the app changed as it settled them. The fields added here are the app's alone, so
+    they are kept out of the schema Claude answers to (:class:`PicksAnswer`)."""
+
+    limits_notice: str | None = Field(
+        default=None,
+        description="For a recurring list: which weights the app cut to keep each stock, "
+        "and each sector's stocks together, within the limits for the profile's risk "
+        "tolerance; null when it cut none.",
     )
 
 

@@ -21,6 +21,7 @@ from app.main import app
 from app.models.picks import (
     Horizon,
     Pick,
+    PickCandidate,
     PicksContext,
     PickSell,
     PicksHolding,
@@ -217,6 +218,61 @@ def test_a_rebuild_may_keep_more_positions_than_new_picks() -> None:
     )
     assert len(settle_report(report, _context([])).picks) == 20
     assert len(settle_report(report, _context([], rebuild=False)).picks) == 12
+
+
+def test_a_recurring_rebuild_is_held_within_its_limits_without_a_taxed_sale() -> None:
+    held = [
+        _holding("TAXED", 10, 22_000.0, weight=0.22, price=2_200.0, sales_taxed=True),
+        _holding("FREE", 10, 22_000.0, weight=0.22, price=2_200.0, sales_taxed=False),
+    ]
+    others = [f"S{i}" for i in range(8)]
+    context = _context(held).model_copy(
+        update={
+            "profile": PicksProfile(
+                horizon=Horizon(weeks=1),
+                risk_tolerance="moderate",
+                recurring=True,
+                sell_at_end=False,
+                weights="clean",
+            ),
+            "horizon_weeks": 1,
+            "candidates": [
+                PickCandidate(
+                    symbol=symbol,
+                    name=symbol,
+                    price=50.0,
+                    avg_dollar_volume=1e8,
+                    volatility=0.2,
+                    sector=f"Sector {symbol}",
+                    lenses=[],
+                )
+                for symbol in ["TAXED", "FREE", *others]
+            ],
+            "portfolio_value": 100_000.0,
+            "cash": 56_000.0,
+        }
+    )
+    report = PicksReport(
+        headline="h",
+        market_view="m",
+        approach="a",
+        passed_over=[],
+        considerations=[],
+        data_limitations=[],
+        picks=[_pick("TAXED", 0.22), _pick("FREE", 0.22), *(_pick(s, 0.07) for s in others)],
+    )
+
+    settled = settle_report(report, context)
+
+    weights = {pick.symbol: pick.weight for pick in settled.picks}
+    assert weights["TAXED"] == 0.2, "kept at 22%, then rounded to its 5% step"
+    assert weights["FREE"] == 0.15, "cut to the 15% cap"
+    assert all(round(w * 20) == pytest.approx(w * 20) for w in weights.values())
+    assert "FREE from 22% to 15%" in (settled.limits_notice or "")
+    assert "TAXED" not in (settled.limits_notice or "")
+    assert {sell.symbol for sell in settled.sells} == {"TAXED", "FREE"}, "trims to the steps"
+    trims = {sell.symbol: sell.target_weight for sell in settled.sells}
+    assert trims == {"TAXED": 0.2, "FREE": 0.15}
 
 
 def test_picks_are_reused_only_for_the_same_holdings_and_cash() -> None:

@@ -5,18 +5,27 @@ Claude and the market calendar are faked; the screener is a small stored univers
 """
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timezone
 from typing import Any, cast, get_args
 
+import httpx2
 import pytest
+from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.version import __version__
 from app.ai import web
 from app.ai.claude import AIRefusalError, Written
-from app.ai.picks import COLUMNS, candidates_table, picks_messages, picks_research_task
+from app.ai.picks import (
+    COLUMNS,
+    candidates_table,
+    picks_messages,
+    picks_research_task,
+    write_picks,
+)
 from app.ai.portfolio import review_messages
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT
 from sqlalchemy import event
@@ -49,6 +58,7 @@ from app.models.markets import EarningsEvent, MarketContext
 from app.models.news import CompanyNews, NewsArticle, NewsHeadline
 from app.models.picks import (
     Horizon,
+    PicksAnswer,
     Pick,
     PicksContext,
     PicksProfile,
@@ -824,6 +834,83 @@ def test_the_prompt_can_be_taken_outside_and_the_answer_brought_back(
     assert client.get(f"{PICKS}/{noted['id']}").json()["effort"] == "xhigh"
 
 
+def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same context and answer give the same settled list whether Claude wrote it in
+    the app or outside it, and neither is shown the app's own fields."""
+    answer = PicksAnswer(
+        **REPORT.model_dump(include=set(PicksAnswer.model_fields)),
+    ).model_copy(
+        update={
+            "picks": [
+                _pick("BIG", 0.5, conviction="high"),
+                _pick("CHEAP", 0.2),
+                _pick("STEADY", 0.2),
+                _pick("MKT", 0.1, kind="etf"),
+            ]
+        }
+    )
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return httpx2.Response(
+            200,
+            json={
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude-opus-5-5",
+                "content": [{"type": "text", "text": answer.model_dump_json()}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 10, "output_tokens": 10},
+            },
+        )
+
+    fake = AsyncAnthropic(
+        api_key="test-key",
+        max_retries=0,
+        http_client=DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)),
+    )
+    monkeypatch.setattr(picks_route, "write_picks", write_picks)
+    monkeypatch.setattr(picks_route, "anthropic_client", lambda api_key: fake)
+    request = {
+        "profile": {
+            "horizon": {"weeks": 1},
+            "risk_tolerance": "moderate",
+            "recurring": True,
+            "sell_at_end": False,
+        }
+    }
+
+    written = client.post(PICKS, json=request)
+    assert written.status_code == 200, written.text
+    exported = client.post(f"{PICKS}/prompt", json=request).json()
+    imported = client.post(
+        f"{PICKS}/import",
+        json={
+            "request": request,
+            "context": written.json()["context"],
+            "response": answer.model_dump_json(),
+        },
+    )
+    assert imported.status_code == 200, imported.text
+
+    def settled(body: dict[str, Any]) -> list[tuple[str, float]]:
+        return [(p["symbol"], round(p["weight"], 9)) for p in body["report"]["picks"]]
+
+    in_app, outside = written.json(), imported.json()
+    assert settled(in_app) == settled(outside)
+    assert in_app["report"]["limits_notice"] == outside["report"]["limits_notice"]
+    assert dict(settled(in_app))["BIG"] == pytest.approx(0.04 / 0.3), "held to its limit"
+    assert "BIG from 50% to 13.3%" in (in_app["report"]["limits_notice"] or "")
+    schema = json.dumps(sent[0]["output_config"]["format"]["schema"])
+    assert "limits_notice" not in schema and "limits_notice" not in exported["prompt"]
+    assert "account_notice" in schema, "the schema is the answer's, as before"
+
+
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:
     plans = client.post(f"{PICKS}/wait-plans", json={"profile": {"horizon": {"months": 6}}})
 
@@ -1366,7 +1453,7 @@ def test_a_review_can_be_kept_from_the_latest_picks(
 
 
 def test_clean_weights_are_whole_multiples_of_five_percent_summing_to_one() -> None:
-    from app.api.v1.endpoints.picks import clean_weights
+    from app.stats.picks_limits import clean_weights
 
     weights = clean_weights([0.23, 0.17, 0.31, 0.29])
     assert weights == [0.25, 0.15, 0.3, 0.3]

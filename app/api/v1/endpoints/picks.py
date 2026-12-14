@@ -193,6 +193,7 @@ from app.models.picks import (
     PicksList,
     PicksRecord,
     PicksRecordRequest,
+    PicksAnswer,
     PicksReport,
     PicksRequest,
     PicksResponse,
@@ -246,6 +247,7 @@ from app.stats.picks_performance import (
 from app.stats.check_state import with_checks
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
+from app.stats.picks_limits import CLEAN_STEP, clean_weights, limited_report
 from app.stats.picks import (
     signal_facts,
     with_signal_facts,
@@ -2439,7 +2441,7 @@ async def fit_picks(
 def picks_prompt(context: PicksContext) -> str:
     """The whole prompt a list of picks is written from, as it is pasted outside the app,
     which holds all the app sends Claude and the answer's format too."""
-    return render_prompt(PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, True)
+    return render_prompt(PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, True)
 
 
 def named_competitors(
@@ -2525,29 +2527,6 @@ async def holdings_fingerprint(
 
 class TooFewPicksError(ValueError):
     """Raised when an answer holds fewer usable picks than a list needs."""
-
-
-CLEAN_STEP: int = 20
-"""Parts the whole is split into for clean weights: twenty, so each is a multiple of 5%."""
-
-
-def clean_weights(weights: list[float]) -> list[float]:
-    """``weights`` (summing to 1) as whole multiples of 5% that still sum to 1, each the
-    nearest it can be, the remainders going to the largest fractions first; none falls to
-    zero."""
-    scaled = [weight * CLEAN_STEP for weight in weights]
-    steps = [max(1, math.floor(value)) for value in scaled]
-    order = sorted(
-        range(len(weights)), key=lambda i: scaled[i] - math.floor(scaled[i]), reverse=True
-    )
-    index = 0
-    while sum(steps) < CLEAN_STEP:
-        steps[order[index % len(order)]] += 1
-        index += 1
-    while sum(steps) > CLEAN_STEP:
-        largest = max(range(len(steps)), key=lambda i: steps[i])
-        steps[largest] -= 1
-    return [step / CLEAN_STEP for step in steps]
 
 
 def settle_picks(report: PicksReport, clean: bool = False, most: int = MAX_PICKS) -> PicksReport:
@@ -3001,7 +2980,9 @@ def with_funded_buys(report: PicksReport, context: PicksContext) -> PicksReport:
 def settle_report(
     report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
 ) -> PicksReport:
-    """An answer's picks tidied, their orders settled, and a rebuild's sells added, those
+    """An answer's picks tidied, a recurring list's weights held within the limits for
+    its profile (:func:`app.stats.picks_limits.limited_report`), their orders settled, and
+    a rebuild's sells added, those
     whose money the buys need at market (:func:`with_funded_buys`), moved to ``quotes``
     where given (:func:`with_orders`).
 
@@ -3010,7 +2991,10 @@ def settle_report(
     """
     most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
     clean = context.profile.weights == "clean"
-    settled = with_orders(settle_picks(report, clean, most), context, quotes)
+    recurring = context.profile.recurring
+    # A recurring list is held within its limits first, then made clean within them.
+    picked = settle_picks(report, clean and not recurring, most)
+    settled = with_orders(limited_report(picked, context, clean), context, quotes)
     return with_funded_buys(
         with_sells(with_allocations(settled, context), context, quotes), context
     )
@@ -3779,7 +3763,7 @@ async def make_picks_prompt(
     context = fitted.context
     return PicksPromptExport(
         prompt=render_prompt(
-            PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, request.web_search
+            PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, request.web_search
         ),
         prompt_tokens=fitted.tokens,
         tokens_counted=fitted.counted,

@@ -123,6 +123,23 @@ afterEach(() => {
 })
 
 describe('PicksPage', () => {
+  it('says which weights the limits on a recurring list cut', async () => {
+    const notice =
+      'PyQxel cut NVDA from 60% to 15% to keep the list within the limits for a moderate ' +
+      'profile, and spread the rest over the other picks.'
+    const latest = picks('Held within limits.')
+    serve({
+      ...STATUS,
+      'GET /api/v1/picks/latest': () =>
+        json({ ...latest, report: { ...latest.report, limits_notice: notice } }),
+      'GET /api/v1/picks': () => json({ items: [] }),
+    })
+    renderPage()
+
+    expect(await screen.findByText('Held within limits.')).toBeInTheDocument()
+    expect(screen.getByText(notice)).toBeInTheDocument()
+  })
+
   it('shows the latest picks with their weights, reasons, and the screener’s figures', async () => {
     serve({
       ...STATUS,

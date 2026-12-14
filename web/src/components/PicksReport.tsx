@@ -105,6 +105,7 @@ export function PicksReport({
             </div>
           ) : null}
           {report.account_notice && <Notice>{report.account_notice}</Notice>}
+          {report.limits_notice && <Notice>{report.limits_notice}</Notice>}
           {byAccount && <AccountOrdersList groups={groups} rebuilt={rebuilt} units={shownUnits} />}
           {rebuilt && !byAccount && (
             <p className="disclaimer">

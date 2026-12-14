@@ -11228,7 +11228,9 @@ export interface components {
     }
     /**
      * PicksReport
-     * @description Claude's Picks for a holding period, ranked, with how they were chosen.
+     * @description Claude's Picks for a holding period, ranked, with how they were chosen, and what
+     *     the app changed as it settled them. The fields added here are the app's alone, so
+     *     they are kept out of the schema Claude answers to (:class:`PicksAnswer`).
      */
     PicksReport: {
       /**
@@ -11261,6 +11263,11 @@ export interface components {
        * @description One sentence naming the idea behind the picks.
        */
       headline: string
+      /**
+       * Limits Notice
+       * @description For a recurring list: which weights the app cut to keep each stock, and each sector's stocks together, within the limits for the profile's risk tolerance; null when it cut none.
+       */
+      limits_notice?: string | null
       /**
        * Market View
        * @description A paragraph or two on how the market looks for this holding period, from the candidates and the market block.

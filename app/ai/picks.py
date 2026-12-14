@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK
 from app.core.text import listed
-from app.models.picks import PickCandidate, PicksContext, PicksReport, ScreenerFacts
+from app.models.picks import (
+    PickCandidate,
+    PicksAnswer,
+    PicksContext,
+    PicksReport,
+    ScreenerFacts,
+)
 from app.models.research import AnalysisDelta, ModelFallback
 from app.models.screener import ScreenMetrics
 
@@ -161,14 +167,21 @@ def picks_research_task(context: PicksContext) -> str:
     return "\n\n".join(lines)
 
 
+def as_report(answer: PicksAnswer) -> PicksReport:
+    """Claude's answer as a report, the app's own fields still empty for settling to fill."""
+    return PicksReport.model_validate(answer.model_dump())
+
+
 async def write_picks(context: PicksContext, *, client: AsyncAnthropic) -> tuple[PicksReport, str]:
-    """Have Claude make its picks from ``context``; return them and the model that did.
+    """Have Claude make its picks from ``context``, answering to :class:`PicksAnswer`, the
+    schema an exported prompt gives too; return them and the model that did.
 
     Errors are as for :func:`app.ai.claude.write_structured`.
     """
-    return await write_structured(
-        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, client=client
+    answer, model = await write_structured(
+        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, client=client
     )
+    return as_report(answer), model
 
 
 async def stream_picks(
@@ -176,6 +189,10 @@ async def stream_picks(
 ) -> AsyncIterator[AnalysisDelta | ModelFallback | Written[PicksReport]]:
     """Stream :func:`write_picks`, as :func:`app.ai.claude.stream_structured` does."""
     async for item in stream_structured(
-        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksReport, client=client
+        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, client=client
     ):
-        yield item
+        yield (
+            Written(output=as_report(item.output), model=item.model)
+            if isinstance(item, Written)
+            else item
+        )

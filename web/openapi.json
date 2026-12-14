@@ -15745,7 +15745,7 @@
         "type": "object"
       },
       "PicksReport": {
-        "description": "Claude's Picks for a holding period, ranked, with how they were chosen.",
+        "description": "Claude's Picks for a holding period, ranked, with how they were chosen, and what\nthe app changed as it settled them. The fields added here are the app's alone, so\nthey are kept out of the schema Claude answers to (:class:`PicksAnswer`).",
         "properties": {
           "account_notice": {
             "anyOf": [
@@ -15796,6 +15796,18 @@
             "description": "One sentence naming the idea behind the picks.",
             "title": "Headline",
             "type": "string"
+          },
+          "limits_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a recurring list: which weights the app cut to keep each stock, and each sector's stocks together, within the limits for the profile's risk tolerance; null when it cut none.",
+            "title": "Limits Notice"
           },
           "market_view": {
             "description": "A paragraph or two on how the market looks for this holding period, from the candidates and the market block.",
