@@ -111,6 +111,7 @@ from app.db.checks import checks_of, claude_checks_of, start_for_new_list
 from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
+    recent_horizons,
     recent_picks,
     find_recent_picks,
     get_picks,
@@ -3996,6 +3997,37 @@ HANDOFF_BENCHMARK: PicksBenchmark = "SPY"
 not depend on it."""
 
 
+async def _previous_list(user_id: str, weeks: float) -> PicksResponse | None:
+    """``user_id``'s newest stored list held for ``weeks``, among the newest
+    ``MAX_TRACKED_LISTS``, or ``None``. Only that list is read whole: the others' periods
+    come from :func:`recent_horizons`. With no period to go by (no lists, or one stored
+    without it), the lists are read whole and compared, as before.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
+    """
+
+    def matches(horizon: float) -> bool:
+        return abs(horizon - weeks) < 0.01
+
+    async with get_sessionmaker()() as session:
+        horizons = await recent_horizons(session, user_id, MAX_TRACKED_LISTS)
+        found = next(
+            (
+                picks_id
+                for picks_id, horizon in horizons
+                if horizon is not None and matches(horizon)
+            ),
+            None,
+        )
+        if found is not None:
+            return await get_picks(session, user_id, found)
+        if horizons and all(horizon is not None for _, horizon in horizons):
+            return None
+        lists = await recent_picks(session, user_id, MAX_TRACKED_LISTS)
+    return next((picks for picks in lists if matches(picks.context.horizon_weeks)), None)
+
+
 async def with_scheduled_handoff(
     user_id: str, request: PicksRequest, now: datetime | None = None
 ) -> PicksRequest:
@@ -4011,12 +4043,7 @@ async def with_scheduled_handoff(
         sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
     now = now or datetime.now(timezone.utc)
-    weeks = request.profile.horizon.total_weeks
-    async with get_sessionmaker()() as session:
-        lists = await recent_picks(session, user_id, MAX_TRACKED_LISTS)
-    previous = next(
-        (picks for picks in lists if abs(picks.context.horizon_weeks - weeks) < 0.01), None
-    )
+    previous = await _previous_list(user_id, request.profile.horizon.total_weeks)
     if previous is None or not period_over(previous, now):
         return request
     orders: str | None = None

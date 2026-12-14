@@ -150,6 +150,22 @@ async def recent_picks(session: AsyncSession, user_id: str, limit: int = 20) -> 
     return [_response(record) for record in records]
 
 
+async def recent_horizons(
+    session: AsyncSession, user_id: str, limit: int = 20
+) -> list[tuple[UUID, float | None]]:
+    """The ID and holding period in weeks of the account's newest stored lists, newest
+    first, read from each list's context without loading the list itself, which holds its
+    whole candidate table and articles. A period is ``None`` where a list does not record
+    one."""
+    rows = await session.execute(
+        select(PicksRecord.id, PicksRecord.result[("context", "horizon_weeks")].as_float())
+        .where(PicksRecord.user_id == user_id)
+        .order_by(PicksRecord.created_at.desc(), PicksRecord.id)
+        .limit(limit)
+    )
+    return [(UUID(picks_id), weeks) for picks_id, weeks in rows]
+
+
 async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> bool:
     """Delete ``user_id``'s stored picks with ``picks_id``, and their checks; return whether
     they existed."""

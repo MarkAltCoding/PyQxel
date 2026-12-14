@@ -14,6 +14,9 @@ import pytest
 
 from app.api.v1.endpoints import picks as picks_route
 from app.data.fetcher import DataFetchError
+from app.db.picks import get_picks, save_picks
+from app.db.session import get_sessionmaker
+from app.db.users import User
 from app.models.checks import PicksCheck
 from app.models.picks import PicksRequest, PicksResponse
 from app.stats.handoff import (
@@ -175,3 +178,66 @@ def test_a_scheduled_handoff_carries_the_last_lists_checks(
     request = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after))
 
     assert request.extra_context is not None and fixture["text"] in request.extra_context
+
+
+def _save(user_id: str, picks: PicksResponse) -> PicksResponse:
+    async def save() -> PicksResponse:
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, user_id, "key", picks, "model", "high")
+
+    return asyncio.run(save())
+
+
+def test_the_handoff_reads_only_the_list_it_hands_on(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    # Oldest first: an older weekly list, the previous weekly list, then a yearly one.
+    older = _previous(handoff="An older week.")
+    _save(
+        user.id,
+        older.model_copy(update={"generated_at": datetime(2026, 11, 22, 14, tzinfo=timezone.utc)}),
+    )
+    previous = _save(user.id, _previous())
+    _save(user.id, _picks(MADE))
+    _stored(monkeypatch, [], "- BIG filled.")
+    read: list[Any] = []
+
+    async def counted_get(session: Any, user_id: str, picks_id: Any) -> PicksResponse | None:
+        read.append(picks_id)
+        return await get_picks(session, user_id, picks_id)
+
+    async def whole(session: Any, user_id: str, limit: int = 20) -> list[PicksResponse]:
+        raise AssertionError("the lists were read whole")
+
+    monkeypatch.setattr(picks_route, "get_picks", counted_get)
+    monkeypatch.setattr(picks_route, "recent_picks", whole)
+    after = datetime(2026, 12, 6, 14, tzinfo=timezone.utc)
+
+    request = asyncio.run(picks_route.with_scheduled_handoff(user.id, WEEKLY, after))
+
+    assert read == [previous.id]
+    assert request.extra_context is not None and "Watch BIG." in request.extra_context
+    assert "An older week." not in request.extra_context
+    # No stored list for the period: nothing more is read.
+    monthly = WEEKLY.model_copy(
+        update={"profile": WEEKLY.profile.model_copy(update={"horizon": {"months": 1}})}
+    )
+    monthly = PicksRequest.model_validate(monthly.model_dump())
+    assert asyncio.run(picks_route.with_scheduled_handoff(user.id, monthly, after)) == monthly
+    assert read == [previous.id]
+
+
+def test_lists_stored_without_a_period_are_read_whole_as_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(monkeypatch, [_previous()], None)
+
+    async def unknown(session: Any, user_id: str, limit: int = 20) -> list[tuple[Any, None]]:
+        return [(uuid4(), None)]
+
+    monkeypatch.setattr(picks_route, "recent_horizons", unknown)
+    after = datetime(2026, 12, 6, 14, tzinfo=timezone.utc)
+
+    request = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, after))
+
+    assert request.extra_context is not None and "Watch BIG." in request.extra_context
