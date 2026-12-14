@@ -1410,7 +1410,7 @@ const entries = {
     what: 'The list’s gain or loss since it was made, bought in Claude’s weights when each order would have filled.',
     formula: 'Return = Σ_i w_i × (P_{i,now} ÷ P_{i,fill} − 1)',
     note: 'Unfilled or sold-early money counts as cash earning nothing. A pick that cannot be priced is left out, and the others are scaled up.',
-    more: 'In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
+    more: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Does not count spreads, taxes, or what each list cost in Claude usage. In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
   },
   picksScope: {
     title: 'What a rebuild counts',
@@ -1527,6 +1527,7 @@ const entries = {
   picksRecord: {
     title: 'Track record',
     what: 'The lists you choose, run side by side as one record: each an equal share on the days it is held.',
+    note: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Does not count spreads, taxes, or what each list cost in Claude usage.',
     more: 'Weekly lists, one after another, chain into one record. Lists that overlap, such as a yearly list beside weekly ones, are averaged on the days they share. Days no chosen list is held are left out, so cash between lists does not count.',
   },
   picksWinRate: {

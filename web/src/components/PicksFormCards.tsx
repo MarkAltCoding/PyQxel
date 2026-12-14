@@ -7,6 +7,8 @@ import { money } from '../lib/format'
 import {
   PICKS_KINDS as KINDS,
   PICKS_RISKS as RISKS,
+  horizonOf,
+  horizonWeeks,
   typedDollars,
   type PicksForm,
   type PicksKinds,
@@ -63,12 +65,16 @@ export function PicksGoalCard({
   writing,
   problem,
   holdingsHint,
+  taxedRebuild,
 }: FormProps & {
   /** What is wrong with the holding period, or null. */
   problem: string | null
   /** Whether to say that a recurring list should see the portfolio it is bought in. */
   holdingsHint: boolean
+  /** Whether the list rebuilds a portfolio whose sales are taxed. */
+  taxedRebuild: boolean
 }) {
+  const weekly = horizonWeeks(horizonOf(form)) < 2
   const idBase = useId()
   return (
     <Card id="picks-form" title="What to Pick For">
@@ -213,6 +219,12 @@ export function PicksGoalCard({
           <p className="disclaimer" style={{ margin: '0 0 4px' }}>
             For the next list to follow this one’s handoff, let it see the portfolio you buy these
             picks in, under Money and Accounts.
+          </p>
+        )}
+        {!form.sellAtEnd && form.recurring && weekly && taxedRebuild && (
+          <p className="disclaimer" style={{ margin: '0 0 4px' }}>
+            A weekly rebuild sells often, and gains held under a year are taxed as ordinary income.
+            It suits an account whose sales aren’t taxed, such as an IRA, 401(k), or HSA, best.
           </p>
         )}
         <AutomaticChecksOption

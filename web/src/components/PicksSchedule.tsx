@@ -12,6 +12,7 @@ import type { PicksRequest, PicksScheduleSettings, PicksScheduleStatus } from '.
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
 import { inZoneAndEastern, timeZoneLabel } from '../lib/nightlyRefresh'
 import { providerKeys } from '../lib/providerKeys'
+import { money } from '../lib/format'
 import { MONTH_DAYS, WEEKDAYS } from '../lib/schedule'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
@@ -122,6 +123,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
         asked={asked}
         recurring={asked.profile?.recurring === true}
       />
+      {data?.enabled && data.request && <FixedCashWarning saved={data.request} />}
       {data && !data.available && (
         <Notice tone="warning">
           This server cannot store keys yet, so scheduled picks are not available.
@@ -329,5 +331,24 @@ function ScheduledRunUses({
         <InfoTip topic="picksScheduleHandoff" />
       </p>
     </div>
+  )
+}
+
+/** A warning that a saved rebuild runs on the cash entered when it was saved, every time,
+ * so money already spent or still held as cash could be counted again. */
+function FixedCashWarning({ saved }: { saved: PicksRequest }) {
+  const byAccount = Object.values(saved.cash_by_portfolio ?? {})
+  // Given, the cash per account replaces the one amount.
+  const cash =
+    byAccount.length > 0
+      ? byAccount.reduce((sum, dollars) => sum + dollars, 0)
+      : (saved.cash_available ?? 0)
+  if (!saved.rebuild || cash <= 0) return null
+  return (
+    <Notice tone="warning">
+      Each scheduled rebuild assumes the same {money(cash, 'USD', 0)} of cash you entered when you
+      saved the schedule. Keep cash as a money-market holding in the portfolio instead, and update
+      the portfolio after you trade, so each week plans from what you really hold.
+    </Notice>
   )
 }

@@ -620,6 +620,10 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         writing={writing}
         problem={problem}
         holdingsHint={withHoldings.length > 0 && form.holdings.length === 0}
+        taxedRebuild={
+          sizing.rebuilding &&
+          sizing.shownHoldings.some((n) => !sizing.untaxedPortfolios.includes(n))
+        }
       />
       <PicksMoneyCard
         form={form}

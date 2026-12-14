@@ -988,6 +988,69 @@ test('picks can be scheduled, weekly on Sunday and monthly on the last day by de
   await expect(schedule.getByText('Add an Anthropic key in Settings first.')).toBeVisible()
 })
 
+test('a weekly rebuild of a taxed portfolio, and a schedule’s fixed cash, are warned of', async ({
+  page,
+}, info) => {
+  await signIn(page)
+  // A saved weekly schedule that rebuilds Portfolio 1 with the $1,000 of cash entered then.
+  await page.route('**/api/v1/me/picks-schedule', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        enabled: true,
+        weekly: { weekday: 6, time: '09:00' },
+        request: {
+          profile: { horizon: { years: 0, months: 0, weeks: 1 }, recurring: true },
+          holdings_portfolios: [1],
+          rebuild: true,
+          cash_available: 1000,
+        },
+      },
+    })
+  })
+  await page.goto('/picks/new')
+  const schedule = page.locator('#picks-schedule')
+  await expect(
+    schedule.getByText(
+      'Each scheduled rebuild assumes the same $1,000 of cash you entered when you saved the schedule.',
+      { exact: false },
+    ),
+  ).toBeVisible()
+  await schedule.screenshot({ path: info.outputPath('schedule-fixed-cash.png') })
+
+  const goal = page.locator('#picks-form')
+  const money = page.locator('#picks-money')
+  const taxNote = goal.getByText('A weekly rebuild sells often', { exact: false })
+  await goal.getByRole('button', { name: '1 week' }).click()
+  await goal.getByLabel('Let Claude keep picks past the holding period when that is best').check()
+  await goal.getByLabel('I will make new picks each period (recurring)').check()
+  await money.getByRole('button', { name: 'Portfolio 1' }).click()
+  await expect(taxNote).toBeHidden()
+  await money.getByRole('checkbox', { name: /Rebuild this portfolio into the picks/ }).check()
+  await expect(taxNote).toBeVisible()
+  await taxNote.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('weekly-rebuild-taxes.png') })
+  // Not for an untaxed account, nor for a longer period.
+  const untaxed = money.getByRole('checkbox', { name: 'Portfolio 1 (Account type not set)' })
+  await untaxed.check()
+  await expect(taxNote).toBeHidden()
+  await untaxed.uncheck()
+  await expect(taxNote).toBeVisible()
+  await goal.getByRole('button', { name: '1 month' }).click()
+  await expect(taxNote).toBeHidden()
+
+  // Left as the other tests expect it.
+  await money.getByRole('checkbox', { name: /Rebuild this portfolio into the picks/ }).uncheck()
+  await money.getByRole('button', { name: 'Portfolio 1' }).click()
+  await goal.getByLabel('I will make new picks each period (recurring)').uncheck()
+  await goal.getByLabel('Let Claude keep picks past the holding period when that is best').uncheck()
+  await goal.getByRole('button', { name: '1 year' }).click()
+})
+
 test('the portfolio links to Claude’s Picks, which the review can weigh', async ({
   page,
 }, info) => {
