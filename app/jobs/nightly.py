@@ -197,6 +197,7 @@ from app.db.users import User, get_user
 from app.jobs.screener import PRICE_HISTORY_DAYS, completed_sessions
 from app.models.fundamentals import Financials
 from app.models.nightly import STORED_PROVIDERS
+from app.models.external import PicksPromptExport
 from app.models.picks import PicksRequest
 from app.models.screener import ProviderScreenMetrics, ScreenedStock, ScreenMetrics
 from app.stats.screening import etf_screen_metrics, market_cap_ranks, user_screen_metrics
@@ -1171,6 +1172,28 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     await usage.flush()
 
 
+async def _background_prompt(user_id: str, request: PicksRequest) -> PicksPromptExport:
+    """The prompt for Claude outside the app, made in the background, kept even when the
+    database connection it began with is closed before it ends.
+
+    Gathering the data can take hours, while the session reads only at the start; the
+    database may close that idle connection meanwhile, and closing the session then fails
+    on it. Once the prompt is made, that failure loses nothing, so it is logged and the
+    connection dropped, and the prompt is stored on a fresh one."""
+    session = get_sessionmaker()()
+    try:
+        return await make_picks_prompt(session, user_id, request)
+    finally:
+        try:
+            await session.close()
+        except (SQLAlchemyError, OSError) as exc:
+            logger.info("The background prompt's first connection was already closed: %s", exc)
+            try:
+                await session.invalidate()
+            except SQLAlchemyError, OSError:
+                pass
+
+
 async def run_background_picks(due: DueBackgroundPicks) -> None:
     """Make one user's list asked for in the background, on the keys stored for it, with
     as long as :data:`BACKGROUND_RUN_SECONDS` to gather all the data; record how it went
@@ -1203,8 +1226,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
     try:
         if due.kind == "prompt":
             # The same prompt a list made in the app sends, from the same data; no Claude.
-            async with get_sessionmaker()() as session:
-                exported = await make_picks_prompt(session, user.id, due.request)
+            exported = await _background_prompt(user.id, due.request)
             prompt = exported.model_dump(mode="json")
         else:
             assert due.keys.anthropic is not None

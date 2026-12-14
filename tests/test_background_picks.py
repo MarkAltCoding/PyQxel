@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import OperationalError
 
 from app.api.v1.endpoints import picks as picks_route
 from app.core.security import decrypt_secret
@@ -222,6 +223,37 @@ def test_a_prompt_is_made_in_the_background_without_the_anthropic_key(
     status = client.get(URL, headers=_headers(key)).json()
     assert status["state"] == "done" and status["kind"] == "prompt" and status["prompt_ready"]
     assert _stored(user).credentials is None  # type: ignore[union-attr]
+
+
+def test_a_prompt_is_kept_when_its_first_connection_was_closed(
+    user: User, key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hours of gathering can outlast the idle database connection a background prompt
+    began with; closing it then fails, but the finished prompt is still stored."""
+    response = client.post(
+        URL, headers=_headers(key, finnhub=FINNHUB), json={**BODY, "kind": "prompt"}
+    )
+    assert response.status_code == 200, response.text
+    exported = {
+        "prompt": "# Claude's Picks",
+        "prompt_tokens": 1000,
+        "tokens_counted": False,
+        "filename": "pyqxel-claudes-picks-prompt.md",
+    }
+
+    async def prompt(session: Any, user_id: str, request: PicksRequest) -> Any:
+        async def closed() -> None:
+            raise OperationalError("ROLLBACK", None, Exception("the connection is closed"))
+
+        session.close = closed
+        return type("Exported", (), {"model_dump": lambda self, mode: {**exported}})()
+
+    monkeypatch.setattr(job, "make_picks_prompt", prompt)
+
+    assert asyncio.run(job.run_background_picks_due()) == 1
+
+    status = client.get(URL, headers=_headers(key)).json()
+    assert status["state"] == "done" and status["prompt_ready"], status
 
 
 def test_a_prompt_needs_no_anthropic_key(key: str, started: list[bool]) -> None:
