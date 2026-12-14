@@ -247,9 +247,37 @@ export function PicksRecordPanel({
             />
           )}
           {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+          {data.average_turnover != null && <RecordTurnover record={data} />}
           {(data.order_costs ?? []).length > 0 && <RecordOrderCosts record={data} />}
         </>
       )}
+    </div>
+  )
+}
+
+/** How much of the portfolio the chosen lists planned to trade: per list on average, and
+ * over a year at that pace. */
+function RecordTurnover({ record }: { record: PicksRecord }) {
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="heading-with-info">
+        <h4 style={{ margin: 0 }}>How Much the Lists Traded</h4>
+        <InfoTip topic="picksRecordTurnover" />
+      </div>
+      <div className="stats">
+        <Stat
+          label="Turnover per list"
+          info="picksTurnover"
+          value={percent(record.average_turnover, 1)}
+        />
+        {record.annual_turnover != null && (
+          <Stat
+            label="Turnover per year"
+            info="picksRecordTurnover"
+            value={percent(record.annual_turnover, 0)}
+          />
+        )}
+      </div>
     </div>
   )
 }

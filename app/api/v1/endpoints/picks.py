@@ -3719,7 +3719,8 @@ async def read_picks_record(
         )
         for picks in lists
     ]
-    return record(measured, body.benchmark, cash, body.scope).model_copy(
+    horizons = [picks.context.horizon_weeks for picks in lists]
+    return record(measured, body.benchmark, cash, body.scope, horizons).model_copy(
         update={"include_checks": body.include_checks}
     )
 

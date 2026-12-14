@@ -1423,6 +1423,20 @@ const entries = {
     what: 'What the holdings a rebuild sold did between the last close before the list and each sale, as points of the list’s return.',
     note: 'Counted in Whole portfolio, left out of Claude’s picks only.',
   },
+  picksTurnover: {
+    title: 'Turnover',
+    what: 'How much of the portfolio the plan buys and sells, as a share of its value: half of everything traded.',
+    formula: '½ × Σ |target weight − weight now|, cash included',
+    good: 'Under 15% a week on average: most positions are held for months.',
+    bad: 'Over 30% a week: most of the portfolio turns over every month or two, paying spreads each time and, in a taxed account, tax on short-term gains.',
+    note: 'From the plan, before any order fills.',
+  },
+  picksRecordTurnover: {
+    title: 'Turnover, every list',
+    what: 'The chosen lists’ average turnover, and the same over a year: 52 weekly lists of 10% each trade 520% of the portfolio a year.',
+    good: 'Under about 500% a year for a weekly rebuild.',
+    bad: 'Over 1,500% a year: costs and taxes likely outweigh what the trades add.',
+  },
   picksOrderCost: {
     title: 'Orders vs. market buys',
     what: 'What the buy orders’ limits, switches, deadlines, and backups gained or cost against simply buying every pick at market at the first open, in points of the list’s return.',

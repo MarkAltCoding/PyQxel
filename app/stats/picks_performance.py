@@ -28,6 +28,7 @@ was. Nothing here fetches prices.
 import math
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+from collections.abc import Sequence
 from typing import cast
 from zoneinfo import ZoneInfo
 
@@ -206,6 +207,38 @@ def _kept_weights(picks: PicksResponse) -> dict[str, float]:
         if share > 0:
             found[pick.symbol] = share
     return found
+
+
+WEEKS_A_YEAR: int = 52
+"""Weekly lists in a year, for turnover over a year."""
+
+
+def planned_turnover(picks: PicksResponse) -> float | None:
+    """How much of the portfolio a rebuild planned to trade, as a share of its value: half
+    the sum, over every security and cash, of how far its target is from its weight now.
+    Targets are the picks' weights (0 for a holding not picked, and for cash whatever the
+    picks leave over); weights now are the holdings' shares of ``portfolio_value``, with
+    money-market funds counted in cash, as ``cash`` already holds them. ``None`` for a
+    list that rebuilt nothing, or whose portfolio had no value."""
+    context = picks.context
+    total = context.portfolio_value or 0.0
+    if not context.rebuild or total <= 0:
+        return None
+    now: dict[str, float] = {}
+    for holding in context.holdings:
+        if not holding.money_market and holding.weight is not None:
+            symbol = holding.symbol.upper()
+            now[symbol] = now.get(symbol, 0.0) + holding.weight
+    target: dict[str, float] = {}
+    for pick in picks.report.picks:
+        symbol = pick.symbol.upper()
+        target[symbol] = target.get(symbol, 0.0) + pick.weight
+    cash_now = (context.cash or 0.0) / total
+    cash_target = max(0.0, 1.0 - sum(target.values()))
+    traded = abs(cash_target - cash_now) + sum(
+        abs(target.get(symbol, 0.0) - now.get(symbol, 0.0)) for symbol in {*now, *target}
+    )
+    return _finite(round(traded / 2, 6))
 
 
 def _sold_weights(picks: PicksResponse) -> list[tuple[PickSell, float]]:
@@ -892,6 +925,7 @@ def measure(
             else None
         ),
         order_review=order_review(picks, performances),
+        turnover=planned_turnover(picks),
         through_next_open=through_next_open,
         next_open=next_day,
     )
@@ -991,11 +1025,14 @@ def record(
     benchmark: PicksBenchmark,
     cash: pd.Series | None = None,
     scope: PicksScope = "portfolio",
+    horizons: Sequence[float] | None = None,
 ) -> PicksRecord:
     """The lists in ``measured`` (each :func:`measure`'s answer) as one record: how many
     beat the benchmark, their average excess return and its spread, and the risk of
     running them side by side (:func:`app.stats.picks_stats.blended_returns`) beside the
-    benchmark's on the same days. ``scope`` names what the lists were measured counting."""
+    benchmark's on the same days. ``scope`` names what the lists were measured counting.
+    ``horizons``, each list's holding period in weeks in the same order, turns the lists'
+    average planned turnover into one over a year."""
     compared = [p.excess_return for p, _ in measured if p.excess_return is not None]
     curves = [daily_returns(g["picks"]) for _, g in measured if not g.empty and "picks" in g]
     benches = [
@@ -1059,6 +1096,7 @@ def record(
         ),
         key=lambda cost: cost.start or date.min,
     )
+    turnover, annual_turnover = _record_turnover(measured, horizons)
     return PicksRecord(
         benchmark=benchmark,
         benchmark_name=BENCHMARK_NAMES[benchmark],
@@ -1094,6 +1132,32 @@ def record(
             else None
         ),
         order_costs=costs,
+        average_turnover=turnover,
+        annual_turnover=annual_turnover,
+    )
+
+
+def _record_turnover(
+    measured: list[tuple[PicksPerformance, pd.DataFrame]], horizons: Sequence[float] | None
+) -> tuple[float | None, float | None]:
+    """The lists' average planned turnover, and the same over a year (each list's times
+    the lists of its length a year holds, averaged), among the lists that rebuilt."""
+    found = [p.turnover for p, _ in measured]
+    planned = [turnover for turnover in found if turnover is not None]
+    if not planned:
+        return None, None
+    yearly = (
+        [
+            turnover * WEEKS_A_YEAR / weeks
+            for turnover, weeks in zip(found, horizons, strict=True)
+            if turnover is not None and weeks > 0
+        ]
+        if horizons is not None and len(horizons) == len(found)
+        else []
+    )
+    return (
+        _finite(round(sum(planned) / len(planned), 6)),
+        _finite(round(sum(yearly) / len(yearly), 6)) if yearly else None,
     )
 
 

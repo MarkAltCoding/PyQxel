@@ -296,8 +296,15 @@ export function PicksPerformanceCard({
                 value={shortDate(data.next_open ?? data.ends_on)}
               />
             </div>
-            {(data.order_cost != null || data.idle_money != null) && (
+            {(data.order_cost != null || data.idle_money != null || data.turnover != null) && (
               <div className="stats">
+                {data.turnover != null && (
+                  <Stat
+                    label="Planned turnover"
+                    info="picksTurnover"
+                    value={percent(data.turnover, 1)}
+                  />
+                )}
                 {data.order_cost != null && (
                   <Stat
                     label="Orders vs. market buys"

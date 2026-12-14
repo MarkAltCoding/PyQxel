@@ -11032,6 +11032,11 @@ export interface components {
        * @description The list's gain or loss since the start, as a decimal: each pick's gain times its weight, among the picks that could be priced.
        */
       total_return?: number | null
+      /**
+       * Turnover
+       * @description How much of the portfolio a rebuild planned to trade, as a decimal of its value: half the sum of how far each security's and cash's target is from its weight before the list; null for a list that rebuilt nothing.
+       */
+      turnover?: number | null
     }
     /**
      * PicksProfile
@@ -11112,10 +11117,20 @@ export interface components {
      */
     PicksRecord: {
       /**
+       * Annual Turnover
+       * @description The same over a year: each list's turnover times the lists of its holding period a year holds (52 weekly ones), averaged; null when none rebuilt.
+       */
+      annual_turnover?: number | null
+      /**
        * Average Excess
        * @description The lists' average return beyond the benchmark, a decimal.
        */
       average_excess?: number | null
+      /**
+       * Average Turnover
+       * @description The chosen lists' planned ``turnover``, on average, among those that rebuilt a portfolio; null when none did.
+       */
+      average_turnover?: number | null
       /**
        * Beat Benchmark
        * @description Of those measured, those that beat it.

@@ -277,7 +277,7 @@ test('a Claude check is offered beside the automatic checks, in the app or outsi
 
 test('saved picks are listed, and outside Claude is told it may search the web', async ({
   page,
-}) => {
+}, info) => {
   await page.goto('/picks')
 
   const saved = page.locator('#saved-picks')
@@ -319,6 +319,8 @@ test('saved picks are listed, and outside Claude is told it may search the web',
         benchmark_stats: { ...stats(0.9), beta: null, alpha: null, information_ratio: null },
         series: [],
         notice: null,
+        average_turnover: 0.12,
+        annual_turnover: 6.24,
       },
     })
   })
@@ -329,6 +331,12 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await expect(record.getByText('1 of 1')).toBeVisible()
   await expect(record.getByText('Sharpe ratio')).toBeVisible()
   await expect(record.getByText('1.20')).toBeVisible()
+  // How much the lists traded: per list, and over a year at that pace.
+  await expect(record.getByText('How Much the Lists Traded')).toBeVisible()
+  await expect(record.getByText('12.0%', { exact: true })).toBeVisible()
+  await expect(record.getByText('624%', { exact: true })).toBeVisible()
+  await record.getByText('How Much the Lists Traded').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/record-turnover-${info.project.name}.png` })
   expect(asked).toMatchObject({ benchmark: 'SPY' })
 
   await openMakePicks(page)
@@ -344,7 +352,7 @@ test('saved picks are listed, and outside Claude is told it may search the web',
 
 test('a rebuild’s performance can count the whole portfolio or only Claude’s picks', async ({
   page,
-}) => {
+}, info) => {
   const scopes: string[] = []
   // The test server has no price keys, so the lists come back priced here, as a rebuild.
   await page.route('**/api/v1/picks/performance?*', async (route) => {
@@ -379,6 +387,7 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
         scope,
         rebuild: true,
         sales_return: -0.005,
+        turnover: 0.18,
       },
     })
   })
@@ -388,6 +397,11 @@ test('a rebuild’s performance can count the whole portfolio or only Claude’s
   const card = page.locator('#picks-performance')
   await expect(card.getByText('Sales added')).toBeVisible()
   await expect(card.getByText('-0.5%', { exact: true })).toBeVisible()
+  // What share of the portfolio the plan traded.
+  await expect(card.getByText('Planned turnover')).toBeVisible()
+  await expect(card.getByText('18.0%', { exact: true })).toBeVisible()
+  await card.getByText('Planned turnover').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/turnover-${info.project.name}.png` })
   // The card's switch sets this list apart; the one for all stays as it was.
   await card.getByRole('button', { name: 'Claude’s picks only' }).click()
   await expect(card.getByText('Sales (left out)')).toBeVisible()

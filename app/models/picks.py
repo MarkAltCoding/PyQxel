@@ -1309,6 +1309,12 @@ class PicksPerformance(BaseModel):
         description="How each limit or stop-limit buy went, a line each (filled, switched, "
         "or missed, and why), for the next list's handoff; null when the list had none.",
     )
+    turnover: float | None = Field(
+        default=None,
+        description="How much of the portfolio a rebuild planned to trade, as a decimal of "
+        "its value: half the sum of how far each security's and cash's target is from its "
+        "weight before the list; null for a list that rebuilt nothing.",
+    )
     through_next_open: bool = Field(
         default=False,
         description="Whether the move from the period's last close to the next session's "
@@ -1430,6 +1436,16 @@ class PicksRecord(BaseModel):
     order_costs: list[ListOrderCost] = Field(
         default_factory=list,
         description="Each list's order cost and idle cash, oldest first, to show the trend.",
+    )
+    average_turnover: float | None = Field(
+        default=None,
+        description="The chosen lists' planned ``turnover``, on average, among those that "
+        "rebuilt a portfolio; null when none did.",
+    )
+    annual_turnover: float | None = Field(
+        default=None,
+        description="The same over a year: each list's turnover times the lists of its "
+        "holding period a year holds (52 weekly ones), averaged; null when none rebuilt.",
     )
 
 

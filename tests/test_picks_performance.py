@@ -6,6 +6,7 @@ Prices are faked; the picks are stored through the picks routes with Claude fake
 
 from datetime import date, datetime, timezone
 from typing import Any
+from uuid import UUID
 
 import pandas as pd
 import pytest
@@ -628,3 +629,82 @@ def test_the_record_adds_up_the_lists_order_costs() -> None:
     assert result.idle_sessions == pytest.approx(
         (one.idle_money or 0) * (one.idle_sessions or 0), abs=0.01
     )
+
+
+# Planned turnover.
+
+
+def _rebuild(
+    held: dict[str, float], picked: dict[str, float], cash: float = 0.0, money_market: str = ""
+) -> PicksResponse:
+    """A rebuild of a $1,000 portfolio holding ``held`` (weights) and ``cash`` dollars,
+    into ``picked`` (weights); ``money_market`` names a holding that counts as cash."""
+    picks = _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc), weeks=1)
+    holdings = [
+        PicksHolding(
+            symbol=symbol,
+            shares=1,
+            accounts=["One: 1"],
+            value=weight * 1000,
+            weight=weight,
+            price=weight * 1000,
+            money_market=symbol == money_market,
+        )
+        for symbol, weight in held.items()
+    ]
+    report = picks.report.model_copy(
+        update={
+            "picks": [
+                REPORT.picks[0].model_copy(update={"symbol": symbol, "weight": weight})
+                for symbol, weight in picked.items()
+            ]
+        }
+    )
+    context = picks.context.model_copy(
+        update={"rebuild": True, "holdings": holdings, "cash": cash, "portfolio_value": 1000.0}
+    )
+    return picks.model_copy(update={"report": report, "context": context})
+
+
+def test_turnover_is_half_of_every_weight_and_cash_moved() -> None:
+    from app.stats.picks_performance import planned_turnover
+
+    kept = _rebuild({"A": 0.5, "B": 0.5}, {"A": 0.5, "B": 0.5})
+    swapped = _rebuild({"A": 0.5, "B": 0.4, "C": 0.1}, {"A": 0.5, "B": 0.4, "NEW": 0.1})
+    invested = _rebuild({"A": 0.8}, {"A": 0.8, "NEW": 0.2}, cash=200.0)
+    # A money-market fund is cash already: counted once, in cash.
+    fund = _rebuild({"A": 0.8, "SPAXX": 0.2}, {"A": 0.8, "NEW": 0.2}, 200.0, "SPAXX")
+    new_money = _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc))
+
+    assert planned_turnover(kept) == 0
+    assert planned_turnover(swapped) == pytest.approx(0.10)
+    assert planned_turnover(invested) == pytest.approx(0.20)
+    assert planned_turnover(fund) == pytest.approx(0.20)
+    assert planned_turnover(new_money) is None
+
+
+def test_the_record_averages_turnover_and_counts_it_over_a_year() -> None:
+    from app.models.picks import PicksPerformance
+    from app.stats.picks_performance import record
+
+    def measured(turnover: float | None) -> tuple[PicksPerformance, pd.DataFrame]:
+        performance = PicksPerformance(
+            id=UUID("00000000-0000-0000-0000-000000000001"),
+            benchmark="SPY",
+            benchmark_name="S&P 500 (SPY)",
+            ends_on=date(2026, 11, 20),
+            ended=True,
+            turnover=turnover,
+        )
+        return performance, pd.DataFrame()
+
+    weekly = record([measured(0.1), measured(0.2), measured(None)], "SPY", horizons=[1, 1, 1])
+    mixed = record([measured(0.1), measured(0.2)], "SPY", horizons=[1, 4])
+    unknown = record([measured(0.1)], "SPY")
+    none = record([measured(None)], "SPY", horizons=[1])
+
+    assert weekly.average_turnover == pytest.approx(0.15), "lists that rebuilt nothing skipped"
+    assert weekly.annual_turnover == pytest.approx(0.15 * 52)
+    assert mixed.annual_turnover == pytest.approx((0.1 * 52 + 0.2 * 13) / 2)
+    assert unknown.average_turnover == pytest.approx(0.1) and unknown.annual_turnover is None
+    assert none.average_turnover is None and none.annual_turnover is None
