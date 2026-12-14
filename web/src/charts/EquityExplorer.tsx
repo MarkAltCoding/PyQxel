@@ -90,16 +90,6 @@ export function EquityExplorer({
               {preset.label}
             </button>
           ))}
-          <button
-            type="button"
-            className="choice-chip"
-            aria-label="Whole period"
-            title="Whole period"
-            aria-pressed={!zoomed}
-            onClick={() => setZoom(whole)}
-          >
-            All
-          </button>
         </div>
       )}
       <EquityChart

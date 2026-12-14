@@ -7,7 +7,6 @@ export type Span = [number, number]
 
 /** The zoom's quick choices, each a number of trading days back from the last point. */
 export const SPAN_PRESETS: { label: string; name: string; days: number }[] = [
-  { label: '1D', name: 'Last trading day', days: 1 },
   { label: '1W', name: 'Last week', days: 5 },
   { label: '1M', name: 'Last month', days: 21 },
   { label: '3M', name: 'Last three months', days: 63 },

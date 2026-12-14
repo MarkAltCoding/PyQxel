@@ -608,17 +608,16 @@ test('a list’s chart zooms to any stretch and measures a drag between two days
   await expect(card.locator('.chart text', { hasText: 'Sep 1, 2026' })).toHaveCount(0)
   await page.screenshot({ path: `test-results/zoom-week-${info.project.name}.png` })
 
-  // The last trading day alone: its close against the one before.
-  await card.getByRole('button', { name: 'Last trading day' }).click()
-  await expect(readout.getByText('+$10.00 (+0.09%)')).toBeVisible()
-  await page.screenshot({ path: `test-results/zoom-day-${info.project.name}.png` })
-
   // Back to the whole period, then a drag across the chart measures without zooming.
   await card.getByRole('button', { name: 'Show all' }).click()
-  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
+  await expect(card.getByText(/^Shown:/)).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Last week' })).toHaveAttribute(
     'aria-pressed',
-    'true',
+    'false',
   )
+  // Neither a one-day choice nor a whole-period one is offered: "Show all" goes back.
+  await expect(card.getByRole('button', { name: 'Last trading day' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveCount(0)
   const chart = card.locator('.chart')
   const box = (await chart.boundingBox())!
   const y = box.y + box.height * 0.4
@@ -628,19 +627,13 @@ test('a list’s chart zooms to any stretch and measures a drag between two days
   await page.mouse.move(box.x + box.width * 0.6, y, { steps: 5 })
   await page.mouse.up()
   await expect(card.getByText(/^Measured:/)).toBeVisible()
-  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(card.getByRole('button', { name: 'Show all' })).toHaveCount(0)
   await page.screenshot({ path: `test-results/measure-${info.project.name}.png` })
 
   // The marked stretch can be zoomed to, and the measure cleared with Esc.
   await card.getByRole('button', { name: 'Zoom to this' }).click()
   await expect(card.getByText(/^Shown:/)).toBeVisible()
-  await expect(card.getByRole('button', { name: 'Whole period' })).toHaveAttribute(
-    'aria-pressed',
-    'false',
-  )
+  await expect(card.getByRole('button', { name: 'Show all' })).toBeVisible()
   await chart.click({ position: { x: box.width * 0.3, y: box.height * 0.4 } })
   await page.mouse.move(box.x + box.width * 0.3, y)
   await page.mouse.down()
