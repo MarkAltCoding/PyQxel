@@ -356,7 +356,7 @@ def market(monkeypatch: pytest.MonkeyPatch) -> list[PortfolioContext]:
         return REVIEW, "claude-opus-5-5"
 
     async def no_facts(
-        session: Any, user_id: str, symbols: list[str], *rest: Any, **options: Any
+        user_id: str, symbols: list[str], *rest: Any, **options: Any
     ) -> HoldingFacts:
         return HoldingFacts(figures=[], sectors=[], events=[], backdrop=None, notices=[])
 

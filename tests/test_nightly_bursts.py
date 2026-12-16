@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.credentials import ProviderKeys
 from app.data import fetcher, screener_metrics
 from app.data.fetcher import FinnhubRateLimitError
-from app.data.screener_metrics import FINNHUB_RETRIES, FinnhubBurst, MetricKind
+from app.data.screener_metrics import FINNHUB_REFUSED_MINUTES, FinnhubBurst, MetricKind
 from app.data.universe import RequestPacer
 from app.db import nightly as storage
 from app.db import refresh_progress
@@ -543,9 +543,13 @@ def test_a_burst_sends_no_more_than_its_allowance_and_stops_at_finnhubs_limit(
     assert sent == ["A", "B"] and limited.throttled
     assert (limited.done, limited.retry, list(limited.found)) == (["A"], ["B"], ["A"])
 
-    # Refused at the limit too often, a symbol is left out rather than asked again.
+    # Refused at the limit in a few minutes before, a symbol is still asked again next
+    # minute: the limit resets each minute, so it is waited out rather than left out.
+    waited = asyncio.run(screener_metrics.fetch_metrics_burst(["E"], "etf", 5, {"E": 3}))
+    assert waited.done == [] and waited.retry == ["E"]
+    # Only after Finnhub refused every minute's first request for half an hour is it left out.
     given_up = asyncio.run(
-        screener_metrics.fetch_metrics_burst(["E"], "etf", 5, {"E": FINNHUB_RETRIES})
+        screener_metrics.fetch_metrics_burst(["E"], "etf", 5, {"E": FINNHUB_REFUSED_MINUTES - 1})
     )
     assert given_up.done == ["E"] and given_up.retry == []
 

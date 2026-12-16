@@ -132,7 +132,7 @@ def test_a_whole_screener_run_names_every_candidates_rivals(
                 session, user.id, ["stock"], set(), set(), 10
             )
             found = await picks_route.holding_facts(
-                session, user.id, [], candidates=offered, every_competitor=every
+                user.id, [], candidates=offered, every_competitor=every
             )
             return sum(1 for c in found.candidates if c.competitors)
 

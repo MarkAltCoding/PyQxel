@@ -1172,8 +1172,7 @@ def test_a_review_is_given_its_holdings_figures_news_and_filings(
     monkeypatch.setattr(picks_route, "shows_universe", shown)
 
     async def run() -> picks_route.HoldingFacts:
-        async with get_sessionmaker()() as session:
-            return await picks_route.holding_facts(session, user.id, ["BIG", "MKT", "ZZZ"])
+        return await picks_route.holding_facts(user.id, ["BIG", "MKT", "ZZZ"])
 
     facts = asyncio.run(run())
 
@@ -1421,7 +1420,7 @@ def test_a_review_is_offered_screener_candidates_narrowed_as_asked(
             offered = await picks_route.screener_candidates(
                 session, user.id, [], set(), set(), 5, [], {"BIG"}
             )
-            return await picks_route.holding_facts(session, user.id, ["BIG"], candidates=offered)
+            return await picks_route.holding_facts(user.id, ["BIG"], candidates=offered)
 
     gathered = asyncio.run(facts())
     assert gathered.candidates and all(c.symbol != "BIG" for c in gathered.candidates)

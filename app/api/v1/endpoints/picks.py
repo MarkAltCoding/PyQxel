@@ -1277,7 +1277,6 @@ def fits_filters(
 
 
 async def holding_facts(
-    session: AsyncSession,
     user_id: str,
     symbols: list[str],
     funds: Collection[str] = (),
@@ -1302,25 +1301,37 @@ async def holding_facts(
     with their listing facts and signals. Every held stock's closest competitors are named,
     and those of the first :data:`COMPETITOR_STOCKS` candidates, or of every one with
     ``every_competitor``. A source that cannot be read is left out with a notice. The
-    gathering is timed as ``kind``'s, to correct the times shown before the next."""
-    universe = await _universe(session, user_id)
+    gathering is timed as ``kind``'s, to correct the times shown before the next.
+
+    The stored screener is read in a short session of its own, closed before any provider
+    is asked: a review may wait minutes for its data, and the database may close a
+    connection left idle meanwhile.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
+    """
     figures: list[ScreenerFacts] = []
     sectors: list[SectorSnapshot] = []
     companies: list[ScreenedStock] = []
     sp500: set[str] | None = None
     ciks: dict[str, int | None] = {}
     known_funds = set(funds)
+    found: dict[str, ScreenedStock] = {}
+    async with get_sessionmaker()() as session:
+        universe = await _universe(session, user_id)
+        if universe is not None and universe.refreshed_at is not None:
+            found = await universe_stocks(session, universe, symbols)
+            companies = await universe_companies(session, universe)
+            sp500 = await _sp500(session, universe)
+    # No session is open from here on: what follows asks providers.
     if universe is not None and universe.refreshed_at is not None:
-        found = await universe_stocks(session, universe, symbols)
         figures = [screener_facts(found[symbol]) for symbol in symbols if symbol in found]
         known_funds |= {stock.symbol for stock in found.values() if stock.asset_type == "etf"}
         ciks = {symbol: stock.cik for symbol, stock in found.items()}
-        companies = await universe_companies(session, universe)
         figures = with_sector_percentiles(figures, companies)
         sectors = sector_snapshots(
             companies, {figure.sector for figure in figures if figure.sector}
         )
-        sp500 = await _sp500(session, universe)
     shortlist = [
         PickCandidate(symbol=symbol, name=symbol, price=0.0, avg_dollar_volume=0.0, lenses=[])
         for symbol in dict.fromkeys(
@@ -2062,10 +2073,12 @@ async def review_first_pass_plan(
     *,
     fetch_calendar: bool = False,
     tables: bool = True,
+    earnings: list[EarningsEvent] | None = None,
 ) -> FirstPassPlan | None:
     """The first pass a review weighing the whole screener for its candidates reads, or
     ``None`` when it asks for no candidates or the account has no screener;
-    ``fetch_calendar`` and ``tables`` as :func:`first_pass_plan` takes them."""
+    ``fetch_calendar``, ``tables``, and ``earnings`` as :func:`first_pass_plan` takes
+    them."""
     candidates = request.candidates
     universe = await _universe(session, user_id)
     if candidates is None or universe is None or universe.refreshed_at is None:
@@ -2081,6 +2094,7 @@ async def review_first_pass_plan(
         purpose="review",
         fetch_calendar=fetch_calendar,
         tables=tables,
+        earnings=earnings,
     )
 
 

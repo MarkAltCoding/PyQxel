@@ -148,8 +148,11 @@ harness the browser runs lives at `web/src/runners/python/harness.py` and is tes
   emptied there. Never hold a session open while a provider or Claude is asked: open a
   short `get_sessionmaker()()` session for each read or write. A background run gathers
   for hours, and the database closes a connection left idle that long, which fails the
-  run when the session ends (`picks_context`, `run_first_pass`; tested in
-  `tests/test_background_picks.py`).
+  run when the session ends (`picks_context`, `run_first_pass`, `holding_facts`, and a
+  portfolio review's `_with_first_pass` and `with_holding_facts`; tested in
+  `tests/test_background_picks.py` and `tests/test_first_pass.py`). The nightly refresh
+  likewise waits out Finnhub's minute for a refused stock rather than leave it out, until
+  `FINNHUB_REFUSED_MINUTES` pass with nothing but refusals (`tests/test_nightly_rate_limits.py`).
 - **CPU-heavy stats:** run in `asyncio.to_thread`. Simulations are limited by
   `_simulation_slots`.
 - **Tests:** offline, one file per feature (`tests/test_<feature>*.py`). Fakes are

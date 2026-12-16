@@ -9,6 +9,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from app.ai.claude import Written
 from app.api.v1.endpoints import picks as picks_route
@@ -326,7 +328,7 @@ def offered(market: list[PortfolioContext], monkeypatch: pytest.MonkeyPatch) -> 
     """The review's faked facts, keeping the screener candidates it is given."""
 
     async def facts(*args: Any, **kwargs: Any) -> HoldingFacts:
-        given = args[7] if len(args) > 7 else kwargs.get("candidates", [])
+        given = args[6] if len(args) > 6 else kwargs.get("candidates", [])
         return HoldingFacts(
             figures=[], sectors=[], events=[], backdrop=None, notices=[], candidates=list(given)
         )
@@ -409,6 +411,93 @@ def test_a_review_makes_its_first_pass_in_the_app(
         json={"candidates": {"whole_screener": True, "shortlist_size": 50}},
     ).json()
     assert "First pass's shortlist" in [g["name"] for g in plans["choices"][0]["groups"]]
+
+
+def test_a_review_holds_no_database_session_while_it_asks_providers_or_claude(
+    whole: list[PicksContext],
+    market: list[PortfolioContext],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A review that weighs the whole screener fetches the earnings calendar, asks Claude
+    for the first pass, and gathers its holdings' data with no database session holding a
+    connection, in the app and for a prompt outside it: a long wait may outlast an idle
+    connection, which the database then closes."""
+    holding: set[Session] = set()
+    held: list[str] = []
+    reached: set[str] = set()
+
+    def began(session: Session, transaction: Any, connection: Any) -> None:
+        holding.add(session)
+
+    def ended(session: Session, transaction: Any) -> None:
+        if transaction.parent is None:
+            holding.discard(session)
+
+    def note(step: str) -> None:
+        reached.add(step)
+        held.extend(f"{step}: {session!r}" for session in holding)
+
+    async def calendar(start: date, end: date) -> list[EarningsEvent]:
+        note("earnings calendar")
+        return []
+
+    async def read_parts(
+        parts: Sequence[tuple[FirstPassContext, Sequence[PickCandidate]]], **options: Any
+    ) -> list[Written[FirstPassAnswer]]:
+        note("first pass")
+        return [
+            Written(output=_answer(*[row.symbol for row in rows]), model="claude-sonnet-5-5")
+            for _, rows in parts
+        ]
+
+    real_gather = picks_route.plan_requests
+
+    async def plan_requests(*args: Any, **kwargs: Any) -> Any:
+        # Reached only after the stored screener is read, as providers are about to be asked.
+        note("gathering")
+        return await real_gather(*args, **kwargs)
+
+    async def none(*args: Any, **kwargs: Any) -> Any:
+        note("gathering")
+        return {}
+
+    async def market_backdrop(*args: Any, **kwargs: Any) -> Any:
+        note("gathering")
+        return None, None
+
+    # The review's real gathering, which the market fixture fakes.
+    monkeypatch.setattr(portfolio_route, "holding_facts", picks_route.holding_facts)
+    monkeypatch.setattr(picks_route, "fetch_earnings_calendar", calendar)
+    monkeypatch.setattr(picks_route, "read_parts", read_parts)
+    monkeypatch.setattr(picks_route, "plan_requests", plan_requests)
+    monkeypatch.setattr(picks_route, "_market", market_backdrop)
+    monkeypatch.setattr(picks_route, "_signals", none)
+    monkeypatch.setattr(picks_route, "_peer_lists", none)
+
+    async def no_events(*args: Any, **kwargs: Any) -> list[Any]:
+        note("gathering")
+        return []
+
+    monkeypatch.setattr(picks_route, "_candidate_events", no_events)
+    _save({"AAPL": 10, "XOM": 20})
+    request = {"candidates": {"whole_screener": True, "shortlist_size": 50, "count": 5}}
+
+    event.listen(Session, "after_begin", began)
+    event.listen(Session, "after_transaction_end", ended)
+    try:
+        made = client.post(REVIEW, json=request)
+        first = made.json()["context"]["screener_first_pass"] if made.status_code == 200 else None
+        asked = {"candidates": {**request["candidates"], "first_pass": first}}
+        exported = client.post(f"{REVIEW}/prompt", json=asked)
+    finally:
+        event.remove(Session, "after_begin", began)
+        event.remove(Session, "after_transaction_end", ended)
+
+    assert made.status_code == 200, made.text
+    assert exported.status_code == 200, exported.text
+    assert first is not None and not first["outside"]
+    assert reached == {"earnings calendar", "first pass", "gathering"}
+    assert held == [], "no session is held open while providers or Claude are asked"
 
 
 def test_a_plan_without_tables_answers_the_same_need(

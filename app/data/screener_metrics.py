@@ -65,8 +65,12 @@ FINNHUB_WORKERS: int = 16
 """Finnhub requests in flight at once, enough for a paid plan's pace; the pacer keeps them
 within the minute's limit, so on the free plan most of them wait."""
 
-FINNHUB_RETRIES: int = 3
-"""Times a stock is retried after Finnhub says the minute's limit was reached."""
+FINNHUB_REFUSED_MINUTES: int = 30
+"""How many minutes a nightly refresh waits out Finnhub's limit while it refuses every
+request. A stock refused at the minute's limit is asked again the next minute, as often as
+it takes; the limit resets each minute, so half an hour of nothing but refusals means one
+that cannot be waited out (the key spent elsewhere, or a daily cap), and only then is a
+stock still refused left out, with a warning naming it."""
 
 HISTORY_WORKERS: int = 6
 """Price histories asked of one key at a time; its pace in :data:`HISTORY_PER_MINUTE`
@@ -294,8 +298,10 @@ async def _paced_finnhub(
 ) -> dict[str, T]:
     """Ask Finnhub's ``path`` about each of ``symbols`` on the user's key, paced at
     :data:`FINNHUB_NIGHTLY_SHARE` of the key's limit as Finnhub reports it, keeping what
-    ``parse`` reads from each answer. Stocks Finnhub does not cover, or fails on, are left
-    out.
+    ``parse`` reads from each answer. A stock refused at the minute's limit waits for the
+    limit to reset and is asked again, as often as it takes, unless Finnhub has refused
+    every request for :data:`FINNHUB_REFUSED_MINUTES`. Stocks Finnhub does not cover, or
+    fails on, are left out.
 
     Raises:
         ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
@@ -311,6 +317,9 @@ async def _paced_finnhub(
     # The most this refresh sends a minute, lowered each time Finnhub says it was too many.
     ceiling: float = float("inf")
     found: dict[str, T] = {}
+    loop = asyncio.get_running_loop()
+    # When Finnhub last answered anything but a refusal at its limit, on the loop's clock.
+    last_answer = loop.time()
 
     def follow_plan() -> None:
         """Set the pace from the key's limit as Finnhub last reported it."""
@@ -319,25 +328,32 @@ async def _paced_finnhub(
             pacer.set_rate(max(int(rate), 1))
 
     async def one(symbol: str, client: httpx2.AsyncClient) -> None:
-        nonlocal ceiling
+        nonlocal ceiling, last_answer
         query = {"symbol": finnhub_symbol(symbol)} | params
-        for attempt in range(FINNHUB_RETRIES + 1):
+        while True:
             follow_plan()
             await pacer.wait()
             try:
                 payload = await finnhub_get(path, query, api_key, client)
             except FinnhubRateLimitError as exc:
                 ceiling = throttled_ceiling(round(pacer.per_minute))
-                if attempt == FINNHUB_RETRIES:
-                    logger.info("Finnhub stayed at its limit; %s is left out.", symbol)
+                if loop.time() - last_answer >= FINNHUB_REFUSED_MINUTES * 60:
+                    logger.warning(
+                        "Finnhub refused every request for %d minutes; %s is left out.",
+                        FINNHUB_REFUSED_MINUTES,
+                        symbol,
+                    )
                     return
+                # The minute's limit resets: wait for it, then ask again.
                 await asyncio.sleep(exc.retry_after or 60)
                 continue
             except ProviderNotConfiguredError:
                 raise
             except DataFetchError as exc:
+                last_answer = loop.time()
                 logger.debug("No Finnhub %s for %s: %s", path, symbol, exc)
                 return
+            last_answer = loop.time()
             parsed = parse(payload)
             if parsed is not None:
                 found[symbol] = parsed
@@ -431,8 +447,8 @@ class FinnhubBurst:
     found: dict[str, ProviderScreenMetrics]
     """Metrics by symbol, for those Finnhub had them for, read but not yet in dollars."""
     done: list[str]
-    """The symbols answered (with metrics or not), or given up on after
-    :data:`FINNHUB_RETRIES` refusals at the limit: none is asked again."""
+    """The symbols answered (with metrics or not), or given up on after being refused at
+    the limit in :data:`FINNHUB_REFUSED_MINUTES` bursts: none is asked again."""
     retry: list[str]
     """The symbols Finnhub refused at the minute's limit, to ask again next burst."""
     throttled: bool
@@ -449,9 +465,11 @@ async def fetch_metrics_burst(
     The requests start no faster than :data:`FINNHUB_BURST_PER_SECOND`, up to
     :data:`FINNHUB_WORKERS` at once, in the order given. When Finnhub answers that the
     minute's limit was reached anyway, no further request is sent: the symbol refused is
-    put back to ask in the next burst, a minute later, as the refresh run whole waits a
-    minute, unless ``retries`` shows it was refused :data:`FINNHUB_RETRIES` times
-    already, when it is left out. A stock Finnhub does not cover, or fails on, is left out.
+    put back to ask first in the next burst, a minute later, as the refresh run whole waits
+    a minute, as often as it takes. Only when ``retries`` shows it was refused in
+    :data:`FINNHUB_REFUSED_MINUTES` bursts already, each the first request of its minute,
+    so that Finnhub refused every request for that long, is it left out, with a warning. A
+    stock Finnhub does not cover, or fails on, is left out.
 
     Raises:
         ProviderNotConfiguredError: If the user has no Finnhub key, or it is rejected.
@@ -481,8 +499,12 @@ async def fetch_metrics_burst(
             )
         except FinnhubRateLimitError:
             throttled = True
-            if retries.get(symbol, 0) >= FINNHUB_RETRIES:
-                logger.info("Finnhub stayed at its limit; %s is left out.", symbol)
+            if retries.get(symbol, 0) >= FINNHUB_REFUSED_MINUTES - 1:
+                logger.warning(
+                    "Finnhub refused every request for %d minutes; %s is left out.",
+                    FINNHUB_REFUSED_MINUTES,
+                    symbol,
+                )
                 done.append(symbol)
             else:
                 retry.append(symbol)

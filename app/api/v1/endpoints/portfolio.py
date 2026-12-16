@@ -46,6 +46,7 @@ from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
 from app.api.v1.endpoints.picks import (
+    first_pass_earnings,
     COMPETITOR_STOCKS,
     NO_FIRST_PASS,
     FirstPassPlan,
@@ -1761,7 +1762,6 @@ async def _portfolio_context(
 
 
 async def with_holding_facts(
-    session: AsyncSession,
     user_id: str,
     context: PortfolioContext,
     wait_seconds: float = 0,
@@ -1772,7 +1772,10 @@ async def with_holding_facts(
     figures and sector ranks, the next earnings date, news, SEC filings, and the market
     backdrop (:func:`app.api.v1.endpoints.picks.holding_facts`), and, when ``candidates``
     are asked for, the screener's securities to weigh buying, with the same facts as the
-    wait allows after the holdings'. A database failure leaves the context as it was."""
+    wait allows after the holdings'. A database failure leaves the context as it was.
+
+    The stored screener is read in short sessions, each closed before any provider is
+    asked, so no connection sits idle while the data is gathered."""
     held = sorted(
         (holding for holding in context.holdings if not holding.cash),
         key=lambda holding: -(holding.weight or 0.0),
@@ -1794,9 +1797,12 @@ async def with_holding_facts(
     horizon = context.profile.horizon_years
     review_days = DEFAULT_REVIEW_HORIZON_DAYS if horizon is None else horizon * 365.25
     try:
-        offered = await _offered(session, user_id, candidates, {h.symbol for h in held})
+        async with get_sessionmaker()() as session:
+            offered = await _offered(session, user_id, candidates, {h.symbol for h in held})
+            old_prices = (
+                await screener_prices_notice(session, user_id, review_days / 7) if offered else None
+            )
         facts = await holding_facts(
-            session,
             user_id,
             symbols,
             funds,
@@ -1807,9 +1813,6 @@ async def with_holding_facts(
             WHOLE_SCREENER_EVENTS if whole else MAX_CANDIDATE_EVENTS,
             every_competitor=whole,
             article_chars=candidate_article_chars(brief_articles),
-        )
-        old_prices = (
-            await screener_prices_notice(session, user_id, review_days / 7) if offered else None
         )
     except SQLAlchemyError as exc:
         logger.error("Could not read the holdings' screener figures: %s", exc)
@@ -1886,7 +1889,6 @@ def _whole(request: PortfolioAnalysisRequest) -> bool:
 
 
 async def _with_first_pass(
-    session: AsyncSession,
     user_id: str,
     request: PortfolioAnalysisRequest,
     api_key: SecretStr | None,
@@ -1894,21 +1896,23 @@ async def _with_first_pass(
     """``request`` with its candidates' first pass over the whole screener made on
     ``api_key`` when it asks for one and none was pasted, and as it was otherwise.
 
+    The earnings calendar is fetched, and Claude asked, with no database session open; the
+    stored screener is read in a short session of its own between the two.
+
     Raises:
         HTTPException: 409 when a first pass is needed and there is no ``api_key`` (a
             prompt for outside the app), or as :func:`ai_error` when it fails.
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
     candidates = request.candidates
     if candidates is None or not candidates.whole_screener or candidates.first_pass is not None:
         return request
     # Without a key only whether a first pass is needed matters, not its tables.
-    plan = await review_first_pass_plan(
-        session,
-        user_id,
-        request,
-        fetch_calendar=api_key is not None,
-        tables=api_key is not None,
-    )
+    earnings = await first_pass_earnings(True) if api_key is not None else None
+    async with get_sessionmaker()() as session:
+        plan = await review_first_pass_plan(
+            session, user_id, request, tables=api_key is not None, earnings=earnings
+        )
     if plan is None or not plan.needed:
         return request
     if api_key is None:
@@ -2102,23 +2106,25 @@ async def prepare_portfolio_review(
             "additional_context": (request.extra_context or "").strip() or None,
         }
     )
+    # No session is held open from here on: the first pass and the data are gathered with
+    # each read of the stored screener in a short session of its own.
     try:
-        async with get_sessionmaker()() as session:
-            asked = await _with_first_pass(session, user.id, request, api_key)
-            # The first pass and Claude's writing share the request's hour with the wait.
-            wait = await fitting_wait(
-                request.wait_seconds,
-                started,
-                "review",
-                asked.candidates is not None and asked.candidates.whole_screener,
-                request.web_search,
-                writes=True,
-            )
-            context = await with_holding_facts(
-                session, user.id, context, wait, asked.candidates, request.brief_articles
-            )
+        asked = await _with_first_pass(user.id, request, api_key)
     except SQLAlchemyError as exc:
-        logger.error("Could not open the database for the holdings' figures: %s", exc)
+        logger.error("Could not read the screener for the first pass: %s", exc)
+        asked = request
+    # The first pass and Claude's writing share the request's hour with the wait.
+    wait = await fitting_wait(
+        request.wait_seconds,
+        started,
+        "review",
+        asked.candidates is not None and asked.candidates.whole_screener,
+        request.web_search,
+        writes=True,
+    )
+    context = await with_holding_facts(
+        user.id, context, wait, asked.candidates, request.brief_articles
+    )
     context = (await fit_review(context, request, api_key)).context
     return PreparedReview(
         user_id=user.id, request=request, key=key, context=context, api_key=api_key
@@ -2800,7 +2806,6 @@ async def import_review_first_pass(
     summary="The portfolio review prompt, to paste into Claude outside the app",
 )
 async def export_portfolio_prompt(
-    session: Session,
     user: CurrentUser,
     request: Annotated[PortfolioAnalysisRequest, Body()] = PortfolioAnalysisRequest(),
 ) -> PortfolioPromptExport:
@@ -2819,12 +2824,14 @@ async def export_portfolio_prompt(
     ``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.
     """
     started = time.monotonic()
-    covered = await _saved_holdings(session, user.id, request)
-    try:
-        picks = await latest_picks(session, user.id)
-        stored = await _stored_simulations(session, user.id)
-    except SQLAlchemyError as exc:
-        raise _database_error(exc) from exc
+    # The saved holdings are read in a short session, closed before any provider is asked.
+    async with get_sessionmaker()() as session:
+        covered = await _saved_holdings(session, user.id, request)
+        try:
+            picks = await latest_picks(session, user.id)
+            stored = await _stored_simulations(session, user.id)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
     context = await _portfolio_context(
         covered.holdings,
         request.window,
@@ -2840,10 +2847,13 @@ async def export_portfolio_prompt(
             "additional_context": (request.extra_context or "").strip() or None,
         }
     )
-    asked = await _with_first_pass(session, user.id, request, None)
+    try:
+        asked = await _with_first_pass(user.id, request, None)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
     wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
     context = await with_holding_facts(
-        session, user.id, context, wait, asked.candidates, request.brief_articles
+        user.id, context, wait, asked.candidates, request.brief_articles
     )
     fitted = await fit_review(context, request, current_provider_keys().anthropic, outside=True)
     context = fitted.context
