@@ -221,6 +221,7 @@ from app.models.picks import (
     PicksUniverse,
     SavedPicks,
     SavedPicksList,
+    ScoredFacts,
     ScreenerFacts,
     SectorSnapshot,
     WAIT_CHOICES,
@@ -317,6 +318,7 @@ from app.stats.picks import (
     wants_stocks,
     with_composite_ranks,
     with_composite_scores,
+    with_held_ranks,
     with_sector_percentiles,
 )
 
@@ -1226,7 +1228,8 @@ async def screener_candidates(
     ``first_pass`` shortlisted (its wildcards first), then the screener's leaders
     on each measure for ``asset_types``, as Claude's Picks gets them, narrowed to
     ``sectors`` and ``sizes`` (stocks alone; ETFs have neither), strongest first, each with
-    where its figures fall in its sector. Empty without a screener. Costs no request."""
+    where its figures fall in its sector and PyQxel's composite score, as a list of picks
+    gives them. Empty without a screener. Costs no request."""
     universe = await _universe(session, user_id)
     if universe is None or universe.refreshed_at is None:
         return []
@@ -1271,7 +1274,9 @@ async def screener_candidates(
     )
     picked = len([c for c in chosen if c.first_pass_rank is None])
     chosen += ranked[: max(0, count - picked)]
-    return with_sector_percentiles(chosen, await universe_companies(session, universe))
+    return with_composite_scores(
+        with_sector_percentiles(chosen, await universe_companies(session, universe))
+    )
 
 
 def fits_filters(
@@ -2576,6 +2581,7 @@ async def picks_context(
         )
     per_account = request.per_account()
     accounts = account_snapshots(portfolios, held, request) if per_account else []
+    scored = with_composite_scores(candidates)
     context = PicksContext(
         profile=profile,
         horizon=profile.horizon.label,
@@ -2590,7 +2596,7 @@ async def picks_context(
             refreshed_at=universe.refreshed_at,
             has_etfs=etfs > 0,
         ),
-        candidates=with_composite_scores(candidates),
+        candidates=scored,
         first_pass=first,
         market=None if backdrop is None else backdrop.market,
         deal_headlines=[] if backdrop is None else backdrop.deals,
@@ -2608,7 +2614,12 @@ async def picks_context(
         portfolios=list(dict.fromkeys(request.holdings_portfolios)),
         accounts=accounts,
         untaxed_portfolios=sorted(request.untaxed()),
-        holding_figures=held_figures,
+        holding_figures=with_held_ranks(
+            with_composite_scores(
+                [ScoredFacts.model_validate(f.model_dump()) for f in held_figures]
+            ),
+            scored,
+        ),
         competitor_figures=rivals,
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
@@ -2691,7 +2702,11 @@ async def fit_picks(
         api_key=api_key,
     )
     ranked = with_composite_ranks(list(fitted.context.candidates))
-    return replace(fitted, context=fitted.context.model_copy(update={"candidates": ranked}))
+    held = with_held_ranks(list(fitted.context.holding_figures), ranked)
+    return replace(
+        fitted,
+        context=fitted.context.model_copy(update={"candidates": ranked, "holding_figures": held}),
+    )
 
 
 def picks_prompt(context: PicksContext) -> str:

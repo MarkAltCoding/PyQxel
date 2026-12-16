@@ -305,11 +305,15 @@ def limits_notice(
     relaxed: bool,
 ) -> str | None:
     """What the limits changed, in words, or ``None`` when they changed nothing worth
-    saying (no weight moved by a tenth of a point)."""
+    saying (no weight moved by a tenth of a point). A stock the app sized by risk is cut
+    from the weight Claude chose (``claude_weight``), which is the one the person and the
+    next list read; one the limits cut but sizing had already raised above Claude's weight
+    is no cut from Claude's and is not named."""
     cuts = [
-        f"{pick.symbol} from {_percent(old)} to {_percent(new)}"
+        f"{pick.symbol} from {_percent(chosen)} to {_percent(new)}"
         for pick, old, new in zip(picks, before, after, strict=True)
         if old - new > 0.001
+        and (chosen := pick.claude_weight if pick.claude_weight is not None else old) - new > 0.001
     ]
     if not cuts:
         return None

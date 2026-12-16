@@ -13411,7 +13411,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where composite_score ranks it among the candidates (1 the highest); null when it has none.",
+            "description": "Where composite_score ranks it among the candidates (1 the highest); for a holding, where it would rank among them; null when it has none.",
             "title": "Composite Rank"
           },
           "composite_score": {
@@ -15208,7 +15208,7 @@
           "holding_figures": {
             "description": "The screener's figures for those holdings it holds, sent to Claude as a table.",
             "items": {
-              "$ref": "#/components/schemas/ScreenerFacts"
+              "$ref": "#/components/schemas/ScoredFacts"
             },
             "title": "Holding Figures",
             "type": "array"
@@ -21788,6 +21788,868 @@
           "warnings"
         ],
         "title": "ScheduleConflicts",
+        "type": "object"
+      },
+      "ScoredFacts": {
+        "description": "What the screener knows of one security with PyQxel's composite score and its four\nthemes (:func:`app.stats.picks.with_composite_scores`), as a list of picks gives them\nfor its candidates and its holdings.",
+        "properties": {
+          "analyst_buy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts rating it buy or strong buy in the latest month; null when its ratings were not fetched.",
+            "title": "Analyst Buy"
+          },
+          "analyst_buy_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The change in the share of analysts rating it a buy since about three months before, as a decimal (0.1 = ten points more rate it a buy).",
+            "title": "Analyst Buy Change"
+          },
+          "analyst_hold": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts rating it hold.",
+            "title": "Analyst Hold"
+          },
+          "analyst_sell": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts rating it sell or strong sell.",
+            "title": "Analyst Sell"
+          },
+          "asset_type": {
+            "default": "stock",
+            "enum": [
+              "stock",
+              "etf"
+            ],
+            "title": "Asset Type",
+            "type": "string"
+          },
+          "avg_dollar_volume": {
+            "description": "Average close times volume over the last three months.",
+            "title": "Avg Dollar Volume",
+            "type": "number"
+          },
+          "beta_market": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carhart Mkt-RF beta.",
+            "title": "Beta Market"
+          },
+          "beta_momentum": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carhart Mom beta.",
+            "title": "Beta Momentum"
+          },
+          "beta_size": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carhart SMB beta.",
+            "title": "Beta Size"
+          },
+          "beta_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Carhart HML beta.",
+            "title": "Beta Value"
+          },
+          "competitors": {
+            "description": "Its closest competitors in the screener: companies of its industry nearest it in size, closest first, whose figures are in the table or in competitor_figures; empty when not looked up, or for an ETF.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Competitors",
+            "type": "array"
+          },
+          "composite_rank": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where composite_score ranks it among the candidates (1 the highest); for a holding, where it would rank among them; null when it has none.",
+            "title": "Composite Rank"
+          },
+          "composite_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PyQxel's score from 0 to 100: the mean of the theme scores below that could be had (at least two), with equal weights. Null for funds, for lists made before it was kept, and when fewer than two themes could be scored.",
+            "title": "Composite Score"
+          },
+          "earnings_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "TTM net income, year on year; null after a loss.",
+            "title": "Earnings Growth"
+          },
+          "earnings_variability": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.",
+            "title": "Earnings Variability"
+          },
+          "eps_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.",
+            "title": "Eps 5Y Avg"
+          },
+          "eps_beats": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quarters of the last four in which earnings beat the estimate.",
+            "title": "Eps Beats"
+          },
+          "eps_surprise": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest quarter's earnings surprise, as a decimal of the estimate.",
+            "title": "Eps Surprise"
+          },
+          "ev_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev To Ebitda"
+          },
+          "ev_to_ebitda_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ev To Ebitda Sector Pct"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "factor_r_squared": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Share of return variance the four factors explain.",
+            "title": "Factor R Squared"
+          },
+          "fcf_yield": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fcf Yield"
+          },
+          "fcf_yield_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fcf Yield Sector Pct"
+          },
+          "forward_eps": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.",
+            "title": "Forward Eps"
+          },
+          "forward_pe": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.",
+            "title": "Forward Pe"
+          },
+          "forward_pe_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forward Pe Sector Pct"
+          },
+          "fundamentals_period_end": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End of the latest period its financial ratios use.",
+            "title": "Fundamentals Period End"
+          },
+          "gross_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Margin"
+          },
+          "high_52w_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.",
+            "title": "High 52W Ratio"
+          },
+          "industry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Industry"
+          },
+          "insider_buy_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market purchases over 90 days, in dollars.",
+            "title": "Insider Buy Value"
+          },
+          "insider_buyers": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many insiders bought on the open market over 90 days.",
+            "title": "Insider Buyers"
+          },
+          "insider_net_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Open-market insider purchases less sales over 90 days, in dollars.",
+            "title": "Insider Net Value"
+          },
+          "insider_sell_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market sales over 90 days, in dollars, as a positive sum.",
+            "title": "Insider Sell Value"
+          },
+          "low_risk_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "100 minus its volatility percentile among its sector's stocks.",
+            "title": "Low Risk Score"
+          },
+          "market_cap": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for an ETF, which is not a company.",
+            "title": "Market Cap"
+          },
+          "market_cap_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.",
+            "title": "Market Cap Rank"
+          },
+          "max_daily_return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.",
+            "title": "Max Daily Return 1M"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "maximum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Largest peak-to-trough decline over a year.",
+            "title": "Max Drawdown"
+          },
+          "momentum_12_1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return from 12 months to 1 month ago, skipping the latest month as momentum strategies do.",
+            "title": "Momentum 12 1"
+          },
+          "momentum_12_1_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Momentum 12 1 Sector Pct"
+          },
+          "momentum_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its 12-month momentum (skipping the last month) as a percentile among its sector's stocks.",
+            "title": "Momentum Score"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "net_debt_to_ebitda": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.",
+            "title": "Net Debt To Ebitda"
+          },
+          "net_debt_to_ebitda_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Debt To Ebitda Sector Pct"
+          },
+          "net_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Margin"
+          },
+          "next_earnings": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its next scheduled earnings report within the calendar's window; null when none is scheduled in it or the calendar could not be fetched.",
+            "title": "Next Earnings"
+          },
+          "operating_margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Margin"
+          },
+          "operating_margin_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Margin Sector Pct"
+          },
+          "other_classes": {
+            "description": "The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Other Classes",
+            "type": "array"
+          },
+          "pe_5y_avg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Market cap over five years' average net income; null when that average is a loss.",
+            "title": "Pe 5Y Avg"
+          },
+          "pe_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe Ratio"
+          },
+          "pe_ratio_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing. The P/E, forward P/E, and EV/EBITDA ranks count only positive multiples, and are null for a loss.",
+            "title": "Pe Ratio Sector Pct"
+          },
+          "piotroski_f_score": {
+            "anyOf": [
+              {
+                "maximum": 9.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.",
+            "title": "Piotroski F Score"
+          },
+          "piotroski_f_score_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Piotroski F Score Sector Pct"
+          },
+          "price": {
+            "description": "Latest adjusted close.",
+            "title": "Price",
+            "type": "number"
+          },
+          "price_to_sales": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price To Sales"
+          },
+          "quality_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mean of its sector percentiles for return on invested capital, operating margin, return on equity, and the Piotroski F-score, and of 100 minus its net debt to EBITDA percentile.",
+            "title": "Quality Score"
+          },
+          "return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 21 trading days.",
+            "title": "Return 1M"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
+            "title": "Return 1W"
+          },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 126 trading days.",
+            "title": "Return 6M"
+          },
+          "return_on_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return On Equity"
+          },
+          "return_on_equity_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return On Equity Sector Pct"
+          },
+          "revenue_growth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "TTM revenue, year on year.",
+            "title": "Revenue Growth"
+          },
+          "revenue_growth_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Growth Sector Pct"
+          },
+          "roic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.",
+            "title": "Roic"
+          },
+          "roic_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roic Sector Pct"
+          },
+          "sector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector"
+          },
+          "sp500": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the S&P 500 holds it; null when the index's members could not be read.",
+            "title": "Sp500"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "value_score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The mean of its free cash flow yield percentile and of 100 minus its P/E, forward P/E, and EV/EBITDA percentiles in its sector, leaving out a multiple that is a loss.",
+            "title": "Value Score"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Annualized volatility of daily returns over a year.",
+            "title": "Volatility"
+          },
+          "volatility_sector_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility Sector Pct"
+          }
+        },
+        "required": [
+          "price",
+          "avg_dollar_volume",
+          "symbol",
+          "name"
+        ],
+        "title": "ScoredFacts",
         "type": "object"
       },
       "ScreenFilter": {

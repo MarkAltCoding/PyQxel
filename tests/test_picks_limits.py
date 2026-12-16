@@ -405,3 +405,27 @@ def test_sizing_never_makes_a_taxed_sale_claude_did_not_choose() -> None:
     assert weights["TRIM"] == pytest.approx(0.7 / 3), "equal shares of what is left"
     assert weights["NEW1"] == pytest.approx(weights["TRIM"])
     assert sum(weights.values()) == pytest.approx(1)
+
+
+def test_the_limits_notice_counts_a_cut_from_claudes_own_weight() -> None:
+    others = [f"S{i}" for i in range(7)]
+    candidates = [
+        _candidate("BIG", volatility=0.25),
+        _candidate("CALM", volatility=0.12),
+        *(_candidate(s) for s in others[1:]),
+    ]
+    # BIG was sized down from Claude's 30% to 20%, then cut to 15%: Claude's weight is
+    # named. CALM was sized up from Claude's 10% to 25%, then cut to 15%: still more than
+    # Claude chose, so it is no cut from Claude's and is not named.
+    picks = [
+        _pick("BIG", 0.20, claude_weight=0.30),
+        _pick("CALM", 0.25, claude_weight=0.10),
+        *(_pick(s, 0.55 / 6, claude_weight=0.10) for s in others[1:]),
+    ]
+    report = _limited(picks, _context(candidates))
+    assert _weights(report)["BIG"] == pytest.approx(0.15)
+    assert _weights(report)["CALM"] == pytest.approx(0.15)
+    assert report.limits_notice == (
+        "PyQxel cut BIG from 30% to 15% to keep the list within the limits for a moderate "
+        "profile, and spread the rest over the other picks."
+    )

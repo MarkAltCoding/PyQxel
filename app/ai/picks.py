@@ -4,7 +4,7 @@ screener's candidates."""
 import csv
 import io
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import datetime, timezone
 from html import escape
 from typing import TYPE_CHECKING
@@ -103,8 +103,11 @@ def _cell(value: object, column: str = "") -> str:
 UNSCORED_COLUMNS: tuple[str, ...] = tuple(
     column for column in COLUMNS if column not in SCORE_COLUMNS
 )
-""":data:`COLUMNS` without PyQxel's scores: a portfolio review's screener candidates, which
-its prompt does not score."""
+""":data:`COLUMNS` without PyQxel's scores."""
+
+HOLDING_COLUMNS: tuple[str, ...] = tuple(column for column in COLUMNS if column != "lenses")
+"""The columns of a list of picks' holdings: the candidates' without the lenses, scores
+included, a holding's composite_rank saying where it would rank among the candidates."""
 
 FACT_COLUMNS: tuple[str, ...] = tuple(column for column in UNSCORED_COLUMNS if column != "lenses")
 """The columns of a table of securities that were not found through a lens, such as a
@@ -198,22 +201,11 @@ def missing_section(missing: MissingData | None) -> str:
     return f"\n\n<missing_data>\n{block}\n</missing_data>\n\n{MISSING_DATA_NOTE}"
 
 
-def snapshot_json(context: PicksContext) -> str:
-    """The snapshot as JSON without the tables sent apart, each top-level field and each
-    item of a list on a line of its own: the same JSON in a few thousand lines rather than
-    one of millions of characters, which a reader that cuts long lines (claude.ai reading
-    a large file with code) would cut short."""
-    data = context.model_dump(
-        mode="json",
-        exclude={
-            "candidates": True,
-            "candidate_events": True,
-            "holding_figures": True,
-            "competitor_figures": True,
-            "missing_data": True,
-            "first_pass": {"shortlist"},
-        },
-    )
+def lined_json(data: Mapping[str, object]) -> str:
+    """``data`` as JSON with each top-level field and each item of a list on a line of its
+    own: the same JSON in a few thousand lines rather than one of millions of characters,
+    which a reader that cuts long lines (claude.ai reading a large file with code) would
+    cut short."""
 
     def compact(value: object) -> str:
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
@@ -225,6 +217,24 @@ def snapshot_json(context: PicksContext) -> str:
 
     return (
         "{\n" + ",\n".join(f"{compact(key)}:{field(value)}" for key, value in data.items()) + "\n}"
+    )
+
+
+def snapshot_json(context: PicksContext) -> str:
+    """The snapshot as JSON without the tables and news sent apart, in short lines
+    (:func:`lined_json`)."""
+    return lined_json(
+        context.model_dump(
+            mode="json",
+            exclude={
+                "candidates": True,
+                "candidate_events": True,
+                "holding_figures": True,
+                "competitor_figures": True,
+                "missing_data": True,
+                "first_pass": {"shortlist"},
+            },
+        )
     )
 
 
@@ -328,7 +338,7 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     )
     content += first_pass_section(context.first_pass)
     if context.holding_figures:
-        table = candidates_table(context.holding_figures, FACT_COLUMNS, True)
+        table = candidates_table(context.holding_figures, HOLDING_COLUMNS, True)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
     content += competitors_section(context.competitor_figures, PICKS_COMPETITOR_COLUMNS, True)
     content += news_sections(context.candidate_events)

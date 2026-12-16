@@ -439,7 +439,12 @@ are; and, where they could be fetched, analyst_buy, analyst_hold, and analyst_se
 rating it a buy over about three months, as a decimal), eps_surprise (the latest \
 quarter's earnings against the estimate, as a decimal), eps_beats (quarters of the \
 last four that beat), and insider_net_value (insiders' open-market purchases less \
-sales over 90 days, in dollars). An empty cell means the figure is missing, not zero. \
+sales over 90 days, in dollars), split into insider_buy_value and insider_sell_value, \
+with insider_buyers counting the insiders who bought (purchases, above all by several \
+insiders at once, say more than sales); high_52w_ratio (the price over its highest close \
+of the past year: near 1 is at a high), return_1w (the last five sessions' return), and \
+max_daily_return_1m (the largest one-day gain of the past month: a very large one marks \
+a lottery-like stock). An empty cell means the figure is missing, not zero. \
 Use all of it: whether a stock's price leaves room for its growth, how it compares \
 with its sector, an earnings report or an 8-K (results, an officer leaving, an auditor \
 change, a restatement) that bears on keeping, adding to, or trimming it, and what the \
@@ -499,7 +504,14 @@ allows.
 When the person asked for them, the request also holds <screener_candidates>: securities \
 from the app's screener that the portfolio does not hold, narrowed to the kinds, \
 sectors, and sizes the person chose, as a table like holding_figures plus lenses, the \
-measures each led the screener on. When the person had the whole screener weighed, a \
+measures each led the screener on, and PyQxel's scores: composite_score, from 0 to 100, \
+with composite_rank among the candidates and its four parts, momentum_score (twelve-month \
+momentum against its sector), quality_score (returns on capital, margins, the F-score, \
+and light debt), value_score (cash flow and earnings yields against its sector), and \
+low_risk_score (lower volatility than its sector). These traits have gone with better \
+returns for the risk over many decades, though none works every year, and the score \
+reads only figures, not news: prefer candidates that score well, and say why when you \
+name one that scores poorly. When the person had the whole screener weighed, a \
 first pass read every security that fits and shortlisted the most promising: those rows \
 have first_pass_rank (1 its first choice; empty for the leaders it did not name), and \
 the snapshot's screener_first_pass holds each one's reason and whether it is a wildcard, \
@@ -638,7 +650,8 @@ companies, the smallest companies, 12-month momentum, free cash flow yield, low 
 EV/EBITDA, revenue growth, net margin, a value or small-company tilt, low volatility, \
 low market beta, small and mid caps (under $10 billion, which fewer analysts follow) \
 with growth backed by cash, cash yield, momentum, or high returns at a low P/E, cheap \
-fast growers, stocks recovering after a down year, or the most traded ETFs), so the \
+fast growers, stocks recovering after a down year, PyQxel score leaders (the 80 stocks \
+with the best composite_score in the whole screener), or the most traded ETFs), so the \
 table is a wide net, not a recommendation, and most of it should not be picked. A \
 candidate with no lenses is in the table for another reason; weigh it on its figures \
 as you would any other. Every candidate found through a lens trades at least $5 \
@@ -697,7 +710,8 @@ where the low came after the high. Write percentages in your answer, not decimal
 When the snapshot has holdings, the person already owns them, across the portfolios \
 they chose to show (each with its accounts, value, and weight), and holding_figures \
 after the candidates gives the screener's figures for those it holds, in the same \
-columns. When rebuild is false, the picks are for new money beside them, so pick with \
+columns and with the same scores, a holding's composite_rank saying where it would rank \
+among the candidates. When rebuild is false, the picks are for new money beside them, so pick with \
 them in mind: do not pile more into a sector, factor, or single \
 stock they are already concentrated in unless the case is strong, say when a pick \
 overlaps a holding or complements it, and pick something they already own only when \
@@ -1312,7 +1326,12 @@ and state.earlier lists earlier checks' advice and whether it has sold yet. even
 the holdings' earnings dates, SEC filings, and company news since the list was made; \
 flagged is what the tool's automatic evening checks raised. The holding_figures table \
 gives each holding's company figures (valuation, margins, growth, momentum) as of \
-figures_as_of.
+figures_as_of, in the columns a list of picks has, among them return_1w (the last five \
+sessions' return), high_52w_ratio (the price over its highest close of the past year), \
+max_daily_return_1m (the largest one-day gain of the past month), and insiders' \
+open-market trades over 90 days in dollars (insider_buy_value, insider_sell_value, and \
+insider_net_value) with insider_buyers, the insiders who bought. Decimals such as \
+returns are fractions (0.05 is 5%); an empty cell means the figure is missing.
 
 For each holding still held, read its news, filings, and earnings against its risk: \
 has what would prove it wrong happened, or grown more likely? Answer keep, trim, or sell:

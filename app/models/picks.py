@@ -472,19 +472,11 @@ class PicksScheduleStatus(BaseModel):
     )
 
 
-class PickCandidate(ScreenerFacts):
-    """A security the screener offered Claude, with the measures it led on."""
+class ScoredFacts(ScreenerFacts):
+    """What the screener knows of one security with PyQxel's composite score and its four
+    themes (:func:`app.stats.picks.with_composite_scores`), as a list of picks gives them
+    for its candidates and its holdings."""
 
-    lenses: list[str] = Field(
-        description="The measures this security led the screener on, such as 12-month "
-        "momentum or free cash flow yield."
-    )
-    first_pass_rank: int | None = Field(
-        default=None,
-        ge=1,
-        description="Where the first pass over the whole screener ranked it (1 the most "
-        "promising, parts taking turns); null when it named it not, or none was made.",
-    )
     composite_score: float | None = Field(
         default=None,
         ge=0,
@@ -497,7 +489,7 @@ class PickCandidate(ScreenerFacts):
         default=None,
         ge=1,
         description="Where composite_score ranks it among the candidates (1 the highest); "
-        "null when it has none.",
+        "for a holding, where it would rank among them; null when it has none.",
     )
     momentum_score: float | None = Field(
         default=None,
@@ -527,6 +519,21 @@ class PickCandidate(ScreenerFacts):
         ge=0,
         le=100,
         description="100 minus its volatility percentile among its sector's stocks.",
+    )
+
+
+class PickCandidate(ScoredFacts):
+    """A security the screener offered Claude, with the measures it led on."""
+
+    lenses: list[str] = Field(
+        description="The measures this security led the screener on, such as 12-month "
+        "momentum or free cash flow yield."
+    )
+    first_pass_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description="Where the first pass over the whole screener ranked it (1 the most "
+        "promising, parts taking turns); null when it named it not, or none was made.",
     )
 
 
@@ -851,7 +858,7 @@ class PicksContext(BaseModel):
         "their account type, as the person marked them (every one shown with "
         "``untaxed_account``); each holding's ``sales_taxed`` already reflects it.",
     )
-    holding_figures: list[ScreenerFacts] = Field(
+    holding_figures: list[ScoredFacts] = Field(
         default_factory=list,
         description="The screener's figures for those holdings it holds, sent to Claude "
         "as a table.",

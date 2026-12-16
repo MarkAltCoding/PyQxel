@@ -10316,7 +10316,7 @@ export interface components {
       competitors?: string[]
       /**
        * Composite Rank
-       * @description Where composite_score ranks it among the candidates (1 the highest); null when it has none.
+       * @description Where composite_score ranks it among the candidates (1 the highest); for a holding, where it would rank among them; null when it has none.
        */
       composite_rank?: number | null
       /**
@@ -11098,7 +11098,7 @@ export interface components {
        * Holding Figures
        * @description The screener's figures for those holdings it holds, sent to Claude as a table.
        */
-      holding_figures?: components['schemas']['ScreenerFacts'][]
+      holding_figures?: components['schemas']['ScoredFacts'][]
       /**
        * Holding From
        * @description When the holding begins, New York time: now while the NYSE is open, else the next session's open.
@@ -14474,6 +14474,313 @@ export interface components {
        * @description Each picks run that would start while the refresh runs, in words; such a run waits for the refresh to finish. Empty when none would.
        */
       warnings: string[]
+    }
+    /**
+     * ScoredFacts
+     * @description What the screener knows of one security with PyQxel's composite score and its four
+     *     themes (:func:`app.stats.picks.with_composite_scores`), as a list of picks gives them
+     *     for its candidates and its holdings.
+     */
+    ScoredFacts: {
+      /**
+       * Analyst Buy
+       * @description Analysts rating it buy or strong buy in the latest month; null when its ratings were not fetched.
+       */
+      analyst_buy?: number | null
+      /**
+       * Analyst Buy Change
+       * @description The change in the share of analysts rating it a buy since about three months before, as a decimal (0.1 = ten points more rate it a buy).
+       */
+      analyst_buy_change?: number | null
+      /**
+       * Analyst Hold
+       * @description Analysts rating it hold.
+       */
+      analyst_hold?: number | null
+      /**
+       * Analyst Sell
+       * @description Analysts rating it sell or strong sell.
+       */
+      analyst_sell?: number | null
+      /**
+       * Asset Type
+       * @default stock
+       * @enum {string}
+       */
+      asset_type?: 'stock' | 'etf'
+      /**
+       * Avg Dollar Volume
+       * @description Average close times volume over the last three months.
+       */
+      avg_dollar_volume: number
+      /**
+       * Beta Market
+       * @description Carhart Mkt-RF beta.
+       */
+      beta_market?: number | null
+      /**
+       * Beta Momentum
+       * @description Carhart Mom beta.
+       */
+      beta_momentum?: number | null
+      /**
+       * Beta Size
+       * @description Carhart SMB beta.
+       */
+      beta_size?: number | null
+      /**
+       * Beta Value
+       * @description Carhart HML beta.
+       */
+      beta_value?: number | null
+      /**
+       * Competitors
+       * @description Its closest competitors in the screener: companies of its industry nearest it in size, closest first, whose figures are in the table or in competitor_figures; empty when not looked up, or for an ETF.
+       */
+      competitors?: string[]
+      /**
+       * Composite Rank
+       * @description Where composite_score ranks it among the candidates (1 the highest); for a holding, where it would rank among them; null when it has none.
+       */
+      composite_rank?: number | null
+      /**
+       * Composite Score
+       * @description PyQxel's score from 0 to 100: the mean of the theme scores below that could be had (at least two), with equal weights. Null for funds, for lists made before it was kept, and when fewer than two themes could be scored.
+       */
+      composite_score?: number | null
+      /**
+       * Earnings Growth
+       * @description TTM net income, year on year; null after a loss.
+       */
+      earnings_growth?: number | null
+      /**
+       * Earnings Variability
+       * @description Standard deviation of the last five fiscal years' net income over their average (0.2 = typically 20% off it); null when the average is a loss.
+       */
+      earnings_variability?: number | null
+      /**
+       * Eps 5Y Avg
+       * @description Average net income of the last five fiscal years (three at least) per share outstanding today, in US dollars: a split-proof stand-in for average EPS.
+       */
+      eps_5y_avg?: number | null
+      /**
+       * Eps Beats
+       * @description Quarters of the last four in which earnings beat the estimate.
+       */
+      eps_beats?: number | null
+      /**
+       * Eps Surprise
+       * @description The latest quarter's earnings surprise, as a decimal of the estimate.
+       */
+      eps_surprise?: number | null
+      /** Ev To Ebitda */
+      ev_to_ebitda?: number | null
+      /** Ev To Ebitda Sector Pct */
+      ev_to_ebitda_sector_pct?: number | null
+      /** Exchange */
+      exchange?: string | null
+      /**
+       * Factor R Squared
+       * @description Share of return variance the four factors explain.
+       */
+      factor_r_squared?: number | null
+      /** Fcf Yield */
+      fcf_yield?: number | null
+      /** Fcf Yield Sector Pct */
+      fcf_yield_sector_pct?: number | null
+      /**
+       * Forward Eps
+       * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
+       */
+      forward_eps?: number | null
+      /**
+       * Forward Pe
+       * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
+       */
+      forward_pe?: number | null
+      /** Forward Pe Sector Pct */
+      forward_pe_sector_pct?: number | null
+      /**
+       * Fundamentals Period End
+       * @description End of the latest period its financial ratios use.
+       */
+      fundamentals_period_end?: string | null
+      /** Gross Margin */
+      gross_margin?: number | null
+      /**
+       * High 52W Ratio
+       * @description The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.
+       */
+      high_52w_ratio?: number | null
+      /** Industry */
+      industry?: string | null
+      /**
+       * Insider Buy Value
+       * @description Insiders' open-market purchases over 90 days, in dollars.
+       */
+      insider_buy_value?: number | null
+      /**
+       * Insider Buyers
+       * @description How many insiders bought on the open market over 90 days.
+       */
+      insider_buyers?: number | null
+      /**
+       * Insider Net Value
+       * @description Open-market insider purchases less sales over 90 days, in dollars.
+       */
+      insider_net_value?: number | null
+      /**
+       * Insider Sell Value
+       * @description Insiders' open-market sales over 90 days, in dollars, as a positive sum.
+       */
+      insider_sell_value?: number | null
+      /**
+       * Low Risk Score
+       * @description 100 minus its volatility percentile among its sector's stocks.
+       */
+      low_risk_score?: number | null
+      /**
+       * Market Cap
+       * @description Null for an ETF, which is not a company.
+       */
+      market_cap?: number | null
+      /**
+       * Market Cap Rank
+       * @description Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.
+       */
+      market_cap_rank?: number | null
+      /**
+       * Max Daily Return 1M
+       * @description The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.
+       */
+      max_daily_return_1m?: number | null
+      /**
+       * Max Drawdown
+       * @description Largest peak-to-trough decline over a year.
+       */
+      max_drawdown?: number | null
+      /**
+       * Momentum 12 1
+       * @description Return from 12 months to 1 month ago, skipping the latest month as momentum strategies do.
+       */
+      momentum_12_1?: number | null
+      /** Momentum 12 1 Sector Pct */
+      momentum_12_1_sector_pct?: number | null
+      /**
+       * Momentum Score
+       * @description Its 12-month momentum (skipping the last month) as a percentile among its sector's stocks.
+       */
+      momentum_score?: number | null
+      /** Name */
+      name: string
+      /**
+       * Net Debt To Ebitda
+       * @description Debt less cash over TTM EBITDA; negative with more cash than debt, null when EBITDA is not positive.
+       */
+      net_debt_to_ebitda?: number | null
+      /** Net Debt To Ebitda Sector Pct */
+      net_debt_to_ebitda_sector_pct?: number | null
+      /** Net Margin */
+      net_margin?: number | null
+      /**
+       * Next Earnings
+       * @description Its next scheduled earnings report within the calendar's window; null when none is scheduled in it or the calendar could not be fetched.
+       */
+      next_earnings?: string | null
+      /** Operating Margin */
+      operating_margin?: number | null
+      /** Operating Margin Sector Pct */
+      operating_margin_sector_pct?: number | null
+      /**
+       * Other Classes
+       * @description The company's other share classes in the screener, most traded first; this one stands for the company, being the most traded or the one held.
+       */
+      other_classes?: string[]
+      /**
+       * Pe 5Y Avg
+       * @description Market cap over five years' average net income; null when that average is a loss.
+       */
+      pe_5y_avg?: number | null
+      /** Pe Ratio */
+      pe_ratio?: number | null
+      /**
+       * Pe Ratio Sector Pct
+       * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing. The P/E, forward P/E, and EV/EBITDA ranks count only positive multiples, and are null for a loss.
+       */
+      pe_ratio_sector_pct?: number | null
+      /**
+       * Piotroski F Score
+       * @description Piotroski F-score, 0 to 9: a point each for profits, cash flow, rising return on assets, cash flow above profits, falling leverage, a rising current ratio, no new shares, a rising gross margin, and rising asset turnover.
+       */
+      piotroski_f_score?: number | null
+      /** Piotroski F Score Sector Pct */
+      piotroski_f_score_sector_pct?: number | null
+      /**
+       * Price
+       * @description Latest adjusted close.
+       */
+      price: number
+      /** Price To Sales */
+      price_to_sales?: number | null
+      /**
+       * Quality Score
+       * @description The mean of its sector percentiles for return on invested capital, operating margin, return on equity, and the Piotroski F-score, and of 100 minus its net debt to EBITDA percentile.
+       */
+      quality_score?: number | null
+      /**
+       * Return 1M
+       * @description Return over 21 trading days.
+       */
+      return_1m?: number | null
+      /**
+       * Return 1W
+       * @description Return over 5 trading days; without a price history, the provider's 5-day return.
+       */
+      return_1w?: number | null
+      /**
+       * Return 6M
+       * @description Return over 126 trading days.
+       */
+      return_6m?: number | null
+      /** Return On Equity */
+      return_on_equity?: number | null
+      /** Return On Equity Sector Pct */
+      return_on_equity_sector_pct?: number | null
+      /**
+       * Revenue Growth
+       * @description TTM revenue, year on year.
+       */
+      revenue_growth?: number | null
+      /** Revenue Growth Sector Pct */
+      revenue_growth_sector_pct?: number | null
+      /**
+       * Roic
+       * @description Return on invested capital: TTM operating income after tax (the effective rate, else 21%) over debt plus equity less cash, averaged over a year.
+       */
+      roic?: number | null
+      /** Roic Sector Pct */
+      roic_sector_pct?: number | null
+      /** Sector */
+      sector?: string | null
+      /**
+       * Sp500
+       * @description Whether the S&P 500 holds it; null when the index's members could not be read.
+       */
+      sp500?: boolean | null
+      /** Symbol */
+      symbol: string
+      /**
+       * Value Score
+       * @description The mean of its free cash flow yield percentile and of 100 minus its P/E, forward P/E, and EV/EBITDA percentiles in its sector, leaving out a multiple that is a loss.
+       */
+      value_score?: number | null
+      /**
+       * Volatility
+       * @description Annualized volatility of daily returns over a year.
+       */
+      volatility?: number | null
+      /** Volatility Sector Pct */
+      volatility_sector_pct?: number | null
     }
     /**
      * ScreenFilter

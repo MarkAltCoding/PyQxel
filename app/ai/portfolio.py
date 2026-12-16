@@ -5,10 +5,11 @@ from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.picks import (
+    COLUMNS,
     FACT_COLUMNS,
-    UNSCORED_COLUMNS,
     candidates_table,
     competitors_section,
+    lined_json,
     ranked_columns,
 )
 from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT, PORTFOLIO_TASK
@@ -23,9 +24,13 @@ if TYPE_CHECKING:
 
 def review_messages(context: PortfolioContext) -> list[BetaMessageParam]:
     """The request: the task, the snapshot without the holdings' screener figures or the
-    screener candidates, then each as a table, as Claude's Picks give their candidates."""
-    snapshot = context.model_dump_json(
-        exclude={"holding_figures", "screener_candidates", "competitor_figures"}
+    screener candidates, in short lines (:func:`~app.ai.picks.lined_json`), then each as a
+    table, as Claude's Picks give their candidates."""
+    snapshot = lined_json(
+        context.model_dump(
+            mode="json",
+            exclude={"holding_figures", "screener_candidates", "competitor_figures"},
+        )
     )
     content = f"{PORTFOLIO_TASK}\n\n<snapshot>\n{snapshot}\n</snapshot>"
     if context.holding_figures:
@@ -34,7 +39,7 @@ def review_messages(context: PortfolioContext) -> list[BetaMessageParam]:
     if context.screener_candidates:
         table = candidates_table(
             context.screener_candidates,
-            ranked_columns(context.screener_candidates, UNSCORED_COLUMNS),
+            ranked_columns(context.screener_candidates, COLUMNS),
         )
         content += f"\n\n<screener_candidates>\n{table}\n</screener_candidates>"
     content += competitors_section(context.competitor_figures)

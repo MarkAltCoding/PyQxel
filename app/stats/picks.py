@@ -23,6 +23,7 @@ from app.models.picks import (
     CandidateEvents,
     CandidateFiling,
     PickCandidate,
+    ScoredFacts,
     ScreenerFacts,
     SectorSnapshot,
 )
@@ -570,7 +571,7 @@ def composite_score(themes: Sequence[float | None]) -> float | None:
     return round(statistics.fmean(known), 1) if len(known) >= MIN_THEMES else None
 
 
-def with_composite_scores(candidates: list[PickCandidate]) -> list[PickCandidate]:
+def with_composite_scores[S: ScoredFacts](candidates: list[S]) -> list[S]:
     """``candidates`` with PyQxel's four theme scores and their composite, from the sector
     percentiles :func:`with_sector_percentiles` set, and each stock's ``composite_rank``
     among them (1 the highest; ties go to the earlier ticker). Funds get none.
@@ -578,7 +579,7 @@ def with_composite_scores(candidates: list[PickCandidate]) -> list[PickCandidate
     Value and momentum together have beaten either alone, and quality and low volatility
     are further, separate sources of return for the risk; equal weights keep it from being
     fitted to the past."""
-    scored: list[PickCandidate] = []
+    scored: list[S] = []
     for candidate in candidates:
         if candidate.asset_type != "stock":
             scored.append(candidate)
@@ -597,7 +598,7 @@ def with_composite_scores(candidates: list[PickCandidate]) -> list[PickCandidate
     return with_composite_ranks(scored)
 
 
-def with_composite_ranks(candidates: list[PickCandidate]) -> list[PickCandidate]:
+def with_composite_ranks[S: ScoredFacts](candidates: list[S]) -> list[S]:
     """``candidates`` with each scored stock's ``composite_rank`` among them (1 the
     highest; ties go to the earlier ticker), in their own order.
 
@@ -616,6 +617,25 @@ def with_composite_ranks(candidates: list[PickCandidate]) -> list[PickCandidate]
             else candidate.model_copy(update={"composite_rank": rank.get(candidate.symbol)})
         )
         for candidate in candidates
+    ]
+
+
+def with_held_ranks[S: ScoredFacts](held: list[S], candidates: Sequence[ScoredFacts]) -> list[S]:
+    """The holdings' figures ``held``, each scored stock's ``composite_rank`` where its score
+    would place it among ``candidates`` (1 above them all; a tie goes to the candidate), so
+    Claude reads a holding's standing in the same order as the candidates'."""
+    scores = [c.composite_score for c in candidates if c.composite_score is not None]
+    return [
+        figure.model_copy(
+            update={
+                "composite_rank": (
+                    None
+                    if figure.composite_score is None
+                    else 1 + sum(1 for score in scores if score >= figure.composite_score)
+                )
+            }
+        )
+        for figure in held
     ]
 
 

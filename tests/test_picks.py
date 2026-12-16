@@ -74,6 +74,7 @@ from app.models.picks import (
     PicksRequest,
     PicksResponse,
     PicksUniverse,
+    ScoredFacts,
 )
 from app.models.portfolio import HoldingShares
 from app.models.security_facts import CandidateEvents, CandidateFiling
@@ -91,6 +92,8 @@ from app.stats.picks import (
     lenses_for,
     merge_candidates,
     sector_snapshots,
+    with_composite_scores,
+    with_held_ranks,
     with_sector_percentiles,
 )
 from tests.test_api import _sse_events
@@ -667,6 +670,17 @@ def test_the_news_goes_to_claude_as_tables_and_tagged_articles_cut_to_their_open
     assert "<candidate_filings>\nsymbol,form,filed,items\nBIG,8-K,2026-12-02,Results" in message
 
 
+def test_a_holding_is_ranked_where_its_score_would_stand_among_the_candidates() -> None:
+    def scored(symbol: str, score: float | None) -> ScoredFacts:
+        return ScoredFacts(
+            symbol=symbol, name=symbol, price=10.0, avg_dollar_volume=1e7, composite_score=score
+        )
+
+    candidates = [scored("A", 80.0), scored("B", 60.0), scored("C", None), scored("D", 40.0)]
+    held = with_held_ranks([scored("H1", 90.0), scored("H2", 60.0), scored("H3", None)], candidates)
+    assert [h.composite_rank for h in held] == [1, 3, None], "a tie goes to the candidate"
+
+
 def test_a_picks_table_leaves_out_columns_empty_in_every_row(
     screener: list[PicksContext],
 ) -> None:
@@ -1102,7 +1116,7 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert outside["usage"] is None
     assert in_app["report"]["limits_notice"] == outside["report"]["limits_notice"]
     assert dict(settled(in_app))["BIG"] == pytest.approx(0.04 / 0.3), "held to its limit"
-    assert "BIG from 23.8% to 13.3%" in (in_app["report"]["limits_notice"] or ""), "once sized"
+    assert "BIG from 50% to 13.3%" in (in_app["report"]["limits_notice"] or ""), "Claude's 50%"
     schema = json.dumps(sent[0]["output_config"]["format"]["schema"])
     assert "limits_notice" not in schema and "limits_notice" not in exported["prompt"]
     assert "account_notice" in schema, "the schema is the answer's, as before"
@@ -1371,6 +1385,9 @@ def test_a_review_is_given_its_holdings_figures_news_and_filings(
     message = cast(str, review_messages(context)[0]["content"])
     assert "<holding_figures>\nsymbol,name,asset_type,exchange" in message
     assert "BIG beats estimates" in message and '"holding_figures"' not in message
+    snapshot = message.split("<snapshot>\n", 1)[1].split("\n</snapshot>", 1)[0]
+    assert json.loads(snapshot)["total_value"] == 100.0
+    assert max(len(line) for line in snapshot.split("\n")) < 2000, "a field or item a line"
 
 
 def test_the_copied_picks_prompt_holds_exactly_what_the_app_sends(
@@ -1441,6 +1458,10 @@ def test_picks_can_be_shown_the_holdings_with_what_the_screener_knows(
     assert [f.symbol for f in context.holding_figures] == ["BIG"]
     message = cast(str, picks_messages(context)[0]["content"])
     assert "<holding_figures>" in message and '"holdings":[' in message
+    # A holding is scored as the candidates are (this screener's sectors are too small to).
+    assert isinstance(context.holding_figures[0], ScoredFacts)
+    header = message.split("<holding_figures>\n", 1)[1].split("\n", 1)[0].split(",")
+    assert "lenses" not in header
 
     client.post(PICKS, json={"refresh": True})
     assert screener[-1].holdings == [], "none unless asked"
@@ -1584,8 +1605,17 @@ def test_a_review_is_offered_screener_candidates_narrowed_as_asked(
             )
             return await picks_route.holding_facts(user.id, ["BIG"], candidates=offered)
 
+    scored: list[int] = []
+    score = with_composite_scores
+
+    def counted(candidates: list[Any]) -> list[Any]:
+        scored.append(len(candidates))
+        return score(candidates)
+
+    monkeypatch.setattr(picks_route, "with_composite_scores", counted)
     gathered = asyncio.run(facts())
     assert gathered.candidates and all(c.symbol != "BIG" for c in gathered.candidates)
+    assert scored == [len(gathered.candidates)], "scored as the picks' candidates are"
 
 
 def test_a_review_shows_its_candidates_to_claude_as_a_table() -> None:
