@@ -5,6 +5,7 @@ Claude and the market calendar are faked; the screener is a small stored univers
 """
 
 import asyncio
+import csv
 import json
 import zlib
 from collections.abc import AsyncIterator
@@ -374,6 +375,25 @@ def test_candidates_are_each_listed_once_with_every_lens_they_led() -> None:
         ("CHEAP", [first.name]),
     ]
     assert merged[0].pe_ratio == 30.0 and merged[0].sector == "Technology"
+
+
+def test_a_price_is_written_in_full_and_other_figures_to_three_figures(
+    screener: list[PicksContext],
+) -> None:
+    """Claude sets its limits and stops from the price, so $545.38 is not $545; the other
+    figures keep three significant figures."""
+    client.post(PICKS, json={})
+    stock = screener[0].candidates[0]
+    priced = [
+        stock.model_copy(update={"price": 545.384, "market_cap": 9.1234e10}),
+        stock.model_copy(update={"symbol": "PENNY", "price": 0.452317}),
+    ]
+
+    header, *rows = candidates_table(priced).splitlines()
+    cells = [dict(zip(header.split(","), next(csv.reader([row])), strict=True)) for row in rows]
+
+    assert cells[0]["price"] == "545.38" and cells[0]["market_cap"] == "9.12e+10"
+    assert cells[1]["price"] == "0.4523"
 
 
 def test_the_candidates_go_to_claude_as_a_table(screener: list[PicksContext]) -> None:

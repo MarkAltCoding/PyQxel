@@ -64,14 +64,22 @@ COLUMNS: tuple[str, ...] = (
 """The candidates table's columns: everything the screener filters on, and more."""
 
 
-def _cell(value: object) -> str:
-    """A table cell: empty when unknown, and a number to three significant figures, which
-    is all a pick turns on and a third of the characters."""
+PRICE_COLUMNS: frozenset[str] = frozenset({"price"})
+"""Columns of a price per share, written in full (to the cent, or four significant figures
+below a dollar): Claude sets its limits, stops, and targets from them, and three figures
+would put $545 for $545.38."""
+
+
+def _cell(value: object, column: str = "") -> str:
+    """A table cell: empty when unknown, a price in full, and any other number to three
+    significant figures, which is all a pick turns on and a third of the characters."""
     if value is None:
         return ""
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, float):
+        if column in PRICE_COLUMNS:
+            return f"{value:.2f}" if abs(value) >= 1 else f"{value:.4g}"
         return f"{value:.3g}"
     if isinstance(value, list):
         return "; ".join(str(item) for item in value)
@@ -126,7 +134,7 @@ def candidates_table(
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(columns)
     for candidate in candidates:
-        writer.writerow(_cell(getattr(candidate, column)) for column in columns)
+        writer.writerow(_cell(getattr(candidate, column), column) for column in columns)
     return out.getvalue().strip()
 
 
