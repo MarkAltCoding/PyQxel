@@ -3006,6 +3006,16 @@ li code {
 
 /* Each step of a two-step prompt (the whole screener's first pass, then the main pass) in
    a box of its own, so what is copied and pasted where is never in doubt. */
+.outside-order {
+  margin: 0;
+  padding-left: 1.4rem;
+  font-size: 0.9rem;
+}
+
+.outside-order li + li {
+  margin-top: 4px;
+}
+
 .outside-step {
   padding: 10px 12px;
   border: 1px solid var(--border);

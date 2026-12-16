@@ -774,6 +774,10 @@ test('all the data past the hour is gathered in the background, with consent', a
   await expect(page.getByText(/^In all, about 2 hours, longer than a run in the app/)).toBeVisible()
   const start = page.getByRole('button', { name: 'Make picks in the background' })
   await expect(start).toBeDisabled()
+  // Which path each consent is for, and where to go instead for Claude outside the app.
+  const inApp = page.locator('.card.background-consent')
+  await expect(inApp).toContainText('In the app: Claude writes the list on your Anthropic key')
+  await expect(inApp.getByRole('link', { name: 'Use Claude outside the app' })).toBeVisible()
   await page.getByRole('checkbox', { name: /Keep my Anthropic and market data keys/ }).check()
   await page.locator('.action-bar').screenshot({ path: info.outputPath('background.png') })
   await page
@@ -792,7 +796,16 @@ test('all the data past the hour is gathered in the background, with consent', a
   const outside = page.locator('#outside-claude')
   const get = outside.getByRole('button', { name: 'Get the prompt built in the background' })
   await expect(get).toBeDisabled()
-  await outside.getByRole('checkbox', { name: /Keep my market data keys/ }).check()
+  await expect(outside.getByRole('list', { name: 'The steps outside the app' })).toContainText(
+    'build the prompt in the background',
+  )
+  await expect(outside.locator('.background-consent')).toContainText(
+    'For Claude outside the app: PyQxel builds the prompt',
+  )
+  await outside.screenshot({ path: info.outputPath('outside.png') })
+  await outside
+    .getByRole('checkbox', { name: /Keep my market data keys \(not my Anthropic key\)/ })
+    .check()
   await outside.getByRole('button', { name: 'Build the prompt in the background' }).click()
   expect(asked).toMatchObject({ kind: 'prompt', request: { wait_seconds: 7200 } })
   await page.goto('/picks')

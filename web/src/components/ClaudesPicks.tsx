@@ -706,6 +706,17 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         beforePrompt={
           promptInBackground && (
             <div className="stack" style={{ gap: 8 }}>
+              <ol className="outside-order" aria-label="The steps outside the app">
+                {form.wholeScreener && <li>Make the first pass in step 1.</li>}
+                <li>
+                  Tick the box below and build the prompt in the background: PyQxel gathers all the
+                  data on its server, which takes hours.
+                </li>
+                <li>
+                  When it is ready, get it here, copy it into a new chat, and paste Claude’s answer
+                  below.
+                </li>
+              </ol>
               <BackgroundConsent
                 prompt
                 checked={promptConsent}

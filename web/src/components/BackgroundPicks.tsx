@@ -124,11 +124,23 @@ export function BackgroundConsent({
       className={prompt ? 'stack background-consent' : 'card stack background-consent'}
       style={{ gap: 8 }}
     >
+      <strong>
+        {prompt
+          ? 'For Claude outside the app: PyQxel builds the prompt, you paste it into Claude'
+          : 'In the app: Claude writes the list on your Anthropic key'}
+      </strong>
       <p style={{ margin: 0 }}>
         {prompt
-          ? 'Gathering all the data takes longer than the app may wait, so PyQxel’s server builds the prompt instead, the same one a list made in the app would send; you may close the app, and it is ready here when done.'
+          ? 'Gathering all the data takes longer than the app may wait, so PyQxel’s server builds the prompt instead, the same one a list made in the app would send; you may close the app, and it is ready here when done. Your Anthropic key is not stored.'
           : 'Gathering all the data takes longer than a run in the app may, so the list is made on PyQxel’s server instead; you may close the app, and it joins your saved picks when done.'}
       </p>
+      {!prompt && (
+        <p className="disclaimer" style={{ margin: 0 }}>
+          To use Claude outside the app instead, leave this unticked and build the prompt under{' '}
+          <Link to="/picks/new#outside-claude">Use Claude outside the app</Link> below, which stores
+          no Anthropic key.
+        </p>
+      )}
       <label className="checkbox">
         <input
           type="checkbox"
@@ -137,8 +149,8 @@ export function BackgroundConsent({
         />
         <span>
           {prompt
-            ? 'Keep my market data keys on the server, encrypted, until this prompt is done; they are deleted then. Its server time is charged at cost, like the screener refresh.'
-            : 'Keep my Anthropic and market data keys on the server, encrypted, until this list is done; they are deleted then. Its server time is charged at cost, like the screener refresh.'}
+            ? 'Keep my market data keys (not my Anthropic key) on the server, encrypted, until this prompt is built; they are deleted then. Its server time is charged at cost, like the screener refresh.'
+            : 'Keep my Anthropic and market data keys on the server, encrypted, until Claude has written this list in the app; they are deleted then. Its server time is charged at cost, like the screener refresh.'}
         </span>
       </label>
       {going && <Notice>Something is already being made in the background. See Your Picks.</Notice>}
