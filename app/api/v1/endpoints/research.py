@@ -55,6 +55,7 @@ from app.ai.prompts import SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.core.credentials import current_provider_keys
+from app.core.redact import redact
 from app.api.v1.endpoints.fundamentals import (
     build_fundamentals,
     financials_failure_notice,
@@ -510,21 +511,23 @@ def ai_error(exc: AnalysisError) -> HTTPException:
 
     A rejected Anthropic key is the user's to fix, so it is a 403; Anthropic's rate
     limits on the user's account are 503s (with ``Retry-After`` when known), refusals are
-    422s, and other upstream failures are 502s.
+    422s, and other upstream failures are 502s. The detail is scrubbed of keys here, since
+    the streams send it as an event rather than raising it through the app's handler.
     """
+    text = redact(str(exc))
     if isinstance(exc, AIRateLimitError):
         headers = None if exc.retry_after is None else {"Retry-After": str(exc.retry_after)}
         return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc), headers=headers
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=text, headers=headers
         )
     if isinstance(exc, AINotConfiguredError):
         return HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"{exc} Update your Anthropic API key in Settings.",
+            detail=f"{text} Update your Anthropic API key in Settings.",
         )
     if isinstance(exc, AIRefusalError):
-        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc))
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+        return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=text)
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=text)
 
 
 @dataclass(frozen=True)

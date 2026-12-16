@@ -26,6 +26,7 @@ import { percent, shortDate } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_LIST_KEY } from '../lib/picks'
 import { providerKeys } from '../lib/providerKeys'
+import { safeUrl } from '../lib/safeUrl'
 import { ConfirmDialog } from './ConfirmDialog'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
@@ -205,6 +206,8 @@ export function ChecksNotice({
 }
 
 function FlagLine({ flag }: { flag: CheckFlag }) {
+  // A news provider's link, shown only when it is a web page (never javascript: or data:).
+  const href = safeUrl(flag.url)
   return (
     <li className="check-flag">
       <span
@@ -213,8 +216,8 @@ function FlagLine({ flag }: { flag: CheckFlag }) {
         {FLAG_LABELS[flag.kind]}
       </span>{' '}
       <strong>{flag.symbol}</strong>{' '}
-      {flag.url ? (
-        <a href={flag.url} target="_blank" rel="noopener noreferrer">
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer">
           {flag.title}
         </a>
       ) : (

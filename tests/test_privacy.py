@@ -104,6 +104,23 @@ def test_error_details_sent_to_clients_are_scrubbed() -> None:
     assert FMP_KEY not in bytes(response.body).decode()
 
 
+def test_ai_errors_streamed_as_events_are_scrubbed() -> None:
+    """The AI streams send an error's detail as an event, past the app's handler, so
+    ``ai_error`` scrubs it itself, whatever kind of failure it is."""
+    from app.ai.claude import AINotConfiguredError, AIRateLimitError, AIUnavailableError
+    from app.api.v1.endpoints.research import ai_error
+
+    message = f"Anthropic refused key {ANTHROPIC_KEY} while reading ?apikey={FMP_KEY}"
+    for exc in (
+        AIUnavailableError(message),
+        AIRateLimitError(message, retry_after=30),
+        AINotConfiguredError(message),
+    ):
+        detail = str(ai_error(exc).detail)
+        assert ANTHROPIC_KEY not in detail and FMP_KEY not in detail
+        assert REDACTED in detail
+
+
 def test_database_errors_leave_out_emails_and_hashes() -> None:
     async def scenario() -> str:
         engine = create_engine_for("sqlite+aiosqlite:///:memory:")
