@@ -692,7 +692,11 @@ one marks a lottery-like stock); return_1w is the last five sessions' return; \
 insider_buy_value and insider_sell_value split insiders' trades, and insider_buyers \
 counts the insiders who bought. An empty cell means the \
 figure could not be computed, not zero, and \
-an ETF has no company figures. Write percentages in your answer, not decimals.
+an ETF has no company figures. return_1m and max_daily_return_1m need the stock's own \
+daily prices, which a free data plan fetches for only some stocks each night: where \
+they are empty, return_1w, high_52w_ratio, momentum_12_1, and volatility come from \
+the data provider's figures instead, and max_drawdown from its 52-week high and low \
+where the low came after the high. Write percentages in your answer, not decimals.
 
 When the snapshot has holdings, the person already owns them, across the portfolios \
 they chose to show (each with its accounts, value, and weight), and holding_figures \

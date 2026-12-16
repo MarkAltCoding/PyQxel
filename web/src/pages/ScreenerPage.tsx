@@ -100,7 +100,12 @@ const FIELDS: Record<
     descending: true,
   },
   volatility: { label: 'Volatility', info: 'volatility', kind: 'percent', descending: false },
-  max_drawdown: { label: 'Max drawdown', info: 'maxDrawdown', kind: 'percent', descending: true },
+  max_drawdown: {
+    label: 'Max drawdown',
+    info: 'screenMaxDrawdown',
+    kind: 'percent',
+    descending: true,
+  },
   max_daily_return_1m: {
     label: 'Best day this month',
     info: 'maxDailyReturn1m',

@@ -39,6 +39,7 @@ from app.data.screener_metrics import (
     parse_non_common,
     parse_quote_price,
     parse_screen_metrics,
+    year_drawdown,
 )
 from app.data.index_members import IndexMembers, name_keys
 from app.data.universe import Listing, RequestPacer
@@ -642,6 +643,24 @@ def test_finnhub_basic_financials_are_converted() -> None:
     assert metrics.fcf_yield == pytest.approx(0.05)
     assert metrics.forward_pe == 15.0
     assert parse_screen_metrics({"metric": {"peTTM": 10}}) is None
+
+
+def test_the_years_drawdown_is_read_only_when_the_low_came_after_the_high() -> None:
+    """From the 52-week high to a later 52-week low is the year's deepest fall; a low
+    before the high says nothing of the falls after it, so none is given."""
+    later = {
+        "52WeekHigh": 200.0,
+        "52WeekHighDate": "2026-03-02",
+        "52WeekLow": 150.0,
+        "52WeekLowDate": "2026-08-14",
+    }
+    earlier = later | {"52WeekLowDate": "2026-01-05"}
+
+    assert year_drawdown(later) == pytest.approx(-0.25)
+    assert year_drawdown(earlier) is None
+    assert year_drawdown(later | {"52WeekLowDate": None}) is None
+    found = parse_screen_metrics({"metric": {"marketCapitalization": 2500.0, **later}})
+    assert found is not None and found.drawdown_52w == pytest.approx(-0.25)
 
 
 @pytest.mark.asyncio

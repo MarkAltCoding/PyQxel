@@ -1024,6 +1024,7 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert "claude_weight" not in schema and "claude_weight" not in exported["prompt"]
     assert "the app sets the final weights of the stocks" in exported["prompt"]
     assert "high_52w_ratio is the price over its highest close" in exported["prompt"]
+    assert "a free data plan fetches for only some stocks each night" in exported["prompt"]
     # The plan's estimated swings are measured alike in both, beside the moderate target,
     # and never shown to Claude; the market's regime is, in the export too.
     assert in_app["plan_risk"] is not None and in_app["plan_risk"] == outside["plan_risk"]

@@ -102,14 +102,18 @@ def _near_high(price: float | None, high: float | None) -> float | None:
 def _provider_history(provider: ProviderScreenMetrics, price: float) -> dict[str, float | None]:
     """What a provider's figures give in place of a price history: its 52-week return for
     12-1 momentum (which also counts the latest month), its three-month volatility for the
-    year's, its beta for the market beta, its 5-day return, and the price over its 52-week
-    high (an intraday high, so a little lower than over the highest close)."""
+    year's, its beta for the market beta, its 5-day return, the price over its 52-week
+    high (an intraday high, so a little lower than over the highest close), and the fall
+    from that high to the 52-week low where the low came after it, the year's deepest.
+    A one-month return has no stand-in: the provider's month-to-date return is another
+    window."""
     return {
         "momentum_12_1": provider.return_52w,
         "volatility": provider.volatility_3m,
         "beta_market": provider.beta,
         "return_1w": provider.return_1w,
         "high_52w_ratio": _near_high(price, provider.week_52_high),
+        "max_drawdown": provider.drawdown_52w,
     }
 
 

@@ -260,7 +260,14 @@ const entries = {
     title: '1-month return',
     what: 'The price change over the last month (about 21 trading days).',
     formula: 'Return = P_{today} ÷ P_{21 days ago} − 1',
-    note: 'Very short-term moves often partly reverse, so they say little on their own.',
+    note: 'Short-term moves often partly reverse. Empty where a free plan’s nightly price histories did not reach the stock.',
+  },
+  screenMaxDrawdown: {
+    title: 'Max drawdown',
+    what: 'The largest fall from a peak to a later low over the past year: the worst loss for someone who bought at the top.',
+    good: 'Shallower than about −20%.',
+    bad: 'Beyond about −40% in a year: a stock that swings hard.',
+    note: 'Without the stock’s own prices (free plans fetch some a night): the 52-week high to a later 52-week low; empty if the low came first.',
   },
   return6m: {
     title: '6-month return',

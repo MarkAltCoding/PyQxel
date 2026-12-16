@@ -165,11 +165,17 @@ def test_without_a_history_the_providers_figures_stand_in_for_b9s() -> None:
     from app.stats.screening import user_screen_metrics
 
     provider = ProviderScreenMetrics(
-        market_cap=1e10, price=90.0, average_volume=1e6, return_1w=0.02, week_52_high=100.0
+        market_cap=1e10,
+        price=90.0,
+        average_volume=1e6,
+        return_1w=0.02,
+        week_52_high=100.0,
+        drawdown_52w=-0.3,
     )
     metrics = user_screen_metrics(provider, None, None, None, None, TODAY)
 
     assert metrics is not None
     assert metrics.return_1w == pytest.approx(0.02)
     assert metrics.high_52w_ratio == pytest.approx(0.9)
-    assert metrics.max_daily_return_1m is None
+    assert metrics.max_drawdown == pytest.approx(-0.3), "the 52-week high to a later low"
+    assert metrics.max_daily_return_1m is None and metrics.return_1m is None

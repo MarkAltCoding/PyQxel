@@ -235,6 +235,23 @@ def _number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def year_drawdown(values: Mapping[str, Any]) -> float | None:
+    """The fall from Finnhub's 52-week high to its 52-week low, as a negative fraction,
+    when the low came after the high: then it is the year's deepest drawdown (from
+    intraday prices, so a little deeper than over closes). ``None`` when the low came
+    first, since a deeper fall may then lie between other highs and lows, or when either
+    price or date is missing."""
+    high, low = _number(values.get("52WeekHigh")), _number(values.get("52WeekLow"))
+    try:
+        high_on = date.fromisoformat(str(values.get("52WeekHighDate")))
+        low_on = date.fromisoformat(str(values.get("52WeekLowDate")))
+    except ValueError:
+        return None
+    if high is None or low is None or high <= 0 or low <= 0 or low_on <= high_on:
+        return None
+    return min(low / high - 1.0, 0.0)
+
+
 def parse_screen_metrics(payload: Any) -> ProviderScreenMetrics | None:
     """Read Finnhub's basic financials; ``None`` when they hold no market cap."""
     values = payload.get("metric") if isinstance(payload, dict) else None
@@ -248,6 +265,8 @@ def parse_screen_metrics(payload: Any) -> ProviderScreenMetrics | None:
     price_to_fcf = _number(values.get("pfcfShareTTM"))
     if price_to_fcf is not None and price_to_fcf > 0:
         fields["fcf_yield"] = 1 / price_to_fcf
+    if (drawdown := year_drawdown(values)) is not None:
+        fields["drawdown_52w"] = drawdown
     if fields.get("market_cap", 0.0) <= 0:
         return None
     answered = payload.get("symbol")
@@ -386,6 +405,8 @@ def parse_etf_metrics(payload: Any) -> ProviderScreenMetrics | None:
     high = _number(values.get("52WeekHigh"))
     if high is not None and high > 0:
         fields["week_52_high"] = high
+    if (drawdown := year_drawdown(values)) is not None:
+        fields["drawdown_52w"] = drawdown
     if fields.get("average_volume", 0.0) <= 0:
         return None
     return ProviderScreenMetrics.model_validate(fields)

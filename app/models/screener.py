@@ -226,6 +226,12 @@ class ProviderScreenMetrics(BaseModel):
     week_52_high: float | None = Field(
         default=None, description="Highest price over 52 weeks, bounding the current price."
     )
+    drawdown_52w: float | None = Field(
+        default=None,
+        le=0,
+        description="The fall from the 52-week high to the 52-week low when the low came "
+        "after the high, the year's deepest drawdown; null when the low came first.",
+    )
     home_listing: str | None = Field(
         default=None,
         description=(
