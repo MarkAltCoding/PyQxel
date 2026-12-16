@@ -554,6 +554,67 @@ def test_a_burst_sends_no_more_than_its_allowance_and_stops_at_finnhubs_limit(
     assert given_up.done == ["E"] and given_up.retry == []
 
 
+def test_bursts_finnhub_only_refuses_are_progress_so_the_stall_check_waits_them_out(
+    user: User,
+    seen: dict[str, list[str]],
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finnhub refuses every request for half an hour. Each refused burst is saved as
+    progress, so the stall check never ends the run: after
+    :data:`FINNHUB_REFUSED_MINUTES` refused bursts the stock is left out, and the run goes
+    on with the rest once Finnhub answers again."""
+    _opt_in(user)
+    monkeypatch.setattr(job, "finnhub_requests_per_minute", lambda key, share: PER_BURST)
+
+    class Pacer(RequestPacer):
+        async def wait(self) -> None:
+            return None
+
+    caps = {"BIG": 5e9, "DUAL": 2e9, "MID": 1e9, "TINY": 1e6}
+    asked: list[tuple[datetime, str]] = []
+    run_id = _start(clock)
+    refused_until = clock.now + timedelta(seconds=61 * FINNHUB_REFUSED_MINUTES)
+
+    async def fake_get(path: str, params: dict[str, str], api_key: str, client: object) -> Any:
+        symbol = params["symbol"]
+        asked.append((clock.now, symbol))
+        if clock.now < refused_until:
+            raise FinnhubRateLimitError("Finnhub answered 429.", refused=True)
+        if symbol in caps:
+            return {"metric": {"marketCapitalization": caps[symbol] / 1e6, "beta": 1.0}}
+        return {"metric": {"3MonthAverageTradingVolume": 5.0, "52WeekHigh": 100.0}}
+
+    monkeypatch.setattr(screener_metrics, "RequestPacer", Pacer)
+    monkeypatch.setattr(screener_metrics, "finnhub_get", fake_get)
+    monkeypatch.setattr(screener_metrics, "FINNHUB_WORKERS", 1)
+
+    first = None
+    for minute in range(FINNHUB_REFUSED_MINUTES):
+        at = clock.now if minute == 0 else clock.advance(61)
+        assert _burst(run_id, at)
+        progress = _progress(run_id)
+        assert progress is not None
+        if minute == 0:
+            first = progress.remaining[0]
+        # Saved just now, and still not stalled a moment before the next burst is due.
+        assert asyncio.run(job.end_stalled_runs(clock.now + timedelta(seconds=60))) == 0
+        assert _run(run_id).status == "running"
+    assert first is not None
+    # Each burst asked the refused stock first, once, and nothing after it.
+    assert [symbol for _, symbol in asked] == [first] * FINNHUB_REFUSED_MINUTES
+    progress = _progress(run_id)
+    assert progress is not None
+    assert first not in progress.remaining, "left out after half an hour of refusals"
+    assert progress.stage in refresh_progress.BURST_STAGES and progress.remaining
+
+    # Finnhub answers again, and the run goes on with the rest.
+    _until_done(run_id, clock)
+    assert first not in _staged_symbols(run_id)
+    assert {"DUAL", "MID"} <= set(_staged_symbols(run_id))
+    assert _run(run_id).status == "running" and _progress(run_id) is not None
+
+
 def test_a_burst_on_a_cold_instance_sends_a_paid_plans_minute_from_the_first_request(
     user: User,
     seen: dict[str, list[str]],
