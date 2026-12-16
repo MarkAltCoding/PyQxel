@@ -7,7 +7,9 @@ import {
   BACKGROUND_PICKS_KEY,
   backgroundGoing,
   backgroundShown,
+  endBackgroundNote,
   expectedDone,
+  useBackgroundNoteEnded,
   useBackgroundPicks,
 } from '../lib/backgroundPicks'
 import { clockTime, dateTime } from '../lib/format'
@@ -22,7 +24,8 @@ export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void
   const queryClient = useQueryClient()
   const [error, setError] = useState<unknown>(null)
   const data = status.data
-  if (!backgroundShown(data) || !data) return null
+  const ended = useBackgroundNoteEnded(data)
+  if (!backgroundShown(data, undefined, ended) || !data) return null
   const cancel = async () => {
     setError(null)
     try {
@@ -52,8 +55,23 @@ export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void
         {data.state === 'done' && data.picks_id && (
           <>
             {' '}
-            <button type="button" className="link-button" onClick={() => onOpen(data.picks_id!)}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                endBackgroundNote(data)
+                onOpen(data.picks_id!)
+              }}
+            >
               Show them
+            </button>
+          </>
+        )}
+        {(data.state === 'done' || data.state === 'failed') && (
+          <>
+            {' '}
+            <button type="button" className="link-button" onClick={() => endBackgroundNote(data)}>
+              Dismiss
             </button>
           </>
         )}

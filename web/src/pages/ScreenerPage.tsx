@@ -363,13 +363,13 @@ export function ScreenerPage() {
           finishes, this shows your last universe.
         </Notice>
       )}
-      {latestRun?.status === 'stopped' && (
+      {nightly.data?.enabled && latestRun?.status === 'stopped' && (
         <Notice>
           Your latest nightly refresh was stopped partway, so this shows your last universe.{' '}
           <Link to="/screener/refresh#nightly-refresh">See why on the Refresh Schedule tab</Link>.
         </Notice>
       )}
-      {latestRun?.status === 'failed' && (
+      {nightly.data?.enabled && latestRun?.status === 'failed' && (
         <Notice tone="warning">
           Your latest nightly refresh failed: {latestRun.error}{' '}
           <Link to="/screener/refresh#nightly-refresh">Check its schedule</Link>.

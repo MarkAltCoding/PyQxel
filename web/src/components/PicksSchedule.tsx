@@ -275,7 +275,7 @@ export function PicksSchedule({ request }: { request: () => PicksRequest }) {
           again sends the form’s current settings and your keys as they are now.
         </p>
       )}
-      {data?.last_error && (
+      {data?.enabled && data.last_error && (
         <Notice tone="warning">The last scheduled run: {data.last_error}</Notice>
       )}
       {(save.error ?? stop.error ?? status.error) !== null && (

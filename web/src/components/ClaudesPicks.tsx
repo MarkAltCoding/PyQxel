@@ -87,7 +87,14 @@ import {
   shownWait,
   useWaitChoice,
 } from '../lib/waitForData'
-import { BACKGROUND_PICKS_KEY, backgroundGoing, useBackgroundPicks } from '../lib/backgroundPicks'
+import {
+  BACKGROUND_PICKS_KEY,
+  backgroundGoing,
+  endBackgroundNote,
+  markPromptUsed,
+  useBackgroundPicks,
+  usePromptUsed,
+} from '../lib/backgroundPicks'
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
 import { BackgroundConsent, BackgroundPicksNotice, BuiltPromptNote } from './BackgroundPicks'
 import { useWebSearchChoice } from '../lib/webSearch'
@@ -267,7 +274,10 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // what was asked when it was built; the person may make one from the form instead.
   const builtPrompt = background.data?.kind === 'prompt' ? background.data : null
   const [skipBuilt, setSkipBuilt] = useState(false)
-  const useBuilt = promptInBackground || (promptReady && !skipBuilt)
+  // Once a list is saved from it, it is no longer offered as ready, unless the form still
+  // needs a prompt built in the background, which it remains.
+  const builtUsed = usePromptUsed(builtPrompt)
+  const useBuilt = promptInBackground || (promptReady && !skipBuilt && !builtUsed)
   // Until the wait plans answer, whether the prompt must be built in the background is not
   // known, so no prompt is offered that might be the thinner one made in the app.
   const checkingPlans = waitPlans.isPending && problem === null && !useBuilt
@@ -395,7 +405,9 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       // The prompt PyQxel's server built with all the data, in place of one made now.
       const exported = await getBackgroundPrompt()
       const asked = keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ?? request(false)
-      keepExport(EXPORT_NAME, { request: asked, context: exported.context })
+      keepExport(EXPORT_NAME, { request: asked, context: exported.context, built: true })
+      // Fetched, so Your Picks need not say it is ready any more.
+      endBackgroundNote(builtPrompt)
       return exported
     }
     const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
@@ -411,9 +423,19 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     }
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
-    const kept = keptExport<{ request: PicksRequest; context: PicksContext }>(EXPORT_NAME)
+    const kept = keptExport<{ request: PicksRequest; context: PicksContext; built?: boolean }>(
+      EXPORT_NAME,
+    )
     if (!kept) throw new Error('Get the prompt first: the answer is saved with its data.')
-    keepLatest(await importPicks({ ...kept, effort_used: effort, response }))
+    keepLatest(
+      await importPicks({
+        request: kept.request,
+        context: kept.context,
+        effort_used: effort,
+        response,
+      }),
+    )
+    if (kept.built) markPromptUsed(builtPrompt)
     navigate('/picks')
   }
 
@@ -721,7 +743,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         }
         promptLabel={useBuilt ? 'Get the prompt built in the background' : undefined}
         beforePrompt={
-          (promptInBackground || builtPrompt || checkingPlans) && (
+          (promptInBackground || (builtPrompt && !builtUsed) || checkingPlans) && (
             <div className="stack" style={{ gap: 8 }}>
               {checkingPlans && (
                 <p className="disclaimer" role="status" style={{ margin: 0 }}>
@@ -765,7 +787,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
                   </div>
                 </>
               )}
-              {builtPrompt && (
+              {builtPrompt && !builtUsed && (
                 <BuiltPromptNote
                   status={builtPrompt}
                   ready={promptReady}

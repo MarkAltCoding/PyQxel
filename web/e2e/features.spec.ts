@@ -818,6 +818,10 @@ test('all the data past the hour is gathered in the background, with consent', a
   await page.getByRole('link', { name: 'Get it under Use Claude outside the app' }).click()
   await get.click()
   await expect(outside.getByLabel('Prompt for Claude')).toHaveValue(/with all the data/)
+  // Once the prompt is taken, Your Picks no longer says it is ready.
+  await page.goto('/picks')
+  await expect(page.locator('#saved-picks')).toBeVisible()
+  await expect(page.getByText(/Your prompt with all the data is ready/)).toHaveCount(0)
 
   // With the form changed since, the built prompt is still offered, or a new one instead.
   await page.goto('/picks/new')
@@ -830,6 +834,25 @@ test('all the data past the hour is gathered in the background, with consent', a
   await expect(outside.getByRole('button', { name: 'Get the prompt', exact: true })).toBeEnabled()
   await outside.getByRole('button', { name: 'Use the one built in the background' }).click()
   await expect(get).toBeEnabled()
+
+  // A later run's note shows again, and Dismiss ends it.
+  state = { ...state, finished_at: new Date().toISOString(), created_at: new Date().toISOString() }
+  await page.goto('/picks')
+  const ready = page.getByText(/Your prompt with all the data is ready/)
+  await expect(ready).toBeVisible()
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Your prompt with all the data is ready' })
+    .screenshot({ path: info.outputPath('ready.png') })
+  await page
+    .getByRole('status')
+    .filter({ hasText: 'Your prompt with all the data is ready' })
+    .getByRole('button', { name: 'Dismiss' })
+    .click()
+  await expect(ready).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#saved-picks')).toBeVisible()
+  await expect(ready).toHaveCount(0)
 
   // Left as the other tests expect.
   await page.goto('/picks/new')
