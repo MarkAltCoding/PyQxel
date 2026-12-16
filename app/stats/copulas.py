@@ -99,7 +99,8 @@ def _pairs(dimension: int) -> int:
 def pseudo_observations(returns: pd.DataFrame) -> np.ndarray:
     """Return each asset's returns as ranks scaled into (0, 1), ties sharing an average rank."""
     ranks = returns.rank(method="average").to_numpy(dtype=float)
-    return ranks / (len(returns) + 1)
+    scaled: np.ndarray = ranks / (len(returns) + 1)
+    return scaled
 
 
 @dataclass(frozen=True)

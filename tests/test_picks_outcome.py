@@ -53,9 +53,10 @@ def _save(user_id: str, picks: PicksResponse) -> UUID:
 def _outcome(picks_id: UUID) -> dict[str, Any] | None:
     async def read() -> dict[str, Any] | None:
         async with get_sessionmaker()() as session:
-            return await session.scalar(
+            outcome: dict[str, Any] | None = await session.scalar(
                 select(PicksRecord.outcome).where(PicksRecord.id == str(picks_id))
             )
+            return outcome
 
     return asyncio.run(read())
 

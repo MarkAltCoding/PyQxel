@@ -212,9 +212,9 @@ async def stored_outcomes(
                 PicksRecord.user_id == user_id, PicksRecord.id.in_(ids)
             )
         )
-        for picks_id, value in rows:
+        for row_id, value in rows:
             if value is not None:
-                found[UUID(picks_id)] = value
+                found[UUID(row_id)] = value
     return found
 
 
