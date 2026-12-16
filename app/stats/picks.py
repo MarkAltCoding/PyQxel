@@ -428,6 +428,110 @@ def with_sector_percentiles(
     return ranked
 
 
+MIN_THEMES: int = 2
+"""Fewest theme scores a stock needs for a composite score."""
+
+
+def _theme(parts: Iterable[float | None]) -> float | None:
+    """The mean of the ``parts`` that could be had, to a tenth; ``None`` when none could."""
+    known = [part for part in parts if part is not None]
+    return round(statistics.fmean(known), 1) if known else None
+
+
+def _cheapness(percentile: float | None, multiple: float | None) -> float | None:
+    """100 minus a valuation multiple's sector ``percentile``, so cheap scores high; left
+    out when the ``multiple`` is zero or negative, a loss rather than a bargain."""
+    if percentile is None or multiple is None or multiple <= 0:
+        return None
+    return 100 - percentile
+
+
+def momentum_score(facts: ScreenerFacts) -> float | None:
+    """Twelve-month momentum, skipping the last month, against the stock's sector."""
+    return _theme([facts.momentum_12_1_sector_pct])
+
+
+def quality_score(facts: ScreenerFacts) -> float | None:
+    """Returns on capital, margins, the F-score, and light debt, against the sector.
+
+    A negative net debt to EBITDA is net cash only when EBITDA is positive, which a
+    positive EV/EBITDA shows; with EBITDA negative or unknown, it is left out."""
+    debt = facts.net_debt_to_ebitda_sector_pct
+    if debt is not None and facts.net_debt_to_ebitda is not None:
+        if facts.net_debt_to_ebitda < 0 and not (facts.ev_to_ebitda or 0) > 0:
+            debt = None
+    return _theme(
+        [
+            facts.roic_sector_pct,
+            facts.operating_margin_sector_pct,
+            facts.return_on_equity_sector_pct,
+            facts.piotroski_f_score_sector_pct,
+            None if debt is None else 100 - debt,
+        ]
+    )
+
+
+def value_score(facts: ScreenerFacts) -> float | None:
+    """Cash flow and earnings yields against the sector: a high free cash flow yield and
+    low multiples score high, and a multiple that is a loss is left out."""
+    return _theme(
+        [
+            facts.fcf_yield_sector_pct,
+            _cheapness(facts.pe_ratio_sector_pct, facts.pe_ratio),
+            _cheapness(facts.forward_pe_sector_pct, facts.forward_pe),
+            _cheapness(facts.ev_to_ebitda_sector_pct, facts.ev_to_ebitda),
+        ]
+    )
+
+
+def low_risk_score(facts: ScreenerFacts) -> float | None:
+    """Lower volatility than the sector's stocks scores high."""
+    volatility = facts.volatility_sector_pct
+    return None if volatility is None else round(100 - volatility, 1)
+
+
+def composite_score(themes: Sequence[float | None]) -> float | None:
+    """The mean of the theme scores that could be had, with equal weights and nothing
+    fitted; ``None`` with fewer than :data:`MIN_THEMES`."""
+    known = [theme for theme in themes if theme is not None]
+    return round(statistics.fmean(known), 1) if len(known) >= MIN_THEMES else None
+
+
+def with_composite_scores(candidates: list[PickCandidate]) -> list[PickCandidate]:
+    """``candidates`` with PyQxel's four theme scores and their composite, from the sector
+    percentiles :func:`with_sector_percentiles` set, and each stock's ``composite_rank``
+    among them (1 the highest; ties go to the earlier ticker). Funds get none.
+
+    Value and momentum together have beaten either alone, and quality and low volatility
+    are further, separate sources of return for the risk; equal weights keep it from being
+    fitted to the past."""
+    scored: list[PickCandidate] = []
+    for candidate in candidates:
+        if candidate.asset_type != "stock":
+            scored.append(candidate)
+            continue
+        themes = {
+            "momentum_score": momentum_score(candidate),
+            "quality_score": quality_score(candidate),
+            "value_score": value_score(candidate),
+            "low_risk_score": low_risk_score(candidate),
+        }
+        scored.append(
+            candidate.model_copy(
+                update={**themes, "composite_score": composite_score(list(themes.values()))}
+            )
+        )
+    order = sorted(
+        (candidate for candidate in scored if candidate.composite_score is not None),
+        key=lambda candidate: (-(candidate.composite_score or 0.0), candidate.symbol),
+    )
+    rank = {candidate.symbol: at for at, candidate in enumerate(order, start=1)}
+    return [
+        candidate.model_copy(update={"composite_rank": rank.get(candidate.symbol)})
+        for candidate in scored
+    ]
+
+
 def with_listing_facts(
     candidates: list[Facts],
     earnings: Iterable[EarningsEvent] | None,

@@ -459,6 +459,49 @@ class PickCandidate(ScreenerFacts):
         description="Where the first pass over the whole screener ranked it (1 the most "
         "promising, parts taking turns); null when it named it not, or none was made.",
     )
+    composite_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="PyQxel's score from 0 to 100: the mean of the theme scores below that "
+        "could be had (at least two), with equal weights. Null for funds, for lists made "
+        "before it was kept, and when fewer than two themes could be scored.",
+    )
+    composite_rank: int | None = Field(
+        default=None,
+        ge=1,
+        description="Where composite_score ranks it among the candidates (1 the highest); "
+        "null when it has none.",
+    )
+    momentum_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Its 12-month momentum (skipping the last month) as a percentile "
+        "among its sector's stocks.",
+    )
+    quality_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="The mean of its sector percentiles for return on invested capital, "
+        "operating margin, return on equity, and the Piotroski F-score, and of 100 minus "
+        "its net debt to EBITDA percentile.",
+    )
+    value_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="The mean of its free cash flow yield percentile and of 100 minus its "
+        "P/E, forward P/E, and EV/EBITDA percentiles in its sector, leaving out a multiple "
+        "that is a loss.",
+    )
+    low_risk_score: float | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="100 minus its volatility percentile among its sector's stocks.",
+    )
 
 
 class PicksUniverse(BaseModel):

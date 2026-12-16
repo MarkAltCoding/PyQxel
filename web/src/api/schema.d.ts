@@ -10001,6 +10001,16 @@ export interface components {
        */
       competitors?: string[]
       /**
+       * Composite Rank
+       * @description Where composite_score ranks it among the candidates (1 the highest); null when it has none.
+       */
+      composite_rank?: number | null
+      /**
+       * Composite Score
+       * @description PyQxel's score from 0 to 100: the mean of the theme scores below that could be had (at least two), with equal weights. Null for funds, for lists made before it was kept, and when fewer than two themes could be scored.
+       */
+      composite_score?: number | null
+      /**
        * Earnings Growth
        * @description TTM net income, year on year; null after a loss.
        */
@@ -10077,6 +10087,11 @@ export interface components {
        */
       lenses: string[]
       /**
+       * Low Risk Score
+       * @description 100 minus its volatility percentile among its sector's stocks.
+       */
+      low_risk_score?: number | null
+      /**
        * Market Cap
        * @description Null for an ETF, which is not a company.
        */
@@ -10098,6 +10113,11 @@ export interface components {
       momentum_12_1?: number | null
       /** Momentum 12 1 Sector Pct */
       momentum_12_1_sector_pct?: number | null
+      /**
+       * Momentum Score
+       * @description Its 12-month momentum (skipping the last month) as a percentile among its sector's stocks.
+       */
+      momentum_score?: number | null
       /** Name */
       name: string
       /**
@@ -10150,6 +10170,11 @@ export interface components {
       /** Price To Sales */
       price_to_sales?: number | null
       /**
+       * Quality Score
+       * @description The mean of its sector percentiles for return on invested capital, operating margin, return on equity, and the Piotroski F-score, and of 100 minus its net debt to EBITDA percentile.
+       */
+      quality_score?: number | null
+      /**
        * Return 1M
        * @description Return over 21 trading days.
        */
@@ -10186,6 +10211,11 @@ export interface components {
       sp500?: boolean | null
       /** Symbol */
       symbol: string
+      /**
+       * Value Score
+       * @description The mean of its free cash flow yield percentile and of 100 minus its P/E, forward P/E, and EV/EBITDA percentiles in its sector, leaving out a multiple that is a loss.
+       */
+      value_score?: number | null
       /**
        * Volatility
        * @description Annualized volatility of daily returns over a year.

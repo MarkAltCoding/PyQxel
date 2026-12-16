@@ -263,6 +263,7 @@ from app.stats.picks import (
     screener_facts,
     sector_snapshots,
     with_listing_facts,
+    with_composite_scores,
     with_sector_percentiles,
 )
 
@@ -2473,7 +2474,7 @@ async def picks_context(
             refreshed_at=universe.refreshed_at,
             has_etfs=etfs > 0,
         ),
-        candidates=candidates,
+        candidates=with_composite_scores(candidates),
         first_pass=first,
         market=None if backdrop is None else backdrop.market,
         deal_headlines=[] if backdrop is None else backdrop.deals,

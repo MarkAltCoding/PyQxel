@@ -61,9 +61,11 @@ from app.models.picks import (
     Horizon,
     PicksAnswer,
     Pick,
+    PickCandidate,
     PicksContext,
     PicksProfile,
     PicksReport,
+    PicksResponse,
     PicksUniverse,
 )
 from app.models.portfolio import HoldingShares
@@ -1905,3 +1907,104 @@ def test_lists_think_harder_than_reports_reviews_and_checks() -> None:
     assert defaults.picks_effort == "high"
     assert defaults.anthropic_effort == "medium", "reports, reviews, and checks"
     assert defaults.first_pass_effort == "medium"
+
+
+def _scored(**figures: Any) -> PickCandidate:
+    """A stock candidate in Tech with the given figures and sector percentiles."""
+    return PickCandidate(
+        symbol=figures.pop("symbol", "AAA"),
+        name="A",
+        sector=figures.pop("sector", "Tech"),
+        asset_type=figures.pop("asset_type", "stock"),
+        price=10.0,
+        avg_dollar_volume=1e7,
+        lenses=[],
+        **figures,
+    )
+
+
+def test_each_theme_score_reads_its_own_sector_percentiles() -> None:
+    from app.stats.picks import low_risk_score, momentum_score, quality_score, value_score
+
+    stock = _scored(
+        momentum_12_1_sector_pct=80.0,
+        roic_sector_pct=90.0,
+        operating_margin_sector_pct=70.0,
+        return_on_equity_sector_pct=None,
+        piotroski_f_score_sector_pct=60.0,
+        net_debt_to_ebitda=1.5,
+        net_debt_to_ebitda_sector_pct=20.0,
+        fcf_yield_sector_pct=75.0,
+        pe_ratio=12.0,
+        pe_ratio_sector_pct=25.0,
+        forward_pe=10.0,
+        forward_pe_sector_pct=40.0,
+        ev_to_ebitda=-9.0,
+        ev_to_ebitda_sector_pct=2.0,
+        volatility_sector_pct=40.0,
+    )
+    assert momentum_score(stock) == 80.0
+    assert quality_score(stock) == 75.0, "90, 70, 60, and 100 - 20; return on equity unknown"
+    assert value_score(stock) == 70.0, "75, 100 - 25, and 100 - 40: negative EBITDA is no bargain"
+    assert low_risk_score(stock) == 60.0
+    assert momentum_score(_scored()) is None and value_score(_scored()) is None
+
+
+def test_net_cash_counts_as_light_debt_only_while_ebitda_is_positive() -> None:
+    from app.stats.picks import quality_score
+
+    net_cash = {"net_debt_to_ebitda": -1.0, "net_debt_to_ebitda_sector_pct": 5.0}
+    assert quality_score(_scored(**net_cash, ev_to_ebitda=12.0)) == 95.0
+    assert quality_score(_scored(**net_cash, ev_to_ebitda=-4.0)) is None, "losses, not cash"
+    assert quality_score(_scored(**net_cash)) is None, "EBITDA unknown"
+
+
+def test_the_composite_needs_two_themes_ranks_stocks_and_leaves_funds_out() -> None:
+    from app.stats.picks import composite_score, with_composite_scores
+
+    assert composite_score([80.0, None, 60.0, None]) == 70.0
+    assert composite_score([80.0, None, None, None]) is None, "one theme is too thin"
+    scored = with_composite_scores(
+        [
+            _scored(symbol="LOW", momentum_12_1_sector_pct=20.0, volatility_sector_pct=80.0),
+            _scored(symbol="ONE", momentum_12_1_sector_pct=90.0),
+            _scored(symbol="TOP", momentum_12_1_sector_pct=90.0, volatility_sector_pct=10.0),
+            _scored(symbol="TIE", momentum_12_1_sector_pct=80.0, volatility_sector_pct=0.0),
+            _scored(symbol="FUND", asset_type="etf", momentum_12_1_sector_pct=99.0),
+        ]
+    )
+    by = {candidate.symbol: candidate for candidate in scored}
+    assert [c.symbol for c in scored] == ["LOW", "ONE", "TOP", "TIE", "FUND"], "order kept"
+    assert (by["TIE"].composite_score, by["TIE"].composite_rank) == (90.0, 1), "ties by ticker"
+    assert (by["TOP"].composite_score, by["TOP"].composite_rank) == (90.0, 2)
+    assert (by["LOW"].composite_score, by["LOW"].composite_rank) == (20.0, 3)
+    assert by["LOW"].low_risk_score == 20.0
+    assert by["ONE"].momentum_score == 90.0 and by["ONE"].composite_score is None
+    assert by["ONE"].composite_rank is None
+    assert by["FUND"].momentum_score is None and by["FUND"].composite_score is None
+
+
+def test_scores_are_stored_on_lists_made_in_the_app_and_outside_it_alike(
+    screener: list[PicksContext],
+) -> None:
+    """The scores ride on each candidate of the context a list keeps, whether the list was
+    made in the app or exported, and stay out of what Claude is shown, for now."""
+    tech = [
+        _stock(f"T{i}", 10 + i, sector="Technology", momentum_12_1=0.1 * i, volatility=0.1 * i)
+        for i in range(1, 7)
+    ]
+    _store([*STOCKS, *tech])
+    made = client.post(PICKS, json={"web_search": False})
+    assert made.status_code == 200
+    exported = client.post(f"{PICKS}/prompt", json={"web_search": False}).json()
+
+    stored = PicksResponse.model_validate(made.json()).context.candidates
+    scored = [c for c in stored if c.composite_score is not None]
+    assert scored, "the test screener's sectors are large enough to score"
+    assert sorted(c.composite_rank or 0 for c in scored) == list(range(1, len(scored) + 1))
+    outside = PicksContext.model_validate(exported["context"]).candidates
+    assert [(c.symbol, c.composite_score, c.composite_rank) for c in outside] == [
+        (c.symbol, c.composite_score, c.composite_rank) for c in stored
+    ]
+    for text in (str(picks_messages(screener[0])[0]["content"]), exported["prompt"]):
+        assert "composite" not in text and "quality_score" not in text
