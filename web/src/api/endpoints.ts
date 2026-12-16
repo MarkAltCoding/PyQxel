@@ -89,6 +89,7 @@ import type {
   PicksList,
   PicksPerformance,
   PicksRecord,
+  PicksTwinPerformance,
   SavedPicksList,
   PicksPromptExport,
   PicksCandidateList,
@@ -514,6 +515,12 @@ export const getPicksPerformance = (
       ...(includeChecks ? { include_checks: 'true' } : {}),
     },
   })
+/** A stored list's score-only twin, measured beside it. */
+export const getPicksTwin = (
+  id: string,
+  benchmark: PicksBenchmark,
+  scope: PicksScope = 'portfolio',
+) => api<PicksTwinPerformance>(`${V1}/picks/${id}/twin`, { query: { benchmark, scope } })
 /** Several stored lists of picks measured together as one record. */
 export const getPicksRecord = (
   ids: string[],

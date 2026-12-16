@@ -214,6 +214,7 @@ from app.models.picks import (
     PicksRequest,
     PicksResponse,
     PicksTwin,
+    PicksTwinPerformance,
     PicksUsage,
     PicksBenchmark,
     PicksScope,
@@ -282,7 +283,7 @@ from app.stats.picks_outcome import (
     variant_key,
 )
 from app.stats.picks_twin import (
-    list_twin,
+    chained_twins,
     twin_list,
     twin_of,
     twin_spread_cost,
@@ -3959,20 +3960,23 @@ async def _measured(
     cash: pd.Series | None,
     twins: bool = False,
     kept: Collection[UUID] = (),
+    chain: dict[float, PicksTwin | None] | None = None,
 ) -> _Measured:
     """Each of ``lists`` measured as asked (its Claude checks read fresh when
     ``include_checks``), and with ``twins``, its score-only twin measured as market buys
     at the first open; each one whose period is over and whose prices are final kept for
     good as its outcome (:func:`ready_to_freeze`), so it is never measured, or loaded
     whole, for this again, except the lists in ``kept``, whose own outcome is kept
-    already. A list without a twin is kept as having none.
+    already. A list without a twin is kept as having none. A list saved before twins
+    were kept has its twin built carrying over its routine's previous twin
+    (:func:`chained_twins`), from ``chain`` across batches.
 
     Raises:
         DataFetchError: If nothing at all can be priced.
         SQLAlchemyError: If the checks cannot be read.
     """
     checks = await _claude_checks(session, user_id, lists, include_checks)
-    found_twins = {picks.id: list_twin(picks) for picks in lists} if twins else {}
+    found_twins = chained_twins(lists, chain) if twins else {}
     extra = _check_buys(checks) + [
         h.symbol for twin in found_twins.values() if twin is not None for h in twin.holdings
     ]
@@ -4192,6 +4196,68 @@ async def read_picks_performance(
     )[0]
 
 
+@router.get(
+    "/{picks_id}/twin",
+    response_model=PicksTwinPerformance,
+    summary="How a stored list's score-only twin has done",
+)
+async def read_picks_twin(
+    picks_id: UUID,
+    session: Session,
+    user: CurrentUser,
+    benchmark: Benchmark = "SPY",
+    scope: Scope = "portfolio",
+) -> PicksTwinPerformance:
+    """Return the list's score-only twin, measured as the track record measures it
+    (bought at market at the first open, held to the period's end, against the same
+    benchmark), beside the list's own return in ``scope`` and the difference. Once the
+    period is over and its prices are final, both are kept and read back from then on; a
+    list saved before twins were kept, first measured in the record, carries over its
+    routine's previous twin. Never shown to Claude.
+
+    Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
+    them, 502 when they cannot be priced, and 503 when the database is unavailable.
+    """
+    try:
+        twins = await stored_outcomes(session, user.id, {picks_id: twin_key(benchmark)})
+        own = await _frozen(session, user.id, {picks_id: variant_key(benchmark, scope, False)})
+        if picks_id in twins and picks_id in own:
+            if is_absent(twins[picks_id]):
+                return PicksTwinPerformance()
+            if (kept := thawed(twins[picks_id])) is not None:
+                return _twin_versus(own[picks_id], kept)
+        picks = await get_picks(session, user.id, picks_id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if picks is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {picks_id}."
+        )
+    cash = await _bill_returns(start_day(picks.generated_at))
+    try:
+        measured = await _measured(
+            session, user.id, [picks], benchmark, scope, (), False, cash, twins=True
+        )
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    except DataFetchError as exc:
+        raise upstream_error(exc) from exc
+    return _twin_versus(measured.outcomes[picks_id], measured.twins.get(picks_id))
+
+
+def _twin_versus(own: Outcome, twin: Outcome | None) -> PicksTwinPerformance:
+    """The twin's measured performance beside the list's own return, and the difference."""
+    if twin is None:
+        return PicksTwinPerformance()
+    mine = own.performance.total_return
+    theirs = twin.performance.total_return
+    return PicksTwinPerformance(
+        performance=twin.performance,
+        claude_return=mine,
+        versus=None if mine is None or theirs is None else round(mine - theirs, 6),
+    )
+
+
 async def _bill_returns(oldest: date) -> pd.Series | None:
     """Each day's return on 4-week Treasury bills since ``oldest``, from the Treasury with
     no key, for the Sharpe and Sortino ratios; ``None`` when it cannot be had, when cash
@@ -4248,6 +4314,7 @@ async def _record_outcomes(
         elif (twin := thawed(value)) is not None:
             twins[picks_id] = twin
     rest = [i for i in ids if i not in outcomes or i not in twins]
+    chain: dict[float, PicksTwin | None] = {}
     for at in range(0, len(rest), MAX_TRACKED_LISTS):
         lists = await _loaded(session, user_id, rest[at : at + MAX_TRACKED_LISTS])
         if lists:
@@ -4262,6 +4329,7 @@ async def _record_outcomes(
                 cash,
                 twins=True,
                 kept=set(outcomes),
+                chain=chain,
             )
             outcomes.update({k: v for k, v in measured.outcomes.items() if k not in outcomes})
             twins.update(measured.twins)

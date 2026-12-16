@@ -26,6 +26,7 @@ from app.models.picks import (
 )
 from app.stats.picks_twin import (
     MIN_TWIN_STOCKS,
+    chained_twins,
     chosen_stocks,
     eligible_stocks,
     list_twin,
@@ -243,3 +244,90 @@ def test_the_record_measures_each_lists_twin_beside_it(
     monkeypatch.setattr(picks_route, "get_picks", whole)
     again = client.post(f"{PICKS}/record", json={"ids": [str(saved.id)]}).json()
     assert again["twin"]["total_return"] == twin["total_return"]
+
+
+def _routine(
+    when: datetime, candidates: list[PickCandidate], twin: PicksTwin | None
+) -> PicksResponse:
+    from uuid import uuid4
+
+    picks = _picks(when, weeks=1)
+    profile = picks.context.profile.model_copy(update={"recurring": True, "sell_at_end": False})
+    context = picks.context.model_copy(
+        update={"candidates": candidates, "profile": profile, "horizon_weeks": 1.0}
+    )
+    return picks.model_copy(update={"id": uuid4(), "context": context, "twin": twin})
+
+
+def test_an_older_lists_twin_carries_over_its_routines_previous_twin() -> None:
+    ranked = _universe(30)
+    first = _routine(datetime(2026, 11, 2, 22, tzinfo=timezone.utc), ranked, None)
+    # A week later the scores moved: S07 fell to 15th, still within twice the size.
+    later = [
+        c.model_copy(update={"composite_score": 84.5}) if c.symbol == "S07" else c for c in ranked
+    ]
+    second = _routine(datetime(2026, 11, 9, 22, tzinfo=timezone.utc), later, None)
+
+    twins = chained_twins([second, first])
+    assert first.id is not None and second.id is not None
+    one, two = twins[first.id], twins[second.id]
+    assert one is not None and two is not None
+    assert one.turnover is None, "no list before the first"
+    assert "S07" in {h.symbol for h in two.holdings}, "kept from the previous twin"
+    assert "S07" not in {h.symbol for h in (list_twin(second) or one).holdings}, "built alone"
+    assert two.turnover is not None and two.spread_cost is not None
+
+    # A stored twin is used as it is, and the chain goes on across batches.
+    chain: dict[float, PicksTwin | None] = {}
+    chained_twins([first], chain)
+    assert chained_twins([second], chain)[second.id] == two
+    stored = PicksTwin(holdings=[TwinHolding(symbol="S00", kind="stock", weight=1.0)])
+    assert chained_twins([first.model_copy(update={"twin": stored})])[first.id] == stored
+
+
+def test_a_single_lists_twin_is_measured_beside_it_and_kept(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    candidates = [
+        _candidate("BIG", 90.0, "Technology"),
+        _candidate("CHEAP", 80.0, "Finance"),
+        _candidate("STEADY", 70.0, "Consumer Staples"),
+    ]
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+    picks = picks.model_copy(
+        update={"context": picks.context.model_copy(update={"candidates": candidates})}
+    )
+    priced = CLOSES.assign(VTI=[200.0, 202.0, 204.0, 206.0])
+
+    async def panel(
+        symbols: list[str], period: str, interval: str, tolerate_failures: bool = False
+    ) -> ClosePanel:
+        kept = [s for s in symbols if s in priced.columns]
+        return ClosePanel(closes=priced[kept], timezones={s: "America/New_York" for s in kept})
+
+    async def rates(start: object) -> pd.Series:
+        return pd.Series(0.0001, index=priced.index)
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", panel)
+    monkeypatch.setattr(picks_route, "fetch_bill_returns", rates)
+    monkeypatch.setattr(picks_route, "market_today", lambda: date(2026, 11, 30))
+
+    async def save() -> PicksResponse:
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, user.id, "key", picks, "model", "high")
+
+    saved = asyncio.run(save())
+    assert client.get(f"{PICKS}/00000000-0000-0000-0000-000000000000/twin").status_code == 404
+    body = client.get(f"{PICKS}/{saved.id}/twin").json()
+    twin = body["performance"]
+    assert twin is not None and {p["symbol"] for p in twin["picks"]} >= {"BIG", "CHEAP"}
+    record = client.post(f"{PICKS}/record", json={"ids": [str(saved.id)]}).json()
+    assert twin["total_return"] == pytest.approx(record["twin"]["total_return"])
+    assert body["versus"] == pytest.approx(body["claude_return"] - twin["total_return"], abs=1e-6)
+
+    # Kept once the period is over, and read back without loading the list.
+    async def whole(*args: object) -> None:
+        raise AssertionError("loaded whole")
+
+    monkeypatch.setattr(picks_route, "get_picks", whole)
+    assert client.get(f"{PICKS}/{saved.id}/twin").json() == body

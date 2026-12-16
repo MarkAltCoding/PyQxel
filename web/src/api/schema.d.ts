@@ -2134,6 +2134,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/{picks_id}/twin': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * How a stored list's score-only twin has done
+     * @description Return the list's score-only twin, measured as the track record measures it
+     *     (bought at market at the first open, held to the period's end, against the same
+     *     benchmark), beside the list's own return in ``scope`` and the difference. Once the
+     *     period is over and its prices are final, both are kept and read back from then on; a
+     *     list saved before twins were kept, first measured in the record, carries over its
+     *     routine's previous twin. Never shown to Claude.
+     *
+     *     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
+     *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
+     */
+    get: operations['read_picks_twin_api_v1_picks__picks_id__twin_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/portfolio/account': {
     parameters: {
       query?: never
@@ -12050,6 +12078,25 @@ export interface components {
       turnover?: number | null
     }
     /**
+     * PicksTwinPerformance
+     * @description One list's score-only twin, measured beside the list: what rules alone would have
+     *     done with the same candidates on the same days.
+     */
+    PicksTwinPerformance: {
+      /**
+       * Claude Return
+       * @description The list's own return over its days, in the scope asked, as a decimal.
+       */
+      claude_return?: number | null
+      /** @description The twin bought at market at the first open and held to the period's end, measured as a list is (its holdings in ``picks``, its trading since the previous twin in ``turnover`` and ``spread_cost``); null when the list has no twin, since none of its candidate stocks had a score. */
+      performance?: components['schemas']['PicksPerformance'] | null
+      /**
+       * Versus
+       * @description The list's return minus the twin's: what Claude's choices added (positive) or cost, before taxes; null when either is unknown.
+       */
+      versus?: number | null
+    }
+    /**
      * PicksUniverse
      * @description The screener the candidates were drawn from.
      */
@@ -19753,6 +19800,42 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksPerformance']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_picks_twin_api_v1_picks__picks_id__twin_get: {
+    parameters: {
+      query?: {
+        /** @description The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market. */
+        benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
+        /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
+        scope?: 'portfolio' | 'picks'
+      }
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksTwinPerformance']
         }
       }
       /** @description Validation Error */

@@ -17128,6 +17128,48 @@
         "title": "PicksTwin",
         "type": "object"
       },
+      "PicksTwinPerformance": {
+        "description": "One list's score-only twin, measured beside the list: what rules alone would have\ndone with the same candidates on the same days.",
+        "properties": {
+          "claude_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list's own return over its days, in the scope asked, as a decimal.",
+            "title": "Claude Return"
+          },
+          "performance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksPerformance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The twin bought at market at the first open and held to the period's end, measured as a list is (its holdings in ``picks``, its trading since the previous twin in ``turnover`` and ``spread_cost``); null when the list has no twin, since none of its candidate stocks had a score."
+          },
+          "versus": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list's return minus the twin's: what Claude's choices added (positive) or cost, before taxes; null when either is unknown.",
+            "title": "Versus"
+          }
+        },
+        "title": "PicksTwinPerformance",
+        "type": "object"
+      },
       "PicksUniverse": {
         "description": "The screener the candidates were drawn from.",
         "properties": {
@@ -31453,6 +31495,85 @@
           }
         },
         "summary": "How a stored list of picks has done",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/twin": {
+      "get": {
+        "description": "Return the list's score-only twin, measured as the track record measures it\n(bought at market at the first open, held to the period's end, against the same\nbenchmark), beside the list's own return in ``scope`` and the difference. Once the\nperiod is over and its prices are final, both are kept and read back from then on; a\nlist saved before twins were kept, first measured in the record, carries over its\nroutine's previous twin. Never shown to Claude.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "operationId": "read_picks_twin_api_v1_picks__picks_id__twin_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market.",
+            "in": "query",
+            "name": "benchmark",
+            "required": false,
+            "schema": {
+              "default": "SPY",
+              "description": "The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market.",
+              "enum": [
+                "SPY",
+                "QQQ",
+                "DIA",
+                "IWM",
+                "VTI"
+              ],
+              "title": "Benchmark",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "portfolio",
+              "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+              "enum": [
+                "portfolio",
+                "picks"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksTwinPerformance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "How a stored list's score-only twin has done",
         "tags": [
           "picks"
         ]

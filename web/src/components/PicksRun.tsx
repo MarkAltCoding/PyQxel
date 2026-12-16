@@ -4,6 +4,7 @@ import { usePicksChecks } from '../lib/checks'
 import type { PicksUnits } from '../lib/picks'
 import { ChecksNotice, SavedChecks } from './PicksChecks'
 import { PicksPerformanceCard } from './PicksPerformance'
+import { PicksTwinCard } from './PicksTwinCard'
 import { PicksReport } from './PicksReport'
 
 /** The sections of a selected run. */
@@ -136,16 +137,19 @@ export function PicksRun({
       {id &&
         panel(
           'performance',
-          <PicksPerformanceCard
-            id={id}
-            benchmark={benchmark}
-            onBenchmark={onBenchmark}
-            scope={scope}
-            onScope={onScope}
-            nextOpen={nextOpen}
-            onNextOpen={onNextOpen}
-            onOrderReview={onOrderReview}
-          />,
+          <div className="stack" style={{ gap: 12 }}>
+            <PicksPerformanceCard
+              id={id}
+              benchmark={benchmark}
+              onBenchmark={onBenchmark}
+              scope={scope}
+              onScope={onScope}
+              nextOpen={nextOpen}
+              onNextOpen={onNextOpen}
+              onOrderReview={onOrderReview}
+            />
+            {tab === 'performance' && <PicksTwinCard id={id} benchmark={benchmark} scope={scope} />}
+          </div>,
         )}
       {id && panel('checks', <SavedChecks id={id} />)}
     </div>

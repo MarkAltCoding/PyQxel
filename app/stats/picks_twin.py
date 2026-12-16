@@ -29,6 +29,7 @@ fetches prices.
 
 import math
 from collections.abc import Collection, Sequence
+from uuid import UUID
 
 from app.models.picks import (
     Pick,
@@ -245,3 +246,42 @@ def list_twin(picks: PicksResponse) -> PicksTwin | None:
     """The list's twin as stored, or, for a list saved before twins were kept, built now
     from its stored candidates, without a previous twin to carry over."""
     return picks.twin if picks.twin is not None else twin_of(picks.report, picks.context)
+
+
+def chained_twins(
+    lists: Sequence[PicksResponse], last: dict[float, PicksTwin | None] | None = None
+) -> dict[UUID, PicksTwin | None]:
+    """Each of ``lists``' twins (:func:`list_twin`), where a list saved before twins were
+    kept carries over the twin of the list before it in the same routine: the latest
+    earlier one among ``lists`` held as long and remade every period, as a stored twin
+    carries over its predecessor's when it is made (with how much it traded since and
+    that trading's spreads). A list with no such predecessor among ``lists`` is built
+    without one, as before. ``last``, each routine's latest twin by holding period in
+    weeks, carries the chain from an earlier batch of lists to this one, and is updated."""
+    found: dict[UUID, PicksTwin | None] = {}
+    last = {} if last is None else last
+    for picks in sorted(lists, key=lambda item: item.generated_at):
+        if picks.id is None:
+            continue
+        weeks = round(picks.context.horizon_weeks, 1)
+        routine = picks.context.profile.recurring and not picks.context.profile.sell_at_end
+        if picks.twin is not None:
+            twin: PicksTwin | None = picks.twin
+        else:
+            previous = last.get(weeks) if routine else None
+            twin = twin_of(
+                picks.report,
+                picks.context,
+                [h.symbol for h in previous.holdings] if previous is not None else (),
+            )
+            if twin is not None and previous is not None:
+                twin = twin.model_copy(
+                    update={
+                        "turnover": twin_turnover(twin, previous),
+                        "spread_cost": twin_spread_cost(twin, previous, picks.context),
+                    }
+                )
+        found[picks.id] = twin
+        if routine:
+            last[weeks] = twin
+    return found

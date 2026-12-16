@@ -723,6 +723,58 @@ test('one switch turns off the warnings before every page spends requests', asyn
   for (const box of await each.all()) await expect(box).toBeChecked()
 })
 
+test('a list’s performance shows its score-only twin beside it', async ({ page }, info) => {
+  const performance = {
+    id: '00000000-0000-0000-0000-000000000001',
+    benchmark: 'SPY',
+    benchmark_name: 'S&P 500 (SPY)',
+    start: '2026-11-16',
+    as_of: '2026-11-20',
+    ends_on: '2026-11-20',
+    ended: true,
+    total_return: 0.03,
+    benchmark_return: 0.01,
+    excess_return: 0.02,
+    picks: [],
+    series: [],
+    notice: null,
+    stats: null,
+    scope: 'portfolio',
+    rebuild: false,
+    through_next_open: false,
+    next_open: null,
+  }
+  await page.route('**/api/v1/picks/*/performance?*', (route) =>
+    route.fulfill({ json: performance }),
+  )
+  await page.route('**/api/v1/picks/*/twin?*', (route) =>
+    route.fulfill({
+      json: {
+        claude_return: 0.03,
+        versus: 0.018,
+        performance: {
+          ...performance,
+          total_return: 0.012,
+          turnover: 0.08,
+          picks: [
+            { symbol: 'BIG', name: 'Big Inc.', weight: 0.6, gain: 0.02, bought: true },
+            { symbol: 'CHEAP', name: 'Cheap Inc.', weight: 0.4, gain: 0.0, bought: true },
+          ],
+        },
+      },
+    }),
+  )
+  await page.goto('/picks#picks-performance')
+  const card = page.locator('#picks-twin')
+  await expect(card.getByText('Claude versus the twin')).toBeVisible()
+  await expect(card.getByText('+1.8%', { exact: true })).toBeVisible()
+  await expect(card.getByText('Claude +3.0%')).toBeVisible()
+  await expect(card.getByRole('cell', { name: 'BIG' })).toBeVisible()
+  await expect(card.getByRole('button', { name: /about/i }).first()).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  await card.screenshot({ path: `test-results/twin-${info.project.name}.png` })
+})
+
 test('a list’s chart zooms to any stretch and measures a drag between two days', async ({
   page,
 }, info) => {
@@ -788,12 +840,15 @@ test('a list’s chart zooms to any stretch and measures a drag between two days
   await expect(card.getByRole('button', { name: 'Last trading day' })).toHaveCount(0)
   await expect(card.getByRole('button', { name: 'Whole period' })).toHaveCount(0)
   const chart = card.locator('.chart')
+  // The drag needs the whole chart on screen, clear of a phone's header.
+  await chart.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   const box = (await chart.boundingBox())!
   const y = box.y + box.height * 0.4
-  await page.mouse.move(box.x + box.width * 0.2, y)
+  // Within the plotted area: on a phone the axis labels take the chart's first fifth.
+  await page.mouse.move(box.x + box.width * 0.35, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + box.width * 0.4, y, { steps: 5 })
-  await page.mouse.move(box.x + box.width * 0.6, y, { steps: 5 })
+  await page.mouse.move(box.x + box.width * 0.45, y, { steps: 5 })
+  await page.mouse.move(box.x + box.width * 0.55, y, { steps: 5 })
   await page.mouse.up()
   await expect(card.getByText(/^Measured:/)).toBeVisible()
   await expect(card.getByRole('button', { name: 'Show all' })).toHaveCount(0)

@@ -1622,6 +1622,28 @@ class PicksPerformance(BaseModel):
     )
 
 
+class PicksTwinPerformance(BaseModel):
+    """One list's score-only twin, measured beside the list: what rules alone would have
+    done with the same candidates on the same days."""
+
+    performance: PicksPerformance | None = Field(
+        default=None,
+        description="The twin bought at market at the first open and held to the period's "
+        "end, measured as a list is (its holdings in ``picks``, its trading since the "
+        "previous twin in ``turnover`` and ``spread_cost``); null when the list has no twin, "
+        "since none of its candidate stocks had a score.",
+    )
+    claude_return: float | None = Field(
+        default=None,
+        description="The list's own return over its days, in the scope asked, as a decimal.",
+    )
+    versus: float | None = Field(
+        default=None,
+        description="The list's return minus the twin's: what Claude's choices added "
+        "(positive) or cost, before taxes; null when either is unknown.",
+    )
+
+
 class PicksRecordRequest(BaseModel):
     """Stored lists of picks to measure together as one record."""
 
