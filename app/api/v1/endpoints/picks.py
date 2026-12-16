@@ -167,6 +167,7 @@ from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.picks import (
     BackgroundPicksRequest,
     BackgroundPicksStatus,
+    MissingData,
     MAX_HORIZON_YEARS,
     WEEKS_PER_YEAR,
     Horizon,
@@ -955,6 +956,7 @@ async def _candidate_events(
     horizon_days: float | None = None,
     article_chars: int = CANDIDATE_ARTICLE_CHARS,
     priority: int = 0,
+    failed_filings: list[str] | None = None,
 ) -> list[CandidateEvents]:
     """The news and SEC filings of each candidate on ``shortlist``: one Finnhub request
     each (cached for ten minutes, and shared with the stock page for a short hold) and one
@@ -962,7 +964,8 @@ async def _candidate_events(
     the headlines and the articles read chosen for it (:func:`news_focus`). The first
     ``priority`` (the stocks that matter most) get more articles than the rest, read
     first (:func:`~app.stats.evidence.article_shares`). A source that cannot be read is
-    left out for that candidate."""
+    left out for that candidate; the SEC filers whose filings could not be read are added to
+    ``failed_filings``, when given."""
     if not shortlist:
         return []
     focus = news_focus(horizon_days)
@@ -993,6 +996,12 @@ async def _candidate_events(
     finally:
         if edgar is not None:
             await edgar.aclose()
+    if failed_filings is not None:
+        failed_filings.extend(
+            c.symbol
+            for c, found in zip(shortlist, filings, strict=True)
+            if found is None and ciks.get(c.symbol) is not None
+        )
     now = datetime.now(timezone.utc)
     # The budget of headlines is shared among the candidates whose news was fetched.
     each = headlines_each(sum(1 for found in news if found is not None))
@@ -1071,9 +1080,11 @@ async def _signals(symbols: list[str]) -> dict[str, dict[str, float | int | None
     return {symbol: facts for symbol, facts in zip(symbols, found, strict=True) if facts}
 
 
-async def _peer_lists(symbols: Sequence[str]) -> dict[str, list[str]]:
+async def _peer_lists(
+    symbols: Sequence[str], failed: list[str] | None = None
+) -> dict[str, list[str]]:
     """Finnhub's list of competitors for each of ``symbols`` it could give; one that
-    fails is left to the screener's industry match."""
+    fails is left to the screener's industry match, and added to ``failed`` when given."""
     if not symbols or finnhub_key() is None:
         return {}
     slots = asyncio.Semaphore(SIGNALS_AT_ONCE)
@@ -1084,6 +1095,8 @@ async def _peer_lists(symbols: Sequence[str]) -> dict[str, list[str]]:
                 return await fetch_finnhub_peers(symbol)
             except DataFetchError as exc:
                 logger.info("No Finnhub peers for %s: %s", symbol, exc)
+                if failed is not None:
+                    failed.append(symbol)
                 return []
 
     found = await asyncio.gather(*(one(symbol) for symbol in symbols))
@@ -2367,8 +2380,11 @@ async def picks_context(
     plan = await plan_requests(
         len(shortlist), horizon_days, plan_wait, len(likeliest), peers_wanted=len(peers_order)
     )
+    wanted_news = shortlist
     shortlist = shortlist[: plan.news]
     estimate = await gather_estimate(plan, wait, priority)
+    failed_filings: list[str] = []
+    failed_peers: list[str] = []
     async with timed(gather_stage("picks"), estimate):
         with finnhub_patience(room):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
@@ -2380,10 +2396,24 @@ async def picks_context(
                     horizon_days,
                     candidate_article_chars(request.brief_articles),
                     priority,
+                    failed_filings,
                 ),
                 _signals([c.symbol for c in likeliest[: plan.signals]]),
-                _peer_lists(peers_order[: plan.peers]),
+                _peer_lists(peers_order[: plan.peers], failed_peers),
             )
+    missing = missing_data(
+        wanted_news,
+        plan.news,
+        events,
+        failed_filings,
+        ciks,
+        likeliest,
+        signals,
+        peers_order,
+        plan.peers,
+        failed_peers,
+        finnhub=finnhub_key() is not None,
+    )
     candidates = with_listing_facts(
         candidates, None if backdrop is None else backdrop.earnings, sp500
     )
@@ -2464,8 +2494,51 @@ async def picks_context(
         competitor_figures=rivals,
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
+        missing_data=missing,
     )
     return context
+
+
+def missing_data(
+    wanted_news: Sequence[PickCandidate],
+    news_planned: int,
+    events: Sequence[CandidateEvents],
+    failed_filings: Collection[str],
+    ciks: Mapping[str, int | None],
+    likeliest: Sequence[PickCandidate],
+    signals: Mapping[str, object],
+    peers_order: Sequence[str],
+    peers_planned: int,
+    failed_peers: Collection[str],
+    finnhub: bool = True,
+) -> MissingData | None:
+    """What a list wanted but could not gather, each kind likeliest first; ``None`` when
+    nothing is missing. News and filings were wanted for ``wanted_news`` (the first
+    ``news_planned`` of them asked); signals for every one of ``likeliest``, those in
+    ``signals`` found; and Finnhub's competitors for ``peers_order``, the first
+    ``peers_planned`` asked, those in ``failed_peers`` refused. Without a Finnhub key
+    (``finnhub`` false) no key can give signals or competitors' lists, as the context's
+    notice says, so they are not listed stock by stock."""
+    with_news = {event.symbol for event in events if event.news_articles is not None}
+    failed, refused = set(failed_filings), set(failed_peers)
+    missing = MissingData(
+        news=[c.symbol for c in wanted_news if c.symbol not in with_news],
+        signals=[c.symbol for c in likeliest if c.symbol not in signals] if finnhub else [],
+        peers=(
+            [
+                *(symbol for symbol in peers_order[:peers_planned] if symbol in refused),
+                *peers_order[peers_planned:],
+            ]
+            if finnhub
+            else []
+        ),
+        filings=[
+            c.symbol
+            for position, c in enumerate(wanted_news)
+            if ciks.get(c.symbol) is not None and (position >= news_planned or c.symbol in failed)
+        ],
+    )
+    return missing if missing.symbols() else None
 
 
 async def fit_picks(

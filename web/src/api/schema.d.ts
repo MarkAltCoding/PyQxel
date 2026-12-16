@@ -8610,6 +8610,35 @@ export interface components {
       window?: number
     }
     /**
+     * MissingData
+     * @description The stocks whose data PyQxel wanted for a list but could not gather, by kind, each
+     *     list likeliest pick or holding first: a provider refused or failed, a daily limit ran
+     *     out, or the person's wait was too short to reach them. Claude is told to search for
+     *     them first, within a budget of searches.
+     */
+    MissingData: {
+      /**
+       * Filings
+       * @description Stocks whose SEC filings could not be read.
+       */
+      filings?: string[]
+      /**
+       * News
+       * @description Stocks whose own news could not be fetched.
+       */
+      news?: string[]
+      /**
+       * Peers
+       * @description Stocks without Finnhub's list of competitors, whose rivals come from the screener's industry match alone.
+       */
+      peers?: string[]
+      /**
+       * Signals
+       * @description Stocks with no analysts' ratings, earnings surprises, or insiders' trades, which were wanted for them.
+       */
+      signals?: string[]
+    }
+    /**
      * MonthlyPicksTime
      * @description When monthly picks are made: a day of the month and a local time.
      */
@@ -10723,6 +10752,8 @@ export interface components {
       horizon_weeks: number
       /** @description The market backdrop: upcoming FOMC meetings, market holidays, major companies' earnings reports, and IPOs, and the newest market headlines. */
       market?: components['schemas']['MarketContext'] | null
+      /** @description The stocks whose news, signals, competitors, or filings could not be gathered; null when nothing wanted is missing, and for lists made before December 2026. */
+      missing_data?: components['schemas']['MissingData'] | null
       /**
        * News Focus
        * @description How each company's news and SEC filings were chosen for the holding period: how far back they reach and what was favored.

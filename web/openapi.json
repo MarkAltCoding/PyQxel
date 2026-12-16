@@ -10349,6 +10349,45 @@
         "title": "MeanReversion",
         "type": "object"
       },
+      "MissingData": {
+        "description": "The stocks whose data PyQxel wanted for a list but could not gather, by kind, each\nlist likeliest pick or holding first: a provider refused or failed, a daily limit ran\nout, or the person's wait was too short to reach them. Claude is told to search for\nthem first, within a budget of searches.",
+        "properties": {
+          "filings": {
+            "description": "Stocks whose SEC filings could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Filings",
+            "type": "array"
+          },
+          "news": {
+            "description": "Stocks whose own news could not be fetched.",
+            "items": {
+              "type": "string"
+            },
+            "title": "News",
+            "type": "array"
+          },
+          "peers": {
+            "description": "Stocks without Finnhub's list of competitors, whose rivals come from the screener's industry match alone.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Peers",
+            "type": "array"
+          },
+          "signals": {
+            "description": "Stocks with no analysts' ratings, earnings surprises, or insiders' trades, which were wanted for them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "title": "MissingData",
+        "type": "object"
+      },
       "MonthlyPicksTime": {
         "description": "When monthly picks are made: a day of the month and a local time.",
         "properties": {
@@ -14733,6 +14772,17 @@
               }
             ],
             "description": "The market backdrop: upcoming FOMC meetings, market holidays, major companies' earnings reports, and IPOs, and the newest market headlines."
+          },
+          "missing_data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stocks whose news, signals, competitors, or filings could not be gathered; null when nothing wanted is missing, and for lists made before December 2026."
           },
           "news_focus": {
             "anyOf": [

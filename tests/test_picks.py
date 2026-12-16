@@ -1818,3 +1818,79 @@ def test_orders_are_moved_to_the_latest_quotes_keeping_their_distance() -> None:
     assert first.order.take_profit == pytest.approx(132.0)
     assert second.quoted_price is None
     assert second.order is not None and second.order.limit_price == 98.0
+
+
+# What could not be gathered.
+
+
+def test_missing_data_names_each_kind_likeliest_first() -> None:
+    from app.models.security_facts import CandidateEvents
+
+    from app.models.picks import PickCandidate
+
+    # Only the symbols matter here.
+    wanted = [
+        cast(Any, PickCandidate).model_construct(symbol=s) for s in ("AAA", "BBB", "CCC", "ETF")
+    ]
+    events = [
+        CandidateEvents(symbol="AAA", news_articles=3),
+        CandidateEvents(symbol="BBB", news_articles=None),
+    ]
+    found = picks_route.missing_data(
+        wanted,
+        news_planned=2,
+        events=events,
+        failed_filings=["BBB"],
+        ciks={"AAA": 1, "BBB": 2, "CCC": 3},
+        likeliest=wanted,
+        signals={"AAA": {}, "CCC": {}},
+        peers_order=["AAA", "BBB", "CCC"],
+        peers_planned=2,
+        failed_peers=["BBB"],
+    )
+
+    assert found is not None
+    # BBB's news failed; CCC and the ETF were beyond what the wait reached.
+    assert found.news == ["BBB", "CCC", "ETF"]
+    assert found.signals == ["BBB", "ETF"]
+    assert found.peers == ["BBB", "CCC"], "refused, then not asked"
+    assert found.filings == ["BBB", "CCC"], "an ETF files nothing with the SEC"
+    assert found.symbols() == ["BBB", "CCC", "ETF"]
+
+    whole = picks_route.missing_data(
+        wanted[:1], 1, events[:1], [], {"AAA": 1}, wanted[:1], {"AAA": {}}, ["AAA"], 1, []
+    )
+    assert whole is None, "nothing missing is no section"
+    keyless = picks_route.missing_data(
+        wanted[:1], 1, events[:1], [], {"AAA": 1}, wanted, {}, ["AAA", "BBB"], 0, [], False
+    )
+    assert keyless is None, "without a Finnhub key, signals and competitors are not listed"
+
+
+def test_the_stocks_missing_data_reach_the_app_and_the_export_alike(
+    screener: list[PicksContext],
+) -> None:
+    """Every stock's news and filings could not be had (no Finnhub key and no EDGAR in
+    tests): the prompt in the app and the one exported name them, and ask for a few
+    searches on them first."""
+    from app.ai.picks import missing_section
+    from app.ai.prompts import MISSING_DATA_NOTE
+
+    assert client.post(PICKS, json={"web_search": False}).status_code == 200
+    exported = client.post(f"{PICKS}/prompt", json={"web_search": False}).json()
+
+    in_app = screener[0]
+    assert in_app.missing_data is not None
+    assert in_app.missing_data.news[:2] == in_app.missing_data.filings[:2]
+    assert set(in_app.missing_data.news) >= {"BIG", "CHEAP"}
+    assert in_app.missing_data.signals == [] and in_app.missing_data.peers == []
+    section = missing_section(in_app.missing_data)
+    assert section.startswith("\n\n<missing_data>\nnews: ") and MISSING_DATA_NOTE in section
+    assert section in str(picks_messages(in_app)[0]["content"])
+    outside = PicksContext.model_validate(exported["context"])
+    assert outside.missing_data == in_app.missing_data
+    assert section in exported["prompt"]
+    assert (
+        '"missing_data"' not in exported["prompt"].split("<candidates>")[0]
+    ), "listed once, in its own block, not in the snapshot too"
+    assert "Search first for what the tool could not gather" in picks_research_task(in_app)

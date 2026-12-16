@@ -7,9 +7,16 @@ from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
-from app.ai.prompts import PICKS_SYSTEM_PROMPT, PICKS_TASK, REBUILD_TASK, RECURRING_TASK
+from app.ai.prompts import (
+    MISSING_DATA_NOTE,
+    PICKS_SYSTEM_PROMPT,
+    PICKS_TASK,
+    REBUILD_TASK,
+    RECURRING_TASK,
+)
 from app.core.text import listed
 from app.models.picks import (
+    MissingData,
     PickCandidate,
     PicksAnswer,
     PicksContext,
@@ -107,11 +114,35 @@ def candidates_table(
     return out.getvalue().strip()
 
 
+MISSING_LABELS: dict[str, str] = {
+    "news": "news",
+    "signals": "signals",
+    "peers": "peers",
+    "filings": "SEC filings",
+}
+"""The kinds of data in :class:`MissingData`, as the prompt names them."""
+
+
+def missing_section(missing: MissingData | None) -> str:
+    """The stocks whose data could not be gathered, one line a kind, and what Claude is
+    to do about them; empty when nothing is missing."""
+    if missing is None or not missing.symbols():
+        return ""
+    lines = [
+        f"{label}: {', '.join(symbols)}"
+        for field, label in MISSING_LABELS.items()
+        if (symbols := getattr(missing, field))
+    ]
+    block = "\n".join(lines)
+    return f"\n\n<missing_data>\n{block}\n</missing_data>\n\n{MISSING_DATA_NOTE}"
+
+
 def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     """The request: the task, the snapshot without its candidates, then the candidates as
-    a table."""
+    a table, and the stocks whose data could not be gathered, the same in the app and in
+    a prompt for Claude outside it."""
     snapshot = context.model_dump_json(
-        exclude={"candidates", "holding_figures", "competitor_figures"}
+        exclude={"candidates", "holding_figures", "competitor_figures", "missing_data"}
     )
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     if context.profile.recurring and not context.profile.sell_at_end:
@@ -125,6 +156,7 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
     content += competitors_section(context.competitor_figures)
+    content += missing_section(context.missing_data)
     return [{"role": "user", "content": content}]
 
 
@@ -163,6 +195,18 @@ def picks_research_task(context: PicksContext) -> str:
         "no headlines of their own in the tool: results and guidance, analyst actions, "
         "deals, and legal or regulatory trouble.",
     ]
+    missing = context.missing_data
+    # Competitors' lists are not news the web gives, so the search leaves them out.
+    wanted = [
+        f"{label} on {', '.join(symbols)}"
+        for field, label in MISSING_LABELS.items()
+        if field != "peers" and missing is not None and (symbols := getattr(missing, field))
+    ]
+    if wanted:
+        lines.append(
+            "Search first for what the tool could not gather on these stocks, the "
+            f"likeliest picks and holdings first: {'; '.join(wanted)}."
+        )
     if profile.notes:
         lines.append(f"The person added: {profile.notes}")
     lines.append(f"<candidates>\n{candidates_table(context.candidates)}\n</candidates>")

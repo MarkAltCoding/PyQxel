@@ -1063,6 +1063,22 @@ PICKS_TASK: str = (
     "how to buy it, and when to sell."
 )
 
+MISSING_DATA_SEARCHES: int = 10
+"""About how many web searches Claude is asked to spend first on the stocks whose data
+PyQxel could not gather."""
+
+MISSING_DATA_NOTE: str = (
+    "PyQxel could not gather all its data on the stocks in missing_data, listed by kind, "
+    "likeliest pick or holding first: their own news, their signals (analysts' ratings, "
+    "earnings surprises, and insiders' trades), Finnhub's list of their competitors "
+    "(peers), or their SEC filings. Treat what is missing as unknown, never as good or bad "
+    "news. If you can search the web, search first for what is missing on the ones you are "
+    f"likeliest to pick or keep, using about {MISSING_DATA_SEARCHES} searches on them at "
+    "most, then search as you otherwise would; name under the answer's data limitations "
+    "any you weighed without finding what was missing."
+)
+"""What Claude is told about the stocks whose data could not be gathered."""
+
 REBUILD_TASK: str = (
     "Rebuild this person's portfolio from its holdings and cash into the picks you expect "
     "to give the highest return for the risk taken over the stated period, replacing any "

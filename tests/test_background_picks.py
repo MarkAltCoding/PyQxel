@@ -256,7 +256,7 @@ def _connections_closed_while_gathering(monkeypatch: pytest.MonkeyPatch) -> Iter
                 setattr(session, name, closed)
         raise ProviderNotConfiguredError("No Finnhub key.")
 
-    async def none(symbols: Any) -> dict[str, Any]:
+    async def none(symbols: Any, failed: Any = None) -> dict[str, Any]:
         return {}
 
     monkeypatch.setattr(picks_route, "fetch_picks_backdrop", backdrop)

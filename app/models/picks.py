@@ -582,6 +582,34 @@ class PicksHolding(BaseModel):
     )
 
 
+class MissingData(BaseModel):
+    """The stocks whose data PyQxel wanted for a list but could not gather, by kind, each
+    list likeliest pick or holding first: a provider refused or failed, a daily limit ran
+    out, or the person's wait was too short to reach them. Claude is told to search for
+    them first, within a budget of searches."""
+
+    news: list[str] = Field(
+        default_factory=list, description="Stocks whose own news could not be fetched."
+    )
+    signals: list[str] = Field(
+        default_factory=list,
+        description="Stocks with no analysts' ratings, earnings surprises, or insiders' "
+        "trades, which were wanted for them.",
+    )
+    peers: list[str] = Field(
+        default_factory=list,
+        description="Stocks without Finnhub's list of competitors, whose rivals come from "
+        "the screener's industry match alone.",
+    )
+    filings: list[str] = Field(
+        default_factory=list, description="Stocks whose SEC filings could not be read."
+    )
+
+    def symbols(self) -> list[str]:
+        """Every stock missing something, each once, in the order first named."""
+        return list(dict.fromkeys([*self.news, *self.signals, *self.peers, *self.filings]))
+
+
 class PicksContext(BaseModel):
     """The data a list of picks is written from. All of it is sent to Claude, the
     candidates as a table."""
@@ -705,6 +733,12 @@ class PicksContext(BaseModel):
         default=None, description="The person's additional context. " + EXTRA_CONTEXT_DESCRIPTION
     )
     notice: str | None = Field(default=None, description="Anything missing from the data.")
+    missing_data: MissingData | None = Field(
+        default=None,
+        description="The stocks whose news, signals, competitors, or filings could not be "
+        "gathered; null when nothing wanted is missing, and for lists made before December "
+        "2026.",
+    )
 
 
 class PickAlternative(BaseModel):
