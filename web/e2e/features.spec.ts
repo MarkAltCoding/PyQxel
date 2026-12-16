@@ -810,6 +810,7 @@ test('all the data past the hour is gathered in the background, with consent', a
     .check()
   await outside.getByRole('button', { name: 'Build the prompt in the background' }).click()
   expect(asked).toMatchObject({ kind: 'prompt', request: { wait_seconds: 7200 } })
+  await expect(outside.getByText(/It appears here when it is ready/)).toBeVisible()
   await page.goto('/picks')
   await expect(page.getByText(/Gathering all the data for your prompt/)).toBeVisible()
   state = { ...state, state: 'done', prompt_ready: true, finished_at: new Date().toISOString() }
@@ -817,6 +818,18 @@ test('all the data past the hour is gathered in the background, with consent', a
   await page.getByRole('link', { name: 'Get it under Use Claude outside the app' }).click()
   await get.click()
   await expect(outside.getByLabel('Prompt for Claude')).toHaveValue(/with all the data/)
+
+  // With the form changed since, the built prompt is still offered, or a new one instead.
+  await page.goto('/picks/new')
+  await wait.selectOption({ index: 1 })
+  await page.goto('/picks/new#outside-claude')
+  await expect(outside.getByText(/Your prompt built in the background is ready/)).toBeVisible()
+  await expect(get).toBeEnabled()
+  await outside.screenshot({ path: info.outputPath('built.png') })
+  await outside.getByRole('button', { name: 'Make a new prompt from the form instead' }).click()
+  await expect(outside.getByRole('button', { name: 'Get the prompt', exact: true })).toBeEnabled()
+  await outside.getByRole('button', { name: 'Use the one built in the background' }).click()
+  await expect(get).toBeEnabled()
 
   // Left as the other tests expect.
   await page.goto('/picks/new')

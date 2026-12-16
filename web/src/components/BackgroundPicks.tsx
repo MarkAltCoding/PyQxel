@@ -5,6 +5,7 @@ import { cancelBackgroundPicks } from '../api/endpoints'
 import type { BackgroundPicksStatus } from '../api/types'
 import {
   BACKGROUND_PICKS_KEY,
+  backgroundGoing,
   backgroundShown,
   expectedDone,
   useBackgroundPicks,
@@ -161,5 +162,60 @@ export function BackgroundConsent({
         </Notice>
       )}
     </div>
+  )
+}
+
+/** Where a prompt built in the background stands, in the outside-Claude section itself:
+ * waiting or gathering (it appears there when ready), ready (with what it holds, and a
+ * choice of it or a new prompt from the form when `onChoose` is given), or failed. */
+export function BuiltPromptNote({
+  status,
+  ready,
+  chosen,
+  onChoose,
+}: {
+  status: BackgroundPicksStatus
+  /** Whether the finished prompt can still be had. */
+  ready: boolean
+  /** Whether the prompt button gets the built prompt. */
+  chosen: boolean
+  /** Chooses the built prompt (true) or one made from the form now (false). */
+  onChoose?: (built: boolean) => void
+}) {
+  if (backgroundGoing(status)) {
+    const done = status.state === 'running' ? expectedDone(status) : null
+    return (
+      <Notice>
+        {status.state === 'waiting'
+          ? 'Your prompt with all the data is waiting to start in the background'
+          : `Gathering all the data for your prompt in the background${status.started_at ? ` since ${clockTime(status.started_at)}` : ''}`}
+        {done ? `; expected by ${dateTime(done.toISOString())}` : ''}. It appears here when it is
+        ready; you may close PyQxel meanwhile.
+      </Notice>
+    )
+  }
+  if (status.state === 'failed' && backgroundShown(status)) {
+    return (
+      <Notice tone="warning">
+        Your prompt made in the background failed: {status.error ?? 'the run stopped early'}.
+      </Notice>
+    )
+  }
+  if (status.state !== 'done' || !ready) return null
+  return (
+    <Notice>
+      Your prompt built in the background is ready ({dateTime(status.finished_at)}). It holds what
+      you asked when you built it, whatever the form says now.
+      {onChoose && (
+        <>
+          {' '}
+          <button type="button" className="link-button" onClick={() => onChoose(!chosen)}>
+            {chosen
+              ? 'Make a new prompt from the form instead'
+              : 'Use the one built in the background'}
+          </button>
+        </>
+      )}
+    </Notice>
   )
 }

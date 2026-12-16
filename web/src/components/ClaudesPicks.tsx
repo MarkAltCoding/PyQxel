@@ -89,7 +89,7 @@ import {
 } from '../lib/waitForData'
 import { BACKGROUND_PICKS_KEY, backgroundGoing, useBackgroundPicks } from '../lib/backgroundPicks'
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
-import { BackgroundConsent, BackgroundPicksNotice } from './BackgroundPicks'
+import { BackgroundConsent, BackgroundPicksNotice, BuiltPromptNote } from './BackgroundPicks'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { useBriefArticlesChoice } from '../lib/briefArticles'
 import { Card } from './Card'
@@ -263,6 +263,11 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     background.data.state === 'done' &&
     Boolean(background.data.prompt_ready)
   const [promptConsent, setPromptConsent] = useState(false)
+  // A prompt built in the background is offered whatever the form says now, since it holds
+  // what was asked when it was built; the person may make one from the form instead.
+  const builtPrompt = background.data?.kind === 'prompt' ? background.data : null
+  const [skipBuilt, setSkipBuilt] = useState(false)
+  const useBuilt = promptInBackground || (promptReady && !skipBuilt)
   const billing = useQuery({
     queryKey: BILLING_QUERY_KEY,
     queryFn: getBilling,
@@ -334,6 +339,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       // Kept so the pasted answer is saved with what it was asked for.
       keepExport(BACKGROUND_PROMPT_NAME, asked)
       setPromptConsent(false)
+      setSkipBuilt(false)
     } catch (failure) {
       setError(failure)
     }
@@ -382,7 +388,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
 
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
-    if (promptInBackground) {
+    if (useBuilt) {
       // The prompt PyQxel's server built with all the data, in place of one made now.
       const exported = await getBackgroundPrompt()
       const asked = keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ?? request(false)
@@ -708,57 +714,55 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         askEffort
         saveLabel="Save picks"
         disabled={writing || problem !== null || (promptInBackground && !promptReady)}
-        promptLabel={promptInBackground ? 'Get the prompt built in the background' : undefined}
+        promptLabel={useBuilt ? 'Get the prompt built in the background' : undefined}
         beforePrompt={
-          promptInBackground && (
+          (promptInBackground || builtPrompt) && (
             <div className="stack" style={{ gap: 8 }}>
-              <ol className="outside-order" aria-label="The steps outside the app">
-                {form.wholeScreener && <li>Make the first pass in step 1.</li>}
-                <li>
-                  Tick the box below and build the prompt in the background: PyQxel gathers all the
-                  data on its server, which takes hours.
-                </li>
-                <li>
-                  When it is ready, get it here, copy it into a new chat, and paste Claude’s answer
-                  below.
-                </li>
-              </ol>
-              <BackgroundConsent
-                prompt
-                checked={promptConsent}
-                onChange={setPromptConsent}
-                going={backgroundGoing(background.data)}
-                shortfall={promptInBackground && creditShortfall(billing.data, 'picks') !== null}
-              />
-              <div className="filter-row" style={{ alignItems: 'center' }}>
-                <button
-                  type="button"
-                  className="button primary small"
-                  disabled={
-                    !promptConsent ||
-                    backgroundGoing(background.data) ||
-                    problem !== null ||
-                    (form.wholeScreener && keptFirstPass === null)
-                  }
-                  onClick={() => void buildPromptInBackground()}
-                >
-                  Build the prompt in the background
-                </button>
-                {backgroundGoing(background.data) && background.data?.kind === 'prompt' && (
-                  <span className="disclaimer">
-                    Building it now; Your Picks says when it is ready.
-                  </span>
-                )}
-                {promptReady && (
-                  <span className="disclaimer">
-                    The last one built is ready below
-                    {background.data?.finished_at
-                      ? ` (${dateTime(background.data.finished_at)})`
-                      : ''}
-                    .
-                  </span>
-                )}
-              </div>
+              {promptInBackground && (
+                <>
+                  <ol className="outside-order" aria-label="The steps outside the app">
+                    {form.wholeScreener && <li>Make the first pass in step 1.</li>}
+                    <li>
+                      Tick the box below and build the prompt in the background: PyQxel gathers all
+                      the data on its server, which takes hours.
+                    </li>
+                    <li>
+                      When it is ready, get it here, copy it into a new chat, and paste Claude’s
+                      answer below.
+                    </li>
+                  </ol>
+                  <BackgroundConsent
+                    prompt
+                    checked={promptConsent}
+                    onChange={setPromptConsent}
+                    going={backgroundGoing(background.data)}
+                    shortfall={creditShortfall(billing.data, 'picks') !== null}
+                  />
+                  <div className="filter-row" style={{ alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={
+                        !promptConsent ||
+                        backgroundGoing(background.data) ||
+                        problem !== null ||
+                        (form.wholeScreener && keptFirstPass === null)
+                      }
+                      onClick={() => void buildPromptInBackground()}
+                    >
+                      Build the prompt in the background
+                    </button>
+                  </div>
+                </>
+              )}
+              {builtPrompt && (
+                <BuiltPromptNote
+                  status={builtPrompt}
+                  ready={promptReady}
+                  chosen={useBuilt}
+                  onChoose={promptInBackground ? undefined : (built) => setSkipBuilt(!built)}
+                />
+              )}
             </div>
           )
         }
