@@ -2868,7 +2868,7 @@ dependencies = [
 
 [[package]]
 name = "pyqxel"
-version = "0.4.5"
+version = "0.5.0"
 dependencies = [
  "log",
  "security-framework",
