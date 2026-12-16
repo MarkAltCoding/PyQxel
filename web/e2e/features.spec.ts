@@ -859,6 +859,30 @@ test('picks take added context, and can be kept past the period as a recurring p
   await page.getByLabel('Let Claude keep picks past the holding period when that is best').uncheck()
 })
 
+test('the prompt is offered once the wait plans say how much data it needs', async ({
+  page,
+}, info) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/v1/picks/wait-plans', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/picks/new')
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  const outside = page.locator('#outside-claude')
+  const checking = outside.getByText('Checking how much data this needs…')
+  const get = outside.getByRole('button', { name: 'Get the prompt', exact: true })
+  await expect(checking).toBeVisible()
+  await expect(get).toBeDisabled()
+  await outside.screenshot({ path: info.outputPath('checking.png') })
+  release()
+  await expect(get).toBeEnabled()
+  await expect(checking).toBeHidden()
+})
+
 test('brief article summaries are an option for picks, sent with the prompt and kept', async ({
   page,
 }, info) => {

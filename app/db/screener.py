@@ -1,6 +1,9 @@
 """Storage of the screened universe, its fundamentals and refresh runs, and screening."""
 
-from collections.abc import Callable, Iterable, Mapping
+import math
+import time
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Any
@@ -605,6 +608,136 @@ async def screen(
     )
 
 
+def _sort_value(value: float | None) -> float | None:
+    """A figure as the database orders and compares it: NaN above every number."""
+    if value is None:
+        return None
+    return math.inf if value != value else value
+
+
+def _matches(row: Mapping[str, Any], request: ScreenRequest) -> bool:
+    """Whether ``row`` passes ``request``'s filters, as :func:`screen` applies them."""
+    for condition in request.filters:
+        value = _sort_value(row[condition.field])
+        if value is None:
+            return False
+        minimum = condition.min
+        if condition.field == "pe_ratio" and minimum is None:
+            minimum = 0.0
+        if minimum is not None and not value >= minimum:
+            return False
+        if condition.max is not None and not value <= condition.max:
+            return False
+    return True
+
+
+def _order(row: Mapping[str, Any], request: ScreenRequest) -> tuple[Any, ...]:
+    """Where ``row`` falls in ``request``'s order, as :func:`screen` sorts: losses after
+    every profitable company on a P/E sort, figures missing last, then by symbol."""
+    value = _sort_value(row[request.sort.field])
+    losses: tuple[int, ...] = ()
+    if request.sort.field == "pe_ratio":
+        pe = _sort_value(row["pe_ratio"])
+        losses = (2 if pe is None else 1 if pe < 0 else 0,)
+    if value is None:
+        return (*losses, 1, 0.0, row["symbol"])
+    return (*losses, 0, -value if request.sort.descending else value, row["symbol"])
+
+
+async def screen_leaders(
+    session: AsyncSession,
+    universe: Universe,
+    screens: Sequence[tuple[ScreenRequest, Callable[[str], bool] | None]],
+) -> list[list[RankedStock]]:
+    """The items :func:`screen` would give for each of ``screens`` (a request over the
+    whole universe, of kinds of security, with bounds and a sort, and its ``skips``),
+    from two reads in place of two for each: the figures they filter and sort on for every
+    security of those kinds (names for ETFs alone, the only ones skipped by name), then
+    the rows of every security any of them lists.
+
+    Raises:
+        ValueError: For a request that narrows the universe some other way, which
+            :func:`screen` alone handles.
+    """
+    for request, _ in screens:
+        if request.universe != "all" or request.symbols or request.sectors or request.industries:
+            raise ValueError("screen_leaders takes screens of the whole universe alone.")
+    table = universe.table
+
+    def column(name: str) -> InstrumentedAttribute[Any]:
+        found: InstrumentedAttribute[Any] = getattr(table, name)
+        return found
+
+    kinds = sorted({kind for request, _ in screens for kind in request.asset_types})
+    fields = sorted(
+        {request.sort.field for request, _ in screens}
+        | {condition.field for request, _ in screens for condition in request.filters}
+        | {"pe_ratio"}
+    )
+    kind = column("asset_type")
+    query = select(
+        column("symbol"),
+        column("cik"),
+        kind,
+        column("avg_dollar_volume").label("_volume"),
+        case((kind == "etf", column("name")), else_=None).label("_name"),
+        *(column(name) for name in fields),
+    ).where(universe.rows)
+    if kinds and all(request.asset_types for request, _ in screens):
+        query = query.where(kind.in_(kinds))
+    rows = [dict(row._mapping) for row in await session.execute(query)]
+    pages: list[list[tuple[int, list[str]]]] = []
+    for request, skips in screens:
+        chosen = sorted(
+            (
+                row
+                for row in rows
+                if (not request.asset_types or row["asset_type"] in request.asset_types)
+                and _matches(row, request)
+            ),
+            key=lambda row: _order(row, request),
+        )
+        companies: dict[int | str, list[str]] = {}
+        volumes: dict[str, float] = {}
+        for row in chosen:
+            if skips is not None and skips(row["_name"] or ""):
+                continue
+            symbol = row["symbol"]
+            companies.setdefault(symbol if row["cik"] is None else row["cik"], []).append(symbol)
+            volumes[symbol] = row["_volume"] or 0.0
+        pages.append(
+            [
+                (request.offset + position + 1, main_class_first(classes, volumes))
+                for position, classes in enumerate(
+                    list(companies.values())[request.offset : request.offset + request.limit]
+                )
+            ]
+        )
+    wanted = sorted({symbol for page in pages for _, classes in page for symbol in classes})
+    found = (
+        {
+            stock.symbol: stock
+            for stock in (
+                ScreenedStock.model_validate(record, from_attributes=True)
+                for record in await session.scalars(
+                    select(table).where(universe.rows, column("symbol").in_(wanted))
+                )
+            )
+        }
+        if wanted
+        else {}
+    )
+    return [
+        [
+            RankedStock(**found[symbol].model_dump(), rank=rank)
+            for rank, classes in page
+            for symbol in classes
+            if symbol in found
+        ]
+        for page in pages
+    ]
+
+
 async def universe_stocks(
     session: AsyncSession, universe: Universe, symbols: Iterable[str]
 ) -> dict[str, ScreenedStock]:
@@ -653,14 +786,49 @@ async def universe_companies(session: AsyncSession, universe: Universe) -> list[
     return list(universe.loaded["companies"])
 
 
+SECURITIES_TTL_SECONDS: float = 30 * 60
+"""How long a universe's every security, once read, is kept in this server's memory for the
+next request that reads them all (the first pass's estimate, asked each time the picks
+form opens), so a few megabytes are not read from the database again each time. It is
+kept only while the universe is not refreshed, which its key names."""
+
+_securities_memory: OrderedDict[tuple[object, ...], tuple[float, list[ScreenedStock]]] = (
+    OrderedDict()
+)
+
+SECURITIES_KEPT: int = 2
+"""Most universes kept in :data:`_securities_memory` at once."""
+
+
+def clear_securities_memory() -> None:
+    """Forget the universes' securities kept in memory."""
+    _securities_memory.clear()
+
+
 async def universe_securities(session: AsyncSession, universe: Universe) -> list[ScreenedStock]:
     """Every security ``universe`` holds, stocks and ETFs: what a first pass over the whole
-    screener reads. Read once per universe."""
+    screener reads. Read once per universe, and kept for :data:`SECURITIES_TTL_SECONDS`
+    while it is not refreshed (a user's own for that user alone)."""
     if "securities" not in universe.loaded:
-        records = await session.scalars(select(universe.table).where(universe.rows))
-        universe.loaded["securities"] = [
-            ScreenedStock.model_validate(record, from_attributes=True) for record in records
-        ]
+        owner = current_provider_keys().user_id if universe.own else None
+        key: tuple[object, ...] | None = (
+            None
+            if universe.refreshed_at is None or (universe.own and owner is None)
+            else (universe.table.__name__, universe.own, owner, universe.refreshed_at)
+        )
+        kept = _securities_memory.get(key) if key is not None else None
+        if key is not None and kept and time.monotonic() - kept[0] < SECURITIES_TTL_SECONDS:
+            _securities_memory.move_to_end(key)
+            universe.loaded["securities"] = kept[1]
+        else:
+            records = await session.scalars(select(universe.table).where(universe.rows))
+            universe.loaded["securities"] = [
+                ScreenedStock.model_validate(record, from_attributes=True) for record in records
+            ]
+            if key is not None:
+                _securities_memory[key] = (time.monotonic(), universe.loaded["securities"])
+                while len(_securities_memory) > SECURITIES_KEPT:
+                    _securities_memory.popitem(last=False)
     return list(universe.loaded["securities"])
 
 

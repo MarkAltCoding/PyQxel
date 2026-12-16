@@ -124,13 +124,14 @@ from app.db.picks import (
 from app.db.holdings import account_settings, get_holdings, get_portfolio_name
 from app.db.holdings import held_symbols as stored_held_symbols
 from app.db.screener import (
+    clear_securities_memory,
     company_classes,
     index_classes,
     Universe,
     index_symbols,
     remember_universe,
     remembered_universe,
-    screen,
+    screen_leaders,
     shared_universe,
     shows_universe,
     universe_companies,
@@ -1746,8 +1747,9 @@ _leaders_memory: OrderedDict[tuple[object, ...], tuple[float, list[PickCandidate
 
 
 def clear_leaders_memory() -> None:
-    """Forget the screener's leaders kept in memory."""
+    """Forget the screener's leaders, and every security of a universe, kept in memory."""
     _leaders_memory.clear()
+    clear_securities_memory()
 
 
 async def _leaders(
@@ -1762,12 +1764,12 @@ async def _leaders(
     if found is not None and time.monotonic() - found[0] < LEADERS_TTL_SECONDS:
         _leaders_memory.move_to_end(key)
         return list(found[1])
-    leaders = merge_candidates(
-        [
-            (lens, (await screen(session, lens.request(), universe, skips=lens.skips)).items)
-            for lens in lenses_for(list(kinds))  # type: ignore[arg-type]
-        ]
+    lenses = lenses_for(list(kinds))  # type: ignore[arg-type]
+    # Every lens from one read of the figures they rank on, rather than a screen each.
+    ranked = await screen_leaders(
+        session, universe, [(lens.request(), lens.skips) for lens in lenses]
     )
+    leaders = merge_candidates(list(zip(lenses, ranked, strict=True)))
     _leaders_memory[key] = (time.monotonic(), leaders)
     while len(_leaders_memory) > 32:
         _leaders_memory.popitem(last=False)

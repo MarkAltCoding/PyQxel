@@ -268,6 +268,9 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const builtPrompt = background.data?.kind === 'prompt' ? background.data : null
   const [skipBuilt, setSkipBuilt] = useState(false)
   const useBuilt = promptInBackground || (promptReady && !skipBuilt)
+  // Until the wait plans answer, whether the prompt must be built in the background is not
+  // known, so no prompt is offered that might be the thinner one made in the app.
+  const checkingPlans = waitPlans.isPending && problem === null && !useBuilt
   const billing = useQuery({
     queryKey: BILLING_QUERY_KEY,
     queryFn: getBilling,
@@ -713,11 +716,18 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         onPaste={pasteAnswer}
         askEffort
         saveLabel="Save picks"
-        disabled={writing || problem !== null || (promptInBackground && !promptReady)}
+        disabled={
+          writing || problem !== null || (promptInBackground && !promptReady) || checkingPlans
+        }
         promptLabel={useBuilt ? 'Get the prompt built in the background' : undefined}
         beforePrompt={
-          (promptInBackground || builtPrompt) && (
+          (promptInBackground || builtPrompt || checkingPlans) && (
             <div className="stack" style={{ gap: 8 }}>
+              {checkingPlans && (
+                <p className="disclaimer" role="status" style={{ margin: 0 }}>
+                  Checking how much data this needs…
+                </p>
+              )}
               {promptInBackground && (
                 <>
                   <ol className="outside-order" aria-label="The steps outside the app">

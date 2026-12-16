@@ -2101,3 +2101,68 @@ def test_no_order_stays_only_on_a_holding_the_rebuild_buys_none_of() -> None:
     assert [p.no_order for p in marked.picks] == [True, False, True, False]
     new_money = context.model_copy(update={"rebuild": False})
     assert not any(p.no_order for p in picks_route.with_no_order_marks(report, new_money).picks)
+
+
+def test_every_lens_from_one_read_ranks_as_its_own_screen_would() -> None:
+    """:func:`screen_leaders` gives each lens the very items :func:`screen` gives it, on a
+    universe with missing figures, losses, share classes, ETFs to skip, and ties."""
+    import random
+
+    from app.db.screener import screen, screen_leaders, shared_universe
+
+    rnd = random.Random(7)
+
+    def maybe(low: float, high: float) -> float | None:
+        return None if rnd.random() < 0.15 else round(rnd.uniform(low, high), 2)
+
+    stocks = []
+    for i in range(1, 400):
+        etf = i % 9 == 0
+        figures = {
+            field: maybe(-1.0, 3.0)
+            for field in (
+                "momentum_12_1", "return_6m", "return_1m", "fcf_yield", "revenue_growth",
+                "earnings_growth", "return_on_equity", "operating_margin", "gross_margin",
+                "net_margin", "beta_value", "beta_size", "factor_r_squared", "volatility",
+                "beta_market", "price_to_sales",
+            )
+        }  # fmt: skip
+        drawdown = maybe(-0.9, 0.0)
+        figures["max_drawdown"] = None if drawdown is None else min(drawdown, 0.0)
+        stocks.append(
+            _stock(
+                f"T{i:03d}",
+                i,
+                **figures,
+                asset_type="etf" if etf else "stock",
+                name=("ProShares UltraPro 3x" if i % 27 == 0 else f"T{i} Fund") if etf else f"T{i}",
+                cik=None if etf else (i // 20 if i % 10 in (1, 2) else 10_000 + i),
+                pe_ratio=maybe(-30.0, 60.0),
+                ev_to_ebitda=maybe(-5.0, 30.0),
+                market_cap=rnd.choice([5e8, 2e9, 2e10, 2e11, 2e11]),
+                price=rnd.choice([3.0, 20.0, 150.0]),
+                avg_dollar_volume=rnd.choice([1e6, 2e7, 3e8]),
+            )
+        )
+    _store(stocks)
+
+    async def run() -> None:
+        async with get_sessionmaker()() as session:
+            universe = await shared_universe(session)
+            together = await screen_leaders(
+                session, universe, [(lens.request(), lens.skips) for lens in LENSES]
+            )
+            for lens, items in zip(LENSES, together, strict=True):
+                alone = (await screen(session, lens.request(), universe, skips=lens.skips)).items
+                assert [(s.symbol, s.rank) for s in items] == [
+                    (s.symbol, s.rank) for s in alone
+                ], lens.name
+                assert items == alone, lens.name
+            shared = [
+                [s.rank for s in items]
+                for items in together
+                if len({s.rank for s in items}) < len(items)
+            ]
+            assert shared, "some page lists a company's classes together"
+
+    asyncio.run(run())
