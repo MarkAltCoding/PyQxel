@@ -60,6 +60,10 @@ function checkHeading(check: PicksCheck): string {
   return `${heading}:`
 }
 
+/** What follows a serious filing's flag in the handoff, so the next list weighs it as the
+ * app and the email mark it; as `app/stats/handoff.py: SERIOUS_MARK`. */
+const SERIOUS_MARK = ' (a serious filing, of a kind that often comes before large losses)'
+
 /** What a list's `checks` found, oldest first, each under a line saying when it was made:
  * its summary, flags, advice, buys, and note for the next list, a line each, as the
  * server's `stats/handoff.py: checks_text` writes them; null when there are none. */
@@ -70,7 +74,8 @@ export function checksText(checks: readonly PicksCheck[] | null | undefined): st
     const lines: string[] = []
     if (check.kind === 'claude' && check.summary?.trim())
       lines.push(`In short: ${check.summary.trim()}`)
-    for (const flag of check.flags ?? []) lines.push(`- ${flag.symbol}: ${flag.title}`)
+    for (const flag of check.flags ?? [])
+      lines.push(`- ${flag.symbol}: ${flag.title}${flag.serious ? SERIOUS_MARK : ''}`)
     // Without buys, the money a sale or trim frees is held as cash.
     const cash = (check.buys ?? []).length ? '' : ', the money held as cash'
     for (const advice of check.advice ?? []) {

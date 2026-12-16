@@ -47,6 +47,13 @@
       "kind": "automatic",
       "flags": [
         {
+          "kind": "filing",
+          "symbol": "BIG",
+          "title": "8-K: Bankruptcy or receivership",
+          "key": "c",
+          "serious": true
+        },
+        {
           "kind": "stop_loss",
           "symbol": "CHEAP",
           "title": "Reached its stop-loss, $95.00",
@@ -57,11 +64,18 @@
           "symbol": "BIG",
           "title": "BIG wins a contract",
           "key": "b"
+        },
+        {
+          "kind": "filing",
+          "symbol": "STEADY",
+          "title": "8-K: Regulation FD disclosure",
+          "key": "d",
+          "serious": false
         }
       ],
       "advice": [],
       "buys": []
     }
   ],
-  "text": "What checks on this list found, oldest first:\n\nAutomatic check made Dec 8, 2026, 8:30 PM ET:\n- CHEAP: Reached its stop-loss, $95.00\n- BIG: BIG wins a contract\n\nClaude check made Dec 10, 2026, 9:05 AM ET, on prices through Dec 9, 2026:\nIn short: The list is on track; one pick broke its case.\n- BIG: keep. Its results beat.\n- CHEAP: sell at the next open. Its guidance was cut.\n- STEADY: trim to 10% at the next open. Too large now.\n- Buy SPY, 13% of the money. Fairly priced for the weeks left.\n- Add to BIG, 5% of the money. Its case still holds.\nIts note for the next list, as the person’s last check before it:\nKeep BIG into its Jan 20 report while it holds $210.\nDo not buy CHEAP back before its guidance is reset."
+  "text": "What checks on this list found, oldest first:\n\nAutomatic check made Dec 8, 2026, 8:30 PM ET:\n- BIG: 8-K: Bankruptcy or receivership (a serious filing, of a kind that often comes before large losses)\n- CHEAP: Reached its stop-loss, $95.00\n- BIG: BIG wins a contract\n- STEADY: 8-K: Regulation FD disclosure\n\nClaude check made Dec 10, 2026, 9:05 AM ET, on prices through Dec 9, 2026:\nIn short: The list is on track; one pick broke its case.\n- BIG: keep. Its results beat.\n- CHEAP: sell at the next open. Its guidance was cut.\n- STEADY: trim to 10% at the next open. Too large now.\n- Buy SPY, 13% of the money. Fairly priced for the weeks left.\n- Add to BIG, 5% of the money. Its case still holds.\nIts note for the next list, as the person’s last check before it:\nKeep BIG into its Jan 20 report while it holds $210.\nDo not buy CHEAP back before its guidance is reset."
 }

@@ -1685,7 +1685,9 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
     escaped('Do not buy BRAVO back before its guidance is reset.'),
     '',
     `Automatic check ${made}, on prices through Nov 12, 2026:`,
-    escaped('- CHARL: Filed an 8-K with the SEC on Thu, Nov 12'),
+    escaped(
+      '- CHARL: Filed an 8-K with the SEC on Thu, Nov 12 (a serious filing, of a kind that often comes before large losses)',
+    ),
     escaped('- BRAVO: Reached its stop-loss on Thu, Nov 12'),
     escaped('- CHARL: Charl wins a hospital contract'),
   ].join('\n')

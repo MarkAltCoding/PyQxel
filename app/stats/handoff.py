@@ -56,17 +56,23 @@ def _check_heading(check: PicksCheck) -> str:
     return f"{heading}:"
 
 
+SERIOUS_MARK: str = " (a serious filing, of a kind that often comes before large losses)"
+"""What follows a serious filing's flag in the handoff, so the next list weighs it as the
+app and the email mark it."""
+
+
 def checks_text(checks: Sequence[PicksCheck]) -> str | None:
     """What a list's ``checks`` found, oldest first, each under a line saying when it was
-    made: its summary, flags, advice, buys, and note for the next list, a line each, as
-    ``web/src/lib/handoff.ts: checksText`` writes them; ``None`` when there are none."""
+    made: its summary, flags (a serious filing's marked with :data:`SERIOUS_MARK`), advice,
+    buys, and note for the next list, a line each, as ``web/src/lib/handoff.ts: checksText``
+    writes them; ``None`` when there are none."""
     parts: list[str] = []
     for check in sorted(checks, key=lambda item: item.created_at):
         lines: list[str] = []
         if check.kind == "claude" and check.summary and check.summary.strip():
             lines.append(f"In short: {check.summary.strip()}")
         for flag in check.flags:
-            lines.append(f"- {flag.symbol}: {flag.title}")
+            lines.append(f"- {flag.symbol}: {flag.title}{SERIOUS_MARK if flag.serious else ''}")
         # Without buys, the money a sale or trim frees is held as cash.
         cash = "" if check.buys else ", the money held as cash"
         for advice in check.advice:
