@@ -3184,7 +3184,7 @@ async def prepare_picks(
                     user.id,
                     key,
                     settings.anthropic_model,
-                    settings.anthropic_effort,
+                    settings.picks_effort,
                     datetime.now(timezone.utc)
                     - timedelta(seconds=settings.analysis_cache_ttl_seconds),
                 )
@@ -3225,7 +3225,7 @@ async def _recent_picks(prepared: PreparedPicks) -> PicksResponse | None:
                 prepared.user_id,
                 prepared.key,
                 settings.anthropic_model,
-                settings.anthropic_effort,
+                settings.picks_effort,
                 datetime.now(timezone.utc) - timedelta(seconds=settings.analysis_cache_ttl_seconds),
             )
     except SQLAlchemyError:
@@ -3303,7 +3303,7 @@ async def _finish(
         prepared.key,
         await _response(prepared.user_id, context, report, written.model),
         settings.anthropic_model,
-        settings.anthropic_effort,
+        settings.picks_effort,
     )
     await _start_checks(prepared.user_id, saved, prepared.request)
     return saved

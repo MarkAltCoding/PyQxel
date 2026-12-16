@@ -49,6 +49,14 @@ class Settings(BaseSettings):
     )
     anthropic_model: str = "claude-opus-5-5"
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    picks_effort: Literal["low", "medium", "high", "xhigh", "max"] = Field(
+        default="high",
+        description="The effort lists of Claude's Picks are written at in the app (by "
+        "hand, scheduled, or in the background), on ``anthropic_model``: a list weighs "
+        "hundreds of candidates and the whole portfolio at once, so it thinks longer than "
+        "a report, a review, the first pass, or a Claude check, which keep "
+        "``anthropic_effort``.",
+    )
     first_pass_model: str = Field(
         default="claude-sonnet-5-5",
         description="The model of the first pass over the whole screener for Claude's "

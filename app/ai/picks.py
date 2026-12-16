@@ -14,6 +14,7 @@ from app.ai.prompts import (
     REBUILD_TASK,
     RECURRING_TASK,
 )
+from app.core.config import get_settings
 from app.core.text import listed
 from app.models.picks import (
     MissingData,
@@ -220,12 +221,17 @@ def as_report(answer: PicksAnswer) -> PicksReport:
 
 async def write_picks(context: PicksContext, *, client: AsyncAnthropic) -> tuple[PicksReport, str]:
     """Have Claude make its picks from ``context``, answering to :class:`PicksAnswer`, the
-    schema an exported prompt gives too; return them and the model that did.
+    schema an exported prompt gives too, at ``picks_effort``; return them and the model
+    that did.
 
     Errors are as for :func:`app.ai.claude.write_structured`.
     """
     answer, model = await write_structured(
-        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, client=client
+        PICKS_SYSTEM_PROMPT,
+        picks_messages(context),
+        PicksAnswer,
+        client=client,
+        effort=get_settings().picks_effort,
     )
     return as_report(answer), model
 
@@ -235,7 +241,11 @@ async def stream_picks(
 ) -> AsyncIterator[AnalysisDelta | ModelFallback | Written[PicksReport]]:
     """Stream :func:`write_picks`, as :func:`app.ai.claude.stream_structured` does."""
     async for item in stream_structured(
-        PICKS_SYSTEM_PROMPT, picks_messages(context), PicksAnswer, client=client
+        PICKS_SYSTEM_PROMPT,
+        picks_messages(context),
+        PicksAnswer,
+        client=client,
+        effort=get_settings().picks_effort,
     ):
         yield (
             Written(output=as_report(item.output), model=item.model)

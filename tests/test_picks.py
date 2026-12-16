@@ -697,7 +697,7 @@ def test_picks_come_with_the_screeners_figures_and_are_stored(
             "horizon": "6 months and 2 weeks",
             "risk_tolerance": "aggressive",
             "model": "claude-opus-5-5",
-            "effort": "medium",
+            "effort": "high",
             "headline": REPORT.headline,
             "symbols": ["BIG", "CHEAP", "STEADY", "VTI"],
         }
@@ -920,6 +920,8 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
 
     written = client.post(PICKS, json=request)
     assert written.status_code == 200, written.text
+    # Lists are written, and recorded, at the picks' own effort, above a report's.
+    assert sent[0]["output_config"]["effort"] == "high" == written.json()["effort"]
     exported = client.post(f"{PICKS}/prompt", json=request).json()
     imported = client.post(
         f"{PICKS}/import",
@@ -1894,3 +1896,12 @@ def test_the_stocks_missing_data_reach_the_app_and_the_export_alike(
         '"missing_data"' not in exported["prompt"].split("<candidates>")[0]
     ), "listed once, in its own block, not in the snapshot too"
     assert "Search first for what the tool could not gather" in picks_research_task(in_app)
+
+
+def test_lists_think_harder_than_reports_reviews_and_checks() -> None:
+    from app.core.config import Settings
+
+    defaults = Settings(_env_file=None)
+    assert defaults.picks_effort == "high"
+    assert defaults.anthropic_effort == "medium", "reports, reviews, and checks"
+    assert defaults.first_pass_effort == "medium"
