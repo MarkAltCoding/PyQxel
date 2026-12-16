@@ -664,7 +664,13 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
           shortfall={shortfall}
         />
       )}
-      <div className="action-bar" role="region" aria-label="Get Claude’s Picks">
+      {/* Kept in view for the usual run; a run in the background is a choice to come to,
+          not to be followed by, since Claude outside the app is the way recommended for it. */}
+      <div
+        className={inBackground && !writing ? 'action-bar static' : 'action-bar'}
+        role="region"
+        aria-label="Get Claude’s Picks"
+      >
         <p className="action-bar-summary">
           <span className="visually-hidden">Asking for: </span>
           {askSummary.join(' · ')}

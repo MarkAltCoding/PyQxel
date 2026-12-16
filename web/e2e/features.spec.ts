@@ -772,6 +772,8 @@ test('all the data past the hour is gathered in the background, with consent', a
   ])
   await wait.selectOption({ label: 'All data, in the background (about 2 hours)' })
   await expect(page.getByText(/^In all, about 2 hours, longer than a run in the app/)).toBeVisible()
+  // The bar offering it stays where it is, rather than following the page.
+  await expect(page.locator('.action-bar')).toHaveCSS('position', 'static')
   const start = page.getByRole('button', { name: 'Make picks in the background' })
   await expect(start).toBeDisabled()
   // Which path each consent is for, and where to go instead for Claude outside the app.
@@ -819,6 +821,7 @@ test('all the data past the hour is gathered in the background, with consent', a
   // Left as the other tests expect.
   await page.goto('/picks/new')
   await wait.selectOption({ index: 1 })
+  await expect(page.locator('.action-bar')).toHaveCSS('position', 'sticky')
 })
 
 test('picks take added context, and can be kept past the period as a recurring plan', async ({

@@ -904,6 +904,14 @@ select:disabled {
   content: '';
 }
 
+.action-bar.static {
+  position: static;
+}
+
+.action-bar.static::after {
+  content: none;
+}
+
 .action-bar-summary {
   margin: 0;
   min-width: 0;
