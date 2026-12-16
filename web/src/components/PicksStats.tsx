@@ -10,7 +10,7 @@ import type {
   RiskStats,
 } from '../api/types'
 import { EquityExplorer } from '../charts/EquityExplorer'
-import { number, percent, shortDate, signedPercent, tone } from '../lib/format'
+import { money, number, percent, shortDate, signedPercent, tone } from '../lib/format'
 import { PICKS_BENCHMARKS } from '../lib/picks'
 import { idleText } from '../lib/picksRecord'
 import { InfoTip } from './InfoTip'
@@ -269,10 +269,36 @@ export function PicksRecordPanel({
           {data.notice && <Notice tone="warning">{data.notice}</Notice>}
           {data.skill && <RecordSkillPanel record={data} short={short} />}
           {data.twin && <RecordTwin record={data} />}
+          {data.ai_cost && <RecordAiCostLine record={data} />}
           {data.average_turnover != null && <RecordTurnover record={data} />}
           {(data.order_costs ?? []).length > 0 && <RecordOrderCosts record={data} />}
         </>
       )}
+    </div>
+  )
+}
+
+/** What Claude cost for the lists made in the app: "AI cost: $12.40, about 0.6% of the
+ * money a year", with which lists add nothing. */
+function RecordAiCostLine({ record }: { record: PicksRecord }) {
+  const cost = record.ai_cost
+  if (!cost) return null
+  const yearly =
+    cost.yearly_share != null
+      ? `, about ${percent(cost.yearly_share, 2)} of the money a year`
+      : cost.yearly_dollars != null
+        ? `, about ${money(cost.yearly_dollars)} a year`
+        : ''
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <p className="heading-with-info" style={{ margin: 0 }}>
+        <span>
+          AI cost:{' '}
+          {cost.lists > 0 ? `${money(cost.dollars)}${yearly}` : 'none on your Anthropic key'}
+        </span>
+        <InfoTip topic="picksRecordAiCost" />
+      </p>
+      {cost.notice && <p className="disclaimer">{cost.notice}</p>}
     </div>
   )
 }

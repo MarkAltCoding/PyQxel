@@ -17,12 +17,20 @@ key; without them, cash counts as earning nothing.
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 from scipy import stats as scipy_stats
 
-from app.models.picks import FactorAlpha, MeanInterval, RiskStats, SharpeEvidence, WinShare
+from app.models.picks import (
+    FactorAlpha,
+    MeanInterval,
+    RecordAiCost,
+    RiskStats,
+    SharpeEvidence,
+    WinShare,
+)
 from app.models.factors import FactorModel
 from app.stats.factors import MIN_OBSERVATIONS, fit_factor_returns
 from app.stats.volatility import InsufficientDataError
@@ -324,5 +332,57 @@ def factor_alpha(
         high=alpha.estimate + CONFIDENCE_Z * alpha.std_error,
         loadings={exposure.factor: exposure.estimate for exposure in fit.exposures},
         trading_days=fit.observations,
+        notice=notice,
+    )
+
+
+WEEKS_PER_YEAR: float = 52.0
+
+
+@dataclass(frozen=True)
+class ListCost:
+    """What one list cost in Claude usage, and the money it invested."""
+
+    dollars: float | None
+    """Its cost on the Anthropic key; ``None`` when unknown (made outside the app, or
+    before costs were kept)."""
+    money: float | None
+    """The money it invested: a rebuild's portfolio value, else the amount asked."""
+    horizon_weeks: float | None
+
+
+def ai_cost(lists: Sequence[ListCost]) -> RecordAiCost | None:
+    """What Claude cost for ``lists``: the known costs added up, and over a year at their
+    pace (each list's cost times the lists of its period a year holds, averaged) against
+    the money they invest on average; ``None`` without lists."""
+    if not lists:
+        return None
+    known = [found for found in lists if found.dollars is not None]
+    uncounted = len(lists) - len(known)
+    yearly = [
+        (found.dollars or 0.0) * WEEKS_PER_YEAR / found.horizon_weeks
+        for found in known
+        if found.horizon_weeks is not None and found.horizon_weeks > 0
+    ]
+    yearly_dollars = sum(yearly) / len(yearly) if yearly else None
+    money = [found.money for found in known if found.money is not None and found.money > 0]
+    average_money = sum(money) / len(money) if money else None
+    notice = None
+    if uncounted:
+        notice = (
+            f"{uncounted} of the {len(lists)} lists "
+            f"{'adds' if uncounted == 1 else 'add'} nothing: made outside the app, where "
+            "Claude is paid for by your Claude plan, or made before costs were kept."
+        )
+    return RecordAiCost(
+        dollars=round(sum(found.dollars or 0.0 for found in known), 4),
+        lists=len(known),
+        uncounted=uncounted,
+        yearly_dollars=None if yearly_dollars is None else round(yearly_dollars, 2),
+        yearly_share=(
+            round(yearly_dollars / average_money, 6)
+            if yearly_dollars is not None and average_money is not None
+            else None
+        ),
         notice=notice,
     )

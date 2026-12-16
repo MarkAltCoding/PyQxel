@@ -13,6 +13,7 @@ import pytest
 import statsmodels.api as sm
 from scipy import stats as scipy_stats
 
+from app.db.users import User
 from app.models.picks import PickCandidate, PicksHolding
 from app.stats.picks_performance import record, spread_cost
 from app.stats.picks_stats import (
@@ -207,3 +208,67 @@ def test_the_record_carries_its_skill_figures() -> None:
     assert skill.spread_cost == pytest.approx(0.001)
     assert skill.excess_after_spreads == pytest.approx(0.003)
     assert skill.verdict is not None
+
+
+def test_the_ai_cost_counts_lists_made_in_the_app_over_a_year() -> None:
+    from app.stats.picks_stats import ListCost, ai_cost
+
+    found = ai_cost(
+        [
+            ListCost(dollars=2.0, money=10_000.0, horizon_weeks=1),
+            ListCost(dollars=1.0, money=30_000.0, horizon_weeks=1),
+            ListCost(dollars=None, money=20_000.0, horizon_weeks=1),
+        ]
+    )
+
+    assert found is not None
+    assert (found.dollars, found.lists, found.uncounted) == (3.0, 2, 1)
+    # $1.50 a week on average, 52 weeks, against $20,000 on average.
+    assert found.yearly_dollars == pytest.approx(78.0)
+    assert found.yearly_share == pytest.approx(78.0 / 20_000)
+    assert found.notice is not None and "outside the app" in found.notice
+    assert ai_cost([]) is None
+
+
+def test_the_record_adds_only_the_cost_of_lists_made_in_the_app(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.models.picks import ModelUsage, PicksUsage
+    from tests.test_picks import PICKS
+    from tests.test_picks_outcome import TWO_DAYS, _market, _save
+
+    made = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=TWO_DAYS)
+    in_app = made.model_copy(
+        update={
+            "context": made.context.model_copy(
+                update={"profile": made.context.profile.model_copy(update={"amount": 10_000.0})}
+            ),
+            "usage": PicksUsage(
+                models=[
+                    ModelUsage(
+                        model="claude-opus-5-5",
+                        requests=1,
+                        input_tokens=1,
+                        output_tokens=1,
+                        dollars=2.5,
+                    )
+                ],
+                dollars=2.5,
+            ),
+        }
+    )
+    pasted = made.model_copy(update={"model": "Claude Opus 5.5 (outside the app)"})
+    first = _save(user.id, in_app)
+    second = _save(user.id, pasted)
+    _market(monkeypatch)
+
+    body = TestClient(app).post(f"{PICKS}/record", json={"ids": [str(first), str(second)]}).json()
+
+    cost = body["ai_cost"]
+    assert (cost["dollars"], cost["lists"], cost["uncounted"]) == (2.5, 1, 1)
+    # A two-day list, 182 a year: $455 a year against $10,000.
+    assert cost["yearly_dollars"] == pytest.approx(2.5 * 52 / TWO_DAYS, abs=0.01)
+    assert cost["yearly_share"] == pytest.approx(2.5 * 52 / TWO_DAYS / 10_000, abs=1e-5)

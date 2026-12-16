@@ -329,6 +329,27 @@ async def made_at(session: AsyncSession, user_id: str, ids: Sequence[UUID]) -> d
     return {UUID(picks_id): as_utc(created) for picks_id, created in rows}
 
 
+async def list_costs(
+    session: AsyncSession, user_id: str, ids: Sequence[UUID]
+) -> dict[UUID, tuple[str, float | None, float | None, float | None, float | None, bool]]:
+    """For each of the account's lists in ``ids``: the model recorded, what Claude cost
+    (``usage.dollars``, ``None`` when not kept), its portfolio value, the amount asked,
+    its holding period in weeks, and whether it rebuilt a portfolio, read by JSON paths
+    alone."""
+    rows = await session.execute(
+        select(
+            PicksRecord.id,
+            PicksRecord.model,
+            PicksRecord.result[("usage", "dollars")].as_float(),
+            PicksRecord.result[("context", "portfolio_value")].as_float(),
+            PicksRecord.result[("context", "profile", "amount")].as_float(),
+            PicksRecord.result[("context", "horizon_weeks")].as_float(),
+            PicksRecord.result[("context", "rebuild")].as_boolean(),
+        ).where(PicksRecord.user_id == user_id, PicksRecord.id.in_([str(i) for i in ids]))
+    )
+    return {UUID(row[0]): (row[1], row[2], row[3], row[4], row[5], bool(row[6])) for row in rows}
+
+
 async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> bool:
     """Delete ``user_id``'s stored picks with ``picks_id``, and their checks; return whether
     they existed."""

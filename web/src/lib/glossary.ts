@@ -1552,6 +1552,13 @@ const entries = {
     what: 'Every recurring list held for the same period, from the first one on, run as one record, however many there are.',
     note: 'A list whose period has ended is measured once and kept, so the record reads quickly. Every list counts what the switch above says it counts.',
   },
+  picksRecordAiCost: {
+    title: 'AI cost',
+    what: 'What Claude cost on your Anthropic key for the lists made in the app, added up, and over a year at their pace as a share of the money they invest.',
+    good: 'Under 0.5% of the money a year: small beside what a good list could add.',
+    bad: 'Over 2% a year: the cost eats much of any lead over the benchmark.',
+    note: 'Lists made outside the app are paid for by your Claude plan, so they add nothing here.',
+  },
   picksSkill: {
     title: 'Skill or luck',
     what: 'How sure the record is that its lead over the benchmark is more than chance, from how much its results varied and how many there are.',

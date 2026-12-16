@@ -433,6 +433,15 @@ test('saved picks are listed, and outside Claude is told it may search the web',
           verdict:
             'At this pace, the record needs about 168 more weeks before its lead over SPY could be told apart from luck.',
         },
+        ai_cost: {
+          dollars: 7.5,
+          lists: 2,
+          uncounted: 1,
+          yearly_dollars: 195,
+          yearly_share: 0.0195,
+          notice:
+            '1 of the 3 lists adds nothing: made outside the app, where Claude is paid for by your Claude plan, or made before costs were kept.',
+        },
       },
     })
   })
@@ -444,6 +453,11 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   expect(history).not.toBeNull()
   expect(history!.searchParams.get('horizon_weeks')).toBe('26')
   expect(history!.searchParams.get('recurring_only')).toBe('true')
+  // What Claude cost for the lists made in the app.
+  await expect(record.getByText('AI cost: $7.50, about 1.95% of the money a year')).toBeVisible()
+  await expect(record.getByText(/1 of the 3 lists adds nothing/)).toBeVisible()
+  await record.getByText(/^AI cost:/).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/record-ai-cost-${info.project.name}.png` })
   // Whether the lead can be told from luck yet.
   await expect(record.getByRole('heading', { name: 'Skill or Luck' })).toBeVisible()
   await expect(record.getByText(/needs about 168 more weeks/)).toBeVisible()

@@ -15949,6 +15949,17 @@
       "PicksRecord": {
         "description": "The chosen lists run side by side as one record: each an equal share on the days\nit is held, so lists one after another chain and lists that overlap are blended.",
         "properties": {
+          "ai_cost": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordAiCost"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Claude cost for the lists made in the app; null with no list."
+          },
           "annual_turnover": {
             "anyOf": [
               {
@@ -19801,6 +19812,72 @@
           "strong_sell"
         ],
         "title": "RecommendationMonth",
+        "type": "object"
+      },
+      "RecordAiCost": {
+        "description": "What Claude cost for the record's lists made in the app, on the Anthropic key, and\nthat cost against the money invested, over a year at the lists' pace.",
+        "properties": {
+          "dollars": {
+            "description": "Every such list's cost added up, in dollars.",
+            "minimum": 0.0,
+            "title": "Dollars",
+            "type": "number"
+          },
+          "lists": {
+            "description": "Lists whose cost is known: those made in the app.",
+            "minimum": 0.0,
+            "title": "Lists",
+            "type": "integer"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which lists add nothing, and why, in a sentence.",
+            "title": "Notice"
+          },
+          "uncounted": {
+            "description": "Lists that add nothing: made outside the app, on a Claude plan, or made before costs were kept.",
+            "minimum": 0.0,
+            "title": "Uncounted",
+            "type": "integer"
+          },
+          "yearly_dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "About what a year of lists costs at this pace: each list's cost times the lists of its holding period a year holds, averaged.",
+            "title": "Yearly Dollars"
+          },
+          "yearly_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "That yearly cost as a share of the money the lists invest, on average (a rebuild's portfolio value, else the amount asked); null when no list says.",
+            "title": "Yearly Share"
+          }
+        },
+        "required": [
+          "dollars",
+          "lists",
+          "uncounted"
+        ],
+        "title": "RecordAiCost",
         "type": "object"
       },
       "RecordSkill": {

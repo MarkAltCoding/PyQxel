@@ -1655,6 +1655,32 @@ class RecordSkill(BaseModel):
     )
 
 
+class RecordAiCost(BaseModel):
+    """What Claude cost for the record's lists made in the app, on the Anthropic key, and
+    that cost against the money invested, over a year at the lists' pace."""
+
+    dollars: float = Field(ge=0, description="Every such list's cost added up, in dollars.")
+    lists: int = Field(ge=0, description="Lists whose cost is known: those made in the app.")
+    uncounted: int = Field(
+        ge=0,
+        description="Lists that add nothing: made outside the app, on a Claude plan, or "
+        "made before costs were kept.",
+    )
+    yearly_dollars: float | None = Field(
+        default=None,
+        description="About what a year of lists costs at this pace: each list's cost times "
+        "the lists of its holding period a year holds, averaged.",
+    )
+    yearly_share: float | None = Field(
+        default=None,
+        description="That yearly cost as a share of the money the lists invest, on average "
+        "(a rebuild's portfolio value, else the amount asked); null when no list says.",
+    )
+    notice: str | None = Field(
+        default=None, description="Which lists add nothing, and why, in a sentence."
+    )
+
+
 class TwinRecord(BaseModel):
     """The score-only twins of the record's lists run as one record, beside Claude's
     lists over the same lists and days: what Claude's judgment added."""
@@ -1774,7 +1800,11 @@ class PicksRecord(BaseModel):
     )
     skill: RecordSkill | None = Field(
         default=None,
-        description="What separates skill from luck in the record; null with nothing " "measured.",
+        description="What separates skill from luck in the record; null with nothing measured.",
+    )
+    ai_cost: RecordAiCost | None = Field(
+        default=None,
+        description="What Claude cost for the lists made in the app; null with no list.",
     )
 
 

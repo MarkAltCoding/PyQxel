@@ -34,6 +34,7 @@ from app.core.clock import market_day, market_today
 from app.ai.cache import request_slot
 from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
+    OUTSIDE_SUFFIX,
     PASTED_MODEL,
     ExternalResponseError,
     parse_response,
@@ -114,6 +115,7 @@ from app.db.follow import start_following, stop_following
 from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
+    list_costs,
     made_at,
     previous_twin,
     recent_horizons,
@@ -262,7 +264,7 @@ from app.stats.picks_performance import (
     track,
     twin_record,
 )
-from app.stats.picks_stats import ALPHA_FACTORS, FACTOR_DAYS, factor_alpha
+from app.stats.picks_stats import ALPHA_FACTORS, FACTOR_DAYS, ListCost, ai_cost, factor_alpha
 from app.data.factors import fetch_factors
 from app.data.etf_factors import factor_notice
 from app.stats.check_state import with_checks
@@ -4150,6 +4152,30 @@ def _record_of(
     )
 
 
+async def _with_ai_cost(
+    session: AsyncSession, user_id: str, found: PicksRecord, lists: _RecordLists
+) -> PicksRecord:
+    """``found`` with what Claude cost for its lists made in the app (an imported list's
+    usage was paid on a Claude plan, so it adds nothing, and the answer says so), read from
+    each list's stored usage alone."""
+    ids = [outcome.performance.id for outcome in lists.outcomes]
+    rows = await list_costs(session, user_id, ids)
+    costs = []
+    for picks_id in ids:
+        if picks_id not in rows:
+            continue
+        model, dollars, value, amount, weeks, rebuild = rows[picks_id]
+        outside = model == PASTED_MODEL or model.endswith(OUTSIDE_SUFFIX)
+        costs.append(
+            ListCost(
+                dollars=None if outside else dollars,
+                money=value if rebuild and value else amount,
+                horizon_weeks=weeks,
+            )
+        )
+    return found.model_copy(update={"ai_cost": ai_cost(costs)})
+
+
 async def _with_alpha(found: PicksRecord, lists: _RecordLists) -> PicksRecord:
     """``found`` with the record's factor-adjusted alpha, once it has about six months of
     trading days: over Ken French's factors where the server uses them, else ones
@@ -4206,9 +4232,13 @@ async def read_picks_record(
         raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return await _with_alpha(
+    measured = await _with_alpha(
         _record_of(lists, body.benchmark, body.scope, body.include_checks), lists
     )
+    try:
+        return await _with_ai_cost(session, user.id, measured, lists)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
 
 
 @router.get(
@@ -4264,6 +4294,10 @@ async def read_track_record(
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
     measured = await _with_alpha(_record_of(lists, benchmark, scope, include_checks), lists)
+    try:
+        measured = await _with_ai_cost(session, user.id, measured, lists)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
     return measured.model_copy(update={"first_made": min(made.values()) if made else None})
 
 

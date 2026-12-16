@@ -11461,6 +11461,8 @@ export interface components {
      *     it is held, so lists one after another chain and lists that overlap are blended.
      */
     PicksRecord: {
+      /** @description What Claude cost for the lists made in the app; null with no list. */
+      ai_cost?: components['schemas']['RecordAiCost'] | null
       /**
        * Annual Turnover
        * @description The same over a year: each list's turnover times the lists of its holding period a year holds (52 weekly ones), averaged; null when none rebuilt.
@@ -13386,6 +13388,43 @@ export interface components {
       strong_buy: number
       /** Strong Sell */
       strong_sell: number
+    }
+    /**
+     * RecordAiCost
+     * @description What Claude cost for the record's lists made in the app, on the Anthropic key, and
+     *     that cost against the money invested, over a year at the lists' pace.
+     */
+    RecordAiCost: {
+      /**
+       * Dollars
+       * @description Every such list's cost added up, in dollars.
+       */
+      dollars: number
+      /**
+       * Lists
+       * @description Lists whose cost is known: those made in the app.
+       */
+      lists: number
+      /**
+       * Notice
+       * @description Which lists add nothing, and why, in a sentence.
+       */
+      notice?: string | null
+      /**
+       * Uncounted
+       * @description Lists that add nothing: made outside the app, on a Claude plan, or made before costs were kept.
+       */
+      uncounted: number
+      /**
+       * Yearly Dollars
+       * @description About what a year of lists costs at this pace: each list's cost times the lists of its holding period a year holds, averaged.
+       */
+      yearly_dollars?: number | null
+      /**
+       * Yearly Share
+       * @description That yearly cost as a share of the money the lists invest, on average (a rebuild's portfolio value, else the amount asked); null when no list says.
+       */
+      yearly_share?: number | null
     }
     /**
      * RecordSkill
