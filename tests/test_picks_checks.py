@@ -95,7 +95,7 @@ def test_events_are_flagged_within_their_windows() -> None:
         SecFiling(form="10-Q", filed=date(2026, 11, 1), url="https://sec.example/3"),
     ]
     flagged = rules.filing_flags("BIG", filings, date(2026, 12, 7))
-    assert [f.title for f in flagged] == ["Filed a 8-K with the SEC on Tue, Dec 8"]
+    assert [f.title for f in flagged] == ["Filed an 8-K with the SEC on Tue, Dec 8"]
     assert flagged[0].detail == "Results of operations"
 
     since = datetime(2026, 12, 7, 23, tzinfo=UTC)
@@ -366,6 +366,107 @@ def test_without_a_price_key_it_still_reads_filings_and_says_so(
     saved = _checks(picks_id)
     assert saved and any(flag["kind"] == "filing" for flag in saved[0].flags)
     assert saved[0].notice is not None and saved[0].notice.startswith(job.NO_PRICE_KEY)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "Bankruptcy or receivership",
+        "Impairment",
+        "Delisting notice or listing transfer",
+        "Auditor changed",
+        "Earlier financial statements no longer to be relied on",
+        "Director or officer departure or appointment",
+    ],
+)
+def test_each_serious_8k_item_marks_its_filing_serious(item: str) -> None:
+    day = date(2026, 12, 7)
+    filings = [
+        SecFiling(form="8-K", filed=day, items=["Results of operations", item], url="u1"),
+        SecFiling(form="8-K/A", filed=day, items=[item], url="u2"),
+        SecFiling(form="10-Q", filed=day, items=[item], url="u3"),
+        SecFiling(form="8-K", filed=day, items=["Results of operations"], url="u4"),
+    ]
+
+    flags = rules.filing_flags("BIG", filings, day)
+
+    assert [flag.serious for flag in flags] == [True, True, False, False], "8-Ks alone"
+    assert flags[0].title.startswith("Filed an 8-K") and flags[2].title.startswith("Filed a 10-Q")
+
+
+def test_serious_filings_come_first_and_lead_the_summary() -> None:
+    news = CheckFlag(kind="news", symbol="CHEAP", title="CHEAP wins", key="n")
+    stop = CheckFlag(kind="stop_loss", symbol="BIG", title="Reached its stop-loss", key="s")
+    filing = CheckFlag(kind="filing", symbol="STEADY", title="Filed", key="f", serious=True)
+
+    ordered = rules.serious_first([news, stop, filing])
+
+    assert ordered == [filing, news, stop]
+    assert rules.summary(ordered) == (
+        "A serious filing for STEADY; BIG reached its stop-loss; 2 events for STEADY and CHEAP."
+    )
+    assert not CheckFlag(kind="filing", symbol="X", title="Filed", key="k").serious, "a default"
+
+
+def test_the_email_asks_for_a_claude_check_on_a_serious_filing(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "public_url", "https://pyqxel.example")
+    picks = SimpleNamespace(
+        id="abc",
+        generated_at=datetime(2026, 12, 6, 14, tzinfo=UTC),
+        context=SimpleNamespace(horizon="1 week"),
+    )
+    serious = CheckFlag(
+        kind="filing",
+        symbol="BIG",
+        title="Filed an 8-K with the SEC on Dec 7",
+        detail="Auditor changed",
+        key="k",
+        serious=True,
+    )
+    check = SimpleNamespace(flags=[serious])
+
+    email = job.flags_email(user, [job.Flagged(picks, check)])  # type: ignore[arg-type]
+
+    assert email is not None
+    assert (
+        "- BIG: Filed an 8-K with the SEC on Dec 7 (Auditor changed). "
+        "Ask Claude to check this holding now." in email.text
+    )
+
+
+@pytest.mark.usefixtures("real_auth", "encryption")
+def test_an_evening_raises_a_serious_filing_first(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    headers = _headers(_key_for(user), anthropic="sk-ant-x")
+    picks_id = _list(headers)
+    client.put(f"{PICKS}/{picks_id}/checks/automatic", headers=headers, json={"enabled": True})
+    now, day = _evening(picks_id)
+    _fake_sources(monkeypatch, [], day)
+
+    async def filings(cik: int, since: date, client: object) -> list[SecFiling]:
+        return [
+            SecFiling(form="10-Q", filed=day, url="https://sec.example/10q"),
+            SecFiling(
+                form="8-K",
+                filed=day,
+                items=["Earlier financial statements no longer to be relied on"],
+                url="https://sec.example/8k",
+            ),
+        ]
+
+    monkeypatch.setattr(job, "fetch_company_filings", filings)
+
+    asyncio.run(job.run_due_checks(now))
+
+    [saved] = _checks(picks_id)
+    marks = [bool(flag.get("serious")) for flag in saved.flags]
+    assert True in marks and False in marks
+    assert marks == sorted(marks, reverse=True), "every holding's serious filing first"
+    assert all(flag["url"].endswith("8k") for flag in saved.flags if flag.get("serious"))
+    assert saved.summary is not None and saved.summary.startswith("A serious filing for ")
 
 
 def test_the_email_lists_each_runs_flags_with_a_link(

@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from app.core.clock import market_day
 from app.core.text import listed
-from app.models.alternative import SecFiling
+from app.models.alternative import SERIOUS_8K_ITEMS, SecFiling
 from app.models.checks import CheckFlag
 from app.models.news import NewsArticle
 from app.models.picks import PickPerformance
@@ -33,6 +33,9 @@ EVENT_ADVICE: str = (
     "read them against each pick’s reasons."
 )
 """What every evening with an event flagged adds, in the app and the email."""
+
+SERIOUS_ADVICE: str = "Ask Claude to check this holding now."
+"""What a serious filing's flag adds, in the app and the email."""
 
 HOURS: dict[str, str] = {
     "bmo": "before the open",
@@ -104,9 +107,21 @@ def _material(form: str) -> bool:
     return form.upper().removesuffix("/A").strip() in FILING_FORMS
 
 
+def _article(form: str) -> str:
+    """ "an" before a form read with a vowel sound first (an 8-K, an S-1), else "a"."""
+    return "an" if form[:1].upper() in set("8AEFHILMNORSX") else "a"
+
+
+def is_serious(filing: SecFiling) -> bool:
+    """Whether ``filing`` is an 8-K (or its amendment) announcing any of
+    :data:`~app.models.alternative.SERIOUS_8K_ITEMS`."""
+    form = filing.form.upper().removesuffix("/A").strip()
+    return form == "8-K" and any(item in SERIOUS_8K_ITEMS for item in filing.items)
+
+
 def filing_flags(symbol: str, filings: list[SecFiling], since: date) -> list[CheckFlag]:
     """A flag for each material filing (:data:`FILING_FORMS`) ``symbol``'s company made on
-    or after ``since``."""
+    or after ``since``, marked ``serious`` when :func:`is_serious`."""
     flags: list[CheckFlag] = []
     for filing in filings:
         if filing.filed < since or not _material(filing.form):
@@ -115,11 +130,13 @@ def filing_flags(symbol: str, filings: list[SecFiling], since: date) -> list[Che
             CheckFlag(
                 kind="filing",
                 symbol=symbol,
-                title=f"Filed a {filing.form} with the SEC on {_day(filing.filed)}",
+                title=f"Filed {_article(filing.form)} {filing.form} with the SEC on "
+                f"{_day(filing.filed)}",
                 detail=listed(filing.items) or None,
                 day=filing.filed,
                 url=filing.url,
                 key=f"filing:{symbol}:{filing.url or f'{filing.form}:{filing.filed}'}",
+                serious=is_serious(filing),
             )
         )
     return flags
@@ -151,15 +168,23 @@ def news_flags(symbol: str, articles: list[NewsArticle], since: datetime) -> lis
     return flags
 
 
+def serious_first(flags: list[CheckFlag]) -> list[CheckFlag]:
+    """``flags`` with the serious ones first, each group in its own order."""
+    return sorted(flags, key=lambda flag: not flag.serious)
+
+
 def summary(flags: list[CheckFlag]) -> str:
-    """The flags in a line: what reached an exit, and how many events for which holdings."""
+    """The flags in a line: which holdings made a serious filing, what reached an exit, and
+    how many events for which holdings."""
     exits = [
         f"{flag.symbol} {flag.title[0].lower()}{flag.title[1:]}"
         for flag in flags
         if flag.kind in ("stop_loss", "take_profit")
     ]
     events = [flag for flag in flags if flag.kind not in ("stop_loss", "take_profit")]
-    parts = list(exits)
+    serious = list(dict.fromkeys(flag.symbol for flag in flags if flag.serious))
+    parts = [f"a serious filing for {listed(serious)}"] if serious else []
+    parts += exits
     if events:
         symbols = listed(list(dict.fromkeys(flag.symbol for flag in events)))
         count = len(events)

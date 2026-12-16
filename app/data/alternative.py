@@ -29,6 +29,7 @@ from app.data.fetcher import (
 from app.core.text import listed
 from app.data.finnhub import cached_get
 from app.data.sec_edgar import share_classes
+from app.models.alternative import FORM_8K_ITEMS as FORM_8K_ITEMS  # Re-exported, as before.
 from app.models.alternative import (
     AlternativeRecords,
     GovernmentAward,
@@ -161,32 +162,6 @@ async def fetch_patents(
 
 EDGAR_ARCHIVE_URL: str = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/{document}"
 """A filing's main document on EDGAR."""
-
-FORM_8K_ITEMS: dict[str, str] = {
-    "1.01": "Material agreement entered",
-    "1.02": "Material agreement ended",
-    "1.03": "Bankruptcy or receivership",
-    "1.05": "Cybersecurity incident",
-    "2.01": "Acquisition or sale of assets completed",
-    "2.02": "Results of operations",
-    "2.03": "New debt or obligation",
-    "2.04": "Debt accelerated",
-    "2.05": "Exit or restructuring costs",
-    "2.06": "Impairment",
-    "3.01": "Delisting notice or listing transfer",
-    "3.02": "Unregistered sale of shares",
-    "3.03": "Change to shareholders' rights",
-    "4.01": "Auditor changed",
-    "4.02": "Earlier financial statements no longer to be relied on",
-    "5.01": "Change in control",
-    "5.02": "Director or officer departure or appointment",
-    "5.03": "Bylaws or fiscal year amended",
-    "5.07": "Shareholder vote results",
-    "7.01": "Regulation FD disclosure",
-    "8.01": "Other events",
-}
-"""What each numbered item of an 8-K, a company's report of a material event, announces.
-Item 9.01, the exhibits, says nothing on its own and is left out."""
 
 
 def form_8k_items(raw: object) -> list[str]:

@@ -207,7 +207,7 @@ function FlagLine({ flag }: { flag: CheckFlag }) {
   return (
     <li className="check-flag">
       <span
-        className={`badge${flag.kind === 'stop_loss' ? ' critical' : flag.kind === 'take_profit' ? ' good' : ''}`}
+        className={`badge${flag.kind === 'stop_loss' || flag.serious ? ' critical' : flag.kind === 'take_profit' ? ' good' : ''}`}
       >
         {FLAG_LABELS[flag.kind]}
       </span>{' '}
@@ -220,6 +220,12 @@ function FlagLine({ flag }: { flag: CheckFlag }) {
         flag.title
       )}
       {flag.detail && <span className="muted"> · {flag.detail}</span>}
+      {flag.serious && (
+        <>
+          {' · '}
+          <strong>Ask Claude to check this holding now.</strong> <InfoTip topic="seriousFiling" />
+        </>
+      )}
     </li>
   )
 }

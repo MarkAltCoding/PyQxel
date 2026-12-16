@@ -1281,6 +1281,11 @@ const entries = {
     good: '300 is a good balance; 400 leaves the most to Claude’s judgment.',
     note: 'Longer waits gather news for every one of them, the first pass’s favorites first.',
   },
+  seriousFiling: {
+    title: 'Serious filing',
+    what: 'An 8-K reporting a bankruptcy, an impairment, a delisting notice, a new auditor, restated results, or an officer or director leaving or joining.',
+    note: 'Such filings often come before large drops. A Claude check reads it against the pick’s reasons.',
+  },
   picksUsage: {
     title: 'Cost on your Anthropic key',
     what: 'About what Anthropic charged your key for this list: the first pass, the web search, and the writing, at list prices.',

@@ -5265,6 +5265,12 @@ export interface components {
        * @enum {string}
        */
       kind: 'stop_loss' | 'take_profit' | 'earnings' | 'filing' | 'news'
+      /**
+       * Serious
+       * @description Whether it is a filing that often comes before large losses, such as a bankruptcy, an impairment, or statements no longer to be relied on, which a Claude check should read now.
+       * @default false
+       */
+      serious?: boolean
       /** Symbol */
       symbol: string
       /**

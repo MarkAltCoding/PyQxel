@@ -230,6 +230,11 @@ test('an automatic check’s flags are noticed on the list and kept under Saved 
   const panel = page.getByRole('tabpanel', { name: /Saved Checks/ })
   await expect(panel.getByText('Stop-loss', { exact: true })).toBeVisible()
   await expect(panel.getByText('Charl wins a hospital contract')).toBeVisible()
+  // A serious filing comes first and asks for a Claude check now.
+  const serious = panel.locator('.check-flag').first()
+  await expect(serious).toContainText('Filed an 8-K with the SEC on Thu, Nov 12')
+  await expect(serious).toContainText('Ask Claude to check this holding now.')
+  await expect(serious.getByRole('button', { name: /Serious filing/ })).toBeVisible()
   await expect(panel.getByText(/Automatic/).first()).toBeVisible()
 
   // The seeded Claude check: its model and effort, a line per holding, reasons on click.
@@ -1467,6 +1472,7 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
     escaped('Do not buy BRAVO back before its guidance is reset.'),
     '',
     `Automatic check ${made}, on prices through Nov 12, 2026:`,
+    escaped('- CHARL: Filed an 8-K with the SEC on Thu, Nov 12'),
     escaped('- BRAVO: Reached its stop-loss on Thu, Nov 12'),
     escaped('- CHARL: Charl wins a hospital contract'),
   ].join('\n')

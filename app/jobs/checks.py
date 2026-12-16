@@ -57,10 +57,12 @@ from app.models.picks import PickPerformance, PicksBenchmark, PicksResponse
 from app.stats.checks import (
     EARNINGS_AHEAD_DAYS,
     EVENT_ADVICE,
+    SERIOUS_ADVICE,
     check_day,
     earnings_flag,
     exit_flags,
     filing_flags,
+    serious_first,
     news_flags,
     summary,
 )
@@ -277,7 +279,7 @@ async def check_run(
     for flag in flags:
         if flag.key not in seen:
             unique.setdefault(flag.key, flag)
-    fresh = list(unique.values())
+    fresh = serious_first(list(unique.values()))
     notice = " ".join(notes) or None
     check = None
     async with get_sessionmaker()() as session:
@@ -310,6 +312,15 @@ async def check_run(
     return None if check is None else Flagged(picks, check)
 
 
+def _email_line(flag: CheckFlag) -> str:
+    """One flag as a line of the email; a serious filing names its items and asks for a
+    Claude check."""
+    line = f"- {flag.symbol}: {flag.title}"
+    if not flag.serious:
+        return line
+    return f"{line}{f' ({flag.detail})' if flag.detail else ''}. {SERIOUS_ADVICE}"
+
+
 def flags_email(user: User, flagged: list[Flagged]) -> Email | None:
     """The evening's email of what was flagged on ``user``'s runs, or ``None`` when this
     server cannot send email."""
@@ -321,7 +332,7 @@ def flags_email(user: User, flagged: list[Flagged]) -> Email | None:
     for item in flagged:
         made = item.picks.generated_at.astimezone(MARKET_ZONE)
         lines = [f"Your picks of {made:%b} {made.day}, to hold for {item.picks.context.horizon}:"]
-        lines += [f"- {flag.symbol}: {flag.title}" for flag in item.check.flags]
+        lines += [_email_line(flag) for flag in item.check.flags]
         lines.append(f"{site}/picks?list={item.picks.id}#checks")
         parts.append("\n".join(lines))
     events = any(flag.kind not in EXITS for item in flagged for flag in item.check.flags)

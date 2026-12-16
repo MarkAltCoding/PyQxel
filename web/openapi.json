@@ -3540,6 +3540,12 @@
             "title": "Kind",
             "type": "string"
           },
+          "serious": {
+            "default": false,
+            "description": "Whether it is a filing that often comes before large losses, such as a bankruptcy, an impairment, or statements no longer to be relied on, which a Claude check should read now.",
+            "title": "Serious",
+            "type": "boolean"
+          },
           "symbol": {
             "title": "Symbol",
             "type": "string"

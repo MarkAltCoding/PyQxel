@@ -46,6 +46,12 @@ class CheckFlag(BaseModel):
     key: str = Field(
         description="What makes it the same flag on another evening, so it is raised once."
     )
+    serious: bool = Field(
+        default=False,
+        description="Whether it is a filing that often comes before large losses, such as a "
+        "bankruptcy, an impairment, or statements no longer to be relied on, which a Claude "
+        "check should read now.",
+    )
 
 
 class CheckAdvice(BaseModel):

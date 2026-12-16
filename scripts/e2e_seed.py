@@ -213,6 +213,16 @@ async def seed(key_file: Path) -> None:
             "automatic",
             [
                 CheckFlag(
+                    kind="filing",
+                    symbol="CHARL",
+                    title="Filed an 8-K with the SEC on Thu, Nov 12",
+                    detail="Auditor changed",
+                    day=date(2026, 11, 12),
+                    url="https://www.sec.gov/example-8k",
+                    key="filing:CHARL:seeded",
+                    serious=True,
+                ),
+                CheckFlag(
                     kind="stop_loss",
                     symbol="BRAVO",
                     title="Reached its stop-loss on Thu, Nov 12",
@@ -229,8 +239,8 @@ async def seed(key_file: Path) -> None:
                     key="news:CHARL:seeded",
                 ),
             ],
-            summary="BRAVO reached its stop-loss on Thu, Nov 12; 1 event for CHARL. "
-            + EVENT_ADVICE,
+            summary="A serious filing for CHARL; BRAVO reached its stop-loss on Thu, Nov 12; "
+            "2 events for CHARL. " + EVENT_ADVICE,
         )
         checked = await settings_of(session, user.id, saved.id)
         assert checked is not None
