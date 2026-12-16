@@ -287,7 +287,13 @@ from app.stats.picks_twin import (
 from app.stats.follow import final_on, followable
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
-from app.stats.picks_limits import CLEAN_STEP, clean_weights, limited_report
+from app.stats.picks_limits import (
+    CLEAN_STEP,
+    clean_weights,
+    limited_report,
+    sized_report,
+    sizes_by_risk,
+)
 from app.stats.picks import (
     signal_facts,
     with_signal_facts,
@@ -2514,6 +2520,8 @@ async def picks_context(
     candidates, held_figures, rivals = named_competitors(
         candidates, held_figures, companies, named, listed_peers
     )
+    # Claude reads who sets the stocks' weights: an unset sizing resolved as it is settled.
+    profile = profile.model_copy(update={"sizing": "risk" if sizes_by_risk(profile) else "claude"})
     if request.rebuild:
         # The portfolio's value is what a rebuild invests, not a separate amount.
         profile = profile.model_copy(update={"amount": None})
@@ -2690,10 +2698,11 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
             )
     if request.brief_articles:
         order += "|brief"
-    text = (
-        f"{request.profile.model_dump_json()}|{request.web_search}|{refreshed}|{own}|{added}"
-        f"{order}"
+    # A sizing left unset, as older apps send, keeps the key such a request always had.
+    profile = request.profile.model_dump_json(
+        exclude={"sizing"} if request.profile.sizing is None else None
     )
+    text = f"{profile}|{request.web_search}|{refreshed}|{own}|{added}{order}"
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -3210,7 +3219,9 @@ def with_no_order_marks(report: PicksReport, context: PicksContext) -> PicksRepo
 def settle_report(
     report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
 ) -> PicksReport:
-    """An answer's picks tidied, a recurring list's weights held within the limits for
+    """An answer's picks tidied, their stocks sized by risk where the profile asks
+    (:func:`app.stats.picks_limits.sized_report`, Claude's own weight kept beside), a
+    recurring list's weights held within the limits for
     its profile (:func:`app.stats.picks_limits.limited_report`), their orders settled, and
     a rebuild's sells added, those
     whose money the buys need at market (:func:`with_funded_buys`), moved to ``quotes``
@@ -3223,9 +3234,22 @@ def settle_report(
     most = MAX_REBUILD_PICKS if context.rebuild else MAX_PICKS
     clean = context.profile.weights == "clean"
     recurring = context.profile.recurring
-    # A recurring list is held within its limits first, then made clean within them.
-    picked = settle_picks(report, clean and not recurring, most)
-    settled = with_orders(limited_report(picked, context, clean), context, quotes)
+    by_risk = sizes_by_risk(context.profile)
+    # Stocks are sized by risk first, where asked; a recurring list is then held within
+    # its limits, and made clean within them; any other list is made clean last.
+    picked = settle_picks(report, clean and not recurring and not by_risk, most)
+    sized = sized_report(picked, context)
+    if by_risk and clean and not recurring and len(sized.picks) <= CLEAN_STEP:
+        weights = clean_weights([pick.weight for pick in sized.picks])
+        sized = sized.model_copy(
+            update={
+                "picks": [
+                    pick.model_copy(update={"weight": weight})
+                    for pick, weight in zip(sized.picks, weights, strict=True)
+                ]
+            }
+        )
+    settled = with_orders(limited_report(sized, context, clean), context, quotes)
     funded = with_funded_buys(
         with_sells(with_allocations(settled, context), context, quotes), context
     )

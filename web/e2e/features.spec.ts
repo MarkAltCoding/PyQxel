@@ -1013,6 +1013,35 @@ test('picks take added context, and can be kept past the period as a recurring p
   await page.getByLabel('Let Claude keep picks past the holding period when that is best').uncheck()
 })
 
+test('a recurring list sizes its stocks by risk by default, and the choice is sent', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name === 'phone', 'The form is kept between runs; once is enough.')
+  await page.goto('/picks/new')
+  const byRisk = page.getByRole('button', { name: 'By risk' })
+  const claudes = page.getByRole('button', { name: 'As Claude weighs them' })
+  const keep = page.getByLabel('Let Claude keep picks past the holding period when that is best')
+  // Other tests leave the form as they need it: start from a list that is not recurring.
+  await keep.uncheck()
+  await expect(claudes).toHaveAttribute('aria-pressed', 'true')
+  await keep.check()
+  await page.getByLabel('I will make new picks each period (recurring)').check()
+  await expect(byRisk).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'About Stock sizes' })).toBeVisible()
+
+  // Left unchosen, the server's default (by risk, for a recurring list) is asked for.
+  await claudes.click()
+  await expect(claudes).toHaveAttribute('aria-pressed', 'true')
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  const sent = page.waitForRequest((request) => request.url().endsWith('/picks/prompt'))
+  await page.getByRole('button', { name: 'Get the prompt', exact: true }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ profile: { sizing: 'claude' } })
+
+  // Left as the other tests expect it: not recurring, Claude's weights.
+  await page.getByLabel('Let Claude keep picks past the holding period when that is best').uncheck()
+  await expect(claudes).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('the prompt is offered once the wait plans say how much data it needs', async ({
   page,
 }, info) => {

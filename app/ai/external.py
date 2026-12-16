@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
 
-from app.ai.claude import Report
+from app.ai.claude import Report, answer_schema
 
 if TYPE_CHECKING:
     from anthropic.types.beta import BetaMessageParam, BetaTextBlockParam
@@ -133,7 +133,7 @@ def render_prompt(
             else ""
         )
         + "\n\n"
-        f"```json\n{json.dumps(schema.model_json_schema(), indent=2)}\n```"
+        f"```json\n{json.dumps(answer_schema(schema), indent=2)}\n```"
     )
     return "\n\n".join(parts) + "\n"
 

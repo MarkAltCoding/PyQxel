@@ -9,7 +9,14 @@ from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    JsonValue,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.core.text import listed, tidy_name
 from app.models.first_pass import (
@@ -55,6 +62,11 @@ for a recurring list."""
 MAX_PICKS: int = 15
 """Most picks kept from an answer that rebuilds nothing: the most a recurring list is
 asked for."""
+
+APP_ONLY: dict[str, JsonValue] = {"app_only": True}
+"""Marks a field the app fills in itself, which :func:`app.ai.claude.answer_schema` keeps
+out of the schema Claude answers to, in the app and in an exported prompt, while the API's
+own schema keeps it."""
 
 MAX_CANDIDATES: int = 720
 """Most candidates the screener offers Claude for one list of picks: room for every lens's
@@ -136,6 +148,13 @@ class PicksProfile(BaseModel):
         default="ideal",
         description="``ideal`` for each pick's best share, however precise (23%), or "
         "``clean`` for whole multiples of 5% (25%), easier to follow by hand.",
+    )
+    sizing: Literal["claude", "risk"] | None = Field(
+        default=None,
+        description="Who sets the stocks' weights: ``risk`` for the app, in proportion to "
+        "Claude's conviction (high counts 1.5 times, low 0.6) over each stock's volatility, "
+        "funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps "
+        "send) means ``risk`` for a recurring list and ``claude`` otherwise.",
     )
     asset_types: list[AssetType] = Field(
         default_factory=list,
@@ -1029,6 +1048,16 @@ class Pick(BaseModel):
         default_factory=list,
         description="When the plan is made for each account: the account or accounts it is "
         "bought in, with its share in each. Empty otherwise.",
+    )
+    claude_weight: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Set by the app, and kept out of the schema Claude answers to: the "
+        "weight Claude gave the pick, when the app sized the stocks by risk "
+        "(``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is "
+        "Claude's own.",
+        json_schema_extra=APP_ONLY,
     )
 
 

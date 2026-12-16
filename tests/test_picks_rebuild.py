@@ -234,6 +234,8 @@ def test_a_recurring_rebuild_is_held_within_its_limits_without_a_taxed_sale() ->
                 recurring=True,
                 sell_at_end=False,
                 weights="clean",
+                # The limits alone, on Claude's weights; sizing by risk is tested apart.
+                sizing="claude",
             ),
             "horizon_weeks": 1,
             "candidates": [

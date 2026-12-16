@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.core.text import listed
-from app.models.picks import Pick, PicksContext, PicksReport, ScreenerFacts
+from app.models.picks import Pick, PicksContext, PicksProfile, PicksReport, ScreenerFacts
 
 CLEAN_STEP: int = 20
 """Parts the whole is split into for clean weights: twenty, so each is a multiple of 5%."""
@@ -340,6 +340,138 @@ def limits_notice(
     return text
 
 
+CONVICTION_TILT: dict[str, float] = {"high": 1.5, "medium": 1.0, "low": 0.6}
+"""How much more or less money a stock gets for Claude's conviction, when the app sizes
+stocks by risk: a bounded tilt, kept until the record shows whether conviction is
+calibrated."""
+
+VOLATILITY_FLOOR: float = 0.12
+"""The least volatility a stock's size is figured from, so an unusually calm stock is not
+given an outsized share."""
+
+UNKNOWN_VOLATILITY: float = 0.30
+"""The volatility assumed for a stock without one, when its sector's median is unknown
+too: about a typical single stock's."""
+
+
+def sizes_by_risk(profile: PicksProfile) -> bool:
+    """Whether the app sets the stocks' weights by risk (``sizing`` ``risk``), rather than
+    keeping Claude's (``claude``): when the profile does not say, a recurring list is sized
+    by risk and any other keeps Claude's weights."""
+    if profile.sizing is None:
+        return profile.recurring
+    return profile.sizing == "risk"
+
+
+def sizing_volatility(figures: ScreenerFacts | None, context: PicksContext) -> float:
+    """The volatility a stock is sized by: its own, else its sector's median among the
+    screener's stocks, else :data:`UNKNOWN_VOLATILITY`."""
+    if figures is not None and figures.volatility is not None and figures.volatility > 0:
+        return float(figures.volatility)
+    sector = None if figures is None else figures.sector
+    for snapshot in context.sectors:
+        if sector is not None and snapshot.sector == sector and snapshot.median_volatility:
+            return float(snapshot.median_volatility)
+    return UNKNOWN_VOLATILITY
+
+
+def risk_weights(
+    weights: Sequence[float],
+    stocks: Sequence[bool],
+    convictions: Sequence[str],
+    volatilities: Sequence[float],
+    floors: Sequence[float] | None = None,
+) -> list[float]:
+    """``weights`` (summing to 1) with the funds' kept and the stocks' share of the money
+    (what the funds leave) split among the stocks in proportion to their conviction's tilt
+    (:data:`CONVICTION_TILT`) over their volatility (at least :data:`VOLATILITY_FLOOR`):
+    steadier stocks get more, and conviction moves a stock's size within bounds. A stock
+    is never sized below its floor (in ``floors``, at most its weight in ``weights``), the
+    others sharing what is left in the same proportions.
+
+    The one rule both a list sized by risk (:func:`sized_report`) and its score-only twin
+    (:mod:`app.stats.picks_twin`) follow, so the two never drift apart."""
+    count = len(weights)
+    sleeve = max(0.0, 1.0 - sum(w for w, stock in zip(weights, stocks, strict=True) if not stock))
+    raw = [
+        CONVICTION_TILT.get(conviction, 1.0) / max(volatility, VOLATILITY_FLOOR) if stock else 0.0
+        for stock, conviction, volatility in zip(stocks, convictions, volatilities, strict=True)
+    ]
+    if sum(raw) <= 0:
+        return list(weights)
+    lowest = [
+        min(floor, weight) if stock else 0.0
+        for floor, weight, stock in zip(floors or [0.0] * count, weights, stocks, strict=True)
+    ]
+    held: dict[int, float] = {}
+    sized = list(weights)
+    for _ in range(count + 1):
+        free = [i for i in range(count) if stocks[i] and i not in held]
+        room = max(0.0, sleeve - sum(held.values()))
+        total = sum(raw[i] for i in free)
+        for i in free:
+            sized[i] = room * raw[i] / total if total > 0 else 0.0
+        under = [i for i in free if sized[i] < lowest[i] - TOLERANCE]
+        if not under:
+            break
+        for i in under:
+            held[i] = lowest[i]
+            sized[i] = lowest[i]
+    return sized
+
+
+def sized_report(report: PicksReport, context: PicksContext) -> PicksReport:
+    """``report``'s picks, their weights already scaled to sum to 1, sized by risk when the
+    profile asks (:func:`sizes_by_risk`): the funds keep Claude's weights, and the stocks
+    share the rest by :func:`risk_weights`, none below the weight it holds now where its
+    sale would be taxed and Claude kept it (:func:`sale_floors`), each pick's split
+    between accounts scaled with its weight. Each pick keeps Claude's own weight as
+    ``claude_weight``, shown beside the final one; without risk sizing it is left empty,
+    as the weight is Claude's."""
+    picks = report.picks
+    if not sizes_by_risk(context.profile):
+        return report.model_copy(
+            update={"picks": [pick.model_copy(update={"claude_weight": None}) for pick in picks]}
+        )
+    figures = _figures(context)
+    stocks = [pick.kind == "stock" for pick in picks]
+    weights = risk_weights(
+        [pick.weight for pick in picks],
+        stocks,
+        [pick.conviction for pick in picks],
+        [sizing_volatility(figures.get(pick.symbol), context) for pick in picks],
+        # Sizing alone never makes a taxed sale Claude did not choose.
+        sale_floors(picks, context),
+    )
+    return report.model_copy(
+        update={
+            "picks": [
+                _reweighed(pick, weight).model_copy(update={"claude_weight": pick.weight})
+                for pick, weight in zip(picks, weights, strict=True)
+            ]
+        }
+    )
+
+
+def _reweighed(pick: Pick, weight: float) -> Pick:
+    """``pick`` at ``weight``, its split between accounts scaled with it."""
+    return pick.model_copy(
+        update={
+            "weight": weight,
+            "allocations": (
+                [
+                    allocation.model_copy(
+                        update={"weight": min(1.0, allocation.weight * weight / pick.weight)}
+                    )
+                    for allocation in pick.allocations
+                ]
+                if pick.weight > 0
+                else pick.allocations
+            ),
+        }
+    )
+
+
 def limited_report(report: PicksReport, context: PicksContext, clean: bool) -> PicksReport:
     """``report``'s picks, their weights already scaled to sum to 1, held within the
     limits for a recurring list (:func:`limited_weights`), then made whole multiples of
@@ -357,23 +489,6 @@ def limited_report(report: PicksReport, context: PicksContext, clean: bool) -> P
     weights = limited
     if clean and len(picks) <= CLEAN_STEP:
         weights = clean_within(limited, caps, sectors, limits.sector_cap, floors)
-    settled = [
-        pick.model_copy(
-            update={
-                "weight": weight,
-                "allocations": (
-                    [
-                        allocation.model_copy(
-                            update={"weight": min(1.0, allocation.weight * weight / pick.weight)}
-                        )
-                        for allocation in pick.allocations
-                    ]
-                    if pick.weight > 0
-                    else pick.allocations
-                ),
-            }
-        )
-        for pick, weight in zip(picks, weights, strict=True)
-    ]
+    settled = [_reweighed(pick, weight) for pick, weight in zip(picks, weights, strict=True)]
     notice = limits_notice(picks, before, limited, sectors, limits, relaxed)
     return report.model_copy(update={"picks": settled, "limits_notice": notice})

@@ -10090,6 +10090,11 @@ export interface components {
        */
       allocations?: components['schemas']['PickAllocation'][]
       /**
+       * Claude Weight
+       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.
+       */
+      claude_weight?: number | null
+      /**
        * Conviction
        * @description How firmly the evidence supports this pick for this period.
        * @enum {string}
@@ -11419,6 +11424,11 @@ export interface components {
        * @default true
        */
       sell_at_end?: boolean
+      /**
+       * Sizing
+       * @description Who sets the stocks' weights: ``risk`` for the app, in proportion to Claude's conviction (high counts 1.5 times, low 0.6) over each stock's volatility, funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps send) means ``risk`` for a recurring list and ``claude`` otherwise.
+       */
+      sizing?: ('claude' | 'risk') | null
       /**
        * Weights
        * @description ``ideal`` for each pick's best share, however precise (23%), or ``clean`` for whole multiples of 5% (25%), easier to follow by hand.
@@ -13892,6 +13902,11 @@ export interface components {
        * @description When the plan is made for each account: the account or accounts it is bought in, with its share in each. Empty otherwise.
        */
       allocations?: components['schemas']['PickAllocation'][]
+      /**
+       * Claude Weight
+       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.
+       */
+      claude_weight?: number | null
       /**
        * Conviction
        * @description How firmly the evidence supports this pick for this period.

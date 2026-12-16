@@ -116,6 +116,12 @@ export function PickCard({
           ) : null}
           <InfoTip topic="pickWeight" />
         </span>
+        {pick.claude_weight != null && (
+          <span className="heading-with-info muted">
+            <span>Claude chose {percent(pick.claude_weight, 0)}</span>
+            <InfoTip topic="pickClaudeWeight" />
+          </span>
+        )}
         <span
           className="pick-weight-bar"
           role="img"

@@ -15,6 +15,7 @@ import {
   type PicksMoney,
   type PicksSizing,
   type PicksWeights,
+  stockSizingOf,
 } from '../lib/picks'
 import { AiOptions } from './AiOptions'
 import { AutomaticChecksOption } from './PicksChecks'
@@ -38,6 +39,11 @@ const SIZINGS: { value: PicksSizing; label: string }[] = [
 const WEIGHTS: { value: PicksWeights; label: string }[] = [
   { value: 'ideal', label: 'Ideal' },
   { value: 'clean', label: 'Clean (5% steps)' },
+]
+
+const STOCK_SIZINGS: { value: 'risk' | 'claude'; label: string }[] = [
+  { value: 'risk', label: 'By risk' },
+  { value: 'claude', label: 'As Claude weighs them' },
 ]
 
 /** Holding periods one click away; any other is typed. */
@@ -438,6 +444,18 @@ export function PicksMoneyCard({
               value={form.weights}
               options={WEIGHTS}
               onChange={(weights) => change({ weights })}
+            />
+          </div>
+          <div className="field">
+            <span className="heading-with-info">
+              Stock sizes
+              <InfoTip topic="picksStockSizing" />
+            </span>
+            <Segmented
+              label="Stock sizes"
+              value={stockSizingOf(form)}
+              options={STOCK_SIZINGS}
+              onChange={(stockSizing) => change({ stockSizing })}
             />
           </div>
         </div>

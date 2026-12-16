@@ -211,6 +211,7 @@ describe('PicksPage', () => {
         risk_tolerance: 'aggressive',
         amount: 2500,
         weights: 'ideal',
+        sizing: null,
         asset_types: ['stock'],
         notes: 'no banks',
         sell_at_end: true,

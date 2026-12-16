@@ -153,6 +153,34 @@ def _check_stop_reason(response: BetaMessage) -> None:
         raise AnalysisError("The AI response was truncated before the report was complete.")
 
 
+def answer_schema(schema: type[BaseModel]) -> dict[str, Any]:
+    """``schema``'s JSON Schema as Claude answers to it, in the app and in an exported
+    prompt: without the fields the app fills in itself (marked ``app_only``, as
+    :data:`app.models.picks.APP_ONLY` does), which the API's schema keeps."""
+
+    def strip(node: Any) -> Any:
+        if isinstance(node, list):
+            return [strip(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        out = {key: strip(value) for key, value in node.items()}
+        properties = out.get("properties")
+        if isinstance(properties, dict):
+            hidden = {
+                name
+                for name, field in properties.items()
+                if isinstance(field, dict) and field.get("app_only")
+            }
+            if hidden:
+                out["properties"] = {k: v for k, v in properties.items() if k not in hidden}
+                if isinstance(out.get("required"), list):
+                    out["required"] = [name for name in out["required"] if name not in hidden]
+        return out
+
+    stripped: dict[str, Any] = strip(schema.model_json_schema())
+    return stripped
+
+
 def _output_config(schema: type[BaseModel], effort: str | None = None) -> BetaOutputConfigParam:
     """Return the effort setting (``effort``, else the configured one) and the JSON schema
     that constrains the report."""
@@ -160,7 +188,7 @@ def _output_config(schema: type[BaseModel], effort: str | None = None) -> BetaOu
 
     return {
         "effort": effort or get_settings().anthropic_effort,  # type: ignore[typeddict-item]
-        "format": {"type": "json_schema", "schema": transform_schema(schema)},
+        "format": {"type": "json_schema", "schema": transform_schema(answer_schema(schema))},
     }
 
 

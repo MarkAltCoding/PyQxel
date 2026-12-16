@@ -16,9 +16,12 @@ Its rules, fixed in advance and never fitted:
 - the previous twin's stocks still ranked within twice that number are kept, so it does
   not trade for small changes of rank; the best others fill the rest, at most a sector's
   share of them from one sector;
-- each stock weighted by one over its volatility (at least :data:`VOLATILITY_FLOOR`), as
-  every stock had medium conviction, then held within the limits on one stock, a volatile
-  stock, and one sector (:mod:`app.stats.picks_limits`) for the profile's risk tolerance.
+- each stock weighted by one over its volatility (at least
+  :data:`~app.stats.picks_limits.VOLATILITY_FLOOR`), as every stock had medium
+  conviction, by the rule a list sized by risk follows
+  (:func:`~app.stats.picks_limits.risk_weights`), then held within the limits on one
+  stock, a volatile stock, and one sector (:mod:`app.stats.picks_limits`) for the
+  profile's risk tolerance.
 
 Claude is never told of it, so it cannot play to it. Nothing here reads the database or
 fetches prices.
@@ -43,7 +46,13 @@ from app.stats.picks import (
     MIN_PRICE,
     with_composite_scores,
 )
-from app.stats.picks_limits import LIMITS, MIN_VOLATILITY, limited_weights
+from app.stats.picks_limits import (
+    LIMITS,
+    MIN_VOLATILITY,
+    limited_weights,
+    risk_weights,
+    sizing_volatility,
+)
 from app.stats.picks_stats import half_spread
 
 MIN_TWIN_STOCKS: int = 8
@@ -51,14 +60,6 @@ MIN_TWIN_STOCKS: int = 8
 
 KEEP_WITHIN: int = 2
 """A previous twin's stock is kept while it ranks within this many times the twin's size."""
-
-VOLATILITY_FLOOR: float = 0.12
-"""The least volatility a stock's weight is figured from, so an unusually calm stock is
-not given an outsized share."""
-
-UNKNOWN_VOLATILITY: float = 0.30
-"""The volatility assumed for a stock without one, when its sector's median is unknown
-too: about a typical single stock's."""
 
 MARKET_BUY = PickOrder(order_type="market", time_in_force="day", if_unfilled="skip")
 """How the twin is bought: at market, at the first session's open."""
@@ -91,16 +92,6 @@ def eligible_stocks(candidates: Sequence[PickCandidate]) -> list[PickCandidate]:
         and above(c.market_cap, MIN_MARKET_CAP)
     ]
     return sorted(found, key=lambda c: (-(c.composite_score or 0.0), c.symbol))
-
-
-def _volatility(candidate: PickCandidate, context: PicksContext) -> float:
-    """The stock's volatility, else its sector's median, else :data:`UNKNOWN_VOLATILITY`."""
-    if candidate.volatility is not None and candidate.volatility > 0:
-        return float(candidate.volatility)
-    for sector in context.sectors:
-        if sector.sector == candidate.sector and sector.median_volatility:
-            return float(sector.median_volatility)
-    return UNKNOWN_VOLATILITY
 
 
 def chosen_stocks(
@@ -155,8 +146,11 @@ def twin_of(
         len(ranked), max(MIN_TWIN_STOCKS, sum(1 for p in report.picks if p.kind == "stock"))
     )
     stocks = chosen_stocks(ranked, count, set(previous), limits.sector_cap / sleeve)
-    volatility = [_volatility(c, context) for c in stocks]
-    raw = [1.0 / max(v, VOLATILITY_FLOOR) for v in volatility]
+    volatility = [sizing_volatility(c, context) for c in stocks]
+    # Sized by the same rule as a list sized by risk, every stock at medium conviction.
+    raw = risk_weights(
+        [0.0] * len(stocks), [True] * len(stocks), ["medium"] * len(stocks), volatility
+    )
     # The limits are shares of all the money; within the stocks' sleeve they are larger.
     caps: list[float | None] = [
         min(limits.name_cap, limits.risk_cap / max(v, MIN_VOLATILITY)) / sleeve for v in volatility

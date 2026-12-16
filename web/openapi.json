@@ -13024,6 +13024,21 @@
             "title": "Allocations",
             "type": "array"
           },
+          "claude_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "app_only": true,
+            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.",
+            "title": "Claude Weight"
+          },
           "conviction": {
             "description": "How firmly the evidence supports this pick for this period.",
             "enum": [
@@ -15888,6 +15903,22 @@
             "description": "Whether everything is sold by the end of the holding period. With ``false``, the picks are still chosen for the holding period, but its end is when they are next looked at: Claude says to sell then only where that is best, or when another reason to sell is met, and otherwise how long to keep holding, or until what.",
             "title": "Sell At End",
             "type": "boolean"
+          },
+          "sizing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "claude",
+                  "risk"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who sets the stocks' weights: ``risk`` for the app, in proportion to Claude's conviction (high counts 1.5 times, low 0.6) over each stock's volatility, funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps send) means ``risk`` for a recurring list and ``claude`` otherwise.",
+            "title": "Sizing"
           },
           "weights": {
             "default": "ideal",
@@ -20714,6 +20745,21 @@
             },
             "title": "Allocations",
             "type": "array"
+          },
+          "claude_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "app_only": true,
+            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.",
+            "title": "Claude Weight"
           },
           "conviction": {
             "description": "How firmly the evidence supports this pick for this period.",

@@ -24,6 +24,15 @@ export type PicksKinds = '' | 'stock' | 'etf'
 /** Whether the picks are sized for an amount of money or in percentages alone. */
 export type PicksSizing = 'amount' | 'percent'
 export type PicksWeights = NonNullable<PicksProfile['weights']>
+/** Who sets the stocks' weights: the app by risk, Claude, or (`auto`) the API's default,
+ * which is by risk for a recurring list and Claude's otherwise. */
+export type PicksStockSizing = 'auto' | 'claude' | 'risk'
+
+/** Who sets the stocks' weights for the form as it stands, `auto` resolved. */
+export function stockSizingOf(form: PicksForm): 'claude' | 'risk' {
+  if (form.stockSizing !== 'auto') return form.stockSizing
+  return !form.sellAtEnd && form.recurring ? 'risk' : 'claude'
+}
 
 /** The form's fields, numbers as typed. */
 export interface PicksForm {
@@ -34,6 +43,8 @@ export interface PicksForm {
   amount: string
   sizing: PicksSizing
   weights: PicksWeights
+  /** Who sets the stocks' weights; `auto` until the person chooses. */
+  stockSizing: PicksStockSizing
   kinds: PicksKinds
   notes: string
   /** Saved portfolios whose holdings Claude is shown; none by default. */
@@ -85,6 +96,7 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   amount: '',
   sizing: 'amount',
   weights: 'ideal',
+  stockSizing: 'auto',
   kinds: '',
   notes: '',
   holdings: [],
@@ -132,6 +144,8 @@ export function storedPicksForm(): PicksForm {
       amount: text(kept.amount, ''),
       sizing: kept.sizing === 'percent' ? 'percent' : 'amount',
       weights: kept.weights === 'clean' ? 'clean' : 'ideal',
+      stockSizing:
+        kept.stockSizing === 'claude' || kept.stockSizing === 'risk' ? kept.stockSizing : 'auto',
       kinds: kept.kinds === 'stock' || kept.kinds === 'etf' ? kept.kinds : '',
       notes: text(kept.notes, ''),
       holdings: Array.isArray(kept.holdings)
@@ -264,6 +278,7 @@ export function profileOf(form: PicksForm): PicksProfile {
         ? Number(form.amount)
         : null,
     weights: form.weights,
+    sizing: form.stockSizing === 'auto' ? null : form.stockSizing,
     asset_types: form.kinds ? [form.kinds] : [],
     notes: form.notes.trim() || null,
     sell_at_end: form.sellAtEnd,

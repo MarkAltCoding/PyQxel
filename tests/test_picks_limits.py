@@ -21,9 +21,12 @@ from app.models.picks import (
 from app.stats.picks_limits import (
     CLEAN_STEP,
     LIMITS,
+    UNKNOWN_VOLATILITY,
     clean_within,
     limited_report,
     limited_weights,
+    sized_report,
+    sizes_by_risk,
     stock_caps,
 )
 
@@ -320,3 +323,85 @@ def test_a_list_that_is_not_recurring_is_left_as_claude_weighted_it() -> None:
 
     assert _weights(report) == {"BIG": 0.6, "S1": 0.2, "S2": 0.2}
     assert report.limits_notice is None
+
+
+def _sized(picks: list[Pick], context: PicksContext) -> dict[str, float]:
+    return _weights(sized_report(_report(picks), context))
+
+
+def test_stocks_are_sized_by_one_over_their_volatility_at_equal_conviction() -> None:
+    context = _context([_candidate("CALM", 0.2), _candidate("WILD", 0.4)])
+    weights = _sized([_pick("CALM", 0.5), _pick("WILD", 0.5)], context)
+    assert weights["CALM"] == pytest.approx(2 * weights["WILD"]), "2:1"
+    assert sum(weights.values()) == pytest.approx(1)
+
+
+def test_conviction_tilts_a_stocks_size_within_bounds() -> None:
+    context = _context([_candidate("HIGH"), _candidate("LOW")])
+    picks = [
+        _pick("HIGH", 0.5).model_copy(update={"conviction": "high"}),
+        _pick("LOW", 0.5).model_copy(update={"conviction": "low"}),
+    ]
+    weights = _sized(picks, context)
+    assert weights["HIGH"] / weights["LOW"] == pytest.approx(1.5 / 0.6)
+
+
+def test_funds_keep_claudes_weights_and_claudes_own_are_kept_beside() -> None:
+    context = _context(
+        [_candidate("A", 0.2), _candidate("B", 0.4), _candidate("FUND", 0.1, etf=True)]
+    )
+    report = sized_report(
+        _report([_pick("A", 0.1), _pick("B", 0.5), _pick("FUND", 0.4, kind="etf")]), context
+    )
+    weights = _weights(report)
+    assert weights["FUND"] == pytest.approx(0.4), "the fund sleeve is Claude's call"
+    assert weights["A"] == pytest.approx(0.4) and weights["B"] == pytest.approx(0.2)
+    assert {p.symbol: p.claude_weight for p in report.picks} == {"A": 0.1, "B": 0.5, "FUND": 0.4}
+
+
+def test_a_stock_without_a_volatility_is_sized_by_its_sectors_median_or_a_typical_one() -> None:
+    from app.models.picks import SectorSnapshot
+
+    context = _context(
+        [_candidate("KNOWN", 0.3, sector="Tech"), _candidate("NEW", None, sector="Tech")]
+    ).model_copy(
+        update={"sectors": [SectorSnapshot(sector="Tech", stocks=9, median_volatility=0.6)]}
+    )
+    weights = _sized([_pick("KNOWN", 0.5), _pick("NEW", 0.5), _pick("ODD", 0.0)], context)
+    assert weights["KNOWN"] == pytest.approx(2 * weights["NEW"]), "the sector's 60%"
+    assert weights["KNOWN"] / weights["ODD"] == pytest.approx(UNKNOWN_VOLATILITY / 0.3)
+
+
+def test_a_calm_stock_is_sized_as_if_its_volatility_were_12_percent() -> None:
+    context = _context([_candidate("STILL", 0.05), _candidate("NORMAL", 0.24)])
+    weights = _sized([_pick("STILL", 0.5), _pick("NORMAL", 0.5)], context)
+    assert weights["STILL"] == pytest.approx(2 * weights["NORMAL"])
+
+
+def test_who_sizes_follows_the_profile_and_recurring_lists_default_to_risk() -> None:
+    assert sizes_by_risk(PicksProfile(recurring=True))
+    assert not sizes_by_risk(PicksProfile(recurring=False))
+    assert not sizes_by_risk(PicksProfile(recurring=True, sizing="claude"))
+    assert sizes_by_risk(PicksProfile(recurring=False, sizing="risk"))
+    context = _context([_candidate("A", 0.2), _candidate("B", 0.4)], recurring=False)
+    report = sized_report(_report([_pick("A", 0.3), _pick("B", 0.7)]), context)
+    assert _weights(report) == {"A": 0.3, "B": 0.7}, "Claude's weights, left as they were"
+    assert all(p.claude_weight is None for p in report.picks)
+
+
+def test_sizing_never_makes_a_taxed_sale_claude_did_not_choose() -> None:
+    """A taxed holding Claude kept at its weight is not sized below it; one Claude trimmed
+    may go down to Claude's own weight, no further; the other stocks share the rest."""
+    held = [
+        _held("KEPT", 0.3, True),
+        _held("TRIM", 0.3, True),
+    ]
+    context = _context(
+        [_candidate(s, 0.2) for s in ("KEPT", "TRIM", "NEW1", "NEW2")], holdings=held
+    )
+    picks = [_pick("KEPT", 0.3), _pick("TRIM", 0.1), _pick("NEW1", 0.3), _pick("NEW2", 0.3)]
+    weights = _sized(picks, context)
+    assert weights["KEPT"] == pytest.approx(0.3), "not cut below its weight"
+    assert weights["TRIM"] == pytest.approx(0.7 / 3), "equal shares of what is left"
+    assert weights["NEW1"] == pytest.approx(weights["TRIM"])
+    assert sum(weights.values()) == pytest.approx(1)

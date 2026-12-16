@@ -1179,6 +1179,17 @@ const entries = {
     what: 'Whether Claude searches the web before each scheduled list, as with picks made here. It uses the form’s choice when you save the schedule.',
     note: 'Anthropic bills about 1 cent per search, up to six a list, plus the tokens to read the results, to your key.',
   },
+  picksStockSizing: {
+    title: 'Stock sizes',
+    what: 'Who sets how much money each stock gets. By risk, PyQxel sizes the stocks: steadier ones get more, and Claude’s conviction tilts each one (high counts 1.5 times, low 0.6). Funds keep Claude’s weights.',
+    good: 'Studies find weights set by risk hold up better over time than hand-set ones; it is the default for recurring lists.',
+    note: 'Either way, a recurring list is then held within the limits for your risk tolerance, and Claude’s own weights are shown beside the final ones.',
+  },
+  pickClaudeWeight: {
+    title: 'Claude’s weight',
+    what: 'The share Claude chose for this pick, before PyQxel sized the stocks by risk. The larger figure beside the name is the one to follow.',
+    note: 'A gap shows where Claude’s conviction and the stock’s risk pull apart.',
+  },
   picksScheduleFirstPass: {
     title: 'No first pass on scheduled picks',
     what: 'A scheduled list does not pay Sonnet to read the whole screener first. Instead the table gets the 80 stocks with the best PyQxel score in the whole screener, beside the usual leaders.',

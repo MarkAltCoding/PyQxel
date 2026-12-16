@@ -971,7 +971,7 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert outside["usage"] is None
     assert in_app["report"]["limits_notice"] == outside["report"]["limits_notice"]
     assert dict(settled(in_app))["BIG"] == pytest.approx(0.04 / 0.3), "held to its limit"
-    assert "BIG from 50% to 13.3%" in (in_app["report"]["limits_notice"] or "")
+    assert "BIG from 23.8% to 13.3%" in (in_app["report"]["limits_notice"] or ""), "once sized"
     schema = json.dumps(sent[0]["output_config"]["format"]["schema"])
     assert "limits_notice" not in schema and "limits_notice" not in exported["prompt"]
     assert "account_notice" in schema, "the schema is the answer's, as before"
@@ -993,6 +993,20 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert in_app["twin"]["turnover"] is None and outside["twin"]["turnover"] == 0.0
     assert "twin" not in schema and "score-only" not in exported["prompt"]
     assert '"twin"' not in exported["prompt"]
+
+    # A recurring list's stocks are sized by risk alike in both, Claude's weights kept
+    # beside, and Claude is told so but never given the app's field to fill.
+    def claude_weights(body: dict[str, Any]) -> list[tuple[str, float | None]]:
+        return [(p["symbol"], p["claude_weight"]) for p in body["report"]["picks"]]
+
+    assert claude_weights(in_app) == claude_weights(outside)
+    assert dict(claude_weights(in_app)) == pytest.approx(
+        {"BIG": 0.5, "CHEAP": 0.2, "STEADY": 0.2, "MKT": 0.1}
+    )
+    assert in_app["context"]["profile"]["sizing"] == "risk"
+    assert '"sizing":"risk"' in exported["prompt"]
+    assert "claude_weight" not in schema and "claude_weight" not in exported["prompt"]
+    assert "the app sets the final weights of the stocks" in exported["prompt"]
 
 
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:
