@@ -24,6 +24,7 @@ from app.models.picks import (
     PicksTwin,
     TwinHolding,
 )
+from app.stats.picks_taxes import list_trades
 from app.stats.picks_twin import (
     MIN_TWIN_STOCKS,
     chained_twins,
@@ -335,3 +336,42 @@ def test_a_single_lists_twin_is_measured_beside_it_and_kept(
 
     monkeypatch.setattr(picks_route, "get_picks", whole)
     assert client.get(f"{PICKS}/{saved.id}/twin").json() == body
+
+
+def test_a_lists_trades_come_from_its_plan_even_when_measured_with_checks(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+
+    async def panel(
+        symbols: list[str], period: str, interval: str, tolerate_failures: bool = False
+    ) -> ClosePanel:
+        kept = [s for s in symbols if s in CLOSES.columns]
+        return ClosePanel(closes=CLOSES[kept], timezones={s: "America/New_York" for s in kept})
+
+    async def rates(start: object) -> pd.Series:
+        return pd.Series(0.0001, index=CLOSES.index)
+
+    seen: list[bool] = []
+    real = list_trades
+
+    def spied(listed: PicksResponse, performance: Any) -> Any:
+        seen.append(performance.include_checks)
+        return real(listed, performance)
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", panel)
+    monkeypatch.setattr(picks_route, "fetch_bill_returns", rates)
+    monkeypatch.setattr(picks_route, "market_today", lambda: date(2026, 11, 30))
+    monkeypatch.setattr(picks_route, "list_trades", spied)
+
+    async def save() -> PicksResponse:
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, user.id, "key", picks, "model", "high")
+
+    saved = asyncio.run(save())
+    body = client.post(
+        f"{PICKS}/record", json={"ids": [str(saved.id)], "include_checks": True}
+    ).json()
+
+    assert body["include_checks"] is True
+    assert seen == [False], "the trades were written from the plan alone"

@@ -4013,7 +4013,14 @@ async def _measured(
             key = variant_key(benchmark, list_scope, include_checks)
             await _keep(session, user_id, picks.id, key, frozen(outcome))
         if trades:
-            made = list_trades(picks, performance)
+            # The trades are the plan's own, whatever the checks advised later, so they are
+            # the same whichever way the list was first measured.
+            plan = (
+                performance
+                if checks is None
+                else _measure(picks, closes, benchmark, today, bars, cash, list_scope, None)[0]
+            )
+            made = list_trades(picks, plan)
             found.trades[picks.id] = made
             if ready:
                 kept_trades = ABSENT if made is None else made.model_dump(mode="json")
