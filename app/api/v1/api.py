@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     billing,
     checks,
     factors,
+    follow,
     fundamentals,
     markets,
     metrics,
@@ -50,8 +51,10 @@ api_router.include_router(
     strategy_assistant.router, prefix="/backtests/assistant", tags=["backtest"]
 )
 api_router.include_router(portfolio.router, prefix="/portfolio", tags=["portfolio"])
-# Before the picks routes, so /picks/checks/keys is never read as a list's ID.
+# Before the picks routes, so /picks/checks/keys and /picks/follow are never read as a
+# list's ID.
 api_router.include_router(checks.router, prefix="/picks", tags=["picks"])
+api_router.include_router(follow.router, prefix="/picks", tags=["picks"])
 api_router.include_router(picks.router, prefix="/picks", tags=["picks"])
 api_router.include_router(search.router, prefix="/search", tags=["search"])
 api_router.include_router(screener.router, prefix="/screener", tags=["screener"])

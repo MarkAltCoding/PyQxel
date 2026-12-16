@@ -35,6 +35,7 @@ from app.db.billing import (
     unreported_usage,
 )
 from app.db.checks import due_settings
+from app.db.follow import any_following
 from app.db.nightly import _runs, next_run_at, schedule_of
 from app.db.refresh_progress import STAGES, runs_in
 from app.db.scheduled_picks import next_picks_at
@@ -44,6 +45,7 @@ from app.db.tables import (
     BillingEntryRecord,
     NightlyRefreshRecord,
     PicksCheckSettingsRecord,
+    PortfolioRecord,
     ScheduledPicksRecord,
 )
 from app.models.billing import AUTO_TOP_UP_GAP_HOURS
@@ -67,6 +69,7 @@ WATCHED_TABLES: frozenset[str] = frozenset(
         ScheduledPicksRecord,
         BackgroundPicksRecord,
         PicksCheckSettingsRecord,
+        PortfolioRecord,
         BillingEntryRecord,
         BillingAccountRecord,
     )
@@ -183,7 +186,7 @@ async def next_work_at(session: AsyncSession, now: datetime, billing: bool) -> d
         .where(PicksCheckSettingsRecord.automatic.is_(True))
         .limit(1)
     )
-    if active_checks is not None:
+    if active_checks is not None or await any_following(session):
         moments.append(_next_check_evening(day))
     for record in list(await session.scalars(select(NightlyRefreshRecord))):
         runs = await _runs(session, record.user_id)

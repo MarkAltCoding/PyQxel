@@ -413,6 +413,14 @@ class PortfolioRecord(Base):
     """What kind of account it is, such as ``roth_ira``; null when not said."""
     contribution_room: Mapped[float | None] = mapped_column(Float, nullable=True)
     """How much more may be put into it this tax year, in dollars; null when not said."""
+    follows_picks_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    """The list of Claude's Picks whose rebuild its holdings keep in step with; null when
+    none (no foreign key: deleting the list clears it, :func:`app.db.picks.delete_picks`)."""
+    followed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    """The last trading day whose closing prices its holdings were set from."""
+    follow_final_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    """The session the list's end-of-period sales happen at; once its holdings are set on
+    or after it, they are final and kept as they are."""
 
 
 class HoldingRecord(Base):

@@ -110,6 +110,7 @@ from app.db.background_picks import (
 )
 from app.db.billing import PICKS_RUN_SECONDS, refresh_paid_for, run_cost_micros
 from app.db.checks import checks_of, claude_checks_of, start_for_new_list
+from app.db.follow import start_following, stop_following
 from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
@@ -252,6 +253,7 @@ from app.stats.picks_performance import (
     track,
 )
 from app.stats.check_state import with_checks
+from app.stats.follow import final_on, followable
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
 from app.stats.picks_limits import CLEAN_STEP, clean_weights, limited_report
@@ -2495,6 +2497,7 @@ async def picks_context(
         portfolio_value=None if rebuilt is None else round(rebuilt.total, 2),
         untaxed_account=request.untaxed_account,
         per_account=per_account,
+        portfolios=list(dict.fromkeys(request.holdings_portfolios)),
         accounts=accounts,
         untaxed_portfolios=sorted(request.untaxed()),
         holding_figures=held_figures,
@@ -3322,6 +3325,31 @@ async def _remember(
         return response
 
 
+async def _after_saving(user_id: str, saved: PicksResponse, request: PicksRequest) -> None:
+    """What every list saved (or reused) starts, made in the app or outside it alike: its
+    automatic checks, and its portfolios keeping in step with it."""
+    await _start_checks(user_id, saved, request)
+    await _start_following(user_id, saved, request)
+
+
+async def _start_following(user_id: str, saved: PicksResponse, request: PicksRequest) -> None:
+    """Make the portfolios a rebuild rebuilt follow the list when ``request`` asks and the
+    plan can be split among them; otherwise a new list for a portfolio stops it following
+    an older one. A failure is logged and the list kept."""
+    if saved.id is None or not request.holdings_portfolios:
+        return
+    try:
+        async with get_sessionmaker()() as session:
+            if request.rebuild and request.follow_portfolio and followable(saved):
+                await start_following(
+                    session, user_id, str(saved.id), saved.context.portfolios, final_on(saved)
+                )
+            else:
+                await stop_following(session, user_id, portfolios=request.holdings_portfolios)
+    except SQLAlchemyError as exc:
+        logger.warning("Portfolios were not set to follow list %s: %s", saved.id, exc)
+
+
 async def _start_checks(user_id: str, saved: PicksResponse, request: PicksRequest) -> None:
     """Turn automatic checks on for a list just saved (or reused) when ``request`` asks,
     storing the request's market data keys for them when none are stored yet; a failure
@@ -3357,7 +3385,7 @@ async def _finish(
         settings.anthropic_model,
         settings.picks_effort,
     )
-    await _start_checks(prepared.user_id, saved, prepared.request)
+    await _after_saving(prepared.user_id, saved, prepared.request)
     return saved
 
 
@@ -3386,12 +3414,12 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
     Anthropic rate limits your account.
     """
     if prepared.cached is not None:
-        await _start_checks(prepared.user_id, prepared.cached, prepared.request)
+        await _after_saving(prepared.user_id, prepared.cached, prepared.request)
         return prepared.cached
     async with request_slot(("picks", prepared.user_id, prepared.key)):
         again = await _recent_picks(prepared)
         if again is not None:
-            await _start_checks(prepared.user_id, again, prepared.request)
+            await _after_saving(prepared.user_id, again, prepared.request)
             return again
         assert prepared.api_key is not None and prepared.context is not None
         context = prepared.context
@@ -3426,14 +3454,14 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
     are sent as ``context`` then ``result`` alone.
     """
     if prepared.cached is not None:
-        await _start_checks(prepared.user_id, prepared.cached, prepared.request)
+        await _after_saving(prepared.user_id, prepared.cached, prepared.request)
         yield ServerSentEvent(event="context", data=prepared.cached.context)
         yield ServerSentEvent(event="result", data=prepared.cached)
         return
     async with request_slot(("picks", prepared.user_id, prepared.key)):
         again = await _recent_picks(prepared)
         if again is not None:
-            await _start_checks(prepared.user_id, again, prepared.request)
+            await _after_saving(prepared.user_id, again, prepared.request)
             yield ServerSentEvent(event="context", data=again.context)
             yield ServerSentEvent(event="result", data=again)
             return
@@ -3986,7 +4014,7 @@ async def import_picks(
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    await _start_checks(user.id, saved, body.request)
+    await _after_saving(user.id, saved, body.request)
     return saved
 
 

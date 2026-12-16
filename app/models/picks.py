@@ -218,6 +218,13 @@ class PicksRequest(BaseModel):
         "is reallocated, with sell orders for holdings to drop or trim before the buys. "
         "Needs at least one portfolio; the profile's amount is then ignored.",
     )
+    follow_portfolio: bool = Field(
+        default=False,
+        description="With ``rebuild``: keep the rebuilt portfolios' saved holdings in step "
+        "with the list once it is made, as its orders fill, its exits sell, and its Claude "
+        "checks advise, until a portfolio is saved by hand or a new list is made for it. "
+        "Ignored when the plan cannot be split among the accounts.",
+    )
     cash_available: float = Field(
         default=0.0,
         ge=0,
@@ -744,6 +751,11 @@ class PicksContext(BaseModel):
         default=False,
         description="Whether the plan is made for each account apart: two or more portfolios "
         "rebuilt with each one's cash, or given each one's new money.",
+    )
+    portfolios: list[int] = Field(
+        default_factory=list,
+        description="The numbers of the saved portfolios whose holdings were shown, in the "
+        "order chosen; empty for none, and in lists made before it was kept.",
     )
     accounts: list[PicksAccount] = Field(
         default_factory=list,

@@ -365,6 +365,21 @@ export function PicksMoneyCard({
             )}
           </div>
         )}
+        {rebuilding && (
+          <span className="heading-with-info">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.followPortfolio}
+                disabled={writing}
+                onChange={(event) => change({ followPortfolio: event.target.checked })}
+              />
+              Keep {shownHoldings.length === 1 ? 'this portfolio' : 'these portfolios'} in step with
+              the list
+            </label>
+            <InfoTip topic="followRebuild" />
+          </span>
+        )}
         <div className="filter-row" style={{ alignItems: 'flex-end' }}>
           {!rebuilding && (
             <div className="field">

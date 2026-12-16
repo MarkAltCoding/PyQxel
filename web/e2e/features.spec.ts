@@ -1940,3 +1940,56 @@ test('a run’s performance can include its checks, and a check can be deleted',
   await expect(panel.getByText('Claude check', { exact: true })).toHaveCount(0)
   await expect(panel.getByText(/Automatic/).first()).toBeVisible()
 })
+
+test('a rebuild can keep its portfolio in step, and the portfolio says so', async ({
+  page,
+}, info) => {
+  await page.goto('/picks/new')
+  const money = page.locator('#picks-money')
+  await money.getByRole('button', { name: 'Portfolio 1' }).click()
+  const follow = money.getByRole('checkbox', { name: /Keep this portfolio in step with the list/ })
+  await expect(follow).toHaveCount(0)
+  const rebuild = money.getByRole('checkbox', { name: /Rebuild this portfolio into the picks/ })
+  await rebuild.check()
+  await follow.check()
+  await money.screenshot({ path: info.outputPath('follow-box.png') })
+  // Left as the other tests expect it.
+  await follow.uncheck()
+  await rebuild.uncheck()
+  await money.getByRole('button', { name: 'Portfolio 1' }).click()
+
+  // A followed portfolio says so above its holdings, and a hand edit warns it stops.
+  const status = {
+    portfolios: [
+      {
+        portfolio: 1,
+        name: 'Portfolio 1',
+        picks_id: '00000000-0000-0000-0000-00000000f011',
+        made_at: '2026-12-14',
+        followed_on: '2026-12-15',
+        final: false,
+      },
+    ],
+    updated: [],
+    notice: '',
+  }
+  await page.route('**/api/v1/picks/follow', (route) => route.fulfill({ json: status }))
+  await page.route('**/api/v1/picks/follow/sync', (route) => route.fulfill({ json: status }))
+  await page.goto('/portfolio')
+  // The page remembers the portfolio last chosen; this test reads portfolio 1's.
+  const picker = page.getByRole('group', { name: 'Portfolio' })
+  const before = await picker.locator('button[aria-pressed="true"]').textContent()
+  await picker.getByRole('button', { name: 'Portfolio 1' }).click()
+  const notice = page.getByText(/These holdings follow your/)
+  await expect(notice).toContainText('as of the close on Dec 15, 2026')
+  await expect(page.getByRole('link', { name: 'Claude’s Picks of Dec 14, 2026' })).toHaveAttribute(
+    'href',
+    '/picks?list=00000000-0000-0000-0000-00000000f011',
+  )
+  await expect(page.getByRole('button', { name: 'Stop following' })).toBeVisible()
+  await notice.screenshot({ path: info.outputPath('follow-notice.png') })
+  await page.getByLabel('Portfolio name').fill('Renamed')
+  await expect(page.getByText(/Saving these changes stops this portfolio following/)).toBeVisible()
+  await page.getByRole('button', { name: 'Discard' }).click()
+  if (before) await picker.getByRole('button', { name: before }).click()
+})

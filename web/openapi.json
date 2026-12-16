@@ -6938,6 +6938,109 @@
         "title": "FlowItem",
         "type": "object"
       },
+      "FollowRequest": {
+        "description": "Start or stop keeping a list's portfolios in step with it.",
+        "properties": {
+          "on": {
+            "description": "True to keep the portfolios the list rebuilt in step with it; false to stop, leaving their holdings as they are now.",
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "FollowRequest",
+        "type": "object"
+      },
+      "FollowStatus": {
+        "description": "Every portfolio that follows a list of picks, and those just brought up to date.",
+        "properties": {
+          "notice": {
+            "default": "A saved portfolio holds shares, not cash, so money a sale frees, or an order that has not filled leaves, is not written; a money-market fund it held is kept, cut only as far as the cash the plan says is left.",
+            "description": "What a followed portfolio omits.",
+            "title": "Notice",
+            "type": "string"
+          },
+          "portfolios": {
+            "items": {
+              "$ref": "#/components/schemas/FollowedPortfolio"
+            },
+            "title": "Portfolios",
+            "type": "array"
+          },
+          "updated": {
+            "description": "The portfolios whose holdings this call rewrote.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Updated",
+            "type": "array"
+          }
+        },
+        "title": "FollowStatus",
+        "type": "object"
+      },
+      "FollowedPortfolio": {
+        "description": "One saved portfolio whose holdings follow a list of Claude's Picks.",
+        "properties": {
+          "final": {
+            "default": false,
+            "description": "Whether the list's period is over and its holdings are final: what the plan sold at the end has left, and what it keeps past the end stays.",
+            "title": "Final",
+            "type": "boolean"
+          },
+          "followed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last trading day whose closing prices its holdings were set from; null until the list's first session has traded.",
+            "title": "Followed On"
+          },
+          "made_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The day the list was made, New York time.",
+            "title": "Made At"
+          },
+          "name": {
+            "description": "The portfolio's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "picks_id": {
+            "description": "The list it follows.",
+            "format": "uuid",
+            "title": "Picks Id",
+            "type": "string"
+          },
+          "portfolio": {
+            "description": "The portfolio's number.",
+            "title": "Portfolio",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portfolio",
+          "name",
+          "picks_id"
+        ],
+        "title": "FollowedPortfolio",
+        "type": "object"
+      },
       "FomcMeeting": {
         "description": "A scheduled meeting of the Federal Reserve's Federal Open Market Committee.",
         "properties": {
@@ -14981,6 +15084,14 @@
             "description": "When rebuilding: the priced holdings plus cash, in dollars, which the picks' weights divide.",
             "title": "Portfolio Value"
           },
+          "portfolios": {
+            "description": "The numbers of the saved portfolios whose holdings were shown, in the order chosen; empty for none, and in lists made before it was kept.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Portfolios",
+            "type": "array"
+          },
           "profile": {
             "$ref": "#/components/schemas/PicksProfile"
           },
@@ -16206,6 +16317,12 @@
               }
             ],
             "description": "A first pass already made, as ``/picks/first-pass/import`` returns one for answers pasted from outside the app: the main pass weighs its shortlist instead of making a new one. Used only with ``whole_screener``."
+          },
+          "follow_portfolio": {
+            "default": false,
+            "description": "With ``rebuild``: keep the rebuilt portfolios' saved holdings in step with the list once it is made, as its orders fill, its exits sell, and its Claude checks advise, until a portfolio is saved by hand or a new list is made for it. Ignored when the plan cannot be split among the accounts.",
+            "title": "Follow Portfolio",
+            "type": "boolean"
           },
           "holdings_portfolios": {
             "description": "Saved portfolios whose holdings Claude is shown, so it picks with what you already own in mind; empty for none. They come with what PyQxel already knows of them (the screener's figures), at no extra request.",
@@ -27683,6 +27800,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -27857,6 +27975,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -27949,6 +28068,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -28061,6 +28181,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -28109,6 +28230,50 @@
           }
         },
         "summary": "The whole screener's first-pass prompts, to paste into Claude outside the app",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/follow": {
+      "get": {
+        "description": "Every saved portfolio whose holdings follow a list of Claude's Picks that rebuilt\nit. Returns 503 when the database is unavailable.",
+        "operationId": "read_follows_api_v1_picks_follow_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Your portfolios that keep in step with a list of picks",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/follow/sync": {
+      "post": {
+        "description": "Set each followed portfolio's holdings from its list as it stood at the latest\nclose whose prices are ready, on the request's market data keys: its fills, exits, and\nClaude checks applied, at most once a trading day (a portfolio already set from that\nclose is left as it is). Returns 503 when the database is unavailable.",
+        "operationId": "sync_followed_api_v1_picks_follow_sync_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Bring followed portfolios up to the latest closes",
         "tags": [
           "picks"
         ]
@@ -28311,6 +28476,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -28423,6 +28589,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -28508,6 +28675,7 @@
                   "brief_articles": false,
                   "cash_available": 0.0,
                   "cash_by_portfolio": {},
+                  "follow_portfolio": false,
                   "holdings_portfolios": [],
                   "profile": {
                     "asset_types": [],
@@ -29015,6 +29183,60 @@
           }
         },
         "summary": "Dismiss a check's notice on the list",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/follow": {
+      "put": {
+        "description": "With ``on``, make the portfolios the list rebuilt follow it (in place of any list\nthey followed); call ``/picks/follow/sync`` to write them. Without, stop them\nfollowing it, leaving their holdings as they are. Returns 404 when there is no such\nlist, 409 when it cannot be followed (no rebuild, a list from before the portfolios\nwere recorded, or several accounts planned as one), and 503 when the database is\nunavailable.",
+        "operationId": "switch_follow_api_v1_picks__picks_id__follow_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep a list's portfolios in step with it, or stop",
         "tags": [
           "picks"
         ]
@@ -30091,7 +30313,7 @@
         ]
       },
       "put": {
-        "description": "Replace a saved portfolio's holdings (up to 40 symbols), and its name when\n``name`` is given, and return them valued.\n\nSimulate or fit a copula to them by sending their ``weight`` values to\n``/portfolio/simulate`` or their symbols to ``/portfolio/copula``.",
+        "description": "Replace a saved portfolio's holdings (up to 40 symbols), and its name when\n``name`` is given, and return them valued. A portfolio that kept in step with a list\nof Claude's Picks stops, since its holdings are now the person's own.\n\nSimulate or fit a copula to them by sending their ``weight`` values to\n``/portfolio/simulate`` or their symbols to ``/portfolio/copula``.",
         "operationId": "store_holdings_api_v1_portfolio_holdings_put",
         "parameters": [
           {

@@ -107,6 +107,8 @@ class _Position:
     """What those sales brought, as a share of the run's money."""
     bought_after: date | None = None
     notes: list[str] = field(default_factory=list)
+    funded: list[tuple["_Chunk", float]] = field(default_factory=list)
+    """For a buy: the money each chunk gave it, which tells whose sales or cash paid."""
 
     def keep(self, day: date) -> float:
         """The share of it the checks' sales had left by ``day``."""
@@ -183,6 +185,8 @@ class _Chunk:
     check: UUID | None = None
     """The check whose sale it is, which may spend it before it arrives."""
     taken: float = 0.0
+    sources: list[tuple[_Position, float]] = field(default_factory=list)
+    """The positions its money came from, each with how much."""
 
     def left(self) -> float:
         return max(0.0, self.worth() - self.taken)
@@ -362,7 +366,9 @@ def _ledger(
         elif pick.status == "not_filled" and planned is not None and planned.order is not None:
             arrived = given_up_on(planned.order, session)
         if arrived is not None:
-            chunks.append(_Chunk(arrived, partial(position.value, arrived)))
+            chunks.append(
+                _Chunk(arrived, partial(position.value, arrived), sources=[(position, 1.0)])
+            )
 
     for check in sorted(checks, key=lambda item: item.created_at):
         if check.kind != "claude":
@@ -397,7 +403,14 @@ def _ledger(
                 continue
             entry.sold_on, entry.price = day, round(price, 4)
             ledger.proceeds.append((day, whole * share))
-            chunks.append(_Chunk(day, partial(float, whole * share), check.id))
+            chunks.append(
+                _Chunk(
+                    day,
+                    partial(float, whole * share),
+                    check.id,
+                    sources=list(zip(owned, at_sale, strict=True)),
+                )
+            )
             ledger.marks.append(
                 CheckMark(
                     date=day,
@@ -444,6 +457,7 @@ def _ledger(
                 position.notes.append("Its order has not had a session yet.")
                 continue
             position.money, position.begins, position.replayed = money, begins, played
+            position.funded = taken
             position.curve = played.value
             if played.status in HELD_STATUSES:
                 position.curve = _to_open(played.value, frame, finish, next_day)
@@ -456,7 +470,9 @@ def _ledger(
             elif played.status == "not_filled":
                 position.returned_on = min(given_up_on(order, begins), finish)
             if position.returned_on is not None:
-                chunks.append(_Chunk(position.returned_on, position.returned))
+                chunks.append(
+                    _Chunk(position.returned_on, position.returned, sources=[(position, 1.0)])
+                )
             if played.filled_on is not None:
                 ledger.marks.append(
                     CheckMark(
@@ -468,6 +484,24 @@ def _ledger(
                 )
     ledger.marks.sort(key=lambda mark: mark.date)
     return ledger
+
+
+def run_ledger(
+    picks: PicksResponse,
+    closes: pd.DataFrame,
+    benchmark: PicksBenchmark,
+    today: date,
+    bars: dict[str, pd.DataFrame],
+    checks: list[PicksCheck],
+) -> tuple[PicksPerformance, _Ledger]:
+    """The run ``picks`` scored as :func:`check_state` scores it, with its ledger: every
+    position (each pick's money as a share of the priced picks' together, as the
+    performance view weights them) and the cash the checks moved, up to the last close
+    through ``today`` or the period's last day, whichever is first."""
+    curves: dict[str, pd.Series] = {}
+    performance, _ = measure(picks, closes, benchmark, today, bars, curves=curves)
+    finish = min(today, ends_on(picks))
+    return performance, _ledger(picks, performance, curves, bars, checks, finish)
 
 
 def check_state(

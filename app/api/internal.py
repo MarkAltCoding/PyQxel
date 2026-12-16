@@ -106,6 +106,7 @@ async def start_nightly_refresh(
             failure = exc
     # After the job has started, so the checks never hold up a refresh or scheduled picks.
     checks = await _run_checks(now)
+    await _run_follows(now)
     await _note_next_work(now)
     if failure is not None:
         raise failure
@@ -199,6 +200,19 @@ async def _run_checks(now: datetime) -> int:
         return await run_due_checks(now)
     except Exception as exc:  # Never stops the hourly call's other work.
         logger.warning("Automatic checks on picks did not run: %s", exc)
+        return 0
+
+
+async def _run_follows(now: datetime) -> int:
+    """Bring portfolios that follow a list of picks up to the evening's closes, for the
+    accounts with market data keys already stored; a failure is logged, and the app or
+    the next evening brings them up to date. Return how many were written."""
+    from app.jobs.follow import run_due_follows
+
+    try:
+        return await run_due_follows(now)
+    except Exception as exc:  # Never stops the hourly call's other work.
+        logger.warning("Followed portfolios were not brought up to date: %s", exc)
         return 0
 
 

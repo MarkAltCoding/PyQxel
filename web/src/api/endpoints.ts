@@ -2,6 +2,7 @@
 import { api, ApiError, send } from './client'
 import type {
   AutomaticChecksStatus,
+  FollowStatus,
   CheckPromptExport,
   ClaudeCheckImport,
   ClaudeCheckRequest,
@@ -339,6 +340,13 @@ export const setAutomaticChecks = (id: string, enabled: boolean, storeKeys = fal
     method: 'PUT',
     body: { enabled, store_keys: storeKeys },
   })
+/** Every portfolio that keeps in step with a list of picks. */
+export const getFollows = () => api<FollowStatus>(`${V1}/picks/follow`)
+/** Brings followed portfolios up to the latest closes, at most once a trading day. */
+export const syncFollows = () => api<FollowStatus>(`${V1}/picks/follow/sync`, { method: 'POST' })
+/** Starts or stops keeping a list's rebuilt portfolios in step with it. */
+export const setFollow = (id: string, on: boolean) =>
+  api<FollowStatus>(`${V1}/picks/${id}/follow`, { method: 'PUT', body: { on } })
 /** Dismisses a check's notice on its list. */
 export const dismissCheck = (id: string, checkId: string) =>
   api<void>(`${V1}/picks/${id}/checks/${checkId}/seen`, { method: 'POST' })

@@ -43,6 +43,7 @@ import {
   PicksSourcesCard,
 } from './PicksFormCards'
 import { AutomaticChecksSwitch } from './PicksChecks'
+import { FollowSwitch } from './PicksFollow'
 import { RunCheckButton } from './PicksClaudeCheck'
 import { PicksRun, type RunTab } from './PicksRun'
 import { WaitingNote } from './WaitingNote'
@@ -297,6 +298,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     wait_seconds: sentWait,
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
+    ...(rebuilding && form.followPortfolio ? { follow_portfolio: true } : {}),
     cash_available: rebuilding && !cashByAccount && Number.isFinite(cash) && cash > 0 ? cash : 0,
     // With portfolios shown, each says for itself; the one box is for new money alone.
     untaxed_account: shownHoldings.length === 0 && form.untaxed,
@@ -550,6 +552,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
                   {shown?.id && (
                     <div className="run-check-controls">
                       <AutomaticChecksSwitch id={shown.id} />
+                      <FollowSwitch picks={shown} />
                       <RunCheckButton
                         id={shown.id}
                         openSignal={checkAsked}

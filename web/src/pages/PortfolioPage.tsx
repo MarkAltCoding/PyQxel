@@ -12,6 +12,8 @@ import {
   simulate,
 } from '../api/endpoints'
 import { HoldingsTable, type HoldingRow } from '../components/HoldingsTable'
+import { FollowedNotice } from '../components/PicksFollow'
+import { FOLLOW_KEY } from '../lib/follow'
 import { AccountSettingsFields } from '../components/AccountSettings'
 import { PortfolioReviewCard } from '../components/PortfolioReviewCard'
 import type {
@@ -219,6 +221,8 @@ export function PortfolioPage() {
       queryClient.setQueryData(['saved-holdings', portfolio], data)
       queryClient.setQueryData(['holdings', portfolio], data)
       void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+      // A hand save stops the portfolio following a list of picks.
+      void queryClient.invalidateQueries({ queryKey: FOLLOW_KEY })
       discard()
     },
   })
@@ -343,6 +347,7 @@ export function PortfolioPage() {
               {holdings.error !== null && <ErrorNotice error={holdings.error} />}
               {save.error !== null && <ErrorNotice error={save.error} />}
               {summary && <AccountSettingsFields key={summary.portfolio} summary={summary} />}
+              <FollowedNotice portfolio={portfolio} dirty={dirty} />
               <HoldingsTable
                 rows={rows}
                 holdings={loaded?.holdings ?? []}

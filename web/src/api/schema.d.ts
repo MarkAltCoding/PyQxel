@@ -1598,6 +1598,50 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/follow': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Your portfolios that keep in step with a list of picks
+     * @description Every saved portfolio whose holdings follow a list of Claude's Picks that rebuilt
+     *     it. Returns 503 when the database is unavailable.
+     */
+    get: operations['read_follows_api_v1_picks_follow_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/follow/sync': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Bring followed portfolios up to the latest closes
+     * @description Set each followed portfolio's holdings from its list as it stood at the latest
+     *     close whose prices are ready, on the request's market data keys: its fills, exits, and
+     *     Claude checks applied, at most once a trading day (a portfolio already set from that
+     *     close is left as it is). Returns 503 when the database is unavailable.
+     */
+    post: operations['sync_followed_api_v1_picks_follow_sync_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/import': {
     parameters: {
       query?: never
@@ -1998,6 +2042,31 @@ export interface paths {
      *     database is unavailable.
      */
     post: operations['dismiss_check_api_v1_picks__picks_id__checks__check_id__seen_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/{picks_id}/follow': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Keep a list's portfolios in step with it, or stop
+     * @description With ``on``, make the portfolios the list rebuilt follow it (in place of any list
+     *     they followed); call ``/picks/follow/sync`` to write them. Without, stop them
+     *     following it, leaving their holdings as they are. Returns 404 when there is no such
+     *     list, 409 when it cannot be followed (no rebuild, a list from before the portfolios
+     *     were recorded, or several accounts planned as one), and 503 when the database is
+     *     unavailable.
+     */
+    put: operations['switch_follow_api_v1_picks__picks_id__follow_put']
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2478,7 +2547,8 @@ export interface paths {
     /**
      * Save one of your portfolios
      * @description Replace a saved portfolio's holdings (up to 40 symbols), and its name when
-     *     ``name`` is given, and return them valued.
+     *     ``name`` is given, and return them valued. A portfolio that kept in step with a list
+     *     of Claude's Picks stops, since its holdings are now the person's own.
      *
      *     Simulate or fit a copula to them by sending their ``weight`` values to
      *     ``/portfolio/simulate`` or their symbols to ``/portfolio/copula``.
@@ -6998,6 +7068,74 @@ export interface components {
       ttm_growth?: number | null
     }
     /**
+     * FollowRequest
+     * @description Start or stop keeping a list's portfolios in step with it.
+     */
+    FollowRequest: {
+      /**
+       * On
+       * @description True to keep the portfolios the list rebuilt in step with it; false to stop, leaving their holdings as they are now.
+       */
+      on: boolean
+    }
+    /**
+     * FollowStatus
+     * @description Every portfolio that follows a list of picks, and those just brought up to date.
+     */
+    FollowStatus: {
+      /**
+       * Notice
+       * @description What a followed portfolio omits.
+       * @default A saved portfolio holds shares, not cash, so money a sale frees, or an order that has not filled leaves, is not written; a money-market fund it held is kept, cut only as far as the cash the plan says is left.
+       */
+      notice?: string
+      /** Portfolios */
+      portfolios?: components['schemas']['FollowedPortfolio'][]
+      /**
+       * Updated
+       * @description The portfolios whose holdings this call rewrote.
+       */
+      updated?: number[]
+    }
+    /**
+     * FollowedPortfolio
+     * @description One saved portfolio whose holdings follow a list of Claude's Picks.
+     */
+    FollowedPortfolio: {
+      /**
+       * Final
+       * @description Whether the list's period is over and its holdings are final: what the plan sold at the end has left, and what it keeps past the end stays.
+       * @default false
+       */
+      final?: boolean
+      /**
+       * Followed On
+       * @description The last trading day whose closing prices its holdings were set from; null until the list's first session has traded.
+       */
+      followed_on?: string | null
+      /**
+       * Made At
+       * @description The day the list was made, New York time.
+       */
+      made_at?: string | null
+      /**
+       * Name
+       * @description The portfolio's name.
+       */
+      name: string
+      /**
+       * Picks Id
+       * Format: uuid
+       * @description The list it follows.
+       */
+      picks_id: string
+      /**
+       * Portfolio
+       * @description The portfolio's number.
+       */
+      portfolio: number
+    }
+    /**
      * FomcMeeting
      * @description A scheduled meeting of the Federal Reserve's Federal Open Market Committee.
      */
@@ -10860,6 +10998,11 @@ export interface components {
        * @description When rebuilding: the priced holdings plus cash, in dollars, which the picks' weights divide.
        */
       portfolio_value?: number | null
+      /**
+       * Portfolios
+       * @description The numbers of the saved portfolios whose holdings were shown, in the order chosen; empty for none, and in lists made before it was kept.
+       */
+      portfolios?: number[]
       profile: components['schemas']['PicksProfile']
       /**
        * Rebuild
@@ -11491,6 +11634,12 @@ export interface components {
       extra_context?: string | null
       /** @description A first pass already made, as ``/picks/first-pass/import`` returns one for answers pasted from outside the app: the main pass weighs its shortlist instead of making a new one. Used only with ``whole_screener``. */
       first_pass?: components['schemas']['FirstPassResult'] | null
+      /**
+       * Follow Portfolio
+       * @description With ``rebuild``: keep the rebuilt portfolios' saved holdings in step with the list once it is made, as its orders fill, its exits sell, and its Claude checks advise, until a portfolio is saved by hand or a new list is made for it. Ignored when the plan cannot be split among the accounts.
+       * @default false
+       */
+      follow_portfolio?: boolean
       /**
        * Holdings Portfolios
        * @description Saved portfolios whose holdings Claude is shown, so it picks with what you already own in mind; empty for none. They come with what PyQxel already knows of them (the screener's figures), at no extra request.
@@ -18090,6 +18239,46 @@ export interface operations {
       }
     }
   }
+  read_follows_api_v1_picks_follow_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FollowStatus']
+        }
+      }
+    }
+  }
+  sync_followed_api_v1_picks_follow_sync_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FollowStatus']
+        }
+      }
+    }
+  }
   import_picks_api_v1_picks_import_post: {
     parameters: {
       query?: never
@@ -18595,6 +18784,41 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  switch_follow_api_v1_picks__picks_id__follow_put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FollowRequest']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['FollowStatus']
+        }
       }
       /** @description Validation Error */
       422: {

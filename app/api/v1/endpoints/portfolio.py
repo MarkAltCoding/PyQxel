@@ -88,6 +88,7 @@ from app.data.panel import MAX_CONCURRENT_DOWNLOADS, fetch_close_panel
 from app.db.picks import latest_picks
 from app.db.screener import shared_universe, universe_stocks, user_universe
 from app.data.contribution_limits import contribution_limits
+from app.db.follow import stop_following
 from app.db.holdings import (
     account_settings,
     get_holdings,
@@ -948,12 +949,14 @@ async def store_holdings(
     portfolio: PortfolioQuery = 1,
 ) -> HoldingsResponse:
     """Replace a saved portfolio's holdings (up to 40 symbols), and its name when
-    ``name`` is given, and return them valued.
+    ``name`` is given, and return them valued. A portfolio that kept in step with a list
+    of Claude's Picks stops, since its holdings are now the person's own.
 
     Simulate or fit a copula to them by sending their ``weight`` values to
     ``/portfolio/simulate`` or their symbols to ``/portfolio/copula``.
     """
     try:
+        await stop_following(session, user.id, portfolios=[portfolio])
         await replace_holdings(session, user.id, update.holdings, portfolio, update.name)
         name = await get_portfolio_name(session, user.id, portfolio)
     except SQLAlchemyError as exc:

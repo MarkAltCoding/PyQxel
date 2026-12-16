@@ -1201,6 +1201,12 @@ const entries = {
     note: 'Where sales are taxed, a holding is kept over a better pick only if the tax would outweigh the gain. Elsewhere, Claude always switches.',
     more: 'Claude builds the portfolio it would from cash, so any holding may be replaced entirely and none is kept just for being owned; holdings worth keeping stay among the picks. Sells come first, since they pay for the buys, and every order is sized in dollars from your holdings’ values. Money-market funds count as cash and are spent, never sold by an order of their own.',
   },
+  followRebuild: {
+    title: 'Keep the portfolio in step',
+    what: 'Your saved portfolio updates itself to match the list as its orders fill, its stops and targets sell, and its Claude checks advise, once each trading evening.',
+    note: 'Saving the portfolio by hand, or making a new list for it, stops it.',
+    more: 'Each account gets its part of each pick, as the plan placed it. Holdings you already had keep their exact share counts. After the period, what the plan sells at the end leaves and what it keeps stays. A saved portfolio holds no cash, so a money-market fund is kept and cut only as the plan spends it. It updates when you open Claude’s Picks or Portfolio, or in the evening if your market data keys are already stored for the nightly refresh, scheduled picks, or automatic checks.',
+  },
   picksUntaxedAccount: {
     title: 'Accounts whose sales aren’t taxed',
     what: 'Where selling at a gain owes no tax (an IRA, 401(k), HSA, or 529), Claude swaps a holding for any better pick instead of keeping it to save tax.',

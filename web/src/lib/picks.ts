@@ -48,6 +48,8 @@ export interface PicksForm {
   recurring: boolean
   /** Whether the portfolios in `holdings` are rebuilt into the picks, with sell orders. */
   rebuild: boolean
+  /** Whether the rebuilt portfolios' saved holdings keep in step with the list made. */
+  followPortfolio: boolean
   /** Cash in those accounts to trade with, besides money-market funds, in dollars as typed. */
   cash: string
   /** With two or more portfolios rebuilt: each one's cash to trade, by portfolio number. */
@@ -91,6 +93,7 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   sellAtEnd: true,
   recurring: false,
   rebuild: false,
+  followPortfolio: false,
   cash: '',
   cashBy: {},
   amountBy: {},
@@ -147,6 +150,7 @@ export function storedPicksForm(): PicksForm {
       sellAtEnd: kept.sellAtEnd !== false,
       recurring: kept.recurring === true,
       rebuild: kept.rebuild === true,
+      followPortfolio: kept.followPortfolio === true,
       cash: text(kept.cash, ''),
       cashBy: typedByPortfolio(kept.cashBy),
       amountBy: typedByPortfolio(kept.amountBy),
