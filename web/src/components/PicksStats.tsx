@@ -249,7 +249,16 @@ export function PicksRecordPanel({
               }
               className={tone(data.total_return)}
             />
+            {data.after_tax_return != null && (
+              <Stat
+                label="After estimated taxes"
+                info="picksAfterTax"
+                value={signedPercent(data.after_tax_return)}
+                className={tone(data.after_tax_return)}
+              />
+            )}
           </div>
+          {data.tax_notice && <Notice>{data.tax_notice}</Notice>}
           {(data.series ?? []).length > 1 && (
             <EquityExplorer
               points={series}

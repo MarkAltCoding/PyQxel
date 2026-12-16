@@ -11566,6 +11566,11 @@ export interface components {
      *     it is held, so lists one after another chain and lists that overlap are blended.
      */
     PicksRecord: {
+      /**
+       * After Tax Return
+       * @description ``total_return`` after estimated taxes on the lists' sales: gains matched to their buys first in, first out within each portfolio, each calendar year's net gains in taxed lists taxed at 24% short term and 15% long term, a net loss carried forward; equal to ``total_return`` when no list was taxed. An estimate: no state tax, wash sales, or Claude checks' trades.
+       */
+      after_tax_return?: number | null
       /** @description What Claude cost for the lists made in the app; null with no list. */
       ai_cost?: components['schemas']['RecordAiCost'] | null
       /**
@@ -11662,6 +11667,11 @@ export interface components {
       series?: components['schemas']['PerformancePoint'][]
       /** @description What separates skill from luck in the record; null with nothing measured. */
       skill?: components['schemas']['RecordSkill'] | null
+      /**
+       * Tax Notice
+       * @description What the tax estimate leaves out, such as sales of positions held before the first list counted, whose cost is unknown.
+       */
+      tax_notice?: string | null
       /**
        * Total Return
        * @description The record's compounded return, a decimal.

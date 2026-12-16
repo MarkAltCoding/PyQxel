@@ -282,6 +282,7 @@ from app.stats.picks_outcome import (
     thawed,
     variant_key,
 )
+from app.stats.picks_taxes import ListTrades, estimated_taxes, list_trades, tax_notice
 from app.stats.picks_twin import (
     chained_twins,
     twin_list,
@@ -3929,6 +3930,12 @@ class _Measured:
 
     outcomes: dict[UUID, Outcome] = field(default_factory=dict)
     twins: dict[UUID, Outcome | None] = field(default_factory=dict)
+    trades: dict[UUID, ListTrades | None] = field(default_factory=dict)
+
+
+TRADES_KEY: str = "trades"
+"""The name a list's trades are kept under, for the record's estimated taxes: they do not
+depend on the benchmark, the scope, or the checks."""
 
 
 def twin_key(benchmark: PicksBenchmark) -> str:
@@ -3961,6 +3968,7 @@ async def _measured(
     twins: bool = False,
     kept: Collection[UUID] = (),
     chain: dict[float, PicksTwin | None] | None = None,
+    trades: bool = False,
 ) -> _Measured:
     """Each of ``lists`` measured as asked (its Claude checks read fresh when
     ``include_checks``), and with ``twins``, its score-only twin measured as market buys
@@ -3969,7 +3977,8 @@ async def _measured(
     whole, for this again, except the lists in ``kept``, whose own outcome is kept
     already. A list without a twin is kept as having none. A list saved before twins
     were kept has its twin built carrying over its routine's previous twin
-    (:func:`chained_twins`), from ``chain`` across batches.
+    (:func:`chained_twins`), from ``chain`` across batches. With ``trades``, each list's
+    trades are written down for the estimated taxes (:func:`list_trades`) and kept too.
 
     Raises:
         DataFetchError: If nothing at all can be priced.
@@ -3991,9 +4000,16 @@ async def _measured(
         )
         outcome = Outcome(performance, gains, picks.context.horizon_weeks)
         found.outcomes[picks.id] = outcome
-        if picks.id not in kept and ready_to_freeze(picks, outcome, closes, cash is not None):
+        ready = ready_to_freeze(picks, outcome, closes, cash is not None)
+        if picks.id not in kept and ready:
             key = variant_key(benchmark, list_scope, include_checks)
             await _keep(session, user_id, picks.id, key, frozen(outcome))
+        if trades:
+            made = list_trades(picks, performance)
+            found.trades[picks.id] = made
+            if ready:
+                kept_trades = ABSENT if made is None else made.model_dump(mode="json")
+                await _keep(session, user_id, picks.id, TRADES_KEY, kept_trades)
         if not twins:
             continue
         twin = found_twins[picks.id]
@@ -4277,6 +4293,7 @@ class _RecordLists:
     outcomes: list[Outcome]
     twins: list[Outcome | None]
     cash: pd.Series | None
+    trades: list[ListTrades] = field(default_factory=list)
 
 
 async def _record_outcomes(
@@ -4313,7 +4330,12 @@ async def _record_outcomes(
             twins[picks_id] = None
         elif (twin := thawed(value)) is not None:
             twins[picks_id] = twin
-    rest = [i for i in ids if i not in outcomes or i not in twins]
+    trades: dict[UUID, ListTrades | None] = {}
+    for picks_id, value in (
+        await stored_outcomes(session, user_id, {i: TRADES_KEY for i in ids})
+    ).items():
+        trades[picks_id] = None if is_absent(value) else ListTrades.model_validate(value)
+    rest = [i for i in ids if i not in outcomes or i not in twins or i not in trades]
     chain: dict[float, PicksTwin | None] = {}
     for at in range(0, len(rest), MAX_TRACKED_LISTS):
         lists = await _loaded(session, user_id, rest[at : at + MAX_TRACKED_LISTS])
@@ -4330,14 +4352,17 @@ async def _record_outcomes(
                 twins=True,
                 kept=set(outcomes),
                 chain=chain,
+                trades=True,
             )
             outcomes.update({k: v for k, v in measured.outcomes.items() if k not in outcomes})
             twins.update(measured.twins)
+            trades.update(measured.trades)
     kept = [picks_id for picks_id in ids if picks_id in outcomes]
     return _RecordLists(
         [outcomes[picks_id] for picks_id in kept],
         [twins.get(picks_id) for picks_id in kept],
         cash,
+        [done for picks_id in kept if (done := trades.get(picks_id)) is not None],
     )
 
 
@@ -4355,16 +4380,20 @@ def _record_of(
         if twin is not None
     ]
     turnovers = [twin.performance.turnover for twin in lists.twins if twin is not None]
-    return record(
+    found = record(
         [(outcome.performance, outcome.gains) for outcome in lists.outcomes],
         benchmark,
         lists.cash,
         scope,
         [outcome.horizon_weeks or 0.0 for outcome in lists.outcomes],
-    ).model_copy(
+    )
+    taxes = estimated_taxes(lists.trades)
+    return found.model_copy(
         update={
             "include_checks": include_checks,
             "twin": twin_record(pairs, benchmark, lists.cash, turnovers),
+            "after_tax_return": taxes.after_tax(found.total_return),
+            "tax_notice": tax_notice(taxes, include_checks),
         }
     )
 

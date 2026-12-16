@@ -1660,6 +1660,12 @@ const entries = {
     note: 'Bought at market at the first open and held to the period’s end. Claude is never shown it.',
     more: 'It holds as many stocks as Claude’s list, at least eight, keeps the previous twin’s stocks while they rank within twice that, and stays within the same limits on one stock and one sector. Lists saved before twins were kept get one built from their stored candidates, keeping the stocks of the routine’s twin before it once the track record has measured them together.',
   },
+  picksAfterTax: {
+    title: 'After estimated taxes',
+    what: 'The record’s return less a rough estimate of the tax its sales would owe in taxed accounts: 24% on gains held a year or less, 15% on longer ones.',
+    note: 'Each year’s losses offset its gains, and a net loss carries into the next year. Untaxed accounts (IRAs, 401(k)s) owe nothing. No state tax or wash-sale rules.',
+    more: 'Each sale is matched to the oldest shares bought first. Shares held before the first list counted have no known cost, so their sales are left out. Your real tax depends on your income and your broker’s records.',
+  },
   picksTwinHoldings: {
     title: 'The twin’s holdings',
     what: 'The stocks the scores alone chose from this list’s candidates, with Claude’s funds kept as they were, and how each has done.',

@@ -457,6 +457,9 @@ test('saved picks are listed, and outside Claude is told it may search the web',
           notice:
             '1 of the 3 lists adds nothing: made outside the app, where Claude is paid for by your Claude plan, or made before costs were kept.',
         },
+        after_tax_return: 0.0412,
+        tax_notice:
+          '2 sales of positions held before the first list counted are left out of the estimated taxes, since their cost is unknown.',
       },
     })
   })
@@ -468,6 +471,12 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   expect(history).not.toBeNull()
   expect(history!.searchParams.get('horizon_weeks')).toBe('26')
   expect(history!.searchParams.get('recurring_only')).toBe('true')
+  // The return after estimated taxes, and what that estimate leaves out.
+  await expect(record.getByText('After estimated taxes')).toBeVisible()
+  await expect(record.getByText('+4.1%', { exact: true })).toBeVisible()
+  await expect(record.getByText(/2 sales of positions held before/)).toBeVisible()
+  await record.getByText('After estimated taxes').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/record-taxes-${info.project.name}.png` })
   // What Claude cost for the lists made in the app.
   await expect(record.getByText('AI cost: $7.50, about 1.95% of the money a year')).toBeVisible()
   await expect(record.getByText(/1 of the 3 lists adds nothing/)).toBeVisible()

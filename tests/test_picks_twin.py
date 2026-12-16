@@ -236,6 +236,9 @@ def test_the_record_measures_each_lists_twin_beside_it(
     )
     assert twin["versus"] == pytest.approx(twin["claude_return"] - twin["total_return"], abs=1e-6)
     assert twin["versus_each"] == [pytest.approx(twin["versus"])]
+    # Everything is sold at the end, in an account whose type was never said: taxed.
+    assert body["after_tax_return"] is not None
+    assert body["after_tax_return"] <= body["total_return"] + 1e-9
 
     # Kept with the list's outcome once its period is over, and read back alone.
     async def whole(*args: object) -> None:
@@ -244,6 +247,7 @@ def test_the_record_measures_each_lists_twin_beside_it(
     monkeypatch.setattr(picks_route, "get_picks", whole)
     again = client.post(f"{PICKS}/record", json={"ids": [str(saved.id)]}).json()
     assert again["twin"]["total_return"] == twin["total_return"]
+    assert again["after_tax_return"] == body["after_tax_return"], "the trades were kept"
 
 
 def _routine(

@@ -1940,6 +1940,19 @@ class PicksRecord(BaseModel):
         default=None,
         description="What Claude cost for the lists made in the app; null with no list.",
     )
+    after_tax_return: float | None = Field(
+        default=None,
+        description="``total_return`` after estimated taxes on the lists' sales: gains "
+        "matched to their buys first in, first out within each portfolio, each calendar "
+        "year's net gains in taxed lists taxed at 24% short term and 15% long term, a net "
+        "loss carried forward; equal to ``total_return`` when no list was taxed. An "
+        "estimate: no state tax, wash sales, or Claude checks' trades.",
+    )
+    tax_notice: str | None = Field(
+        default=None,
+        description="What the tax estimate leaves out, such as sales of positions held "
+        "before the first list counted, whose cost is unknown.",
+    )
 
 
 class SavedPicks(PicksSummary):

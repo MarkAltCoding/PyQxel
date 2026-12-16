@@ -177,7 +177,7 @@ def track(
     return measure(picks, closes, benchmark, today, bars, cash, scope, through_next_open)[0]
 
 
-def _kept_weights(picks: PicksResponse) -> dict[str, float]:
+def kept_weights(picks: PicksResponse) -> dict[str, float]:
     """Each pick's weight that a rebuild kept from what was already held, as a share of
     all the money: the smaller of the holding's share and the pick's, or the whole pick
     when it was within :data:`REBUILD_TOLERANCE` of what was held (the app then says to
@@ -295,7 +295,7 @@ def planned_turnover(picks: PicksResponse) -> float | None:
     return _finite(round(traded / 2, 6))
 
 
-def _sold_weights(picks: PicksResponse) -> list[tuple[PickSell, float]]:
+def sold_weights(picks: PicksResponse) -> list[tuple[PickSell, float]]:
     """A rebuild's sells, each with the share of all the money it sold: the holding's
     share (in the sell's account, when it names one) less its target."""
     context = picks.context
@@ -415,7 +415,7 @@ def _late_money(
         return {}
     session, during = first_session(picks)
     seen = _seen_prices(picks)
-    kept = _kept_weights(picks)
+    kept = kept_weights(picks)
     by_account = context.per_account and any(p.allocations for p in picks.report.picks)
     arrivals: dict[int | None, list[tuple[date, float]]] = {}
     # A list that recorded no cash had what its holdings leave of the portfolio's value.
@@ -432,7 +432,7 @@ def _late_money(
         if cash is None:
             cash = total - sum(h.value or 0.0 for h in context.holdings if not h.money_market)
         arrivals[None] = [(date.min, max(0.0, cash) / total)]
-    for sell, share in _sold_weights(picks):
+    for sell, share in sold_weights(picks):
         symbol = sell.symbol.upper()
         series = window[symbol] if symbol in window.columns else pd.Series(dtype=float)
         first = _start_index(series, start)
@@ -585,7 +585,7 @@ def measure(
     missing: list[str] = []
     session, during = first_session(picks)
     seen = _seen_prices(picks)
-    kept_weights = _kept_weights(picks)
+    kept_shares = kept_weights(picks)
     late = _late_money(picks, window, bars, start, finish)
     for pick in picks.report.picks:
         series = window[pick.symbol] if pick.symbol in window.columns else pd.Series(dtype=float)
@@ -599,7 +599,7 @@ def measure(
         base = float(series.loc[first])
         relative = (series[series.index >= first] / base).ffill()
         latest = _finite(series.dropna().iloc[-1])
-        held = min(1.0, kept_weights.get(pick.symbol, 0.0) / pick.weight) if pick.weight else 0.0
+        held = min(1.0, kept_shares.get(pick.symbol, 0.0) / pick.weight) if pick.weight else 0.0
         frame = (bars or {}).get(pick.symbol)
         # Dividends since lower the adjusted prices before them; scale the order's prices,
         # set against the day's price, the same way.
@@ -804,7 +804,7 @@ def measure(
     sales: dict[str, pd.Series] = {}
     sale_shares: dict[str, float] = {}
     unpriced_sales: list[str] = []
-    for sell, share in _sold_weights(picks):
+    for sell, share in sold_weights(picks):
         symbol = sell.symbol.upper()
         key = f"{symbol}#{sell.portfolio}" if sell.portfolio is not None else symbol
         series = window[symbol] if symbol in window.columns else pd.Series(dtype=float)
