@@ -714,3 +714,10 @@ def test_a_us_price_is_kept_until_the_next_open_once_it_is_final() -> None:
     assert hours(datetime(2026, 12, 24, 20, 0, tzinfo=ny)) == 85.5
     # A listing abroad trades on its own exchange's hours.
     assert info_ttl("VOD.L", datetime(2026, 12, 12, 12, 0, tzinfo=ny)) == INFO_TTL_SECONDS
+
+
+async def test_without_a_key_the_message_says_which_keys_serve_the_data() -> None:
+    with pytest.raises(ProviderNotConfiguredError, match="^Price history comes from your own"):
+        fetcher.available_providers("history", "AAPL")
+    with pytest.raises(ProviderNotConfiguredError, match="^Company profiles come from your own"):
+        fetcher.available_providers("info", "AAPL")

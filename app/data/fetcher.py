@@ -468,8 +468,9 @@ def available_providers(kind: DataKind = "history", symbol: str = "") -> list[tu
         )
     if not providers:
         names = listed([PROVIDER_NAMES[provider] for provider in order], "or")
+        verb = "comes" if kind == "history" else "come"
         raise ProviderNotConfiguredError(
-            f"{KIND_NAMES[kind]} come from your own market data keys: add a {names} key "
+            f"{KIND_NAMES[kind]} {verb} from your own market data keys: add a {names} key "
             "in Settings."
         )
     return providers
