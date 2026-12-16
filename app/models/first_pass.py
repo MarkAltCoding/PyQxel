@@ -32,8 +32,9 @@ MAX_FIRST_PASS_PARTS: int = 12
 """Most parts the screener is read in: twelve parts of 2,000 securities cover any US
 screener."""
 
-MAX_REASON_CHARS: int = 300
-"""Longest reason kept for one shortlisted security."""
+MAX_REASON_CHARS: int = 500
+"""Longest reason kept for one shortlisted security: room for a long sentence, since a
+reason cut off partway loses what it was leading to."""
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 

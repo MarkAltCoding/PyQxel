@@ -3,6 +3,7 @@ screener's candidates."""
 
 import csv
 import io
+import json
 from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,7 @@ from app.ai.prompts import (
 )
 from app.core.config import get_settings
 from app.core.text import listed
+from app.models.first_pass import FirstPassResult
 from app.models.picks import (
     MissingData,
     PickCandidate,
@@ -161,13 +163,53 @@ def missing_section(missing: MissingData | None) -> str:
     return f"\n\n<missing_data>\n{block}\n</missing_data>\n\n{MISSING_DATA_NOTE}"
 
 
-def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
-    """The request: the task, the snapshot without its candidates, then the candidates as
-    a table, and the stocks whose data could not be gathered, the same in the app and in
-    a prompt for Claude outside it."""
-    snapshot = context.model_dump_json(
-        exclude={"candidates", "holding_figures", "competitor_figures", "missing_data"}
+def snapshot_json(context: PicksContext) -> str:
+    """The snapshot as JSON without the tables sent apart, each top-level field and each
+    item of a list on a line of its own: the same JSON in a few thousand lines rather than
+    one of millions of characters, which a reader that cuts long lines (claude.ai reading
+    a large file with code) would cut short."""
+    data = context.model_dump(
+        mode="json",
+        exclude={
+            "candidates": True,
+            "holding_figures": True,
+            "competitor_figures": True,
+            "missing_data": True,
+            "first_pass": {"shortlist"},
+        },
     )
+
+    def compact(value: object) -> str:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    def field(value: object) -> str:
+        if isinstance(value, list) and value:
+            return "[\n" + ",\n".join(compact(item) for item in value) + "\n]"
+        return compact(value)
+
+    return (
+        "{\n" + ",\n".join(f"{compact(key)}:{field(value)}" for key, value in data.items()) + "\n}"
+    )
+
+
+def first_pass_section(first_pass: FirstPassResult | None) -> str:
+    """The first pass's shortlist as a table of its own, in its order, one line each with
+    whether it is a wildcard and its reason; empty without a first pass."""
+    if first_pass is None or not first_pass.shortlist:
+        return ""
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(("symbol", "first_pass_rank", "wildcard", "reason"))
+    for rank, pick in enumerate(first_pass.shortlist, start=1):
+        writer.writerow((pick.symbol, rank, _cell(pick.wildcard), pick.reason))
+    return f"\n\n<first_pass_shortlist>\n{out.getvalue().strip()}\n</first_pass_shortlist>"
+
+
+def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
+    """The request: the task, the snapshot without its tables (:func:`snapshot_json`), then
+    the candidates as a table, the first pass's shortlist, and the stocks whose data could
+    not be gathered, the same in the app and in a prompt for Claude outside it."""
+    snapshot = snapshot_json(context)
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     if context.profile.recurring and not context.profile.sell_at_end:
         task = f"{task} {RECURRING_TASK}"
@@ -176,6 +218,7 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
         f"<candidates>\n{candidates_table(context.candidates, ranked_columns(context.candidates))}"
         "\n</candidates>"
     )
+    content += first_pass_section(context.first_pass)
     if context.holding_figures:
         table = candidates_table(context.holding_figures, FACT_COLUMNS)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"

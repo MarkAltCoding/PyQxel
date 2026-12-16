@@ -1069,8 +1069,9 @@ a candidate with its sector, not only with the whole table, through the \
 
 When the snapshot holds first_pass, the person asked to weigh the whole screener: a \
 cheaper model read every eligible security's figures, a part of the screener at a \
-time, and named the shortlist in first_pass (in order, parts taking turns, each with \
-its reason) for you to weigh beside the screener's leaders and the tickers added; the \
+time, and named the shortlist given in first_pass_shortlist after the candidates (in \
+order, parts taking turns, each with whether it is a wildcard and its reason) for you \
+to weigh beside the screener's leaders and the tickers added; the \
 candidates it named carry first_pass_rank, and the news and signals were gathered for \
 them first. Its ranking had only the figures, so treat it as a lead, not a verdict: \
 check each reason against the data you have, and pick a leader it did not name when \

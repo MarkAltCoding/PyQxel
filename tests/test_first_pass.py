@@ -16,10 +16,9 @@ from app.ai.claude import Written
 from app.api.v1.endpoints import picks as picks_route
 from app.api.v1.endpoints import portfolio as portfolio_route
 from app.api.v1.endpoints.picks import HoldingFacts
-from app.data.fetcher import DataFetchError
 from app.main import app
 from app.models.markets import EarningsEvent
-from app.models.first_pass import FirstPassAnswer, FirstPassPick
+from app.models.first_pass import MAX_REASON_CHARS, FirstPassAnswer, FirstPassPick
 from app.db.session import get_sessionmaker
 from app.models.picks import (
     FirstPassContext,
@@ -33,7 +32,7 @@ from app.models.screener import ScreenedStock
 from app.stats import first_pass as first_pass_stats
 from app.stats.first_pass import eligible, merge_answers, quotas, split_parts
 from app.stats.picks import screener_facts
-from tests.test_picks import PICKS, REPORT, STOCKS, _store
+from tests.test_picks import PICKS, REPORT, STOCKS, _store, unpriced
 from tests.test_picks import screener  # noqa: F401
 from tests.test_portfolio_review import _save, market  # noqa: F401
 from tests.test_screener_api import _stock
@@ -152,12 +151,7 @@ def test_the_estimate_says_what_the_whole_screener_costs(whole: list[PicksContex
 def test_outside_the_app_the_first_pass_comes_first_then_the_main_prompt(
     whole: list[PicksContext], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def unpriced(*_: object, **__: object) -> None:
-        raise DataFetchError("No prices in this test.")
-
-    # The regime and the plan's risk price SPY in each request, which the test client runs
-    # in an event loop of its own: a lock one request waited on would be another's.
-    monkeypatch.setattr(picks_route, "fetch_close_panel", unpriced)
+    unpriced(monkeypatch)
     request = {"whole_screener": True, "shortlist_size": 50}
     blocked = client.post(f"{PICKS}/prompt", json=request)
     assert blocked.status_code == 409
@@ -210,6 +204,17 @@ def test_outside_the_app_the_first_pass_comes_first_then_the_main_prompt(
     assert ranks["OIL"] is not None and ranks["BIG"] is None, "a leader is kept, unranked"
     table = main.json()["prompt"].split("<candidates>")[1]
     assert "lenses,first_pass_rank," in table.split("\n")[1], "the table ranks the shortlist"
+    # Each reason is on a line of its own in a table, after the candidates, and the
+    # snapshot is JSON over many short lines, so a reader that cuts long lines misses none.
+    shortlist = main.json()["prompt"].split("<first_pass_shortlist>\n")[1].split("\n</")[0]
+    rows = shortlist.splitlines()
+    assert rows[0] == "symbol,first_pass_rank,wildcard,reason"
+    assert len(rows) == len(result["shortlist"]) + 1 and rows[1] == "CHEAP,1,no,CHEAP looks good."
+    assert any(row.startswith("OIL,") and ",yes,OIL looks good." in row for row in rows)
+    snapshot = main.json()["prompt"].split("<snapshot>\n")[1].split("\n</snapshot>")[0]
+    parsed = json.loads(snapshot)
+    assert "shortlist" not in parsed["first_pass"] and parsed["first_pass"]["effort"] == "low"
+    assert max(len(line) for line in snapshot.splitlines()) < 20_000
 
     saved = client.post(
         f"{PICKS}/import",
@@ -307,8 +312,8 @@ def test_a_first_pass_answer_parses_from_a_pasted_reply() -> None:
 
     parsed = parse_response(text, FirstPassAnswer)
     assert parsed.shortlist[0].symbol == "BRK.B"
-    long = FirstPassPick(symbol="A", reason="word " * 100)
-    assert len(long.reason) <= 301
+    long = FirstPassPick(symbol="A", reason="word " * 200)
+    assert len(long.reason) <= MAX_REASON_CHARS + 1 and long.reason.endswith("…")
 
 
 def test_screened_stock_round_trip_for_tables() -> None:

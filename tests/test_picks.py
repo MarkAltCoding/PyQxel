@@ -842,9 +842,22 @@ def test_stored_picks_are_deleted_and_kept_apart_by_account(screener: list[Picks
     assert client.get(PICKS).json()["items"] == []
 
 
+def unpriced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No prices for the regime or a plan's risk. The test database's one connection waits
+    behind a lock, and the test client runs each request in an event loop of its own: two
+    requests that each read several stored histories at once would wait in different
+    loops."""
+
+    async def refused(*_: object, **__: object) -> ClosePanel:
+        raise DataFetchError("No prices in this test.")
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", refused)
+
+
 def test_the_prompt_can_be_taken_outside_and_the_answer_brought_back(
-    screener: list[PicksContext],
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    unpriced(monkeypatch)
     exported = client.post(
         f"{PICKS}/prompt", json={"profile": {"horizon": {"years": 3}}, "web_search": True}
     )
