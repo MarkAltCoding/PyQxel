@@ -2,16 +2,21 @@
 that takes, made by the nightly job with the keys stored only until it ends."""
 
 import asyncio
+import contextlib
 import json
+from collections.abc import Iterator
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints import picks as picks_route
 from app.core.security import decrypt_secret
+from app.data.fetcher import ProviderNotConfiguredError
 from app.db import background_picks as storage
 from app.db.session import get_sessionmaker
 from app.db.tables import BackgroundPicksRecord
@@ -19,6 +24,7 @@ from app.db.users import User
 from app.jobs import nightly as job
 from app.main import app
 from app.models.picks import PicksRequest
+from tests.test_picks import screener  # noqa: F401 (a fixture)
 from tests.test_nightly_refresh import (  # noqa: F401 (encryption is a fixture)
     ANTHROPIC,
     FINNHUB,
@@ -206,7 +212,7 @@ def test_a_prompt_is_made_in_the_background_without_the_anthropic_key(
         "filename": "pyqxel-claudes-picks-prompt.md",
     }
 
-    async def prompt(session: Any, user_id: str, request: PicksRequest) -> Any:
+    async def prompt(user_id: str, request: PicksRequest) -> Any:
         asked.append((request, picks_route.RUN_LIMIT.get()))
         return type("Exported", (), {"model_dump": lambda self, mode: {**exported}})()
 
@@ -225,35 +231,102 @@ def test_a_prompt_is_made_in_the_background_without_the_anthropic_key(
     assert _stored(user).credentials is None  # type: ignore[union-attr]
 
 
-def test_a_prompt_is_kept_when_its_first_connection_was_closed(
-    user: User, key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
+@contextlib.contextmanager
+def _connections_closed_while_gathering(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """While the data is gathered, the database closes every connection a session holds
+    idle, as Neon does after hours of waiting: using or closing such a session then fails.
+    Yields the sessions it found holding one."""
+    holding: set[Session] = set()
+    found: list[str] = []
+
+    def began(session: Session, transaction: Any, connection: Any) -> None:
+        holding.add(session)
+
+    def ended(session: Session, transaction: Any) -> None:
+        if transaction.parent is None:
+            holding.discard(session)
+
+    def closed(*args: Any, **kwargs: Any) -> None:
+        raise OperationalError("ROLLBACK", None, Exception("the connection is closed"))
+
+    async def backdrop(*args: Any, **kwargs: Any) -> Any:
+        for session in list(holding):
+            found.append(repr(session))
+            for name in ("close", "rollback", "commit", "execute"):
+                setattr(session, name, closed)
+        raise ProviderNotConfiguredError("No Finnhub key.")
+
+    async def none(symbols: Any) -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(picks_route, "fetch_picks_backdrop", backdrop)
+    monkeypatch.setattr(picks_route, "_signals", none)
+    monkeypatch.setattr(picks_route, "_peer_lists", none)
+    event.listen(Session, "after_begin", began)
+    event.listen(Session, "after_transaction_end", ended)
+    try:
+        yield found
+    finally:
+        event.remove(Session, "after_begin", began)
+        event.remove(Session, "after_transaction_end", ended)
+
+
+QUICK = {"profile": {"risk_tolerance": "moderate"}, "wait_seconds": 3 * 3600, "web_search": False}
+
+
+@pytest.mark.usefixtures("screener")
+def test_a_prompt_survives_the_database_closing_connections_while_it_gathers(
+    key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hours of gathering can outlast the idle database connection a background prompt
-    began with; closing it then fails, but the finished prompt is still stored."""
-    response = client.post(
-        URL, headers=_headers(key, finnhub=FINNHUB), json={**BODY, "kind": "prompt"}
-    )
-    assert response.status_code == 200, response.text
-    exported = {
-        "prompt": "# Claude's Picks",
-        "prompt_tokens": 1000,
-        "tokens_counted": False,
-        "filename": "pyqxel-claudes-picks-prompt.md",
-    }
+    """Hours of gathering outlast any idle database connection, so the background prompt
+    holds none open while it gathers, and is stored when it ends."""
+    body = {**BODY, "request": QUICK, "kind": "prompt"}
+    assert client.post(URL, headers=_headers(key, finnhub=FINNHUB), json=body).status_code == 200
 
-    async def prompt(session: Any, user_id: str, request: PicksRequest) -> Any:
-        async def closed() -> None:
-            raise OperationalError("ROLLBACK", None, Exception("the connection is closed"))
+    with _connections_closed_while_gathering(monkeypatch) as held:
+        assert asyncio.run(job.run_background_picks_due()) == 1
 
-        session.close = closed
-        return type("Exported", (), {"model_dump": lambda self, mode: {**exported}})()
-
-    monkeypatch.setattr(job, "make_picks_prompt", prompt)
-
-    assert asyncio.run(job.run_background_picks_due()) == 1
-
+    assert held == [], "no session is held open across the gathering"
     status = client.get(URL, headers=_headers(key)).json()
-    assert status["state"] == "done" and status["prompt_ready"], status
+    assert status["state"] == "done" and status["prompt_ready"] and not status["error"], status
+    exported = client.get(f"{URL}/prompt", headers=_headers(key)).json()
+    assert "BIG" in exported["prompt"]
+
+
+@pytest.mark.usefixtures("screener")
+def test_background_picks_survive_the_database_closing_connections_while_they_gather(
+    key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list made in the background (the scheduled picks' path) holds no session open
+    while it gathers, so the list is stored."""
+    body = {**BODY, "request": QUICK}
+    assert (
+        client.post(URL, headers=_headers(key, anthropic=ANTHROPIC), json=body).status_code == 200
+    )
+
+    with _connections_closed_while_gathering(monkeypatch) as held:
+        assert asyncio.run(job.run_background_picks_due()) == 1
+
+    assert held == []
+    status = client.get(URL, headers=_headers(key)).json()
+    assert status["state"] == "done" and status["picks_id"] and not status["error"], status
+
+
+@pytest.mark.usefixtures("screener")
+def test_picks_in_the_app_hold_no_session_while_they_gather(
+    key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The in-app list and the exported prompt read the screener in short sessions too."""
+    request = {**QUICK, "wait_seconds": 60}
+    with _connections_closed_while_gathering(monkeypatch) as held:
+        made = client.post(
+            "/api/v1/picks", headers=_headers(key, anthropic=ANTHROPIC), json=request
+        )
+        exported = client.post("/api/v1/picks/prompt", headers=_headers(key), json=request)
+
+    assert made.status_code == 200, made.text
+    assert exported.status_code == 200, exported.text
+    assert held == []
 
 
 def test_a_prompt_needs_no_anthropic_key(key: str, started: list[bool]) -> None:

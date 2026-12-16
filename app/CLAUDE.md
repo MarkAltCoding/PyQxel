@@ -144,7 +144,11 @@ harness the browser runs lives at `web/src/runners/python/harness.py` and is tes
   every error status it returns.
 - **Database:** add the table to `db/tables.py`, add a migration, add the user-owned
   table to `db/users.delete_user`. A test checks that every table with `user_id` is
-  emptied there.
+  emptied there. Never hold a session open while a provider or Claude is asked: open a
+  short `get_sessionmaker()()` session for each read or write. A background run gathers
+  for hours, and the database closes a connection left idle that long, which fails the
+  run when the session ends (`picks_context`, `run_first_pass`; tested in
+  `tests/test_background_picks.py`).
 - **CPU-heavy stats:** run in `asyncio.to_thread`. Simulations are limited by
   `_simulation_slots`.
 - **Tests:** offline, one file per feature (`tests/test_<feature>*.py`). Fakes are

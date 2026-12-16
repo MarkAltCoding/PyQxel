@@ -1882,6 +1882,7 @@ async def first_pass_plan(
     offered: int | None = None,
     purpose: Literal["picks", "review"] = "picks",
     fetch_calendar: bool = False,
+    earnings: list[EarningsEvent] | None = None,
     tables: bool = True,
 ) -> FirstPassPlan:
     """The parts a first pass for ``request`` reads, from the stored screener alone: every
@@ -1890,9 +1891,10 @@ async def first_pass_plan(
     fit than the ``offered`` leaders it would otherwise be given.
 
     Each row also says when the company next reports earnings (from a cached calendar, or
-    a fetched one with ``fetch_calendar``), whether the S&P 500 holds it, and its other
-    share classes. Without ``tables``, only whether it is needed and how many fit are
-    worked out, with no parts, for a caller that reads nothing else."""
+    a fetched one with ``fetch_calendar``, or ``earnings`` when the caller fetched it
+    before opening ``session``), whether the S&P 500 holds it, and its other share classes.
+    Without ``tables``, only whether it is needed and how many fit are worked out, with no
+    parts, for a caller that reads nothing else."""
     profile = request.profile
     kinds = tuple(profile.asset_types)
     securities = await universe_securities(session, universe)
@@ -1920,7 +1922,10 @@ async def first_pass_plan(
     split = split_parts(rows)
     counts = quotas([len(part.stocks) for part in split], request.shortlist_size)
     snapshots = sector_snapshots(companies)
-    earnings = await first_pass_earnings(fetch_calendar) if needed else None
+    if not needed:
+        earnings = None
+    elif earnings is None:
+        earnings = await first_pass_earnings(fetch_calendar)
     sp500 = await _sp500(session, universe) if needed else None
     classes = other_classes(companies)
     parts: list[tuple[FirstPassContext, list[PickCandidate]]] = []
@@ -2044,7 +2049,6 @@ def first_pass_result(
 
 
 async def run_first_pass(
-    session: AsyncSession,
     user_id: str,
     universe: Universe,
     request: PicksRequest,
@@ -2053,12 +2057,18 @@ async def run_first_pass(
     """Make the first pass for ``request`` on the user's Anthropic key, or ``None`` when
     the main pass can weigh every eligible security itself.
 
+    The earnings calendar is fetched, and Claude asked, with no database session open: a
+    connection held idle through them may be closed by the database meanwhile. The stored
+    screener is read in a short session of its own between the two.
+
     Raises:
         AnalysisError: As :func:`app.ai.first_pass.read_parts` does.
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
-    return await read_first_pass(
-        await first_pass_plan(session, user_id, universe, request, fetch_calendar=True), api_key
-    )
+    earnings = await first_pass_earnings(True)
+    async with get_sessionmaker()() as session:
+        plan = await first_pass_plan(session, user_id, universe, request, earnings=earnings)
+    return await read_first_pass(plan, api_key)
 
 
 async def read_first_pass(plan: FirstPassPlan, api_key: SecretStr) -> FirstPassResult | None:
@@ -2215,7 +2225,6 @@ async def screener_prices_notice(
 
 
 async def picks_context(
-    session: AsyncSession,
     user_id: str,
     request: PicksRequest,
     api_key: SecretStr | None = None,
@@ -2224,15 +2233,29 @@ async def picks_context(
     ``whole_screener``, the first pass's shortlist joins the candidates: the one in the
     request, else one made now on ``api_key``.
 
+    The stored screener and holdings are read in short sessions, each closed before any
+    provider or Claude is asked: gathering can take hours in the background, and the
+    database closes a connection left idle that long, which would fail the whole run.
+
     Raises:
         HTTPException: 503 when the account has no screener to pick from, 422 when the
             screener holds nothing of the kinds asked for that is liquid enough to offer,
             and 409 when the whole screener is to be weighed without ``api_key`` or a
             first pass made outside the app, but needs one.
         AnalysisError: When the first pass fails.
+        sqlalchemy.exc.SQLAlchemyError: When the database cannot be read.
     """
     started = time.monotonic()
-    universe = await _universe(session, user_id)
+    async with get_sessionmaker()() as session:
+        universe = await _universe(session, user_id)
+        first_pass_needed = (
+            universe is not None
+            and universe.refreshed_at is not None
+            and request.whole_screener
+            and request.first_pass is None
+            and api_key is None
+            and (await first_pass_plan(session, user_id, universe, request, tables=False)).needed
+        )
     if universe is None or universe.refreshed_at is None:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=NO_SCREENER)
     profile = request.profile
@@ -2251,27 +2274,26 @@ async def picks_context(
     if request.whole_screener:
         first = request.first_pass
         if first is None and api_key is not None:
-            first = await run_first_pass(session, user_id, universe, request, api_key)
-        elif (
-            first is None
-            and (await first_pass_plan(session, user_id, universe, request, tables=False)).needed
-        ):
+            first = await run_first_pass(user_id, universe, request, api_key)
+        elif first_pass_needed:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_FIRST_PASS)
-    candidates, _ = await gather_candidates(session, universe, request, first)
-    if not candidates:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="The screener holds nothing to pick from of the kinds you asked for: "
-            "candidates must trade at least $5 million a day.",
+    async with get_sessionmaker()() as session:
+        candidates, _ = await gather_candidates(session, universe, request, first)
+        if not candidates:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="The screener holds nothing to pick from of the kinds you asked for: "
+                "candidates must trade at least $5 million a day.",
+            )
+        securities, etfs = await universe_counts(session, universe)
+        companies = await universe_companies(session, universe)
+        sp500 = await _sp500(session, universe)
+        held, held_figures, portfolios = await _holdings(
+            session, user_id, universe, request.holdings_portfolios, companies, request.untaxed()
         )
-    securities, etfs = await universe_counts(session, universe)
-    companies = await universe_companies(session, universe)
+    # No session is open from here on: what follows asks providers, for as long as hours.
     candidates = with_sector_percentiles(candidates, companies)
-    sp500 = await _sp500(session, universe)
     ciks = {stock.symbol: stock.cik for stock in companies}
-    held, held_figures, portfolios = await _holdings(
-        session, user_id, universe, request.holdings_portfolios, companies, request.untaxed()
-    )
     classes = other_classes(companies)
     held_figures = [
         figure.model_copy(update={"other_classes": classes.get(figure.symbol, [])})
@@ -3075,7 +3097,8 @@ async def prepare_picks(
                     )
             api_key = anthropic_key()
             await check_ai_limits(user)
-            context = await picks_context(session, user.id, request, api_key)
+        # Gathered with no session held open (:func:`picks_context`).
+        context = await picks_context(user.id, request, api_key)
         context = (await fit_picks(context, request, api_key)).context
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
@@ -3732,7 +3755,6 @@ async def read_picks_record(
     summary="The picks prompt, to paste into Claude outside the app",
 )
 async def export_picks_prompt(
-    session: Session,
     user: CurrentUser,
     request: Annotated[PicksRequest, Body()] = PicksRequest(),
 ) -> PicksPromptExport:
@@ -3747,18 +3769,17 @@ async def export_picks_prompt(
     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
     request carries an Anthropic key, else estimated.
     """
-    return await make_picks_prompt(session, user.id, request)
+    return await make_picks_prompt(user.id, request)
 
 
-async def make_picks_prompt(
-    session: AsyncSession, user_id: str, request: PicksRequest
-) -> PicksPromptExport:
+async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptExport:
     """The prompt for Claude outside the app, for ``request``: the same prompt a list made
     in the app sends, from the same data, gathered within :data:`RUN_LIMIT`. A request
     and a run made in the background both make it here (:func:`picks_prompt` is the
-    prompt's text alone)."""
+    prompt's text alone). It holds no database session while it gathers, so hours of
+    waiting in the background cannot outlast one."""
     try:
-        context = await picks_context(session, user_id, request)
+        context = await picks_context(user_id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     fitted = await fit_picks(context, request, current_provider_keys().anthropic, outside=True)
@@ -4082,7 +4103,8 @@ async def make_scheduled_picks(
         request = await with_scheduled_handoff(user_id, request)
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
-        context = await picks_context(session, user_id, request, api_key)
+    # Gathered with no session held open (:func:`picks_context`).
+    context = await picks_context(user_id, request, api_key)
     context = (await fit_picks(context, request, api_key)).context
     prepared = PreparedPicks(
         user_id=user_id, request=request, key=key, context=context, api_key=api_key
