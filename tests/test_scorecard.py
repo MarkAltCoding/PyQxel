@@ -20,6 +20,7 @@ from app.main import app
 from app.models.picks import PickPerformance, PicksPerformance, PicksResponse
 from app.stats.picks_taxes import ListTrades, PickRange, Trade
 from app.stats.scorecard import SCORECARD_LISTS, scorecard
+from tests.conftest import make_user
 from tests.test_picks import PICKS
 from tests.test_picks_performance import CLOSES, _picks
 
@@ -161,3 +162,24 @@ def test_a_routines_scorecard_is_measured_from_its_stored_lists(
 
     assert body["lists"] == 1 and body["excess"] is not None
     assert body["noise"] is None, "one list has no spread"
+
+
+def test_another_accounts_list_has_no_twin_or_scorecard_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+
+    async def stranger_list() -> PicksResponse:
+        stranger = await make_user("stranger@example.com")
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, stranger.id, "key", picks, "model", "high")
+
+    async def never(*args: object, **kwargs: object) -> ClosePanel:
+        raise AssertionError("another account's list was priced")
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", never)
+    theirs = asyncio.run(stranger_list())
+
+    for route in ("twin", "scorecard"):
+        answer = client.get(f"{PICKS}/{theirs.id}/{route}")
+        assert answer.status_code == 404, route
