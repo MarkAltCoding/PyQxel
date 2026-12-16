@@ -15,6 +15,7 @@ from datetime import date, datetime
 
 from app.core.clock import MARKET_ZONE
 from app.models.checks import PicksCheck
+from app.models.picks import PicksScorecard
 
 HANDOFF_END: str = "[End of the handoff from Claude’s Picks]"
 """The closing line of a handoff block."""
@@ -104,15 +105,94 @@ def checks_text(checks: Sequence[PicksCheck]) -> str | None:
     return f"{CHECKS_HEADING}\n\n" + "\n\n".join(parts) if parts else None
 
 
+SCORECARD_LAST_LINE: str = (
+    "Single weeks are noise: change habits on patterns across these weeks, not on one week."
+)
+"""The scorecard's closing line, against reacting to one week."""
+
+
+def _tenths(value: float) -> float:
+    """``value`` to one decimal, halves rounded up, as JavaScript's ``Math.round``."""
+    return math.floor(value * 10 + 0.5) / 10
+
+
+def _points(share: float, sign: bool = True) -> str:
+    """``share`` as percentage points with one decimal, as ``+0.4`` (or ``0.4``)."""
+    value = _tenths(share * 100)
+    return f"{value:+.1f}" if sign else f"{value:.1f}"
+
+
+def scorecard_text(card: PicksScorecard | None) -> str | None:
+    """PyQxel's scorecard of the routine's recent lists as the handoff's last part, as
+    ``web/src/lib/handoff.ts: scorecardText`` writes it; ``None`` with no list counted."""
+    if card is None or card.lists == 0:
+        return None
+    noun = "list" if card.lists == 1 else "lists"
+    lines = [
+        f"PyQxel’s scorecard of this routine’s last {card.lists} {noun} whose periods are "
+        "over, measured by the app:"
+    ]
+    if card.excess is not None:
+        band = (
+            f" (noise band ±{_points(card.noise, sign=False)} points)"
+            if card.noise is not None
+            else ""
+        )
+        lines.append(
+            f"- Against the S&P 500: {_points(card.excess)} points a list on average{band}."
+        )
+    if card.turnover is not None:
+        lines.append(
+            f"- Planned turnover: {_points(card.turnover, sign=False)}% of the portfolio a "
+            "list on average."
+        )
+    if card.ranged_picks and card.above_upside is not None and card.below_downside is not None:
+        line = (
+            f"- Ranges: of {card.ranged_picks} picks bought, {_percent(card.above_upside)}% "
+            f"ended above their upside and {_percent(card.below_downside)}% below their "
+            "downside (about 10% each fits ranges at the 90th and 10th percentiles)"
+        )
+        if card.limit_correlation is not None:
+            corr = math.floor(card.limit_correlation * 100 + 0.5) / 100
+            line += f"; return_at_limit and the realized returns correlated at {corr:.2f}"
+        lines.append(line + ".")
+    follow = [
+        (
+            f"the names sold returned {_points(card.sold_return)}%"
+            if card.sold_return is not None
+            else ""
+        ),
+        (
+            f"the names newly bought {_points(card.bought_return)}%"
+            if card.bought_return is not None
+            else ""
+        ),
+    ]
+    if card.follow_lists and any(follow):
+        lists = "list" if card.follow_lists == 1 else "lists"
+        lines.append(
+            f"- Over the four weeks after each list ({card.follow_lists} {lists}), "
+            + " and ".join(part for part in follow if part)
+            + " on average."
+        )
+    lines.append(SCORECARD_LAST_LINE)
+    return "\n".join(lines)
+
+
 def handoff_with_orders(
-    note: str | None, orders: str | None, checks: str | None = None
+    note: str | None,
+    orders: str | None,
+    checks: str | None = None,
+    scorecard: str | None = None,
 ) -> str | None:
-    """A list's handoff ``note`` with ``orders``, how its limit buys went, and ``checks``
-    (:func:`checks_text`) after it; whichever are present, or ``None`` when none are."""
+    """A list's handoff ``note`` with ``orders``, how its limit buys went, ``checks``
+    (:func:`checks_text`), and ``scorecard`` (:func:`scorecard_text`) after it; whichever
+    are present, or ``None`` when none are."""
     parts = [
         (note or "").strip(),
         f"{ORDERS_HEADING}\n{orders.strip()}" if orders and orders.strip() else "",
         (checks or "").strip(),
+        (scorecard or "").strip(),
     ]
     text = "\n\n".join(part for part in parts if part)
     return text or None

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PicksCheck } from '../api/types'
+import type { PicksCheck, PicksScorecard } from '../api/types'
 // The server's tests read the same fixture (tests/test_scheduled_handoff.py), so the
 // handoffs the app and scheduled picks write agree.
 import fixture from './handoff_checks.fixture.json'
@@ -7,10 +7,12 @@ import {
   CHECKS_HEADING,
   HANDOFF_END,
   ORDERS_HEADING,
+  SCORECARD_LAST_LINE,
   checksText,
   handoffBlock,
   handoffWithOrders,
   hasHandoff,
+  scorecardText,
   withHandoff,
   withoutHandoff,
 } from './handoff'
@@ -65,6 +67,22 @@ describe('the orders in a handoff', () => {
     expect(handoffWithOrders(null, orders)).toBe(`${ORDERS_HEADING}\n${orders}`)
     expect(handoffWithOrders('Keep ACME.', null)).toBe('Keep ACME.')
     expect(handoffWithOrders(' ', '')).toBeNull()
+  })
+})
+
+describe('scorecardText', () => {
+  it('writes the scorecard as the server does', () => {
+    const text = scorecardText(fixture.scorecard as PicksScorecard)
+    expect(text).toBe(fixture.scorecard_text)
+    expect(text?.endsWith(SCORECARD_LAST_LINE)).toBe(true)
+    expect(scorecardText({ lists: 0 } as PicksScorecard)).toBeNull()
+    expect(handoffWithOrders('Watch BIG.', '- BIG filled.', null, text)).toBe(
+      `Watch BIG.\n\n${ORDERS_HEADING}\n- BIG filled.\n\n${text}`,
+    )
+    expect(scorecardText({ lists: 1, excess: -0.01 } as PicksScorecard)).toBe(
+      'PyQxel’s scorecard of this routine’s last 1 list whose periods are over, measured by the app:\n- Against the S&P 500: -1.0 points a list on average.\n' +
+        SCORECARD_LAST_LINE,
+    )
   })
 })
 

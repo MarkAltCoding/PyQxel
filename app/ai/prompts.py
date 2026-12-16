@@ -873,7 +873,11 @@ the ceiling may have been set higher than it needed to be. In your own handoff, 
 described below, also give each position's status (intact, weakened, or new) and how \
 long you expect to hold it, say for each limit buy why its price was the ceiling, and \
 name each holding you sold and why, so the next list does not buy it back without a \
-reason.
+reason. The handoff may end with PyQxel's scorecard of recent lists, measured by the app: \
+returns against the S&P 500, turnover, how often outcomes fell outside your upside and \
+downside, and how the holdings you sold did against those you bought. Read it as a \
+check on your habits across many periods (ranges set too narrow, trades that have not \
+paid), not as a verdict on single picks.
 
 Fit them to the risk tolerance too. Where the profile gives none, there is no personal \
 limit on swings: aim for the highest return for the risk taken over time, the best \

@@ -214,6 +214,7 @@ from app.models.picks import (
     PicksRequest,
     PicksResponse,
     PicksTwin,
+    PicksScorecard,
     PicksTwinPerformance,
     PicksUsage,
     PicksBenchmark,
@@ -293,7 +294,14 @@ from app.stats.picks_twin import (
 from app.stats.follow import final_on, followable
 from app.stats.plan_risk import market_regime, plan_risk
 from app.stats.competitors import with_competitors
-from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
+from app.stats.handoff import (
+    checks_text,
+    handoff_block,
+    handoff_with_orders,
+    scorecard_text,
+    with_handoff,
+)
+from app.stats.scorecard import SCORECARD_LISTS, follow_symbols, scorecard
 from app.stats.picks_limits import (
     CLEAN_STEP,
     clean_weights,
@@ -4274,6 +4282,90 @@ def _twin_versus(own: Outcome, twin: Outcome | None) -> PicksTwinPerformance:
     )
 
 
+async def list_scorecard(
+    session: AsyncSession, user_id: str, picks: PicksResponse
+) -> PicksScorecard:
+    """PyQxel's scorecard of the routine ``picks`` belongs to, up to it: the last
+    :data:`SCORECARD_LISTS` recurring lists of its holding period whose periods are over,
+    each against SPY counting the whole portfolio, read from their kept outcomes and
+    trades (measured and kept the first time, as the record does), with the names they
+    sold and bought priced four weeks on. The trades' follow-up is left out when those
+    cannot be priced.
+
+    Raises:
+        DataFetchError: If the lists cannot be priced at all.
+        SQLAlchemyError: If the database cannot be read.
+    """
+    made = dict(
+        await record_lists(session, user_id, picks.context.horizon_weeks, recurring_only=True)
+    )
+    until = made.get(picks.id) if picks.id is not None else None
+    until = until or picks.generated_at
+    ids = sorted((i for i, when in made.items() if when <= until), key=lambda i: (made[i], str(i)))[
+        -SCORECARD_LISTS:
+    ]
+    if not ids:
+        return PicksScorecard()
+    lists = await _record_outcomes(
+        session, user_id, {i: made[i] for i in ids}, HANDOFF_BENCHMARK, "portfolio", set(), False
+    )
+    pairs = [
+        (outcome.performance, trades)
+        for outcome, trades in zip(lists.outcomes, lists.trades, strict=True)
+    ]
+    symbols = sorted(
+        {
+            symbol
+            for _, trades in pairs
+            if trades is not None
+            for side in follow_symbols(trades)
+            for symbol in side
+        }
+    )
+    starts = [p.start for p, _ in pairs if p.start is not None]
+    closes = None
+    if symbols and starts:
+        try:
+            panel = await fetch_close_panel(
+                symbols, history_period(min(starts), market_today()), "1d", tolerate_failures=True
+            )
+            closes = panel.closes
+        except DataFetchError as exc:
+            logger.info("The scorecard's trades could not be priced: %s", exc)
+    return scorecard(pairs, closes)
+
+
+@router.get(
+    "/{picks_id}/scorecard",
+    response_model=PicksScorecard,
+    summary="PyQxel's scorecard of a routine's recent lists, for the handoff",
+)
+async def read_picks_scorecard(
+    picks_id: UUID, session: Session, user: CurrentUser
+) -> PicksScorecard:
+    """Return PyQxel's scorecard of the routine the list belongs to, up to that list: its
+    last 13 recurring lists of the same holding period whose periods are over, against the
+    S&P 500 with a noise band, their planned turnover, how often their picks ended outside
+    Claude's upside and downside, and how the names sold did against those bought over the
+    next four weeks. The web adds its text to the handoff, as scheduled picks do on the
+    server. Never the twin.
+
+    Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
+    them, 502 when they cannot be priced, and 503 when the database is unavailable.
+    """
+    try:
+        picks = await get_picks(session, user.id, picks_id)
+        if picks is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {picks_id}."
+            )
+        return await list_scorecard(session, user.id, picks)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    except DataFetchError as exc:
+        raise upstream_error(exc) from exc
+
+
 async def _bill_returns(oldest: date) -> pd.Series | None:
     """Each day's return on 4-week Treasury bills since ``oldest``, from the Treasury with
     no key, for the Sharpe and Sortino ratios; ``None`` when it cannot be had, when cash
@@ -4293,7 +4385,7 @@ class _RecordLists:
     outcomes: list[Outcome]
     twins: list[Outcome | None]
     cash: pd.Series | None
-    trades: list[ListTrades] = field(default_factory=list)
+    trades: list[ListTrades | None] = field(default_factory=list)
 
 
 async def _record_outcomes(
@@ -4362,7 +4454,7 @@ async def _record_outcomes(
         [outcomes[picks_id] for picks_id in kept],
         [twins.get(picks_id) for picks_id in kept],
         cash,
-        [done for picks_id in kept if (done := trades.get(picks_id)) is not None],
+        [trades.get(picks_id) for picks_id in kept],
     )
 
 
@@ -4387,7 +4479,7 @@ def _record_of(
         scope,
         [outcome.horizon_weeks or 0.0 for outcome in lists.outcomes],
     )
-    taxes = estimated_taxes(lists.trades)
+    taxes = estimated_taxes([made for made in lists.trades if made is not None])
     return found.model_copy(
         update={
             "include_checks": include_checks,
@@ -4854,7 +4946,8 @@ async def with_scheduled_handoff(
     adds it in the app with "Use in my next picks": the newest stored list for the same
     holding period, once that period has ended, its note and, for a recurring list, how
     its limit buys went, as its performance replay says (priced on the keys set for the
-    task). The block replaces any older handoff the stored request holds, so each week's
+    task), with its checks and PyQxel's scorecard of the routine (:func:`list_scorecard`).
+    The block replaces any older handoff the stored request holds, so each week's
     list hands on to the next. ``request`` comes back unchanged when there is no such list,
     its period is still running, or it left nothing to hand on.
 
@@ -4872,9 +4965,17 @@ async def with_scheduled_handoff(
             orders = track(previous, closes, HANDOFF_BENCHMARK, market_today(), bars).order_review
         except DataFetchError as exc:
             logger.info("The previous list's limit buys could not be replayed: %s", exc)
+    card: PicksScorecard | None = None
     async with get_sessionmaker()() as session:
         checks = await checks_of(session, user_id, previous.id) if previous.id else []
-    text = handoff_with_orders(previous.report.handoff, orders, checks_text(checks))
+        if previous.context.profile.recurring:
+            try:
+                card = await list_scorecard(session, user_id, previous)
+            except DataFetchError as exc:
+                logger.info("The previous list's scorecard could not be measured: %s", exc)
+    text = handoff_with_orders(
+        previous.report.handoff, orders, checks_text(checks), scorecard_text(card)
+    )
     if text is None:
         return request
     block = handoff_block(text, previous.generated_at)

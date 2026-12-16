@@ -4,7 +4,7 @@
 // person pasted, and let the app find it again, to replace an older handoff or take this
 // one back out without touching the rest.
 
-import type { PicksCheck } from '../api/types'
+import type { PicksCheck, PicksScorecard } from '../api/types'
 import { MARKET_TIME_ZONE, shortDate } from './format'
 
 /** The closing line of a handoff block. */
@@ -101,17 +101,74 @@ export function checksText(checks: readonly PicksCheck[] | null | undefined): st
   return parts.length ? `${CHECKS_HEADING}\n\n${parts.join('\n\n')}` : null
 }
 
-/** A list's handoff `note` with `orders`, how its limit buys went, and `checks`
- * (`checksText`) after it; whichever are present, or null when none are. */
+/** The scorecard's closing line, against reacting to one week. */
+export const SCORECARD_LAST_LINE =
+  'Single weeks are noise: change habits on patterns across these weeks, not on one week.'
+
+/** `share` as percentage points with one decimal ("+0.4", or "0.4" without the sign),
+ * rounded as the server rounds it (`app/stats/handoff.py: _points`). */
+function points(share: number, sign = true): string {
+  const value = Math.floor(share * 100 * 10 + 0.5) / 10
+  const text = value.toFixed(1)
+  return sign && value >= 0 ? `+${text}` : text
+}
+
+/** PyQxel's scorecard of the routine's recent lists as the handoff's last part, as
+ * `app/stats/handoff.py: scorecard_text` writes it; null with no list counted. */
+export function scorecardText(card: PicksScorecard | null | undefined): string | null {
+  if (!card || !card.lists) return null
+  const noun = card.lists === 1 ? 'list' : 'lists'
+  const lines = [
+    `PyQxel’s scorecard of this routine’s last ${card.lists} ${noun} whose periods are over, measured by the app:`,
+  ]
+  if (card.excess != null) {
+    const band = card.noise != null ? ` (noise band ±${points(card.noise, false)} points)` : ''
+    lines.push(`- Against the S&P 500: ${points(card.excess)} points a list on average${band}.`)
+  }
+  if (card.turnover != null) {
+    lines.push(
+      `- Planned turnover: ${points(card.turnover, false)}% of the portfolio a list on average.`,
+    )
+  }
+  if (card.ranged_picks && card.above_upside != null && card.below_downside != null) {
+    let line =
+      `- Ranges: of ${card.ranged_picks} picks bought, ${Math.floor(card.above_upside * 100 + 0.5)}% ` +
+      `ended above their upside and ${Math.floor(card.below_downside * 100 + 0.5)}% below their ` +
+      'downside (about 10% each fits ranges at the 90th and 10th percentiles)'
+    if (card.limit_correlation != null) {
+      const corr = Math.floor(card.limit_correlation * 100 + 0.5) / 100
+      line += `; return_at_limit and the realized returns correlated at ${corr.toFixed(2)}`
+    }
+    lines.push(`${line}.`)
+  }
+  const follow = [
+    card.sold_return != null ? `the names sold returned ${points(card.sold_return)}%` : '',
+    card.bought_return != null ? `the names newly bought ${points(card.bought_return)}%` : '',
+  ].filter(Boolean)
+  if (card.follow_lists && follow.length) {
+    const lists = card.follow_lists === 1 ? 'list' : 'lists'
+    lines.push(
+      `- Over the four weeks after each list (${card.follow_lists} ${lists}), ${follow.join(' and ')} on average.`,
+    )
+  }
+  lines.push(SCORECARD_LAST_LINE)
+  return lines.join('\n')
+}
+
+/** A list's handoff `note` with `orders`, how its limit buys went, `checks`
+ * (`checksText`), and `scorecard` (`scorecardText`) after it; whichever are present, or
+ * null when none are. */
 export function handoffWithOrders(
   note: string | null | undefined,
   orders: string | null | undefined,
   checks?: string | null,
+  scorecard?: string | null,
 ): string | null {
   const parts = [
     note?.trim(),
     orders?.trim() ? `${ORDERS_HEADING}\n${orders.trim()}` : null,
     checks?.trim(),
+    scorecard?.trim(),
   ]
   const text = parts.filter(Boolean).join('\n\n')
   return text || null

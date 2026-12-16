@@ -18,13 +18,15 @@ from app.db.picks import get_picks, save_picks
 from app.db.session import get_sessionmaker
 from app.db.users import User
 from app.models.checks import PicksCheck
-from app.models.picks import PicksRequest, PicksResponse
+from app.models.picks import PicksRequest, PicksResponse, PicksScorecard
 from app.stats.handoff import (
     HANDOFF_END,
     ORDERS_HEADING,
     checks_text,
     handoff_block,
+    SCORECARD_LAST_LINE,
     handoff_with_orders,
+    scorecard_text,
     with_handoff,
 )
 from tests.test_picks_performance import _picks
@@ -84,8 +86,14 @@ def _stored(monkeypatch: pytest.MonkeyPatch, lists: list[PicksResponse], review:
     async def no_checks(session: Any, user_id: str, picks_id: Any) -> list[Any]:
         return []
 
+    async def no_scorecard(*args: Any) -> PicksScorecard:
+        # The scorecard reads the routine's kept outcomes, each list measured once: tested
+        # in tests/test_scorecard.py.
+        return PicksScorecard()
+
     monkeypatch.setattr(picks_route, "recent_picks", recent)
     monkeypatch.setattr(picks_route, "checks_of", no_checks)
+    monkeypatch.setattr(picks_route, "list_scorecard", no_scorecard)
     monkeypatch.setattr(picks_route, "_closes", closes)
     monkeypatch.setattr(
         picks_route, "track", lambda *args, **kwargs: SimpleNamespace(order_review=review)
@@ -157,6 +165,24 @@ def test_checks_are_written_into_the_handoff_as_the_web_writes_them() -> None:
     assert checks_text([]) is None
     assert handoff_with_orders("Watch BIG.", None, fixture["text"]) == (
         f"Watch BIG.\n\n{fixture['text']}"
+    )
+
+
+def test_the_scorecard_is_written_into_the_handoff_as_the_web_writes_it() -> None:
+    # web/src/lib/handoff.test.ts reads the same fixture, with halves at each rounding.
+    fixture = _fixture()
+    text = scorecard_text(PicksScorecard.model_validate(fixture["scorecard"]))
+    assert text == fixture["scorecard_text"]
+    assert text is not None and text.endswith(SCORECARD_LAST_LINE)
+    assert scorecard_text(PicksScorecard()) is None and scorecard_text(None) is None
+    assert handoff_with_orders("Watch BIG.", "- BIG filled.", None, text) == (
+        f"Watch BIG.\n\n{ORDERS_HEADING}\n- BIG filled.\n\n{text}"
+    )
+    # With one list and nothing but its return, only that is said.
+    one = scorecard_text(PicksScorecard(lists=1, excess=-0.01))
+    assert one == (
+        "PyQxel’s scorecard of this routine’s last 1 list whose periods are over, measured "
+        "by the app:\n- Against the S&P 500: -1.0 points a list on average.\n" + SCORECARD_LAST_LINE
     )
 
 

@@ -77,5 +77,19 @@
       "buys": []
     }
   ],
-  "text": "What checks on this list found, oldest first:\n\nAutomatic check made Dec 8, 2026, 8:30 PM ET:\n- BIG: 8-K: Bankruptcy or receivership (a serious filing, of a kind that often comes before large losses)\n- CHEAP: Reached its stop-loss, $95.00\n- BIG: BIG wins a contract\n- STEADY: 8-K: Regulation FD disclosure\n\nClaude check made Dec 10, 2026, 9:05 AM ET, on prices through Dec 9, 2026:\nIn short: The list is on track; one pick broke its case.\n- BIG: keep. Its results beat.\n- CHEAP: sell at the next open. Its guidance was cut.\n- STEADY: trim to 10% at the next open. Too large now.\n- Buy SPY, 13% of the money. Fairly priced for the weeks left.\n- Add to BIG, 5% of the money. Its case still holds.\nIts note for the next list, as the person’s last check before it:\nKeep BIG into its Jan 20 report while it holds $210.\nDo not buy CHEAP back before its guidance is reset."
+  "text": "What checks on this list found, oldest first:\n\nAutomatic check made Dec 8, 2026, 8:30 PM ET:\n- BIG: 8-K: Bankruptcy or receivership (a serious filing, of a kind that often comes before large losses)\n- CHEAP: Reached its stop-loss, $95.00\n- BIG: BIG wins a contract\n- STEADY: 8-K: Regulation FD disclosure\n\nClaude check made Dec 10, 2026, 9:05 AM ET, on prices through Dec 9, 2026:\nIn short: The list is on track; one pick broke its case.\n- BIG: keep. Its results beat.\n- CHEAP: sell at the next open. Its guidance was cut.\n- STEADY: trim to 10% at the next open. Too large now.\n- Buy SPY, 13% of the money. Fairly priced for the weeks left.\n- Add to BIG, 5% of the money. Its case still holds.\nIts note for the next list, as the person’s last check before it:\nKeep BIG into its Jan 20 report while it holds $210.\nDo not buy CHEAP back before its guidance is reset.",
+  "scorecard": {
+    "lists": 6,
+    "excess": 0.0045,
+    "noise": 0.01234,
+    "turnover": 0.1875,
+    "ranged_picks": 40,
+    "above_upside": 0.125,
+    "below_downside": 0.075,
+    "limit_correlation": -0.125,
+    "follow_lists": 4,
+    "sold_return": -0.0061,
+    "bought_return": 0.0118
+  },
+  "scorecard_text": "PyQxel’s scorecard of this routine’s last 6 lists whose periods are over, measured by the app:\n- Against the S&P 500: +0.5 points a list on average (noise band ±1.2 points).\n- Planned turnover: 18.8% of the portfolio a list on average.\n- Ranges: of 40 picks bought, 13% ended above their upside and 8% below their downside (about 10% each fits ranges at the 90th and 10th percentiles); return_at_limit and the realized returns correlated at -0.12.\n- Over the four weeks after each list (4 lists), the names sold returned -0.6% and the names newly bought +1.2% on average.\nSingle weeks are noise: change habits on patterns across these weeks, not on one week."
 }

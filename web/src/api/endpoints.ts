@@ -90,6 +90,7 @@ import type {
   PicksPerformance,
   PicksRecord,
   PicksTwinPerformance,
+  PicksScorecard,
   SavedPicksList,
   PicksPromptExport,
   PicksCandidateList,
@@ -515,6 +516,8 @@ export const getPicksPerformance = (
       ...(includeChecks ? { include_checks: 'true' } : {}),
     },
   })
+/** PyQxel's scorecard of the routine a stored list belongs to, for its handoff. */
+export const getPicksScorecard = (id: string) => api<PicksScorecard>(`${V1}/picks/${id}/scorecard`)
 /** A stored list's score-only twin, measured beside it. */
 export const getPicksTwin = (
   id: string,

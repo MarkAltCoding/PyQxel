@@ -17029,6 +17029,130 @@
         "title": "PicksScheduleStatus",
         "type": "object"
       },
+      "PicksScorecard": {
+        "description": "PyQxel's scorecard of a routine's recent lists, measured by the app for the handoff\nto the next list: each list against the S&P 500, its planned turnover, how its picks'\noutcomes fell against Claude's ranges, and how the names it sold did against those it\nbought over the next four weeks. Never the twin.",
+        "properties": {
+          "above_upside": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of them, the share that ended above their upside.",
+            "title": "Above Upside"
+          },
+          "below_downside": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of them, the share that ended below their downside.",
+            "title": "Below Downside"
+          },
+          "bought_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The names they newly bought, their average return over the same weeks.",
+            "title": "Bought Return"
+          },
+          "excess": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their average return beyond the S&P 500 (SPY), as a decimal.",
+            "title": "Excess"
+          },
+          "follow_lists": {
+            "default": 0,
+            "description": "Lists with four weeks of prices after them, for the trades' follow-up.",
+            "minimum": 0.0,
+            "title": "Follow Lists",
+            "type": "integer"
+          },
+          "limit_correlation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The correlation between each pick's return_at_limit and its realized return; null under five such picks.",
+            "title": "Limit Correlation"
+          },
+          "lists": {
+            "default": 0,
+            "description": "The lists counted: the routine's last 13 whose period is over.",
+            "minimum": 0.0,
+            "title": "Lists",
+            "type": "integer"
+          },
+          "noise": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Twice the standard deviation of their excess returns over the square root of their count: an average within this of zero could be luck. Null under two.",
+            "title": "Noise"
+          },
+          "ranged_picks": {
+            "default": 0,
+            "description": "Bought picks with an upside, a downside, and a return.",
+            "minimum": 0.0,
+            "title": "Ranged Picks",
+            "type": "integer"
+          },
+          "sold_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The names those lists sold, their average return over the four weeks after each list.",
+            "title": "Sold Return"
+          },
+          "turnover": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Their average planned turnover, as a share of the portfolio; null when none rebuilt.",
+            "title": "Turnover"
+          }
+        },
+        "title": "PicksScorecard",
+        "type": "object"
+      },
       "PicksSummary": {
         "description": "A stored list of picks, without its reasons or data.",
         "properties": {
@@ -31519,6 +31643,50 @@
           }
         },
         "summary": "How a stored list of picks has done",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/{picks_id}/scorecard": {
+      "get": {
+        "description": "Return PyQxel's scorecard of the routine the list belongs to, up to that list: its\nlast 13 recurring lists of the same holding period whose periods are over, against the\nS&P 500 with a noise band, their planned turnover, how often their picks ended outside\nClaude's upside and downside, and how the names sold did against those bought over the\nnext four weeks. The web adds its text to the handoff, as scheduled picks do on the\nserver. Never the twin.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "operationId": "read_picks_scorecard_api_v1_picks__picks_id__scorecard_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picks_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Picks Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksScorecard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "PyQxel's scorecard of a routine's recent lists, for the handoff",
         "tags": [
           "picks"
         ]

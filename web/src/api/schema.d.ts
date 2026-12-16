@@ -2134,6 +2134,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/{picks_id}/scorecard': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * PyQxel's scorecard of a routine's recent lists, for the handoff
+     * @description Return PyQxel's scorecard of the routine the list belongs to, up to that list: its
+     *     last 13 recurring lists of the same holding period whose periods are over, against the
+     *     S&P 500 with a noise band, their planned turnover, how often their picks ended outside
+     *     Claude's upside and downside, and how the names sold did against those bought over the
+     *     next four weeks. The web adds its text to the handoff, as scheduled picks do on the
+     *     server. Never the twin.
+     *
+     *     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
+     *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
+     */
+    get: operations['read_picks_scorecard_api_v1_picks__picks_id__scorecard_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/{picks_id}/twin': {
     parameters: {
       query?: never
@@ -12022,6 +12050,73 @@ export interface components {
       weekly_ran_at?: string | null
     }
     /**
+     * PicksScorecard
+     * @description PyQxel's scorecard of a routine's recent lists, measured by the app for the handoff
+     *     to the next list: each list against the S&P 500, its planned turnover, how its picks'
+     *     outcomes fell against Claude's ranges, and how the names it sold did against those it
+     *     bought over the next four weeks. Never the twin.
+     */
+    PicksScorecard: {
+      /**
+       * Above Upside
+       * @description Of them, the share that ended above their upside.
+       */
+      above_upside?: number | null
+      /**
+       * Below Downside
+       * @description Of them, the share that ended below their downside.
+       */
+      below_downside?: number | null
+      /**
+       * Bought Return
+       * @description The names they newly bought, their average return over the same weeks.
+       */
+      bought_return?: number | null
+      /**
+       * Excess
+       * @description Their average return beyond the S&P 500 (SPY), as a decimal.
+       */
+      excess?: number | null
+      /**
+       * Follow Lists
+       * @description Lists with four weeks of prices after them, for the trades' follow-up.
+       * @default 0
+       */
+      follow_lists?: number
+      /**
+       * Limit Correlation
+       * @description The correlation between each pick's return_at_limit and its realized return; null under five such picks.
+       */
+      limit_correlation?: number | null
+      /**
+       * Lists
+       * @description The lists counted: the routine's last 13 whose period is over.
+       * @default 0
+       */
+      lists?: number
+      /**
+       * Noise
+       * @description Twice the standard deviation of their excess returns over the square root of their count: an average within this of zero could be luck. Null under two.
+       */
+      noise?: number | null
+      /**
+       * Ranged Picks
+       * @description Bought picks with an upside, a downside, and a return.
+       * @default 0
+       */
+      ranged_picks?: number
+      /**
+       * Sold Return
+       * @description The names those lists sold, their average return over the four weeks after each list.
+       */
+      sold_return?: number | null
+      /**
+       * Turnover
+       * @description Their average planned turnover, as a share of the portfolio; null when none rebuilt.
+       */
+      turnover?: number | null
+    }
+    /**
      * PicksSummary
      * @description A stored list of picks, without its reasons or data.
      */
@@ -19810,6 +19905,37 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksPerformance']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_picks_scorecard_api_v1_picks__picks_id__scorecard_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        picks_id: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksScorecard']
         }
       }
       /** @description Validation Error */

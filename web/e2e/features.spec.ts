@@ -1737,6 +1737,49 @@ test('new money is split between two portfolios, each buy in its account', async
   await showNoPortfolios(page)
 })
 
+test('a recurring list’s handoff ends with PyQxel’s scorecard of the routine', async ({
+  page,
+}, info) => {
+  await signIn(page)
+  await page.route('**/api/v1/picks/latest', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const profile = { ...body.context.profile, recurring: true }
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        context: { ...body.context, profile },
+        report: { ...body.report, handoff: 'Keep BRAVO while it holds $45.' },
+      },
+    })
+  })
+  await page.route('**/api/v1/picks/*/scorecard', (route) =>
+    route.fulfill({
+      json: {
+        lists: 3,
+        excess: 0.004,
+        noise: 0.012,
+        turnover: 0.15,
+        ranged_picks: 0,
+        follow_lists: 0,
+      },
+    }),
+  )
+  await page.goto('/picks')
+  const picks = page.locator('#picks')
+  await picks.getByRole('tab', { name: 'For your next picks' }).click()
+  await expect(
+    picks.getByText(/PyQxel’s scorecard of this routine’s last 3 lists whose periods are over/),
+  ).toBeVisible()
+  await expect(
+    picks.getByText(/Against the S&P 500: \+0\.4 points a list on average/),
+  ).toBeVisible()
+  await expect(picks.getByText(/Single weeks are noise/)).toBeVisible()
+  await picks.getByText(/PyQxel’s scorecard/).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/handoff-scorecard-${info.project.name}.png` })
+})
+
 test('a handoff is added to the next picks’ context as a labeled block, and taken out', async ({
   page,
 }, info) => {

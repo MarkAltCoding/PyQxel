@@ -46,8 +46,19 @@ class Trade(BaseModel):
     dollars: float = Field(default=0.0, ge=0)
 
 
+class PickRange(BaseModel):
+    """What Claude expected of a pick over the period, from its buy price, for the
+    scorecard's calibration."""
+
+    symbol: str
+    expected: float | None = None
+    upside: float | None = None
+    downside: float | None = None
+
+
 class ListTrades(BaseModel):
-    """What a list traded, kept with its outcome once its period is over."""
+    """What a list traded, kept with its outcome once its period is over, and what it
+    expected of its picks and held before, for the handoff's scorecard."""
 
     start: date
     taxed: bool = Field(description="Whether a gain on its sales may owe tax.")
@@ -56,6 +67,10 @@ class ListTrades(BaseModel):
     )
     money: float = Field(gt=0, description="The dollars its weights divide.")
     trades: list[Trade] = Field(default_factory=list)
+    ranges: list[PickRange] = Field(default_factory=list)
+    held: list[str] = Field(
+        default_factory=list, description="The securities held before it, money-market aside."
+    )
 
 
 def list_taxed(picks: PicksResponse) -> bool:
@@ -145,6 +160,18 @@ def list_trades(picks: PicksResponse, performance: PicksPerformance) -> ListTrad
         portfolios=list(context.portfolios),
         money=money,
         trades=trades,
+        ranges=[
+            PickRange(
+                symbol=pick.symbol.upper(),
+                expected=pick.order.return_at_limit,
+                upside=pick.order.upside_at_limit,
+                downside=pick.order.downside_at_limit,
+            )
+            for pick in picks.report.picks
+            if pick.order is not None
+            and (pick.order.upside_at_limit is not None or pick.order.return_at_limit is not None)
+        ],
+        held=sorted({h.symbol.upper() for h in context.holdings if not h.money_market}),
     )
 
 

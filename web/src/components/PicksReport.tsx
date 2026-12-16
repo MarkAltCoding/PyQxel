@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { getPicksScorecard } from '../api/endpoints'
 import type { PicksCheck, PicksResponse } from '../api/types'
 import { picksAskedFor } from '../lib/askedFor'
 import { dateTime, listed, money, shortDate } from '../lib/format'
@@ -5,6 +7,7 @@ import {
   handoffBlock,
   checksText,
   handoffWithOrders,
+  scorecardText,
   hasHandoff,
   withHandoff,
   withoutHandoff,
@@ -83,10 +86,20 @@ export function PicksReport({
   const accountName = new Map((context.accounts ?? []).map((a) => [a.portfolio, a.name]))
   // A recurring list hands on its note and how its limit buys went, so the next list can
   // set its limits better.
+  // A recurring list also hands on PyQxel's scorecard of the routine's recent lists. The
+  // handoff is complete without it, so a failure leaves it out.
+  const recurring = context.profile.recurring === true
+  const scorecard = useQuery({
+    queryKey: ['picks', 'scorecard', response.id],
+    queryFn: () => getPicksScorecard(response.id ?? ''),
+    enabled: recurring && !!response.id,
+    retry: false,
+  })
   const handoffText = handoffWithOrders(
     report.handoff,
-    context.profile.recurring ? orderReview : null,
+    recurring ? orderReview : null,
     checksText(checks),
+    recurring ? scorecardText(scorecard.data) : null,
   )
   const handoff = handoffText ? handoffBlock(handoffText, response.generated_at) : null
   const tabs: Tab[] = [

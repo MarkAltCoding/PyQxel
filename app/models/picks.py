@@ -1622,6 +1622,60 @@ class PicksPerformance(BaseModel):
     )
 
 
+class PicksScorecard(BaseModel):
+    """PyQxel's scorecard of a routine's recent lists, measured by the app for the handoff
+    to the next list: each list against the S&P 500, its planned turnover, how its picks'
+    outcomes fell against Claude's ranges, and how the names it sold did against those it
+    bought over the next four weeks. Never the twin."""
+
+    lists: int = Field(
+        default=0,
+        ge=0,
+        description="The lists counted: the routine's last 13 whose period is over.",
+    )
+    excess: float | None = Field(
+        default=None, description="Their average return beyond the S&P 500 (SPY), as a decimal."
+    )
+    noise: float | None = Field(
+        default=None,
+        description="Twice the standard deviation of their excess returns over the square "
+        "root of their count: an average within this of zero could be luck. Null under two.",
+    )
+    turnover: float | None = Field(
+        default=None,
+        description="Their average planned turnover, as a share of the portfolio; null when "
+        "none rebuilt.",
+    )
+    ranged_picks: int = Field(
+        default=0, ge=0, description="Bought picks with an upside, a downside, and a return."
+    )
+    above_upside: float | None = Field(
+        default=None, description="Of them, the share that ended above their upside."
+    )
+    below_downside: float | None = Field(
+        default=None, description="Of them, the share that ended below their downside."
+    )
+    limit_correlation: float | None = Field(
+        default=None,
+        description="The correlation between each pick's return_at_limit and its realized "
+        "return; null under five such picks.",
+    )
+    follow_lists: int = Field(
+        default=0,
+        ge=0,
+        description="Lists with four weeks of prices after them, for the trades' follow-up.",
+    )
+    sold_return: float | None = Field(
+        default=None,
+        description="The names those lists sold, their average return over the four weeks "
+        "after each list.",
+    )
+    bought_return: float | None = Field(
+        default=None,
+        description="The names they newly bought, their average return over the same weeks.",
+    )
+
+
 class PicksTwinPerformance(BaseModel):
     """One list's score-only twin, measured beside the list: what rules alone would have
     done with the same candidates on the same days."""
