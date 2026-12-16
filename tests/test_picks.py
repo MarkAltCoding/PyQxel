@@ -940,6 +940,20 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
 
     in_app, outside = written.json(), imported.json()
     assert settled(in_app) == settled(outside)
+    # What Claude used is kept for a list the app asked it for, and unknown for one pasted.
+    assert in_app["usage"]["models"] == [
+        {
+            "model": "claude-opus-5-5",
+            "requests": 1,
+            "input_tokens": 10,
+            "output_tokens": 10,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "web_searches": 0,
+            "dollars": 0.0002,
+        }
+    ]
+    assert outside["usage"] is None
     assert in_app["report"]["limits_notice"] == outside["report"]["limits_notice"]
     assert dict(settled(in_app))["BIG"] == pytest.approx(0.04 / 0.3), "held to its limit"
     assert "BIG from 50% to 13.3%" in (in_app["report"]["limits_notice"] or "")
@@ -2008,3 +2022,48 @@ def test_scores_are_stored_on_lists_made_in_the_app_and_outside_it_alike(
     ]
     for text in (str(picks_messages(screener[0])[0]["content"]), exported["prompt"]):
         assert "composite" not in text and "quality_score" not in text
+
+
+def test_a_lists_usage_counts_every_model_its_parts_and_searches_at_their_prices() -> None:
+    """Requests made inside the meter, in tasks of their own too (as the first pass's parts
+    are), are counted and priced; those made outside it are not."""
+    from types import SimpleNamespace
+
+    from app.ai.metering import UsageMeter, metered, note_usage
+
+    def response(model: str, **usage: Any) -> Any:
+        tools = SimpleNamespace(web_search_requests=usage.pop("searches", 0))
+        return SimpleNamespace(model=model, usage=SimpleNamespace(**usage, server_tool_use=tools))
+
+    async def part() -> None:
+        note_usage(response("claude-sonnet-5-5", input_tokens=500_000, output_tokens=10_000))
+
+    async def run(meter: UsageMeter) -> None:
+        with metered(meter):
+            await asyncio.gather(part(), part())
+            note_usage(
+                response(
+                    "claude-opus-5-5",
+                    input_tokens=100_000,
+                    output_tokens=20_000,
+                    cache_read_input_tokens=200_000,
+                    cache_creation_input_tokens=40_000,
+                    searches=12,
+                )
+            )
+        note_usage(response("claude-opus-5-5", input_tokens=10**9, output_tokens=0))
+
+    meter = UsageMeter()
+    asyncio.run(run(meter))
+    usage = meter.summary()
+
+    assert usage is not None
+    sonnet, opus = sorted(usage.models, key=lambda used: used.model, reverse=True)
+    assert (sonnet.requests, sonnet.input_tokens, sonnet.output_tokens) == (2, 10**6, 20_000)
+    assert sonnet.dollars == pytest.approx(2.0 + 0.2)
+    assert (opus.requests, opus.web_searches, opus.cache_read_tokens) == (1, 12, 200_000)
+    # 100k + 40k written at 1.25 + 200k read at 0.1 input tokens, 20k output, 12 searches.
+    assert opus.dollars == pytest.approx((170_000 * 4 + 20_000 * 20) / 1e6 + 0.12)
+    assert usage.models[0] == sonnet, "the costliest first"
+    assert usage.dollars == pytest.approx(sonnet.dollars + opus.dollars)
+    assert UsageMeter().summary() is None

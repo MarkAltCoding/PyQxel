@@ -191,6 +191,10 @@ test('Claude’s Picks are shown, and the screener can list them alone', async (
   await expect(page.locator('#picks .asked-for')).toContainText('written by Claude Opus 5.5')
   await expect(page.locator('#saved-picks')).toContainText('Opus 5.5')
   await expect(page.locator('#picks .asked-for')).toContainText('at medium effort')
+  // What it cost on the Anthropic key, explained.
+  const byline = page.locator('#picks .disclaimer', { hasText: 'Written by' })
+  await expect(byline).toContainText('cost about $2.20 when made')
+  await expect(byline.getByRole('button', { name: /Cost on your Anthropic key/ })).toBeVisible()
   // The orders to place at a broker, with the contingency and the stop-loss.
   const steps = page.locator('.pick-order-steps').first()
   await expect(steps).toContainText('limit order at $48.25')

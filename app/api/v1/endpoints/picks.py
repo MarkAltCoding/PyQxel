@@ -41,7 +41,9 @@ from app.ai.external import (
     pasted_model,
     render_prompt,
 )
-from app.ai.first_pass import dollars, first_pass_messages, read_parts, tokens_of
+from app.ai.first_pass import first_pass_messages, read_parts, tokens_of
+from app.ai.metering import UsageMeter, metered
+from app.ai.pricing import dollars
 from app.ai.picks import (
     COLUMNS,
     candidates_table,
@@ -199,6 +201,7 @@ from app.models.picks import (
     PicksReport,
     PicksRequest,
     PicksResponse,
+    PicksUsage,
     PicksBenchmark,
     PicksScope,
     PicksPerformance,
@@ -3164,6 +3167,8 @@ class PreparedPicks:
     context: PicksContext | None = None
     api_key: SecretStr | None = None
     cached: PicksResponse | None = None
+    usage: UsageMeter = field(default_factory=UsageMeter)
+    """What Claude has used for the list so far: the first pass, when one was made."""
 
 
 async def prepare_picks(
@@ -3199,14 +3204,15 @@ async def prepare_picks(
             api_key = anthropic_key()
             await check_ai_limits(user)
         # Gathered with no session held open (:func:`picks_context`).
-        context = await picks_context(user.id, request, api_key)
+        with metered(UsageMeter()) as usage:
+            context = await picks_context(user.id, request, api_key)
         context = (await fit_picks(context, request, api_key)).context
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     except AnalysisError as exc:  # The first pass over the whole screener failed.
         raise ai_error(exc) from exc
     return PreparedPicks(
-        user_id=user.id, request=request, key=key, context=context, api_key=api_key
+        user_id=user.id, request=request, key=key, context=context, api_key=api_key, usage=usage
     )
 
 
@@ -3235,10 +3241,15 @@ async def _recent_picks(prepared: PreparedPicks) -> PicksResponse | None:
 
 
 async def _response(
-    user_id: str, context: PicksContext, report: PicksReport, model: str
+    user_id: str,
+    context: PicksContext,
+    report: PicksReport,
+    model: str,
+    usage: PicksUsage | None = None,
 ) -> PicksResponse:
-    """A finished list with the screener's figures for each pick it holds; the figures
-    are left out when the database cannot be read."""
+    """A finished list with the screener's figures for each pick it holds, and what Claude
+    used to make it when the app asked it; the figures are left out when the database
+    cannot be read."""
     securities = []
     try:
         async with get_sessionmaker()() as session:
@@ -3256,6 +3267,7 @@ async def _response(
         context=context,
         model=model,
         generated_at=datetime.now(timezone.utc),
+        usage=usage,
     )
 
 
@@ -3302,7 +3314,7 @@ async def _finish(
     saved = await _remember(
         prepared.user_id,
         prepared.key,
-        await _response(prepared.user_id, context, report, written.model),
+        await _response(prepared.user_id, context, report, written.model, prepared.usage.summary()),
         settings.anthropic_model,
         settings.picks_effort,
     )
@@ -3345,14 +3357,15 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
         assert prepared.api_key is not None and prepared.context is not None
         context = prepared.context
         try:
-            async with anthropic_client(prepared.api_key) as client:
-                if prepared.request.web_search:
-                    async with search_timer():
-                        context = await add_web_research(
-                            context, picks_research_task(context), client=client
-                        )
-                async with writing_timer("picks", prepared.request.whole_screener):
-                    report, model = await write_picks(context, client=client)
+            with metered(prepared.usage):
+                async with anthropic_client(prepared.api_key) as client:
+                    if prepared.request.web_search:
+                        async with search_timer():
+                            context = await add_web_research(
+                                context, picks_research_task(context), client=client
+                            )
+                    async with writing_timer("picks", prepared.request.whole_screener):
+                        report, model = await write_picks(context, client=client)
             return await _finish(prepared, context, Written(output=report, model=model))
         except AnalysisError as exc:
             raise ai_error(exc) from exc
@@ -3389,31 +3402,32 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
         context = prepared.context
         yield ServerSentEvent(event="context", data=context)
         try:
-            async with anthropic_client(prepared.api_key) as client:
-                if prepared.request.web_search:
-                    async with search_timer():
-                        async for found in with_web_research(
-                            context, picks_research_task(context), client=client
-                        ):
-                            if isinstance(found, AnalysisDelta):
-                                yield ServerSentEvent(event=found.channel, data=found)
-                            elif isinstance(found, WebSearchQuery):
-                                yield ServerSentEvent(event="search", data=found)
-                            else:
-                                context = found
-                async for item in timed_writing(
-                    stream_picks(context, client=client),
-                    "picks",
-                    prepared.request.whole_screener,
-                    lambda item: isinstance(item, Written),
-                ):
-                    if isinstance(item, Written):
-                        response = await _finish(prepared, context, item)
-                        yield ServerSentEvent(event="result", data=response)
-                    elif isinstance(item, AnalysisDelta):
-                        yield ServerSentEvent(event=item.channel, data=item)
-                    else:
-                        yield ServerSentEvent(event="fallback", data=item)
+            with metered(prepared.usage):
+                async with anthropic_client(prepared.api_key) as client:
+                    if prepared.request.web_search:
+                        async with search_timer():
+                            async for found in with_web_research(
+                                context, picks_research_task(context), client=client
+                            ):
+                                if isinstance(found, AnalysisDelta):
+                                    yield ServerSentEvent(event=found.channel, data=found)
+                                elif isinstance(found, WebSearchQuery):
+                                    yield ServerSentEvent(event="search", data=found)
+                                else:
+                                    context = found
+                    async for item in timed_writing(
+                        stream_picks(context, client=client),
+                        "picks",
+                        prepared.request.whole_screener,
+                        lambda item: isinstance(item, Written),
+                    ):
+                        if isinstance(item, Written):
+                            response = await _finish(prepared, context, item)
+                            yield ServerSentEvent(event="result", data=response)
+                        elif isinstance(item, AnalysisDelta):
+                            yield ServerSentEvent(event=item.channel, data=item)
+                        else:
+                            yield ServerSentEvent(event="fallback", data=item)
         except AnalysisError as exc:
             error = ai_error(exc)
             yield ServerSentEvent(
@@ -4204,18 +4218,20 @@ async def make_scheduled_picks(
         request = await with_scheduled_handoff(user_id, request)
     async with get_sessionmaker()() as session:
         key = _request_key(request, await _universe(session, user_id))
-    # Gathered with no session held open (:func:`picks_context`).
-    context = await picks_context(user_id, request, api_key)
-    context = (await fit_picks(context, request, api_key)).context
-    prepared = PreparedPicks(
-        user_id=user_id, request=request, key=key, context=context, api_key=api_key
-    )
-    async with anthropic_client(api_key) as client:
-        if request.web_search:
-            async with search_timer():
-                context = await add_web_research(
-                    context, picks_research_task(context), client=client
-                )
-        async with writing_timer("picks", request.whole_screener):
-            report, model = await write_picks(context, client=client)
+    usage = UsageMeter()
+    with metered(usage):
+        # Gathered with no session held open (:func:`picks_context`).
+        context = await picks_context(user_id, request, api_key)
+        context = (await fit_picks(context, request, api_key)).context
+        prepared = PreparedPicks(
+            user_id=user_id, request=request, key=key, context=context, api_key=api_key, usage=usage
+        )
+        async with anthropic_client(api_key) as client:
+            if request.web_search:
+                async with search_timer():
+                    context = await add_web_research(
+                        context, picks_research_task(context), client=client
+                    )
+            async with writing_timer("picks", request.whole_screener):
+                report, model = await write_picks(context, client=client)
     return await _finish(prepared, context, Written(output=report, model=model))

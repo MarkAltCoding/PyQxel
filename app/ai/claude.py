@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from app.ai.metering import note_usage
 from app.core.config import get_settings
 from app.data import usage
 from app.models.research import AnalysisDelta, ModelFallback
@@ -209,6 +210,7 @@ async def write_structured(
             fallbacks="default",
             betas=[FALLBACK_BETA],
         )
+    note_usage(response)
     return _parse_report(response, schema), response.model
 
 
@@ -249,4 +251,5 @@ async def stream_structured(
                     elif event.delta.type == "text_delta":
                         yield AnalysisDelta(channel="report", text=event.delta.text)
             response = await stream.get_final_message()
+    note_usage(response)
     yield Written(output=_parse_report(response, schema), model=response.model)

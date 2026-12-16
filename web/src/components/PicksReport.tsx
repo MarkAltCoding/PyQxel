@@ -285,8 +285,16 @@ export function PicksReport({
         <p className="disclaimer" style={{ marginTop: 16 }}>
           Written by {modelName(response.model, response.effort)} ·{' '}
           {dateTime(response.generated_at)}
-          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
-          {response.disclaimer}
+          {response.cached && ' · a saved copy of the same request, not billed again'}
+          {response.usage && (
+            <>
+              {' '}
+              · cost about{' '}
+              {response.usage.dollars < 0.01 ? 'under $0.01' : money(response.usage.dollars)}
+              {response.cached ? ' when made' : ''} <InfoTip topic="picksUsage" />
+            </>
+          )}{' '}
+          · {response.disclaimer}
         </p>
         {onDelete && response.id && (
           <button

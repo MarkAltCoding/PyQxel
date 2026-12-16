@@ -10388,6 +10388,66 @@
         "title": "MissingData",
         "type": "object"
       },
+      "ModelUsage": {
+        "description": "What one Claude model read and wrote for a list of picks.",
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "dollars": {
+            "description": "About what they cost, at the model's base prices.",
+            "minimum": 0.0,
+            "title": "Dollars",
+            "type": "number"
+          },
+          "input_tokens": {
+            "description": "Tokens read, beyond those read from or written to the prompt cache.",
+            "minimum": 0.0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "description": "Tokens written, its thinking included.",
+            "minimum": 0.0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests made to it.",
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "web_searches": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Web Searches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "requests",
+          "input_tokens",
+          "output_tokens",
+          "dollars"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
       "MonthlyPicksTime": {
         "description": "When monthly picks are made: a day of the month and a local time.",
         "properties": {
@@ -16280,6 +16340,17 @@
             },
             "title": "Securities",
             "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What Claude used to make the list, when the app asked it; null for a list written outside the app or made before usage was kept."
           }
         },
         "required": [
@@ -16592,6 +16663,31 @@
           "has_etfs"
         ],
         "title": "PicksUniverse",
+        "type": "object"
+      },
+      "PicksUsage": {
+        "description": "What Claude used to make a list of picks in the app, on the person's own Anthropic\nkey: the first pass over the whole screener, when one was made for it, the web search,\nand the writing.",
+        "properties": {
+          "dollars": {
+            "description": "About what the list cost on the Anthropic key, at base prices.",
+            "minimum": 0.0,
+            "title": "Dollars",
+            "type": "number"
+          },
+          "models": {
+            "description": "Each model asked, the costliest first.",
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "dollars"
+        ],
+        "title": "PicksUsage",
         "type": "object"
       },
       "PlanChoice": {

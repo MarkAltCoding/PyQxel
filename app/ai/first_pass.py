@@ -16,13 +16,6 @@ if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
     from anthropic.types.beta import BetaMessageParam
 
-MODEL_PRICES: dict[str, tuple[float, float]] = {
-    "claude-opus-5-5": (4.0, 20.0),
-    "claude-sonnet-5-5": (2.0, 10.0),
-    "claude-haiku-5-5": (0.1, 0.5),
-}
-"""Dollars per million input and output tokens, by model, at base prices."""
-
 CHARACTERS_PER_TOKEN: float = 2.0
 """About how many characters of PyQxel's prompts make a token: numbers and tables take
 more tokens than prose (``web/src/lib/promptSize.ts`` uses the same)."""
@@ -31,16 +24,6 @@ more tokens than prose (``web/src/lib/promptSize.ts`` uses the same)."""
 def tokens_of(text: str) -> int:
     """About how many tokens ``text`` is."""
     return round(len(text) / CHARACTERS_PER_TOKEN)
-
-
-def dollars(model: str, input_tokens: int, output_tokens: int = 0) -> float:
-    """About what ``model`` charges for the tokens, at its base prices; an unknown model is
-    priced as the dearest, so the estimate never runs low."""
-    found = next(
-        (price for name, price in MODEL_PRICES.items() if model.startswith(name)),
-        max(MODEL_PRICES.values()),
-    )
-    return (input_tokens * found[0] + output_tokens * found[1]) / 1_000_000
 
 
 FIRST_PASS_COLUMNS: tuple[str, ...] = (

@@ -8639,6 +8639,49 @@ export interface components {
       signals?: string[]
     }
     /**
+     * ModelUsage
+     * @description What one Claude model read and wrote for a list of picks.
+     */
+    ModelUsage: {
+      /**
+       * Cache Read Tokens
+       * @default 0
+       */
+      cache_read_tokens?: number
+      /**
+       * Cache Write Tokens
+       * @default 0
+       */
+      cache_write_tokens?: number
+      /**
+       * Dollars
+       * @description About what they cost, at the model's base prices.
+       */
+      dollars: number
+      /**
+       * Input Tokens
+       * @description Tokens read, beyond those read from or written to the prompt cache.
+       */
+      input_tokens: number
+      /** Model */
+      model: string
+      /**
+       * Output Tokens
+       * @description Tokens written, its thinking included.
+       */
+      output_tokens: number
+      /**
+       * Requests
+       * @description Requests made to it.
+       */
+      requests: number
+      /**
+       * Web Searches
+       * @default 0
+       */
+      web_searches?: number
+    }
+    /**
      * MonthlyPicksTime
      * @description When monthly picks are made: a day of the month and a local time.
      */
@@ -11538,6 +11581,8 @@ export interface components {
        * @description The screener's figures for each pick when the picks were made, in the picks' order; a pick the screener does not hold is left out.
        */
       securities?: components['schemas']['ScreenedStock'][]
+      /** @description What Claude used to make the list, when the app asked it; null for a list written outside the app or made before usage was kept. */
+      usage?: components['schemas']['PicksUsage'] | null
     }
     /**
      * PicksScheduleSettings
@@ -11668,6 +11713,24 @@ export interface components {
        * @description Securities in the screener.
        */
       securities: number
+    }
+    /**
+     * PicksUsage
+     * @description What Claude used to make a list of picks in the app, on the person's own Anthropic
+     *     key: the first pass over the whole screener, when one was made for it, the web search,
+     *     and the writing.
+     */
+    PicksUsage: {
+      /**
+       * Dollars
+       * @description About what the list cost on the Anthropic key, at base prices.
+       */
+      dollars: number
+      /**
+       * Models
+       * @description Each model asked, the costliest first.
+       */
+      models: components['schemas']['ModelUsage'][]
     }
     /**
      * PlanChoice

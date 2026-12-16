@@ -1281,6 +1281,12 @@ const entries = {
     good: '300 is a good balance; 400 leaves the most to Claude’s judgment.',
     note: 'Longer waits gather news for every one of them, the first pass’s favorites first.',
   },
+  picksUsage: {
+    title: 'Cost on your Anthropic key',
+    what: 'About what Anthropic charged your key for this list: the first pass, the web search, and the writing, at list prices.',
+    note: 'An estimate: your Anthropic console has the exact bill. Lists made outside the app show none.',
+    more: 'Most of the cost is the prompt Claude reads, so more data, a first pass, and web searches cost more.',
+  },
   picksFirstPassOutside: {
     title: 'Two steps outside the app',
     what: 'The whole screener is too big for one prompt, so the first pass comes in parts: paste each into its own chat and its answer back. Then the main prompt holds the shortlist.',

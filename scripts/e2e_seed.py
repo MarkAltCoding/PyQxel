@@ -31,6 +31,8 @@ from app.models.picks import (
     PicksReport,
     PicksResponse,
     PicksUniverse,
+    PicksUsage,
+    ModelUsage,
 )
 from app.models.portfolio import HoldingShares
 from app.models.screener import ScreenedStock
@@ -124,6 +126,19 @@ def picks() -> PicksResponse:
         ),
         model="claude-opus-5-5",
         generated_at=datetime(2026, 11, 10, 12, tzinfo=timezone.utc),
+        usage=PicksUsage(
+            models=[
+                ModelUsage(
+                    model="claude-opus-5-5",
+                    requests=2,
+                    input_tokens=300_000,
+                    output_tokens=40_000,
+                    web_searches=20,
+                    dollars=2.2,
+                )
+            ],
+            dollars=2.2,
+        ),
     )
 
 

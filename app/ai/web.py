@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel
 
 from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors
+from app.ai.metering import note_usage
 from app.ai.prompts import WEB_RESEARCH_SYSTEM_PROMPT
 from app.core.config import get_settings
 from app.models.research import AnalysisDelta
@@ -139,6 +140,7 @@ async def stream_web_research(
                                 queries.append(query.strip())
                                 yield WebSearchQuery(query=query.strip())
                 response = await stream.get_final_message()
+        note_usage(response)
         if response.stop_reason == "refusal":
             raise AnalysisError("The AI model declined to search the web for this report.")
         findings += findings_in(response, start=len(findings) + 1)
