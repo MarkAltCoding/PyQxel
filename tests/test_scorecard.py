@@ -183,3 +183,26 @@ def test_another_accounts_list_has_no_twin_or_scorecard_here(
     for route in ("twin", "scorecard"):
         answer = client.get(f"{PICKS}/{theirs.id}/{route}")
         assert answer.status_code == 404, route
+
+
+def test_a_list_still_running_is_not_loaded_for_the_scorecard(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    # Made just now and held a week: its period cannot be over.
+    picks = _picks(datetime.now(timezone.utc), weeks=1)
+    profile = picks.context.profile.model_copy(update={"recurring": True})
+    picks = picks.model_copy(
+        update={"context": picks.context.model_copy(update={"profile": profile})}
+    )
+
+    async def save() -> PicksResponse:
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, user.id, "key", picks, "model", "high")
+
+    async def never(*args: object, **kwargs: object) -> object:
+        raise AssertionError("a running list was measured")
+
+    saved = asyncio.run(save())
+    monkeypatch.setattr(picks_route, "_record_outcomes", never)
+
+    assert client.get(f"{PICKS}/{saved.id}/scorecard").json()["lists"] == 0

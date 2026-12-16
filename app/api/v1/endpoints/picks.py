@@ -4308,9 +4308,15 @@ async def list_scorecard(
     )
     until = made.get(picks.id) if picks.id is not None else None
     until = until or picks.generated_at
-    ids = sorted((i for i, when in made.items() if when <= until), key=lambda i: (made[i], str(i)))[
-        -SCORECARD_LISTS:
-    ]
+    # A list still running counts for nothing yet and is never kept, so it would be loaded
+    # whole on every view: leave out those whose period cannot be over (it ends at most a
+    # weekend before as many weeks pass).
+    weeks = picks.context.horizon_weeks or 0.0
+    over_by = datetime.now(timezone.utc) - timedelta(weeks=weeks) + timedelta(days=3)
+    ids = sorted(
+        (i for i, when in made.items() if when <= until and when <= over_by),
+        key=lambda i: (made[i], str(i)),
+    )[-SCORECARD_LISTS:]
     if not ids:
         return PicksScorecard()
     lists = await _record_outcomes(
