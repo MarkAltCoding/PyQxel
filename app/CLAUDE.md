@@ -92,9 +92,13 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
   fitted under the 1,000,000-token window by `ai/prompt_budget.py: fit_to_window`
   (`picks.fit_picks`, `portfolio.fit_review`): counted on the user's key with Anthropic's
   token counting, else estimated, then trimmed least likely first, with a notice; exports
-  return the count as `prompt_tokens`. With `brief_articles` (picks and reviews), the
+  return the count as `prompt_tokens`. With `brief_articles` (reviews), the
   company articles are written up in `BRIEF_ARTICLE_CHARS` (`stats/evidence.py:
-  candidate_article_chars`; `ai/articles.py: BRIEF_SCOPE`) instead of in full. Documents Claude
+  candidate_article_chars`; `ai/articles.py: BRIEF_SCOPE`) instead of in full; a list of
+  picks always is (`PICKS_ARTICLE_CHARS`), and `fit_picks` cuts any longer stored article
+  to its opening (`with_article_openings`), so its news (`ai/picks.py: news_sections`,
+  tables and tagged articles after the candidates) keeps a whole-screener prompt near
+  500,000 tokens. Documents Claude
   reads are Markdown (`data/markdown.py: html_to_markdown`): SEC filing sections, and the
   articles behind the news that matters most (`data/articles.py: with_article_texts`),
   read by Anthropic's web fetch tool on the user's key (`ai/articles.py`, registered with

@@ -195,10 +195,9 @@ class PicksRequest(BaseModel):
     )
     brief_articles: bool = Field(
         default=False,
-        description="Have the articles read for the picks written up briefly (about 160 words "
-        "each, the facts that matter most) instead of in full (about 650 words), so the "
-        "same number of articles takes about a quarter of the room and none need be left "
-        "out to keep the prompt within what Claude reads at once.",
+        description="Accepted from older apps and changes nothing: every list's articles are "
+        "now written up briefly (about 160 words each, the facts that matter most), so a "
+        "prompt that weighs the whole screener fits what claude.ai reads at once.",
     )
     wait_seconds: int = Field(
         default=0, ge=0, le=MAX_PICKS_WAIT_SECONDS, description=WAIT_DESCRIPTION

@@ -71,10 +71,13 @@ from app.models.picks import (
     PicksContext,
     PicksProfile,
     PicksReport,
+    PicksRequest,
     PicksResponse,
     PicksUniverse,
 )
 from app.models.portfolio import HoldingShares
+from app.models.security_facts import CandidateEvents, CandidateFiling
+from app.stats.evidence import PICKS_ARTICLE_CHARS
 from app.models.portfolio_analysis import PortfolioContext
 from app.models.research import AnalysisDelta
 from app.models.screener import RankedStock, ScreenedStock, ScreenField
@@ -597,6 +600,85 @@ def test_picks_get_news_filings_earnings_dates_and_the_index(
     assert "Results of operations" in message and "Stocks rally" in message
 
 
+def test_the_news_goes_to_claude_as_tables_and_tagged_articles_cut_to_their_opening(
+    screener: list[PicksContext],
+) -> None:
+    page = "\n".join(
+        [
+            "Investing",
+            "# BIG raises its outlook",
+            "By A. Writer",
+            "Add us as a preferred source",
+            "BIG raised its outlook for the year after a record quarter, it said on Tuesday.",
+            "- Revenue: $5 billion",
+            *(
+                f"Paragraph {n} gives more detail on the quarter and the year ahead."
+                for n in range(60)
+            ),
+        ]
+    )
+    events = [
+        CandidateEvents(
+            symbol="BIG",
+            news_articles=7,
+            headlines=[
+                NewsHeadline(
+                    published_at=datetime(2026, 12, 4, 18, 52, 30, tzinfo=timezone.utc),
+                    source='The "Wire"',
+                    headline="BIG raises its outlook",
+                    summary="Not shown: the article is.",
+                    sentiment="positive",
+                    text=page,
+                ),
+                NewsHeadline(
+                    published_at=datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc),
+                    source="Business Wire",
+                    headline="BIG names a new director",
+                    summary="AUSTIN, Texas, December 03, 2026--BIG Inc. today announced that "
+                    "its board appointed a new director, who will chair the audit committee "
+                    "from January.",
+                ),
+            ],
+            filings=[CandidateFiling(form="8-K", filed=date(2026, 12, 2), items=["Results"])],
+        )
+    ]
+    assert client.post(PICKS, json={}).status_code == 200
+    context = screener[0].model_copy(update={"candidate_events": events})
+    fitted = asyncio.run(picks_route.fit_picks(context, PicksRequest(), None, outside=True))
+    text = fitted.context.candidate_events[0].headlines[0].text or ""
+    assert len(text) <= PICKS_ARTICLE_CHARS + 2 and text.endswith("…"), "cut to its opening"
+    assert text.startswith("BIG raised its outlook"), "the page's furniture and title are gone"
+    assert "- Revenue: $5 billion" in text, "a short line marked in Markdown is kept"
+
+    message = cast(str, picks_messages(fitted.context)[0]["content"])
+    assert '"candidate_events"' not in message, "the news is not in the snapshot's JSON"
+    assert "<news_counts>\nsymbol,news_articles\nBIG,7\n</news_counts>" in message
+    news = message.split("<candidate_news>\n", 1)[1].split("\n</candidate_news>", 1)[0]
+    header, row = news.split("\n")
+    assert header == "symbol,published,source,sentiment,headline,summary"
+    assert row.startswith("BIG,2026-12-03T13:00Z,Business Wire,,BIG names a new director,")
+    assert "AUSTIN" not in row and row.endswith(' …"'), "no dateline, and cut short"
+    articles = message.split("<candidate_articles>\n", 1)[1].split("\n</candidate_articles>")[0]
+    assert articles.startswith(
+        '<article symbol="BIG" published="2026-12-04T18:52Z" source="The &quot;Wire&quot;" '
+        'sentiment="positive">\nBIG raises its outlook\n\nBIG raised its outlook'
+    )
+    assert "Not shown" not in message, "an article's summary gives way to the article"
+    assert "<candidate_filings>\nsymbol,form,filed,items\nBIG,8-K,2026-12-02,Results" in message
+
+
+def test_a_picks_table_leaves_out_columns_empty_in_every_row(
+    screener: list[PicksContext],
+) -> None:
+    assert client.post(PICKS, json={}).status_code == 200
+    candidates = screener[0].candidates
+    full = candidates_table(candidates).split("\n", 1)[0].split(",")
+    kept = candidates_table(candidates, drop_empty=True).split("\n", 1)[0].split(",")
+    empty = [column for column in full if all(getattr(c, column) in (None, []) for c in candidates)]
+    assert empty and "symbol" in kept
+    assert kept == [column for column in full if column not in empty]
+
+
 def test_without_finnhub_or_edgar_the_picks_still_come_with_a_notice(
     screener: list[PicksContext],
 ) -> None:
@@ -1067,10 +1149,10 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert in_app["context"]["regime"] is not None
     assert '"regime":{"index_vs_average":' in exported["prompt"]
     assert "regime gives the S&P 500's distance from its 200-day average" in exported["prompt"]
-    header = exported["prompt"].split("<candidates>\n", 1)[1].split("\n", 1)[0]
-    assert {"return_1w", "high_52w_ratio", "max_daily_return_1m", "insider_buyers"} <= set(
-        header.split(",")
-    )
+    # The new columns are the table's, though a column empty in every row is left out.
+    assert {"return_1w", "high_52w_ratio", "max_daily_return_1m", "insider_buyers"} <= set(COLUMNS)
+    header = exported["prompt"].split("<candidates>\n", 1)[1].split("\n", 1)[0].split(",")
+    assert [c for c in header if c in COLUMNS] == [c for c in COLUMNS if c in header]
 
 
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:
@@ -1952,7 +2034,6 @@ def test_orders_are_moved_to_the_latest_quotes_keeping_their_distance() -> None:
 
 
 def test_missing_data_names_each_kind_likeliest_first() -> None:
-    from app.models.security_facts import CandidateEvents
 
     from app.models.picks import PickCandidate
 
@@ -2133,7 +2214,9 @@ def test_scores_are_stored_on_lists_made_in_the_app_and_outside_it_alike(
     ]
     for text in (str(picks_messages(screener[0])[0]["content"]), exported["prompt"]):
         header = text.split("<candidates>\n", 1)[1].split("\n", 1)[0].split(",")
-        assert header[header.index("lenses") + 1 :][:6] == list(SCORE_COLUMNS)
+        shown = [column for column in SCORE_COLUMNS if column in header]
+        assert "composite_score" in shown and "composite_rank" in shown
+        assert header[header.index("lenses") + 1 :][: len(shown)] == shown
     for prompt in (PICKS_SYSTEM_PROMPT, exported["prompt"]):
         assert "Treat it as the starting order for stocks" in prompt
 

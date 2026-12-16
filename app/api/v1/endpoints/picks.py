@@ -241,7 +241,8 @@ from app.models.web import WebSearchQuery
 from app.stats.timing import ReportKind
 from app.stats.evidence import (
     CANDIDATE_ARTICLE_CHARS,
-    candidate_article_chars,
+    PICKS_ARTICLE_CHARS,
+    with_article_openings,
     article_budget,
     article_shares,
     articles_read,
@@ -2505,7 +2506,9 @@ async def picks_context(
                     ciks,
                     wait,
                     horizon_days,
-                    candidate_article_chars(request.brief_articles),
+                    # Every list's articles are written up briefly, at the length Claude
+                    # is given them; brief_articles is still accepted from older apps.
+                    PICKS_ARTICLE_CHARS,
                     priority,
                     failed_filings,
                 ),
@@ -2670,7 +2673,14 @@ async def fit_picks(
     The candidates' composite ranks are counted again among the rows that are left, since
     the trim drops the table's last rows whatever their scores: the ranks Claude reads,
     and the list keeps, run from 1 with no gaps. Trimming only shortens the ranks, so the
-    prompt still fits."""
+    prompt still fits.
+
+    First, each article is cut to its opening (:data:`PICKS_ARTICLE_CHARS`), as new lists
+    write them up, so a list gathered with longer articles, or read from a publisher's
+    page, is given to Claude, kept, and exported alike."""
+    context = context.model_copy(
+        update={"candidate_events": with_article_openings(context.candidate_events)}
+    )
     fitted = await fit_to_window(
         context,
         picks_prompt,

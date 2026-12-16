@@ -10,13 +10,16 @@ from app.stats.evidence import (
     SHORT_FOCUS,
     PRIORITY_ARTICLES_EACH,
     article_budget,
+    article_opening,
     article_shares,
+    clipped,
     articles_each,
     articles_read,
     focus_note,
     news_focus,
     reading_seconds,
     report_articles,
+    short_summary,
 )
 from app.stats.news import company_headline_importance, company_names
 
@@ -102,3 +105,42 @@ def test_the_stocks_that_matter_most_get_more_articles_and_the_rest_share_what_i
     # With none that matter more, it is the even share it always was.
     assert article_shares(60, 0, 60) == (0, articles_each(60, 60))
     assert article_shares(0, 5, 400) == (0, 0)
+
+
+def test_text_is_cut_at_a_sentence_or_a_word_and_marked() -> None:
+    assert clipped("Short.", 100) == "Short."
+    text = "First sentence here. Second one runs on and on past the limit"
+    assert clipped(text, 30) == "First sentence here. …"
+    assert clipped(text, 40) == "First sentence here. Second one runs on …"
+    assert clipped("word " * 30, 22) == "word word word word …"
+
+
+def test_an_article_loses_its_pages_furniture_before_it_is_cut() -> None:
+    page = "\n".join(
+        [
+            "Markets",
+            "# Acme beats estimates",
+            "𝕏",
+            "Share this story",
+            "Acme's quarterly profit beat estimates, the company said.",
+            "## What it said",
+            "| Quarter | Revenue |",
+            "1. Guidance raised",
+            *["Filler sentence about the quarter."] * 40,
+        ]
+    )
+    opening = article_opening(page, "Acme Beats Estimates", 200)
+    assert opening.startswith("Acme's quarterly profit beat estimates")
+    assert "## What it said" in opening and "| Quarter | Revenue |" in opening
+    assert "1. Guidance raised" in opening and opening.endswith("…")
+    assert article_opening("A short write-up.", "Acme", 200) == "A short write-up."
+
+
+def test_a_summary_loses_a_press_releases_dateline() -> None:
+    assert short_summary(None) == ""
+    assert short_summary("AUSTIN, Texas, December 03, 2026--Acme today announced a deal.") == (
+        "Acme today announced a deal."
+    )
+    assert short_summary("NEW YORK, Dec. 3, 2026 /PRNewswire/ -- Acme grew.") == "Acme grew."
+    assert short_summary("Plain summary.") == "Plain summary."
+    assert len(short_summary("x " * 200, 100)) <= 102

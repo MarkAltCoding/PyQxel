@@ -19,7 +19,6 @@ import {
 } from '../lib/picks'
 import { AiOptions } from './AiOptions'
 import { AutomaticChecksOption } from './PicksChecks'
-import { BriefArticlesOption } from './BriefArticles'
 import { Card } from './Card'
 import { InfoTip } from './InfoTip'
 import { MultiToggle } from './MultiToggle'
@@ -599,8 +598,6 @@ export function PicksResearchCard({
   onExtra,
   firstPassSeconds,
   background,
-  briefArticles,
-  onBriefArticles,
 }: {
   writing: boolean
   webSearch: boolean
@@ -614,8 +611,6 @@ export function PicksResearchCard({
   firstPassSeconds: number
   /** Whether "All data" past the app's hour may run in the background. */
   background: boolean
-  briefArticles: boolean
-  onBriefArticles: (on: boolean) => void
 }) {
   return (
     <Card id="picks-research" title="Research and Your Context">
@@ -640,13 +635,7 @@ export function PicksResearchCard({
         disabled={writing}
         firstPassSeconds={firstPassSeconds}
         background={background}
-      >
-        <BriefArticlesOption
-          checked={briefArticles}
-          onChange={onBriefArticles}
-          disabled={writing}
-        />
-      </AiOptions>
+      />
     </Card>
   )
 }

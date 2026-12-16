@@ -68,7 +68,7 @@ def test_the_reader_is_asked_for_a_brief_summary_or_every_fact() -> None:
     assert "{" not in brief and "{" not in full
 
 
-def test_brief_picks_read_their_articles_briefly(
+def test_picks_always_read_their_articles_briefly(
     screener: list[PicksContext],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -82,4 +82,5 @@ def test_brief_picks_read_their_articles_briefly(
     monkeypatch.setattr(picks, "_candidate_events", spy)
     assert client.post(PICKS, json={"brief_articles": True}).status_code == 200
     assert client.post(PICKS, json={}).status_code == 200
-    assert lengths == [BRIEF_ARTICLE_CHARS, CANDIDATE_ARTICLE_CHARS]
+    # Every list does since Session 3b; older apps may still send brief_articles.
+    assert lengths == [BRIEF_ARTICLE_CHARS, BRIEF_ARTICLE_CHARS]

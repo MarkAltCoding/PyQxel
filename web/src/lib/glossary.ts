@@ -1092,8 +1092,8 @@ const entries = {
   },
   briefArticles: {
     title: 'Brief article summaries',
-    what: 'Claude Sonnet writes up each article read for the picks or review in about 160 words, the facts that matter most, instead of about 650.',
-    good: 'Turn on when weighing the whole screener or waiting long, which read hundreds of articles.',
+    what: 'Claude Sonnet writes up each article read for the review in about 160 words, the facts that matter most, instead of about 650. Claude’s Picks always does, since a list reads hundreds of articles.',
+    good: 'Turn on when the review weighs many screener candidates or you wait long.',
     note: 'The same articles are read; each takes a quarter of the room.',
     more: 'Claude reads at most 1,000,000 tokens at once. Full write-ups of hundreds of articles can pass that, and then the least likely companies’ articles are left out. Brief ones keep every article in, with less detail in each.',
   },

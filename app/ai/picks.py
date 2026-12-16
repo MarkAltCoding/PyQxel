@@ -5,6 +5,8 @@ import csv
 import io
 import json
 from collections.abc import AsyncIterator, Sequence
+from datetime import datetime, timezone
+from html import escape
 from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
@@ -28,6 +30,8 @@ from app.models.picks import (
 )
 from app.models.research import AnalysisDelta, ModelFallback
 from app.models.screener import ScreenMetrics
+from app.models.security_facts import CandidateEvents
+from app.stats.evidence import short_summary
 
 if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
@@ -72,9 +76,15 @@ below a dollar): Claude sets its limits, stops, and targets from them, and three
 would put $545 for $545.38."""
 
 
+WHOLE_SUFFIXES: tuple[str, ...] = ("_sector_pct", "_score")
+"""Columns of percentiles and scores from 0 to 100, written as whole numbers: a point
+either way changes no pick, and a decimal costs Claude two more tokens a cell."""
+
+
 def _cell(value: object, column: str = "") -> str:
-    """A table cell: empty when unknown, a price in full, and any other number to three
-    significant figures, which is all a pick turns on and a third of the characters."""
+    """A table cell: empty when unknown, a price in full, a percentile or score as a whole
+    number, and any other number to three significant figures, which is all a pick turns
+    on and a third of the characters."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -82,6 +92,8 @@ def _cell(value: object, column: str = "") -> str:
     if isinstance(value, float):
         if column in PRICE_COLUMNS:
             return f"{value:.2f}" if abs(value) >= 1 else f"{value:.4g}"
+        if column.endswith(WHOLE_SUFFIXES):
+            return f"{value:.0f}"
         return f"{value:.3g}"
     if isinstance(value, list):
         return "; ".join(str(item) for item in value)
@@ -108,11 +120,22 @@ COMPETITOR_COLUMNS: tuple[str, ...] = (
 size, price, profitability, growth, momentum, and risk."""
 
 
-def competitors_section(figures: Sequence[ScreenerFacts]) -> str:
+PICKS_COMPETITOR_COLUMNS: tuple[str, ...] = tuple(
+    column for column in COMPETITOR_COLUMNS if column != "industry"
+)
+"""The competitors' columns in a list of picks: without the industry, which a rival
+shares with the stock that names it, and which took a quarter of the table."""
+
+
+def competitors_section(
+    figures: Sequence[ScreenerFacts],
+    columns: tuple[str, ...] = COMPETITOR_COLUMNS,
+    drop_empty: bool = False,
+) -> str:
     """The competitors' table, as a section of the request; empty when there are none."""
     if not figures:
         return ""
-    table = candidates_table(figures, COMPETITOR_COLUMNS)
+    table = candidates_table(figures, columns, drop_empty)
     return f"\n\n<competitor_figures>\n{table}\n</competitor_figures>"
 
 
@@ -128,15 +151,27 @@ def ranked_columns(
 
 
 def candidates_table(
-    candidates: Sequence[ScreenerFacts], columns: tuple[str, ...] = COLUMNS
+    candidates: Sequence[ScreenerFacts],
+    columns: tuple[str, ...] = COLUMNS,
+    drop_empty: bool = False,
 ) -> str:
     """The candidates as comma-separated values under a header row: a tenth of the tokens
-    the same rows cost as JSON."""
+    the same rows cost as JSON. With ``drop_empty``, a column empty in every row is left
+    out (``symbol`` is always kept), as a list of picks' prompt says."""
+    rows = [
+        [_cell(getattr(candidate, column), column) for column in columns]
+        for candidate in candidates
+    ]
+    kept = [
+        at
+        for at, column in enumerate(columns)
+        if not drop_empty or column == "symbol" or any(row[at] for row in rows)
+    ]
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(columns)
-    for candidate in candidates:
-        writer.writerow(_cell(getattr(candidate, column), column) for column in columns)
+    writer.writerow(columns[at] for at in kept)
+    for row in rows:
+        writer.writerow(row[at] for at in kept)
     return out.getvalue().strip()
 
 
@@ -172,6 +207,7 @@ def snapshot_json(context: PicksContext) -> str:
         mode="json",
         exclude={
             "candidates": True,
+            "candidate_events": True,
             "holding_figures": True,
             "competitor_figures": True,
             "missing_data": True,
@@ -205,24 +241,97 @@ def first_pass_section(first_pass: FirstPassResult | None) -> str:
     return f"\n\n<first_pass_shortlist>\n{out.getvalue().strip()}\n</first_pass_shortlist>"
 
 
+def _moment(at: datetime) -> str:
+    """A moment in UTC to the minute, as ``2026-12-04T18:52Z``."""
+    return at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+
+
+def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return out.getvalue().strip()
+
+
+def news_sections(events: Sequence[CandidateEvents]) -> str:
+    """The news of the stocks likeliest to be picked and of the largest holdings, in their
+    order, as sections of the request: ``news_counts`` (articles about each in the window),
+    ``candidate_news`` (the headlines without an article, a table, with each publisher's
+    summary cut short, :func:`~app.stats.evidence.short_summary`),
+    ``candidate_articles`` (each article read, in a tag naming its stock, time,
+    publisher, and sentiment, its headline first), and ``candidate_filings``; empty without
+    news. A tenth of the characters the same news took as JSON, with nothing left out."""
+    counts = [
+        (item.symbol, item.news_articles) for item in events if item.news_articles is not None
+    ]
+    headlines = [
+        (
+            item.symbol,
+            _moment(h.published_at),
+            h.source,
+            h.sentiment or "",
+            h.headline,
+            short_summary(h.summary),
+        )
+        for item in events
+        for h in item.headlines
+        if not h.text
+    ]
+    articles = [
+        f'<article symbol="{escape(item.symbol)}" published="{_moment(h.published_at)}" '
+        f'source="{escape(h.source)}" sentiment="{h.sentiment or ""}">\n'
+        f"{h.headline}\n\n{h.text.strip()}\n</article>"
+        for item in events
+        for h in item.headlines
+        if h.text
+    ]
+    filings = [
+        (item.symbol, filing.form, filing.filed.isoformat(), "; ".join(filing.items))
+        for item in events
+        for filing in item.filings
+    ]
+    parts = []
+    if counts:
+        parts.append(
+            f"<news_counts>\n{_table(('symbol', 'news_articles'), counts)}\n</news_counts>"
+        )
+    if headlines:
+        table = _table(
+            ("symbol", "published", "source", "sentiment", "headline", "summary"), headlines
+        )
+        parts.append(f"<candidate_news>\n{table}\n</candidate_news>")
+    if articles:
+        block = "\n".join(articles)
+        parts.append(f"<candidate_articles>\n{block}\n</candidate_articles>")
+    if filings:
+        table = _table(("symbol", "form", "filed", "items"), filings)
+        parts.append(f"<candidate_filings>\n{table}\n</candidate_filings>")
+    return "".join(f"\n\n{part}" for part in parts)
+
+
 def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     """The request: the task, the snapshot without its tables (:func:`snapshot_json`), then
-    the candidates as a table, the first pass's shortlist, and the stocks whose data could
-    not be gathered, the same in the app and in a prompt for Claude outside it."""
+    the candidates as a table, the first pass's shortlist, the holdings' and competitors'
+    figures, the news (:func:`news_sections`), and the stocks whose data could not be
+    gathered, the same in the app and in a prompt for Claude outside it. A table's column
+    empty in every row is left out."""
     snapshot = snapshot_json(context)
     task = f"{PICKS_TASK} {REBUILD_TASK}" if context.rebuild else PICKS_TASK
     if context.profile.recurring and not context.profile.sell_at_end:
         task = f"{task} {RECURRING_TASK}"
     content = (
         f"{task}\n\n<snapshot>\n{snapshot}\n</snapshot>\n\n"
-        f"<candidates>\n{candidates_table(context.candidates, ranked_columns(context.candidates))}"
+        "<candidates>\n"
+        f"{candidates_table(context.candidates, ranked_columns(context.candidates), True)}"
         "\n</candidates>"
     )
     content += first_pass_section(context.first_pass)
     if context.holding_figures:
-        table = candidates_table(context.holding_figures, FACT_COLUMNS)
+        table = candidates_table(context.holding_figures, FACT_COLUMNS, True)
         content += f"\n\n<holding_figures>\n{table}\n</holding_figures>"
-    content += competitors_section(context.competitor_figures)
+    content += competitors_section(context.competitor_figures, PICKS_COMPETITOR_COLUMNS, True)
+    content += news_sections(context.candidate_events)
     content += missing_section(context.missing_data)
     return [{"role": "user", "content": content}]
 

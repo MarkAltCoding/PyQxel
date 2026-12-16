@@ -13,7 +13,10 @@ many articles are read in full for the time the person will wait.
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+from app.models.security_facts import CandidateEvents
 
 TopicWeights = tuple[tuple[re.Pattern[str], float], ...]
 
@@ -156,6 +159,83 @@ def candidate_article_chars(brief: bool) -> int:
     return BRIEF_ARTICLE_CHARS if brief else CANDIDATE_ARTICLE_CHARS
 
 
+PICKS_ARTICLE_CHARS: int = BRIEF_ARTICLE_CHARS
+"""Length each company article is given to Claude in a list of picks, about 160 words: a
+list weighs hundreds of companies, and at the full length their articles alone took half
+of a prompt too long for claude.ai to read whole (Session 3b, December 2026). Articles are
+written up at this length for picks, and a longer one stored before is cut to its
+opening (:func:`article_opening`)."""
+
+PICKS_SUMMARY_CHARS: int = 100
+"""Length a publisher's summary is cut to in a list of picks, for a headline whose article
+is not given: enough to say what the story is, beyond its headline."""
+
+_CLUTTER_LINE = 40
+"""A line of a page's text shorter than this, ending in no punctuation and marked as
+nothing in Markdown, is taken for the page's furniture (a byline, a share button, a
+section's name) rather than the article."""
+
+_MARKED = re.compile(r"^(#|\||[-*+>] |\d+[.)] )")
+_ENDS_A_SENTENCE = re.compile(r"[.!?:;)\]\"'”’%]$")
+_DATELINE = re.compile(
+    r"^[A-Z][A-Za-z .,'\-]{1,60}, [A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}\s*(?:/[^/]{1,40}/)?\s*"
+    r"(?:--|—|–|-)\s*"
+)
+
+
+def _words(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def clipped(text: str, limit: int) -> str:
+    """``text`` cut to at most about ``limit`` characters, at the end of a sentence or line
+    where one falls in its last two fifths, else at a word, with "…" to show it goes on."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind(".\n"), cut.rfind("\n"))
+    if end > limit * 0.6:
+        cut = cut[: end + 1]
+    elif " " in cut:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip() + " …"
+
+
+def article_opening(text: str, headline: str, limit: int = PICKS_ARTICLE_CHARS) -> str:
+    """An article's text cleared of the page's furniture (short unmarked lines with no
+    closing punctuation, and a heading that repeats ``headline``), then cut to ``limit``
+    (:func:`clipped`). A write-up already that short is returned as it was."""
+    if len(text) <= limit:
+        return text
+    title = _words(headline)
+    kept: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            if kept and kept[-1]:
+                kept.append("")
+            continue
+        if stripped.startswith("#") and title and _words(stripped) == title:
+            continue
+        if (
+            len(stripped) < _CLUTTER_LINE
+            and not _MARKED.match(stripped)
+            and not _ENDS_A_SENTENCE.search(stripped)
+        ):
+            continue
+        kept.append(line.rstrip())
+    return clipped("\n".join(kept), limit)
+
+
+def short_summary(summary: str | None, limit: int = PICKS_SUMMARY_CHARS) -> str:
+    """A publisher's summary without a press release's opening dateline ("AUSTIN, Texas,
+    December 3, 2026--"), cut to ``limit``; empty without one."""
+    if not summary:
+        return ""
+    return clipped(_DATELINE.sub("", summary.strip(), count=1), limit)
+
+
 REPORT_ARTICLES_BY_WAIT: tuple[tuple[int, int], ...] = ((60, 40), (0, 25))
 """A company's articles read in full for its own stock report, by the least wait that
 earns them."""
@@ -226,3 +306,30 @@ def reading_seconds(articles: int) -> int:
     """About how long reading ``articles`` in full takes, :data:`READING_AT_ONCE` at a
     time."""
     return math.ceil(max(articles, 0) / READING_AT_ONCE) * ARTICLE_SECONDS
+
+
+def with_article_openings[E: CandidateEvents](
+    events: Sequence[E], limit: int = PICKS_ARTICLE_CHARS
+) -> list[E]:
+    """``events`` with each article's text cut to its opening (:func:`article_opening`), as
+    a list of picks gives them to Claude, whether the list is made in the app or outside
+    it; the headlines, summaries, and filings are kept as they were."""
+    return [
+        item.model_copy(
+            update={
+                "headlines": [
+                    (
+                        headline.model_copy(
+                            update={
+                                "text": article_opening(headline.text, headline.headline, limit)
+                            }
+                        )
+                        if headline.text
+                        else headline
+                    )
+                    for headline in item.headlines
+                ]
+            }
+        )
+        for item in events
+    ]

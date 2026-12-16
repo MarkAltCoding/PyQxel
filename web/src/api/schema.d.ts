@@ -11784,7 +11784,7 @@ export interface components {
       automatic_checks?: boolean
       /**
        * Brief Articles
-       * @description Have the articles read for the picks written up briefly (about 160 words each, the facts that matter most) instead of in full (about 650 words), so the same number of articles takes about a quarter of the room and none need be left out to keep the prompt within what Claude reads at once.
+       * @description Accepted from older apps and changes nothing: every list's articles are now written up briefly (about 160 words each, the facts that matter most), so a prompt that weighs the whole screener fits what claude.ai reads at once.
        * @default false
        */
       brief_articles?: boolean

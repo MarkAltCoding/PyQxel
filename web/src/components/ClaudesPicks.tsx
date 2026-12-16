@@ -99,7 +99,6 @@ import {
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
 import { BackgroundConsent, BackgroundPicksNotice, BuiltPromptNote } from './BackgroundPicks'
 import { useWebSearchChoice } from '../lib/webSearch'
-import { useBriefArticlesChoice } from '../lib/briefArticles'
 import { Card } from './Card'
 
 /** The section of a list a link's hash points at: its performance, or its checks. */
@@ -139,7 +138,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const navigate = useNavigate()
   const [form, setForm] = useState<PicksForm>(storedPicksForm)
   const [webSearch, setWebSearch] = useWebSearchChoice()
-  const [briefArticles, setBriefArticles] = useBriefArticlesChoice()
   const [wait, setWait] = useWaitChoice()
   const [progress, setProgress] = useState<AiProgress | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -294,7 +292,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     ...(cashByAccount ? { cash_by_portfolio: typedFor(form.cashBy) } : {}),
     ...(moneyByAccount ? { amount_by_portfolio: typedFor(form.amountBy) } : {}),
     web_search: webSearch,
-    ...(briefArticles ? { brief_articles: true } : {}),
     wait_seconds: sentWait,
     holdings_portfolios: shownHoldings,
     rebuild: rebuilding,
@@ -686,8 +683,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         onExtra={setExtra}
         firstPassSeconds={runExtras.firstPassSeconds}
         background={canBackground}
-        briefArticles={briefArticles}
-        onBriefArticles={setBriefArticles}
       />
 
       {inBackground && !writing && (

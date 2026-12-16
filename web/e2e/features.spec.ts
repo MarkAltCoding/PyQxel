@@ -1081,24 +1081,12 @@ test('the prompt is offered once the wait plans say how much data it needs', asy
   await expect(checking).toBeHidden()
 })
 
-test('brief article summaries are an option for picks, sent with the prompt and kept', async ({
+test('picks offer no choice of brief article summaries, which every list now uses', async ({
   page,
-}, info) => {
-  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+}) => {
   await page.goto('/picks/new')
-  const brief = page.getByRole('checkbox', { name: 'Brief article summaries' })
-  await expect(brief).not.toBeChecked()
-  await brief.check()
-  await page.getByText('Use Claude outside the app, without API costs').click()
-  const sent = page.waitForRequest((request) => request.url().endsWith('/picks/prompt'))
-  await page.getByRole('button', { name: 'Get the prompt' }).click()
-  expect((await sent).postDataJSON()).toMatchObject({ brief_articles: true })
-  await expect(page.getByText(/characters, about [\d,]+ tokens/)).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toBeChecked()
-
-  // Left as the other tests expect it.
-  await page.getByRole('checkbox', { name: 'Brief article summaries' }).uncheck()
+  await expect(page.getByRole('heading', { name: 'Research and Your Context' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toHaveCount(0)
 })
 
 test('tickers can be added to Claude’s Picks, and every candidate searched', async ({
