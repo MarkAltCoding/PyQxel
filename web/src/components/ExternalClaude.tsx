@@ -18,6 +18,11 @@ export interface ExportedPrompt {
   prompt_tokens?: number | null
 }
 
+/** What to tell Claude with a long prompt, so that it reads the tables rather than
+ * screening them by code alone, as it did with an 835,000-token list of picks. */
+export const READ_WHOLE_ASK =
+  'Read the whole file before you answer, every row of each table included. Do not narrow the candidates by one combined score with code: weigh the leading candidates yourself, one by one, on all their figures and news.'
+
 /** The prompt's tokens: the server's measure where it gave one, else an estimate. */
 const tokensOf = (exported: ExportedPrompt): number =>
   exported.prompt_tokens != null
@@ -224,11 +229,19 @@ export function ExternalClaude({
               )}
               {exported && tokensOf(exported) > LONG_PROMPT_TOKENS && (
                 <Notice tone="warning">
-                  This prompt is long, about {tokensOf(exported).toLocaleString()} tokens, because
-                  it holds all the data the app gives Claude. Some claude.ai plans may not take that
-                  much in one chat. If Claude says it is too long, attach the downloaded file in a
-                  new chat; if that is refused too, write the report in the app on your Anthropic
-                  key, which has room for it.
+                  <p>
+                    This prompt is long, about {tokensOf(exported).toLocaleString()} tokens, because
+                    it holds all the data the app gives Claude. On claude.ai, Claude may read a file
+                    this long with code instead of whole: it then ranks the tables by one score and
+                    weighs only some of their rows itself. To have it weigh more of them, send this
+                    with the file:
+                  </p>
+                  <blockquote className="read-whole-ask">{READ_WHOLE_ASK}</blockquote>
+                  <p>
+                    If Claude says it is too long, attach the downloaded file in a new chat; if that
+                    is refused too, write it in the app on your Anthropic key, which has room for
+                    it.
+                  </p>
                 </Notice>
               )}
               {exported && (

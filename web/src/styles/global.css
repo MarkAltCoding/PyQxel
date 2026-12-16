@@ -1543,6 +1543,15 @@ table.data .muted {
 
 /* A link in a warning or an error takes the notice's own color, which is chosen for its
    tinted background; the blue of links is too light on the dark theme's amber. */
+/* What to send Claude with a long prompt, set apart so it can be copied as it is. */
+.read-whole-ask {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 2px solid currentColor;
+  font-style: italic;
+  user-select: all;
+}
+
 .notice.warning a,
 .notice.error a {
   color: inherit;

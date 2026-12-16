@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
-import { ExternalClaude } from './ExternalClaude'
+import { ExternalClaude, READ_WHOLE_ASK } from './ExternalClaude'
 
 const PROMPT = { prompt: '## Instructions\n\nReview this.', filename: 'pyqxel-prompt.md' }
 
@@ -29,6 +29,25 @@ describe('ExternalClaude', () => {
     expect(onPaste).toHaveBeenCalledWith('{"headline": "x"}', null)
     expect(screen.queryByLabelText('Effort used')).toBeNull()
     expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  })
+
+  it('says a long prompt may be read with code, and what to send with it', async () => {
+    const long = { ...PROMPT, prompt_tokens: 835_000 }
+    const { unmount } = render(<ExternalClaude getPrompt={async () => long} onPaste={vi.fn()} />)
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+
+    expect(await screen.findByText(/This prompt is long, about 835,000 tokens/)).toHaveTextContent(
+      'Claude may read a file this long with code instead of whole',
+    )
+    expect(screen.getByText(READ_WHOLE_ASK)).toBeInTheDocument()
+    unmount()
+
+    render(<ExternalClaude getPrompt={async () => PROMPT} onPaste={vi.fn()} />)
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+    await screen.findByRole('button', { name: 'Copy prompt' })
+    expect(screen.queryByText(READ_WHOLE_ASK)).toBeNull()
   })
 
   it('keeps the main prompt locked in its own step until the first step is done', async () => {
