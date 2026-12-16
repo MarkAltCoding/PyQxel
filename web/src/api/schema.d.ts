@@ -6568,6 +6568,33 @@ export interface components {
       warnings?: string[]
     }
     /**
+     * FactorAlpha
+     * @description The record's yearly return beyond what its exposure to the market, size, value,
+     *     and momentum factors explains, with its 95% interval and the exposures.
+     */
+    FactorAlpha: {
+      /** Alpha */
+      alpha: number
+      /** High */
+      high: number
+      /**
+       * Loadings
+       * @description Each factor's beta.
+       */
+      loadings: {
+        [key: string]: number
+      }
+      /** Low */
+      low: number
+      /**
+       * Notice
+       * @description Which factors were used, when not all four.
+       */
+      notice?: string | null
+      /** Trading Days */
+      trading_days: number
+    }
+    /**
      * FactorContext
      * @description Exposures to a factor model, estimated over a window of daily returns.
      */
@@ -8744,6 +8771,29 @@ export interface components {
        * @description ``pre-market``, ``regular``, or ``post-market``, as Finnhub names them (and whatever it names the overnight session Nasdaq and NYSE Arca open from December 6, 2026).
        */
       session?: string | null
+    }
+    /**
+     * MeanInterval
+     * @description An average with its 95% interval: the range the true average likely lies in, given
+     *     how much the values varied and how many there are.
+     */
+    MeanInterval: {
+      /**
+       * Count
+       * @description Values averaged.
+       */
+      count: number
+      /** High */
+      high: number
+      /** Low */
+      low: number
+      /** Mean */
+      mean: number
+      /**
+       * T Stat
+       * @description The average over its standard error: beyond about 2, unlikely to be luck alone; null when the values never varied.
+       */
+      t_stat?: number | null
     }
     /**
      * MeanReversion
@@ -11305,6 +11355,11 @@ export interface components {
        */
       series?: components['schemas']['PerformancePoint'][]
       /**
+       * Spread Cost
+       * @description The planned trades' estimated cost in bid-ask spreads, as a decimal of the money: each security's estimated half-spread, by how much it trades a day, times the share of the money bought or sold in it (all of each pick for new money).
+       */
+      spread_cost?: number | null
+      /**
        * Start
        * @description The trading day whose close the list is measured from: the last close before the picks were made.
        */
@@ -11498,6 +11553,8 @@ export interface components {
        * @description The record's and the benchmark's gain, by day.
        */
       series?: components['schemas']['PerformancePoint'][]
+      /** @description What separates skill from luck in the record; null with nothing measured. */
+      skill?: components['schemas']['RecordSkill'] | null
       /**
        * Total Return
        * @description The record's compounded return, a decimal.
@@ -11900,6 +11957,11 @@ export interface components {
        * @description Funds first, then stocks best first.
        */
       holdings: components['schemas']['TwinHolding'][]
+      /**
+       * Spread Cost
+       * @description Those changes' estimated cost in bid-ask spreads, as a decimal of the money, estimated as a list's are; null without a previous twin.
+       */
+      spread_cost?: number | null
       /**
        * Turnover
        * @description How much of its money changed from the previous twin's, as a decimal: half the sum of how far each weight moved; null without a previous twin.
@@ -13324,6 +13386,38 @@ export interface components {
       strong_buy: number
       /** Strong Sell */
       strong_sell: number
+    }
+    /**
+     * RecordSkill
+     * @description What separates skill from luck in a record: intervals around its lead over the
+     *     benchmark, the evidence in its Sharpe ratio, its factor-adjusted alpha, and its lead
+     *     after estimated trading spreads.
+     */
+    RecordSkill: {
+      /** @description Null before about six months of trading days. */
+      alpha?: components['schemas']['FactorAlpha'] | null
+      /** @description The share of lists that beat the benchmark. */
+      beat?: components['schemas']['WinShare'] | null
+      /** @description The record's daily return beyond the benchmark, yearly, with Newey-West standard errors (5 lags). */
+      daily_excess?: components['schemas']['MeanInterval'] | null
+      /** @description The lists' returns beyond the benchmark, per list. */
+      excess?: components['schemas']['MeanInterval'] | null
+      /**
+       * Excess After Spreads
+       * @description The lists' average return beyond the benchmark less ``spread_cost``.
+       */
+      excess_after_spreads?: number | null
+      sharpe?: components['schemas']['SharpeEvidence'] | null
+      /**
+       * Spread Cost
+       * @description The trades' estimated cost in bid-ask spreads, per list on average, as a decimal of the money: each security's estimated half-spread, by how much it trades a day, times the share of the money traded in it.
+       */
+      spread_cost?: number | null
+      /**
+       * Verdict
+       * @description In a sentence: whether the lead can yet be told from luck.
+       */
+      verdict?: string | null
     }
     /**
      * RecoveryAsk
@@ -14889,6 +14983,45 @@ export interface components {
       stocks: number
     }
     /**
+     * SharpeEvidence
+     * @description Whether the record's Sharpe ratio beats the benchmark's by more than luck, allowing
+     *     for its returns' skew and fat tails (Lo 2002; Bailey and López de Prado 2012).
+     */
+    SharpeEvidence: {
+      /**
+       * Benchmark Sharpe
+       * @description The benchmark's over the same days, yearly.
+       */
+      benchmark_sharpe: number
+      /**
+       * Days Needed
+       * @description Trading days of record needed to tell the lead from luck at 95% confidence (the minimum track record length); null when it is not ahead.
+       */
+      days_needed?: number | null
+      /**
+       * Probabilistic
+       * @description The probabilistic Sharpe ratio: the chance the record's true Sharpe ratio is above the benchmark's.
+       */
+      probabilistic: number
+      /**
+       * Sharpe
+       * @description The record's Sharpe ratio, yearly.
+       */
+      sharpe: number
+      /**
+       * Standard Error
+       * @description The Sharpe ratio's standard error, yearly.
+       */
+      standard_error: number
+      /** Trading Days */
+      trading_days: number
+      /**
+       * Weeks More
+       * @description Weeks more of record needed at this pace; 0 once long enough; null when it is not ahead.
+       */
+      weeks_more?: number | null
+    }
+    /**
      * ShortTermReversal
      * @description Rank by the return over the last ``lookback`` bars, lowest first: last month's
      *     losers tend to bounce back against its winners.
@@ -15624,6 +15757,11 @@ export interface components {
        * @description The twins' gain by day (``picks``) and the benchmark's.
        */
       series?: components['schemas']['PerformancePoint'][]
+      /**
+       * Spread Cost
+       * @description The twins' changes' estimated cost in spreads, per list on average; null when no twin follows another.
+       */
+      spread_cost?: number | null
       /** @description The twins' risk, run as one. */
       stats?: components['schemas']['RiskStats'] | null
       /**
@@ -15641,6 +15779,8 @@ export interface components {
        * @description Each list's return minus its twin's, oldest first.
        */
       versus_each?: number[]
+      /** @description ``versus`` with its 95% interval, from two lists on. */
+      versus_interval?: components['schemas']['MeanInterval'] | null
     }
     /**
      * TwoFactorCode
@@ -16310,6 +16450,18 @@ export interface components {
        * @default 6
        */
       weekday?: number
+    }
+    /**
+     * WinShare
+     * @description The share of lists that beat the benchmark, with its 95% Wilson interval.
+     */
+    WinShare: {
+      /** High */
+      high: number
+      /** Low */
+      low: number
+      /** Share */
+      share: number
     }
     /**
      * YieldPoint

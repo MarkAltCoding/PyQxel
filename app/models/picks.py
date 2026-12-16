@@ -1138,6 +1138,11 @@ class PicksTwin(BaseModel):
         description="How much of its money changed from the previous twin's, as a decimal: "
         "half the sum of how far each weight moved; null without a previous twin.",
     )
+    spread_cost: float | None = Field(
+        default=None,
+        description="Those changes' estimated cost in bid-ask spreads, as a decimal of the "
+        "money, estimated as a list's are; null without a previous twin.",
+    )
 
 
 class PicksResponse(BaseModel):
@@ -1469,6 +1474,12 @@ class PicksPerformance(BaseModel):
         description="How each limit or stop-limit buy went, a line each (filled, switched, "
         "or missed, and why), for the next list's handoff; null when the list had none.",
     )
+    spread_cost: float | None = Field(
+        default=None,
+        description="The planned trades' estimated cost in bid-ask spreads, as a decimal of "
+        "the money: each security's estimated half-spread, by how much it trades a day, "
+        "times the share of the money bought or sold in it (all of each pick for new money).",
+    )
     turnover: float | None = Field(
         default=None,
         description="How much of the portfolio a rebuild planned to trade, as a decimal of "
@@ -1546,6 +1557,104 @@ class ListOrderCost(BaseModel):
     )
 
 
+class MeanInterval(BaseModel):
+    """An average with its 95% interval: the range the true average likely lies in, given
+    how much the values varied and how many there are."""
+
+    mean: float
+    low: float
+    high: float
+    t_stat: float | None = Field(
+        default=None,
+        description="The average over its standard error: beyond about 2, unlikely to be "
+        "luck alone; null when the values never varied.",
+    )
+    count: int = Field(ge=0, description="Values averaged.")
+
+
+class SharpeEvidence(BaseModel):
+    """Whether the record's Sharpe ratio beats the benchmark's by more than luck, allowing
+    for its returns' skew and fat tails (Lo 2002; Bailey and López de Prado 2012)."""
+
+    sharpe: float = Field(description="The record's Sharpe ratio, yearly.")
+    benchmark_sharpe: float = Field(description="The benchmark's over the same days, yearly.")
+    standard_error: float = Field(ge=0, description="The Sharpe ratio's standard error, yearly.")
+    probabilistic: float = Field(
+        ge=0,
+        le=1,
+        description="The probabilistic Sharpe ratio: the chance the record's true Sharpe "
+        "ratio is above the benchmark's.",
+    )
+    trading_days: int = Field(ge=0)
+    days_needed: int | None = Field(
+        default=None,
+        description="Trading days of record needed to tell the lead from luck at 95% "
+        "confidence (the minimum track record length); null when it is not ahead.",
+    )
+    weeks_more: int | None = Field(
+        default=None,
+        description="Weeks more of record needed at this pace; 0 once long enough; null "
+        "when it is not ahead.",
+    )
+
+
+class WinShare(BaseModel):
+    """The share of lists that beat the benchmark, with its 95% Wilson interval."""
+
+    share: float = Field(ge=0, le=1)
+    low: float = Field(ge=0, le=1)
+    high: float = Field(ge=0, le=1)
+
+
+class FactorAlpha(BaseModel):
+    """The record's yearly return beyond what its exposure to the market, size, value,
+    and momentum factors explains, with its 95% interval and the exposures."""
+
+    alpha: float
+    low: float
+    high: float
+    loadings: dict[str, float] = Field(description="Each factor's beta.")
+    trading_days: int = Field(ge=0)
+    notice: str | None = Field(
+        default=None, description="Which factors were used, when not all four."
+    )
+
+
+class RecordSkill(BaseModel):
+    """What separates skill from luck in a record: intervals around its lead over the
+    benchmark, the evidence in its Sharpe ratio, its factor-adjusted alpha, and its lead
+    after estimated trading spreads."""
+
+    excess: MeanInterval | None = Field(
+        default=None, description="The lists' returns beyond the benchmark, per list."
+    )
+    daily_excess: MeanInterval | None = Field(
+        default=None,
+        description="The record's daily return beyond the benchmark, yearly, with "
+        "Newey-West standard errors (5 lags).",
+    )
+    sharpe: SharpeEvidence | None = None
+    beat: WinShare | None = Field(
+        default=None, description="The share of lists that beat the benchmark."
+    )
+    alpha: FactorAlpha | None = Field(
+        default=None, description="Null before about six months of trading days."
+    )
+    spread_cost: float | None = Field(
+        default=None,
+        description="The trades' estimated cost in bid-ask spreads, per list on average, as "
+        "a decimal of the money: each security's estimated half-spread, by how much it "
+        "trades a day, times the share of the money traded in it.",
+    )
+    excess_after_spreads: float | None = Field(
+        default=None,
+        description="The lists' average return beyond the benchmark less ``spread_cost``.",
+    )
+    verdict: str | None = Field(
+        default=None, description="In a sentence: whether the lead can yet be told from luck."
+    )
+
+
 class TwinRecord(BaseModel):
     """The score-only twins of the record's lists run as one record, beside Claude's
     lists over the same lists and days: what Claude's judgment added."""
@@ -1572,6 +1681,9 @@ class TwinRecord(BaseModel):
         default_factory=list,
         description="Each list's return minus its twin's, oldest first.",
     )
+    versus_interval: MeanInterval | None = Field(
+        default=None, description="``versus`` with its 95% interval, from two lists on."
+    )
     stats: RiskStats | None = Field(default=None, description="The twins' risk, run as one.")
     series: list[PerformancePoint] = Field(
         default_factory=list,
@@ -1581,6 +1693,11 @@ class TwinRecord(BaseModel):
         default=None,
         description="How much of the twin's money changed from one list's twin to the "
         "next, on average; null when no twin follows another.",
+    )
+    spread_cost: float | None = Field(
+        default=None,
+        description="The twins' changes' estimated cost in spreads, per list on average; "
+        "null when no twin follows another.",
     )
 
 
@@ -1654,6 +1771,10 @@ class PicksRecord(BaseModel):
         default=None,
         description="The lists' score-only twins measured as one record beside them; null "
         "when no list's twin could be measured.",
+    )
+    skill: RecordSkill | None = Field(
+        default=None,
+        description="What separates skill from luck in the record; null with nothing " "measured.",
     )
 
 

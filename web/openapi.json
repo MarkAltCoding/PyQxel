@@ -5873,6 +5873,57 @@
         "title": "EwmaFit",
         "type": "object"
       },
+      "FactorAlpha": {
+        "description": "The record's yearly return beyond what its exposure to the market, size, value,\nand momentum factors explains, with its 95% interval and the exposures.",
+        "properties": {
+          "alpha": {
+            "title": "Alpha",
+            "type": "number"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "loadings": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Each factor's beta.",
+            "title": "Loadings",
+            "type": "object"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which factors were used, when not all four.",
+            "title": "Notice"
+          },
+          "trading_days": {
+            "minimum": 0.0,
+            "title": "Trading Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alpha",
+          "low",
+          "high",
+          "loadings",
+          "trading_days"
+        ],
+        "title": "FactorAlpha",
+        "type": "object"
+      },
       "FactorContext": {
         "description": "Exposures to a factor model, estimated over a window of daily returns.",
         "properties": {
@@ -10413,6 +10464,49 @@
           "as_of"
         ],
         "title": "MarketStatus",
+        "type": "object"
+      },
+      "MeanInterval": {
+        "description": "An average with its 95% interval: the range the true average likely lies in, given\nhow much the values varied and how many there are.",
+        "properties": {
+          "count": {
+            "description": "Values averaged.",
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "mean": {
+            "title": "Mean",
+            "type": "number"
+          },
+          "t_stat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The average over its standard error: beyond about 2, unlikely to be luck alone; null when the values never varied.",
+            "title": "T Stat"
+          }
+        },
+        "required": [
+          "mean",
+          "low",
+          "high",
+          "count"
+        ],
+        "title": "MeanInterval",
         "type": "object"
       },
       "MeanReversion": {
@@ -15643,6 +15737,18 @@
             "title": "Series",
             "type": "array"
           },
+          "spread_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The planned trades' estimated cost in bid-ask spreads, as a decimal of the money: each security's estimated half-spread, by how much it trades a day, times the share of the money bought or sold in it (all of each pick for new money).",
+            "title": "Spread Cost"
+          },
           "start": {
             "anyOf": [
               {
@@ -16036,6 +16142,17 @@
             },
             "title": "Series",
             "type": "array"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordSkill"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What separates skill from luck in the record; null with nothing measured."
           },
           "total_return": {
             "anyOf": [
@@ -16786,6 +16903,18 @@
             },
             "title": "Holdings",
             "type": "array"
+          },
+          "spread_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Those changes' estimated cost in bid-ask spreads, as a decimal of the money, estimated as a list's are; null without a previous twin.",
+            "title": "Spread Cost"
           },
           "turnover": {
             "anyOf": [
@@ -19672,6 +19801,103 @@
           "strong_sell"
         ],
         "title": "RecommendationMonth",
+        "type": "object"
+      },
+      "RecordSkill": {
+        "description": "What separates skill from luck in a record: intervals around its lead over the\nbenchmark, the evidence in its Sharpe ratio, its factor-adjusted alpha, and its lead\nafter estimated trading spreads.",
+        "properties": {
+          "alpha": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactorAlpha"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null before about six months of trading days."
+          },
+          "beat": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WinShare"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The share of lists that beat the benchmark."
+          },
+          "daily_excess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeanInterval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record's daily return beyond the benchmark, yearly, with Newey-West standard errors (5 lags)."
+          },
+          "excess": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeanInterval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lists' returns beyond the benchmark, per list."
+          },
+          "excess_after_spreads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The lists' average return beyond the benchmark less ``spread_cost``.",
+            "title": "Excess After Spreads"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharpeEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spread_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The trades' estimated cost in bid-ask spreads, per list on average, as a decimal of the money: each security's estimated half-spread, by how much it trades a day, times the share of the money traded in it.",
+            "title": "Spread Cost"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In a sentence: whether the lead can yet be told from luck.",
+            "title": "Verdict"
+          }
+        },
+        "title": "RecordSkill",
         "type": "object"
       },
       "RecoveryAsk": {
@@ -22854,6 +23080,72 @@
         "title": "SectorSnapshot",
         "type": "object"
       },
+      "SharpeEvidence": {
+        "description": "Whether the record's Sharpe ratio beats the benchmark's by more than luck, allowing\nfor its returns' skew and fat tails (Lo 2002; Bailey and L\u00f3pez de Prado 2012).",
+        "properties": {
+          "benchmark_sharpe": {
+            "description": "The benchmark's over the same days, yearly.",
+            "title": "Benchmark Sharpe",
+            "type": "number"
+          },
+          "days_needed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trading days of record needed to tell the lead from luck at 95% confidence (the minimum track record length); null when it is not ahead.",
+            "title": "Days Needed"
+          },
+          "probabilistic": {
+            "description": "The probabilistic Sharpe ratio: the chance the record's true Sharpe ratio is above the benchmark's.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probabilistic",
+            "type": "number"
+          },
+          "sharpe": {
+            "description": "The record's Sharpe ratio, yearly.",
+            "title": "Sharpe",
+            "type": "number"
+          },
+          "standard_error": {
+            "description": "The Sharpe ratio's standard error, yearly.",
+            "minimum": 0.0,
+            "title": "Standard Error",
+            "type": "number"
+          },
+          "trading_days": {
+            "minimum": 0.0,
+            "title": "Trading Days",
+            "type": "integer"
+          },
+          "weeks_more": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Weeks more of record needed at this pace; 0 once long enough; null when it is not ahead.",
+            "title": "Weeks More"
+          }
+        },
+        "required": [
+          "sharpe",
+          "benchmark_sharpe",
+          "standard_error",
+          "probabilistic",
+          "trading_days"
+        ],
+        "title": "SharpeEvidence",
+        "type": "object"
+      },
       "ShortTermReversal": {
         "description": "Rank by the return over the last ``lookback`` bars, lowest first: last month's\nlosers tend to bounce back against its winners.",
         "properties": {
@@ -24244,6 +24536,18 @@
             "title": "Series",
             "type": "array"
           },
+          "spread_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The twins' changes' estimated cost in spreads, per list on average; null when no twin follows another.",
+            "title": "Spread Cost"
+          },
           "stats": {
             "anyOf": [
               {
@@ -24286,6 +24590,17 @@
             },
             "title": "Versus Each",
             "type": "array"
+          },
+          "versus_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeanInterval"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "``versus`` with its 95% interval, from two lists on."
           }
         },
         "required": [
@@ -25541,6 +25856,36 @@
           }
         },
         "title": "WeeklyPicksTime",
+        "type": "object"
+      },
+      "WinShare": {
+        "description": "The share of lists that beat the benchmark, with its 95% Wilson interval.",
+        "properties": {
+          "high": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "High",
+            "type": "number"
+          },
+          "low": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Low",
+            "type": "number"
+          },
+          "share": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Share",
+            "type": "number"
+          }
+        },
+        "required": [
+          "share",
+          "low",
+          "high"
+        ],
+        "title": "WinShare",
         "type": "object"
       },
       "YieldPoint": {

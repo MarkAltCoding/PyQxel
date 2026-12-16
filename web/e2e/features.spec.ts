@@ -412,6 +412,26 @@ test('saved picks are listed, and outside Claude is told it may search the web',
             { date: '2026-06-26', picks: 0.05, benchmark: 0.05 },
           ],
           average_turnover: 0.08,
+          versus_interval: { mean: 0.006, low: -0.01, high: 0.022, t_stat: 1.6, count: 3 },
+        },
+        skill: {
+          excess: { mean: 0.004, low: -0.008, high: 0.016, t_stat: 1.4, count: 3 },
+          daily_excess: { mean: 0.06, low: -0.05, high: 0.17, t_stat: 1.1, count: 63 },
+          sharpe: {
+            sharpe: 1.1,
+            benchmark_sharpe: 0.9,
+            standard_error: 0.9,
+            probabilistic: 0.59,
+            trading_days: 63,
+            days_needed: 900,
+            weeks_more: 168,
+          },
+          beat: { share: 0.67, low: 0.21, high: 0.94 },
+          alpha: null,
+          spread_cost: 0.0012,
+          excess_after_spreads: 0.0028,
+          verdict:
+            'At this pace, the record needs about 168 more weeks before its lead over SPY could be told apart from luck.',
         },
       },
     })
@@ -424,6 +444,13 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   expect(history).not.toBeNull()
   expect(history!.searchParams.get('horizon_weeks')).toBe('26')
   expect(history!.searchParams.get('recurring_only')).toBe('true')
+  // Whether the lead can be told from luck yet.
+  await expect(record.getByRole('heading', { name: 'Skill or Luck' })).toBeVisible()
+  await expect(record.getByText(/needs about 168 more weeks/)).toBeVisible()
+  await expect(record.getByText('59%', { exact: true })).toBeVisible()
+  await expect(record.getByText('95% range -1.0% to +2.2%')).toBeVisible()
+  await record.getByRole('heading', { name: 'Skill or Luck' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/record-skill-${info.project.name}.png` })
   // The score-only twin beside Claude's lists.
   await expect(record.getByText('Claude Versus the Score-Only Twin')).toBeVisible()
   await expect(record.getByText('+0.6%', { exact: true })).toBeVisible()

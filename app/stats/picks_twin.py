@@ -44,6 +44,7 @@ from app.stats.picks import (
     with_composite_scores,
 )
 from app.stats.picks_limits import LIMITS, MIN_VOLATILITY, limited_weights
+from app.stats.picks_stats import half_spread
 
 MIN_TWIN_STOCKS: int = 8
 """Fewest stocks the twin holds, as a recurring list holds at least eight positions."""
@@ -186,6 +187,31 @@ def twin_turnover(twin: PicksTwin, previous: PicksTwin | None) -> float | None:
         * sum(abs(after.get(s, 0.0) - before.get(s, 0.0)) for s in before.keys() | after.keys()),
         6,
     )
+
+
+def twin_spread_cost(
+    twin: PicksTwin, previous: PicksTwin | None, context: PicksContext
+) -> float | None:
+    """The estimated cost in bid-ask spreads of changing the ``previous`` twin into
+    ``twin``: each security's half-spread (by the list's candidates' trading) times how
+    far its weight moved; ``None`` without a previous twin."""
+    if previous is None:
+        return None
+    known = {c.symbol: c for c in context.candidates}
+    before = {h.symbol: h for h in previous.holdings}
+    after = {h.symbol: h for h in twin.holdings}
+    cost = 0.0
+    for symbol in before.keys() | after.keys():
+        held = after.get(symbol) or before[symbol]
+        facts = known.get(symbol)
+        moved = abs(
+            (after[symbol].weight if symbol in after else 0.0)
+            - (before[symbol].weight if symbol in before else 0.0)
+        )
+        cost += moved * half_spread(
+            None if facts is None else facts.avg_dollar_volume, held.kind == "etf"
+        )
+    return round(cost, 6)
 
 
 def twin_list(picks: PicksResponse, twin: PicksTwin) -> PicksResponse:

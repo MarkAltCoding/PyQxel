@@ -257,10 +257,14 @@ from app.stats.picks_performance import (
     measure,
     period_over,
     record,
+    record_returns,
     start_day,
     track,
     twin_record,
 )
+from app.stats.picks_stats import ALPHA_FACTORS, FACTOR_DAYS, factor_alpha
+from app.data.factors import fetch_factors
+from app.data.etf_factors import factor_notice
 from app.stats.check_state import with_checks
 from app.stats.picks_outcome import (
     ABSENT,
@@ -271,7 +275,13 @@ from app.stats.picks_outcome import (
     thawed,
     variant_key,
 )
-from app.stats.picks_twin import list_twin, twin_list, twin_of, twin_turnover
+from app.stats.picks_twin import (
+    list_twin,
+    twin_list,
+    twin_of,
+    twin_spread_cost,
+    twin_turnover,
+)
 from app.stats.follow import final_on, followable
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
@@ -3345,7 +3355,12 @@ def _twin(
     )
     if twin is None:
         return None
-    return twin.model_copy(update={"turnover": twin_turnover(twin, previous)})
+    return twin.model_copy(
+        update={
+            "turnover": twin_turnover(twin, previous),
+            "spread_cost": twin_spread_cost(twin, previous, context),
+        }
+    )
 
 
 async def _remember(
@@ -3838,7 +3853,9 @@ async def _measured(
             as_bought, closes, benchmark, today, bars, cash, "picks"
         )
         twin_outcome = Outcome(
-            twin_performance.model_copy(update={"turnover": twin.turnover}),
+            twin_performance.model_copy(
+                update={"turnover": twin.turnover, "spread_cost": twin.spread_cost}
+            ),
             twin_gains,
             picks.context.horizon_weeks,
         )
@@ -4133,6 +4150,23 @@ def _record_of(
     )
 
 
+async def _with_alpha(found: PicksRecord, lists: _RecordLists) -> PicksRecord:
+    """``found`` with the record's factor-adjusted alpha, once it has about six months of
+    trading days: over Ken French's factors where the server uses them, else ones
+    estimated from ETFs on your keys, which ``notice`` names. Left out when factor data
+    cannot be had."""
+    if found.skill is None or found.picks is None or found.picks.trading_days < FACTOR_DAYS:
+        return found
+    try:
+        factors = await fetch_factors(ALPHA_FACTORS)
+    except DataFetchError as exc:
+        logger.info("No factors for the picks' record: %s", exc)
+        return found
+    own, _ = record_returns([(o.performance, o.gains) for o in lists.outcomes])
+    alpha = await asyncio.to_thread(factor_alpha, own, factors, factor_notice(factors))
+    return found.model_copy(update={"skill": found.skill.model_copy(update={"alpha": alpha})})
+
+
 @router.post(
     "/record",
     response_model=PicksRecord,
@@ -4172,7 +4206,9 @@ async def read_picks_record(
         raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return _record_of(lists, body.benchmark, body.scope, body.include_checks)
+    return await _with_alpha(
+        _record_of(lists, body.benchmark, body.scope, body.include_checks), lists
+    )
 
 
 @router.get(
@@ -4227,9 +4263,8 @@ async def read_track_record(
         raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return _record_of(lists, benchmark, scope, include_checks).model_copy(
-        update={"first_made": min(made.values()) if made else None}
-    )
+    measured = await _with_alpha(_record_of(lists, benchmark, scope, include_checks), lists)
+    return measured.model_copy(update={"first_made": min(made.values()) if made else None})
 
 
 @router.post(

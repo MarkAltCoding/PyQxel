@@ -267,11 +267,93 @@ export function PicksRecordPanel({
             />
           )}
           {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+          {data.skill && <RecordSkillPanel record={data} short={short} />}
           {data.twin && <RecordTwin record={data} />}
           {data.average_turnover != null && <RecordTurnover record={data} />}
           {(data.order_costs ?? []).length > 0 && <RecordOrderCosts record={data} />}
         </>
       )}
+    </div>
+  )
+}
+
+/** "−1.2% to +2.0%": an interval of signed percents. */
+function range(low: number, high: number): string {
+  return `${signedPercent(low)} to ${signedPercent(high)}`
+}
+
+/** What separates skill from luck in the record: its lead over the benchmark with 95%
+ * intervals, the evidence in its Sharpe ratio, its factor-adjusted alpha, and its lead
+ * after estimated spreads, with a sentence on how far it is from telling. */
+function RecordSkillPanel({ record, short }: { record: PicksRecord; short: string }) {
+  const skill = record.skill
+  if (!skill) return null
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="heading-with-info">
+        <h4 style={{ margin: 0 }}>Skill or Luck</h4>
+        <InfoTip topic="picksSkill" />
+      </div>
+      {skill.verdict && <p style={{ margin: 0 }}>{skill.verdict}</p>}
+      <div className="stats">
+        {skill.excess && (
+          <Stat
+            label={`Lead over ${short} per list, 95% range`}
+            info="picksExcessInterval"
+            value={signedPercent(skill.excess.mean)}
+            detail={range(skill.excess.low, skill.excess.high)}
+            className={tone(skill.excess.mean)}
+          />
+        )}
+        {skill.daily_excess && (
+          <Stat
+            label={`Lead over ${short} a year, 95% range`}
+            info="picksYearlyLead"
+            value={signedPercent(skill.daily_excess.mean)}
+            detail={range(skill.daily_excess.low, skill.daily_excess.high)}
+            className={tone(skill.daily_excess.mean)}
+          />
+        )}
+        {skill.sharpe && (
+          <Stat
+            label={`Chance its Sharpe ratio beats ${short}’s`}
+            info="picksProbabilisticSharpe"
+            value={percent(skill.sharpe.probabilistic, 0)}
+            detail={`${ratio(skill.sharpe.sharpe)} vs. ${ratio(skill.sharpe.benchmark_sharpe)}`}
+          />
+        )}
+        {skill.beat && (
+          <Stat
+            label="Share of lists that beat, 95% range"
+            info="picksWinShare"
+            value={percent(skill.beat.share, 0)}
+            detail={`${percent(skill.beat.low, 0)} to ${percent(skill.beat.high, 0)}`}
+          />
+        )}
+        {skill.alpha && (
+          <Stat
+            label="Factor-adjusted alpha, 95% range"
+            info="picksFactorAlpha"
+            value={signedPercent(skill.alpha.alpha)}
+            detail={range(skill.alpha.low, skill.alpha.high)}
+            className={tone(skill.alpha.alpha)}
+          />
+        )}
+        {skill.excess_after_spreads != null && (
+          <Stat
+            label="Lead per list after estimated spreads"
+            info="picksSpreadCost"
+            value={signedPercent(skill.excess_after_spreads)}
+            detail={
+              skill.spread_cost != null
+                ? `Spreads ${percent(skill.spread_cost, 2)} a list`
+                : undefined
+            }
+            className={tone(skill.excess_after_spreads)}
+          />
+        )}
+      </div>
+      {skill.alpha?.notice && <p className="disclaimer">{skill.alpha.notice}</p>}
     </div>
   )
 }
@@ -306,7 +388,11 @@ function RecordTwin({ record }: { record: PicksRecord }) {
           label="Claude versus the twin, per list"
           info="picksTwinVersus"
           value={signedPercent(twin.versus)}
-          detail={`${twin.lists} ${twin.lists === 1 ? 'list' : 'lists'}`}
+          detail={
+            twin.versus_interval
+              ? `95% range ${range(twin.versus_interval.low, twin.versus_interval.high)}`
+              : `${twin.lists} ${twin.lists === 1 ? 'list' : 'lists'}`
+          }
           className={tone(twin.versus)}
         />
         <Stat

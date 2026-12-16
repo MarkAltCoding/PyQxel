@@ -59,9 +59,20 @@ from app.models.picks import (
     PicksScope,
     Pick,
     PickSell,
+    RecordSkill,
     TwinRecord,
 )
-from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
+from app.stats.picks_stats import (
+    blended_returns,
+    daily_returns,
+    half_spread,
+    luck_verdict,
+    mean_interval,
+    newey_west_interval,
+    risk_stats,
+    sharpe_evidence,
+    wilson,
+)
 
 MARKET_TIME = ZoneInfo("America/New_York")
 """Where US exchanges keep time."""
@@ -212,6 +223,48 @@ def _kept_weights(picks: PicksResponse) -> dict[str, float]:
 
 WEEKS_A_YEAR: int = 52
 """Weekly lists in a year, for turnover over a year."""
+
+
+def _liquidity(picks: PicksResponse) -> dict[str, tuple[float | None, bool]]:
+    """Each security's average dollars traded a day and whether it is a fund, from the
+    list's candidates, holdings' figures, and picks' figures."""
+    found: dict[str, tuple[float | None, bool]] = {}
+    for stock in picks.securities:
+        found[stock.symbol.upper()] = (stock.avg_dollar_volume, stock.asset_type == "etf")
+    for facts in [*picks.context.holding_figures, *picks.context.candidates]:
+        found[facts.symbol.upper()] = (facts.avg_dollar_volume, facts.asset_type == "etf")
+    return found
+
+
+def spread_cost(picks: PicksResponse) -> float | None:
+    """The list's planned trades' estimated cost in bid-ask spreads, as a decimal of the
+    money: each security's half-spread (:func:`app.stats.picks_stats.half_spread`) times
+    the share of the money traded in it, how far its target is from its weight now in a
+    rebuild, or all of each pick for new money. Money-market funds and cash trade free.
+    ``None`` without picks."""
+    if not picks.report.picks:
+        return None
+    context = picks.context
+    total = context.portfolio_value or 0.0
+    now: dict[str, float] = {}
+    if context.rebuild and total > 0:
+        for holding in context.holdings:
+            if not holding.money_market and holding.weight is not None:
+                symbol = holding.symbol.upper()
+                now[symbol] = now.get(symbol, 0.0) + holding.weight
+    target: dict[str, float] = {}
+    for pick in picks.report.picks:
+        symbol = pick.symbol.upper()
+        target[symbol] = target.get(symbol, 0.0) + pick.weight
+    funds = {p.symbol.upper() for p in picks.report.picks if p.kind == "etf"}
+    known = _liquidity(picks)
+    cost = 0.0
+    for symbol in {*now, *target}:
+        volume, fund = known.get(symbol, (None, symbol in funds))
+        cost += half_spread(volume, fund or symbol in funds) * abs(
+            target.get(symbol, 0.0) - now.get(symbol, 0.0)
+        )
+    return _finite(round(cost, 6))
 
 
 def planned_turnover(picks: PicksResponse) -> float | None:
@@ -927,6 +980,7 @@ def measure(
         ),
         order_review=order_review(picks, performances),
         turnover=planned_turnover(picks),
+        spread_cost=spread_cost(picks),
         through_next_open=through_next_open,
         next_open=next_day,
     )
@@ -1021,6 +1075,62 @@ def list_stats(
     )
 
 
+def record_returns(
+    measured: list[tuple[PicksPerformance, pd.DataFrame]],
+) -> tuple[pd.Series, pd.Series]:
+    """The daily returns of running the lists in ``measured`` side by side
+    (:func:`app.stats.picks_stats.blended_returns`), and the benchmark's on the same
+    days."""
+    curves = [daily_returns(g["picks"]) for _, g in measured if not g.empty and "picks" in g]
+    benches = [
+        daily_returns(g["benchmark"]) for _, g in measured if not g.empty and "benchmark" in g
+    ]
+    own = blended_returns(curves)
+    # The benchmark is the same on every list's days, so its return on each held day is
+    # taken from whichever list holds it.
+    bench = (
+        pd.concat(benches, axis=1).mean(axis=1, skipna=True).reindex(own.index)
+        if benches
+        else pd.Series(dtype=float)
+    )
+    return own, bench
+
+
+def record_skill(
+    measured: list[tuple[PicksPerformance, pd.DataFrame]],
+    own: pd.Series,
+    bench: pd.Series,
+    cash: pd.Series | None,
+    benchmark: PicksBenchmark,
+) -> RecordSkill | None:
+    """What separates skill from luck in the record: the lists' excess returns with their
+    interval, the daily excess with Newey-West errors, the Sharpe ratio's evidence against
+    the benchmark's, the share of lists that beat it with its interval, and the lead after
+    estimated spreads. The factor-adjusted alpha needs factor data, which the caller
+    adds. ``None`` with nothing measured."""
+    compared = [p.excess_return for p, _ in measured if p.excess_return is not None]
+    if not compared and own.empty:
+        return None
+    joined = pd.DataFrame({"r": own, "b": bench}).dropna()
+    evidence = sharpe_evidence(joined["r"], cash, joined["b"]) if not joined.empty else None
+    costs = [p.spread_cost for p, _ in measured if p.spread_cost is not None]
+    average_cost = _finite(round(sum(costs) / len(costs), 6)) if costs else None
+    average_excess = sum(compared) / len(compared) if compared else None
+    return RecordSkill(
+        excess=mean_interval(compared),
+        daily_excess=newey_west_interval(joined["r"] - joined["b"]) if not joined.empty else None,
+        sharpe=evidence,
+        beat=wilson(sum(1 for e in compared if e > 0), len(compared)),
+        spread_cost=average_cost,
+        excess_after_spreads=(
+            _finite(round(average_excess - average_cost, 6))
+            if average_excess is not None and average_cost is not None
+            else None
+        ),
+        verdict=luck_verdict(evidence, benchmark, len(measured)),
+    )
+
+
 def record(
     measured: list[tuple[PicksPerformance, pd.DataFrame]],
     benchmark: PicksBenchmark,
@@ -1035,18 +1145,7 @@ def record(
     ``horizons``, each list's holding period in weeks in the same order, turns the lists'
     average planned turnover into one over a year."""
     compared = [p.excess_return for p, _ in measured if p.excess_return is not None]
-    curves = [daily_returns(g["picks"]) for _, g in measured if not g.empty and "picks" in g]
-    benches = [
-        daily_returns(g["benchmark"]) for _, g in measured if not g.empty and "benchmark" in g
-    ]
-    own = blended_returns(curves)
-    # The benchmark is the same on every list's days, so its return on each held day is
-    # taken from whichever list holds it.
-    bench = (
-        pd.concat(benches, axis=1).mean(axis=1, skipna=True).reindex(own.index)
-        if benches
-        else pd.Series(dtype=float)
-    )
+    own, bench = record_returns(measured)
     series: list[PerformancePoint] = []
     total = bench_total = None
     if not own.empty:
@@ -1135,6 +1234,7 @@ def record(
         order_costs=costs,
         average_turnover=turnover,
         annual_turnover=annual_turnover,
+        skill=record_skill(measured, own, bench, cash, benchmark),
     )
 
 
@@ -1160,6 +1260,7 @@ def twin_record(
         if own.total_return is not None and twin.total_return is not None
     ]
     traded = [t for t in turnovers if t is not None]
+    costs = [twin.spread_cost for _, (twin, _) in pairs if twin.spread_cost is not None]
     return TwinRecord(
         lists=len(pairs),
         total_return=twins.total_return,
@@ -1168,9 +1269,11 @@ def twin_record(
         average_excess=twins.average_excess,
         versus=_finite(round(sum(each) / len(each), 6)) if each else None,
         versus_each=each,
+        versus_interval=mean_interval(each),
         stats=twins.picks,
         series=twins.series,
         average_turnover=_finite(round(sum(traded) / len(traded), 6)) if traded else None,
+        spread_cost=_finite(round(sum(costs) / len(costs), 6)) if costs else None,
     )
 
 

@@ -1552,6 +1552,46 @@ const entries = {
     what: 'Every recurring list held for the same period, from the first one on, run as one record, however many there are.',
     note: 'A list whose period has ended is measured once and kept, so the record reads quickly. Every list counts what the switch above says it counts.',
   },
+  picksSkill: {
+    title: 'Skill or luck',
+    what: 'How sure the record is that its lead over the benchmark is more than chance, from how much its results varied and how many there are.',
+    note: 'Short records give wide ranges: expect to need years, not weeks.',
+  },
+  picksExcessInterval: {
+    title: 'Lead per list, 95% range',
+    what: 'The lists’ average return beyond the benchmark, and the range its true average likely lies in.',
+    good: 'The whole range above 0: a lead unlikely to be luck.',
+    bad: 'The whole range below 0.',
+    note: 'A range that spans 0 means it cannot be told from luck yet.',
+  },
+  picksYearlyLead: {
+    title: 'Lead a year, 95% range',
+    what: 'The record’s daily return beyond the benchmark, over a year, with a range that allows for days that run together (Newey-West).',
+    good: 'The whole range above 0.',
+  },
+  picksProbabilisticSharpe: {
+    title: 'Chance its Sharpe ratio beats the benchmark’s',
+    what: 'The probabilistic Sharpe ratio: how likely the record’s true return for its risk is above the benchmark’s, allowing for lopsided and fat-tailed returns.',
+    good: 'Above 95%: strong.',
+    bad: 'Under 50%: behind.',
+    note: '50% to 95%: not yet known.',
+  },
+  picksWinShare: {
+    title: 'Share of lists that beat',
+    what: 'The share of lists that beat the benchmark, with the range its true share likely lies in (Wilson).',
+    good: 'The whole range above 50%.',
+  },
+  picksFactorAlpha: {
+    title: 'Factor-adjusted alpha',
+    what: 'The yearly return beyond what the record’s exposure to the market, small companies, cheap stocks, and recent winners explains.',
+    good: 'The whole range above 0: an edge beyond known styles.',
+    note: 'Needs about six months of trading days.',
+  },
+  picksSpreadCost: {
+    title: 'After estimated spreads',
+    what: 'The lead per list less the trades’ estimated cost in bid-ask spreads, from how much each security trades a day.',
+    note: 'Rough: about 0.02% a trade for the most traded stocks, up to 0.4% for thinly traded ones. Taxes are not counted.',
+  },
   picksTwin: {
     title: 'Score-only twin',
     what: 'A portfolio built by rules alone beside each list, from the same candidates on the same days: Claude’s funds at Claude’s weights, and the stocks with PyQxel’s best composite scores, sized by risk.',
