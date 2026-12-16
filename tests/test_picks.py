@@ -679,6 +679,8 @@ def test_a_holding_is_ranked_where_its_score_would_stand_among_the_candidates() 
     candidates = [scored("A", 80.0), scored("B", 60.0), scored("C", None), scored("D", 40.0)]
     held = with_held_ranks([scored("H1", 90.0), scored("H2", 60.0), scored("H3", None)], candidates)
     assert [h.composite_rank for h in held] == [1, 3, None], "a tie goes to the candidate"
+    # A holding among the candidates stands where it stands among them: B is second.
+    assert with_held_ranks([scored("B", 60.0)], candidates)[0].composite_rank == 2
 
 
 def test_a_picks_table_leaves_out_columns_empty_in_every_row(

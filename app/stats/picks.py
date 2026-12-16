@@ -623,15 +623,21 @@ def with_composite_ranks[S: ScoredFacts](candidates: list[S]) -> list[S]:
 def with_held_ranks[S: ScoredFacts](held: list[S], candidates: Sequence[ScoredFacts]) -> list[S]:
     """The holdings' figures ``held``, each scored stock's ``composite_rank`` where its score
     would place it among ``candidates`` (1 above them all; a tie goes to the candidate), so
-    Claude reads a holding's standing in the same order as the candidates'."""
-    scores = [c.composite_score for c in candidates if c.composite_score is not None]
+    Claude reads a holding's standing in the same order as the candidates'. A holding
+    that is a candidate too takes the candidate's place, not counting itself."""
+    scores = [(c.symbol, c.composite_score) for c in candidates if c.composite_score is not None]
     return [
         figure.model_copy(
             update={
                 "composite_rank": (
                     None
                     if figure.composite_score is None
-                    else 1 + sum(1 for score in scores if score >= figure.composite_score)
+                    else 1
+                    + sum(
+                        1
+                        for symbol, score in scores
+                        if score >= figure.composite_score and symbol != figure.symbol
+                    )
                 )
             }
         )
