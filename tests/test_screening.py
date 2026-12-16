@@ -141,3 +141,35 @@ def test_foreign_statements_are_valued_in_dollars() -> None:
     assert unconverted["pe_ratio"] is None and unconverted["price_to_sales"] is None
     assert converted["net_margin"] == unconverted["net_margin"] == 0.25
     assert unconverted["revenue_growth"] == 0.1
+
+
+def test_nearness_to_the_years_high_the_weeks_return_and_the_largest_daily_gain() -> None:
+    """B9's figures, from the same closes: the latest over the highest of 252 sessions
+    (an older high does not count), five sessions' return, and the month's best day."""
+    closes = pd.Series([200.0] * 10 + [100.0] * 260 + [110.0] * 4 + [120.0] * 5)
+
+    metrics = price_metrics(closes)
+
+    assert metrics["high_52w_ratio"] == pytest.approx(1.0), "the year's high is today's"
+    assert metrics["return_1w"] == pytest.approx(120 / 110 - 1)
+    assert metrics["max_daily_return_1m"] == pytest.approx(0.1), "100 to 110"
+    falling = price_metrics(pd.Series([100.0] * 250 + [80.0] * 10))
+    assert falling["high_52w_ratio"] == pytest.approx(0.8)
+    assert price_metrics(pd.Series(np.linspace(10.0, 12.0, 60)))["high_52w_ratio"] is None
+
+
+def test_without_a_history_the_providers_figures_stand_in_for_b9s() -> None:
+    """Finnhub's 5-day return and 52-week high, from the same answer, fill what a price
+    history would; the month's best day stays empty."""
+    from app.models.screener import ProviderScreenMetrics
+    from app.stats.screening import user_screen_metrics
+
+    provider = ProviderScreenMetrics(
+        market_cap=1e10, price=90.0, average_volume=1e6, return_1w=0.02, week_52_high=100.0
+    )
+    metrics = user_screen_metrics(provider, None, None, None, None, TODAY)
+
+    assert metrics is not None
+    assert metrics.return_1w == pytest.approx(0.02)
+    assert metrics.high_52w_ratio == pytest.approx(0.9)
+    assert metrics.max_daily_return_1m is None

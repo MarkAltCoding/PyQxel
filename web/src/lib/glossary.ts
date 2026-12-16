@@ -237,6 +237,25 @@ const entries = {
     good: 'Above about $5 million a day: easy to trade.',
     bad: 'Below about $1 million a day: your own order can move the price.',
   },
+  return1w: {
+    title: '1-week return',
+    what: 'The price change over the last five trading days.',
+    formula: 'Return = P_{today} ÷ P_{5 days ago} − 1',
+    note: 'Moves this short, with no news behind them, tend to partly reverse.',
+  },
+  high52wRatio: {
+    title: 'Share of 52-week high',
+    what: 'Today’s price as a share of the highest close of the past year. 100% means the stock is at its high.',
+    good: 'Above about 90%: near the high, which has gone with continued gains (a steadier sign of momentum than past returns).',
+    bad: 'Below about 70%: far below the year’s high.',
+    note: 'Without a price history, PyQxel uses the provider’s 52-week high, an intraday one, so the share reads a little lower.',
+  },
+  maxDailyReturn1m: {
+    title: 'Best day this month',
+    what: 'The largest one-day gain of the last 21 trading days.',
+    good: 'Under about 5% for most stocks.',
+    bad: 'Above about 10%: a lottery-like jump. Such stocks have on average done worse than their risk suggests.',
+  },
   return1m: {
     title: '1-month return',
     what: 'The price change over the last month (about 21 trading days).',

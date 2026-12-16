@@ -31,9 +31,9 @@ AssetType = Literal["stock", "etf"]
 valuation, margins, and growth, do not apply to an ETF, and are null for one."""
 
 ETF_FIELDS: frozenset[str] = frozenset(
-    {"price", "avg_dollar_volume", "return_1m", "return_6m", "momentum_12_1", "volatility",
-     "max_drawdown", "beta_market", "beta_size", "beta_value", "beta_momentum",
-     "factor_r_squared"}
+    {"price", "avg_dollar_volume", "return_1w", "return_1m", "return_6m", "momentum_12_1",
+     "high_52w_ratio", "volatility", "max_drawdown", "max_daily_return_1m", "beta_market",
+     "beta_size", "beta_value", "beta_momentum", "factor_r_squared"}
 )  # fmt: skip
 """The screening metrics that apply to an ETF: those of its price, not of a company."""
 
@@ -64,11 +64,14 @@ ScreenField = Literal[
     "piotroski_f_score",
     "forward_pe",
     "forward_eps",
+    "return_1w",
     "return_1m",
     "return_6m",
     "momentum_12_1",
+    "high_52w_ratio",
     "volatility",
     "max_drawdown",
+    "max_daily_return_1m",
     "beta_market",
     "beta_size",
     "beta_value",
@@ -147,6 +150,11 @@ class ScreenMetrics(BaseModel):
         description="Analysts' estimate of the next fiscal year's earnings per share, as the "
         "price over the forward P/E, per share of this listing in US dollars.",
     )
+    return_1w: float | None = Field(
+        default=None,
+        description="Return over 5 trading days; without a price history, the provider's "
+        "5-day return.",
+    )
     return_1m: float | None = Field(default=None, description="Return over 21 trading days.")
     return_6m: float | None = Field(default=None, description="Return over 126 trading days.")
     momentum_12_1: float | None = Field(
@@ -154,11 +162,24 @@ class ScreenMetrics(BaseModel):
         description="Return from 12 months to 1 month ago, skipping the latest month as "
         "momentum strategies do.",
     )
+    high_52w_ratio: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        description="The latest close over the highest close of the last 252 trading days "
+        "(1 is at the high); without a price history, the price over the provider's "
+        "52-week high.",
+    )
     volatility: float | None = Field(
         default=None, description="Annualized volatility of daily returns over a year."
     )
     max_drawdown: float | None = Field(
         default=None, le=0, description="Largest peak-to-trough decline over a year."
+    )
+    max_daily_return_1m: float | None = Field(
+        default=None,
+        description="The largest one-day gain of the last 21 trading days: a very large one "
+        "marks a lottery-like stock.",
     )
     beta_market: float | None = Field(default=None, description="Carhart Mkt-RF beta.")
     beta_size: float | None = Field(default=None, description="Carhart SMB beta.")
@@ -188,6 +209,7 @@ class ProviderScreenMetrics(BaseModel):
     revenue_growth: float | None = None
     earnings_growth: float | None = Field(default=None, description="TTM EPS, year on year.")
     return_6m: float | None = Field(default=None, description="26-week price return.")
+    return_1w: float | None = Field(default=None, description="5-day price return.")
     return_52w: float | None = Field(
         default=None, description="52-week price return, standing in for 12-1 momentum."
     )

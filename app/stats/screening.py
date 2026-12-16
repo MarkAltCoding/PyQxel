@@ -66,18 +66,50 @@ def _return(closes: pd.Series, start_days_ago: int, end_days_ago: int = 0) -> fl
     return end / start - 1.0 if start > 0 else None
 
 
+WEEK_DAYS: int = 5
+"""Trading days in a week."""
+
+
 def price_metrics(closes: pd.Series) -> dict[str, float | None]:
-    """Momentum, volatility, and drawdown of daily ``closes``, oldest first."""
+    """Returns, momentum, nearness to the year's high, volatility, drawdown, and the
+    largest recent one-day gain of daily ``closes``, oldest first."""
     year = closes.tail(YEAR_DAYS + 1)
     returns = year.pct_change().dropna()
     volatility = float(returns.std(ddof=1) * math.sqrt(YEAR_DAYS)) if len(returns) > 20 else None
     drawdown = float((year / year.cummax() - 1.0).min()) if len(year) > 1 else None
+    high = float(closes.tail(YEAR_DAYS).max()) if len(closes) >= YEAR_DAYS else None
+    month = returns.tail(MONTH_DAYS)
     return {
+        "return_1w": _return(closes, WEEK_DAYS),
         "return_1m": _return(closes, MONTH_DAYS),
         "return_6m": _return(closes, HALF_YEAR_DAYS),
         "momentum_12_1": _return(closes, YEAR_DAYS, MONTH_DAYS),
+        "high_52w_ratio": _near_high(float(closes.iloc[-1]), high) if len(closes) else None,
         "volatility": volatility,
         "max_drawdown": None if drawdown is None else min(drawdown, 0.0),
+        "max_daily_return_1m": float(month.max()) if len(month) >= MONTH_DAYS else None,
+    }
+
+
+def _near_high(price: float | None, high: float | None) -> float | None:
+    """``price`` over the year's ``high``, at most 1 (a price above a stale high is at it);
+    ``None`` when either is unknown or not positive."""
+    if price is None or high is None or price <= 0 or high <= 0:
+        return None
+    return min(price / high, 1.0)
+
+
+def _provider_history(provider: ProviderScreenMetrics, price: float) -> dict[str, float | None]:
+    """What a provider's figures give in place of a price history: its 52-week return for
+    12-1 momentum (which also counts the latest month), its three-month volatility for the
+    year's, its beta for the market beta, its 5-day return, and the price over its 52-week
+    high (an intraday high, so a little lower than over the highest close)."""
+    return {
+        "momentum_12_1": provider.return_52w,
+        "volatility": provider.volatility_3m,
+        "beta_market": provider.beta,
+        "return_1w": provider.return_1w,
+        "high_52w_ratio": _near_high(price, provider.week_52_high),
     }
 
 
@@ -247,9 +279,8 @@ def user_screen_metrics(
        columns (returns, momentum, volatility, drawdown, factor betas), the price and the
        dollar volume, computed as for the shared universe.
 
-    Without price history, the provider's figures stand in for what daily prices give:
-    its 52-week return for 12-1 momentum (which also counts the latest month), its
-    three-month volatility for the year's, and its beta for the market beta; drawdown and
+    Without price history, the provider's figures stand in for what daily prices give
+    (:func:`_provider_history`); the 1-month return, drawdown, largest daily gain, and
     the other betas stay empty. The price is the provider's quote, else the market cap over
     the SEC's shares outstanding, and the dollar volume its average volume at that price,
     so the stock is left out when neither price nor volume is known.
@@ -276,11 +307,7 @@ def user_screen_metrics(
             return None
         price = price_or_none
         dollar_volume = provider.average_volume * price
-        history = {
-            "momentum_12_1": provider.return_52w,
-            "volatility": provider.volatility_3m,
-            "beta_market": provider.beta,
-        }
+        history = _provider_history(provider, price)
     sec = fundamental_metrics(financials, price, market_cap, today, exchange_rates)
     sec_valued = sec["pe_ratio"] is not None or sec["price_to_sales"] is not None
     metrics: dict[str, float | None] = dict(sec)
@@ -329,11 +356,7 @@ def etf_screen_metrics(
             return None
         price = provider.price
         dollar_volume = provider.average_volume * price
-        history = {
-            "momentum_12_1": provider.return_52w,
-            "volatility": provider.volatility_3m,
-            "beta_market": provider.beta,
-        }
+        history = _provider_history(provider, price)
     if history.get("return_6m") is None:
         history["return_6m"] = provider.return_6m
     return ScreenMetrics(

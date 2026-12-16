@@ -12487,11 +12487,14 @@
               "piotroski_f_score",
               "forward_pe",
               "forward_eps",
+              "return_1w",
               "return_1m",
               "return_6m",
               "momentum_12_1",
+              "high_52w_ratio",
               "volatility",
               "max_drawdown",
+              "max_daily_return_1m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -13578,6 +13581,20 @@
             ],
             "title": "Gross Margin"
           },
+          "high_52w_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.",
+            "title": "High 52W Ratio"
+          },
           "industry": {
             "anyOf": [
               {
@@ -13588,6 +13605,32 @@
               }
             ],
             "title": "Industry"
+          },
+          "insider_buy_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market purchases over 90 days, in dollars.",
+            "title": "Insider Buy Value"
+          },
+          "insider_buyers": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many insiders bought on the open market over 90 days.",
+            "title": "Insider Buyers"
           },
           "insider_net_value": {
             "anyOf": [
@@ -13600,6 +13643,19 @@
             ],
             "description": "Open-market insider purchases less sales over 90 days, in dollars.",
             "title": "Insider Net Value"
+          },
+          "insider_sell_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market sales over 90 days, in dollars, as a positive sum.",
+            "title": "Insider Sell Value"
           },
           "lenses": {
             "description": "The measures this security led the screener on, such as 12-month momentum or free cash flow yield.",
@@ -13646,6 +13702,18 @@
             ],
             "description": "Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.",
             "title": "Market Cap Rank"
+          },
+          "max_daily_return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.",
+            "title": "Max Daily Return 1M"
           },
           "max_drawdown": {
             "anyOf": [
@@ -13879,6 +13947,18 @@
             ],
             "description": "Return over 21 trading days.",
             "title": "Return 1M"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
+            "title": "Return 1W"
           },
           "return_6m": {
             "anyOf": [
@@ -19419,6 +19499,20 @@
             ],
             "title": "Gross Margin"
           },
+          "high_52w_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.",
+            "title": "High 52W Ratio"
+          },
           "industry": {
             "anyOf": [
               {
@@ -19463,6 +19557,18 @@
             ],
             "title": "Market Cap Source",
             "type": "string"
+          },
+          "max_daily_return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.",
+            "title": "Max Daily Return 1M"
           },
           "max_drawdown": {
             "anyOf": [
@@ -19597,6 +19703,18 @@
             ],
             "description": "Return over 21 trading days.",
             "title": "Return 1M"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
+            "title": "Return 1W"
           },
           "return_6m": {
             "anyOf": [
@@ -21537,11 +21655,14 @@
               "piotroski_f_score",
               "forward_pe",
               "forward_eps",
+              "return_1w",
               "return_1m",
               "return_6m",
               "momentum_12_1",
+              "high_52w_ratio",
               "volatility",
               "max_drawdown",
+              "max_daily_return_1m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -21600,7 +21721,7 @@
             "items": {
               "$ref": "#/components/schemas/ScreenFilter"
             },
-            "maxItems": 31,
+            "maxItems": 34,
             "title": "Filters",
             "type": "array"
           },
@@ -21751,11 +21872,14 @@
               "piotroski_f_score",
               "forward_pe",
               "forward_eps",
+              "return_1w",
               "return_1m",
               "return_6m",
               "momentum_12_1",
+              "high_52w_ratio",
               "volatility",
               "max_drawdown",
+              "max_daily_return_1m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -21972,6 +22096,20 @@
             ],
             "title": "Gross Margin"
           },
+          "high_52w_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.",
+            "title": "High 52W Ratio"
+          },
           "industry": {
             "anyOf": [
               {
@@ -22016,6 +22154,18 @@
             ],
             "title": "Market Cap Source",
             "type": "string"
+          },
+          "max_daily_return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.",
+            "title": "Max Daily Return 1M"
           },
           "max_drawdown": {
             "anyOf": [
@@ -22144,6 +22294,18 @@
             ],
             "description": "Return over 21 trading days.",
             "title": "Return 1M"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
+            "title": "Return 1W"
           },
           "return_6m": {
             "anyOf": [
@@ -22542,6 +22704,20 @@
             ],
             "title": "Gross Margin"
           },
+          "high_52w_ratio": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.",
+            "title": "High 52W Ratio"
+          },
           "industry": {
             "anyOf": [
               {
@@ -22552,6 +22728,32 @@
               }
             ],
             "title": "Industry"
+          },
+          "insider_buy_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market purchases over 90 days, in dollars.",
+            "title": "Insider Buy Value"
+          },
+          "insider_buyers": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many insiders bought on the open market over 90 days.",
+            "title": "Insider Buyers"
           },
           "insider_net_value": {
             "anyOf": [
@@ -22564,6 +22766,19 @@
             ],
             "description": "Open-market insider purchases less sales over 90 days, in dollars.",
             "title": "Insider Net Value"
+          },
+          "insider_sell_value": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Insiders' open-market sales over 90 days, in dollars, as a positive sum.",
+            "title": "Insider Sell Value"
           },
           "market_cap": {
             "anyOf": [
@@ -22588,6 +22803,18 @@
             ],
             "description": "Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.",
             "title": "Market Cap Rank"
+          },
+          "max_daily_return_1m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.",
+            "title": "Max Daily Return 1M"
           },
           "max_drawdown": {
             "anyOf": [
@@ -22793,6 +23020,18 @@
             ],
             "description": "Return over 21 trading days.",
             "title": "Return 1M"
+          },
+          "return_1w": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
+            "title": "Return 1W"
           },
           "return_6m": {
             "anyOf": [

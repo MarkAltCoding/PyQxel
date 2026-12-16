@@ -685,7 +685,12 @@ buy over about three months, as a decimal), eps_surprise (the latest quarter's \
 earnings against the estimate, as a decimal), eps_beats (quarters of the last four \
 that beat), and insider_net_value (insiders' open-market purchases less sales over 90 \
 days, in dollars: sales are mostly for diversification or taxes and say little, while \
-purchases, above all by several insiders at once, say more). An empty cell means the \
+purchases, above all by several insiders at once, say more). \
+high_52w_ratio is the price over its highest close of the past year (near 1 is at a \
+high); max_daily_return_1m is the largest one-day gain of the past month (a very large \
+one marks a lottery-like stock); return_1w is the last five sessions' return; \
+insider_buy_value and insider_sell_value split insiders' trades, and insider_buyers \
+counts the insiders who bought. An empty cell means the \
 figure could not be computed, not zero, and \
 an ETF has no company figures. Write percentages in your answer, not decimals.
 

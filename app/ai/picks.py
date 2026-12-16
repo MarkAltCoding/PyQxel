@@ -36,7 +36,8 @@ METRIC_COLUMNS: tuple[str, ...] = tuple(ScreenMetrics.model_fields)
 
 SIGNAL_COLUMNS: tuple[str, ...] = (
     "analyst_buy", "analyst_hold", "analyst_sell", "analyst_buy_change", "eps_surprise",
-    "eps_beats", "insider_net_value",
+    "eps_beats", "insider_net_value", "insider_buy_value", "insider_sell_value",
+    "insider_buyers",
 )  # fmt: skip
 """Analysts' ratings, earnings surprises, and insiders' trading, from Finnhub, for the
 stocks whose signals were fetched; empty for the rest."""

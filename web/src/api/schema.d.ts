@@ -9846,11 +9846,14 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'return_1w'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
+        | 'high_52w_ratio'
         | 'volatility'
         | 'max_drawdown'
+        | 'max_daily_return_1m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -10353,13 +10356,33 @@ export interface components {
       fundamentals_period_end?: string | null
       /** Gross Margin */
       gross_margin?: number | null
+      /**
+       * High 52W Ratio
+       * @description The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.
+       */
+      high_52w_ratio?: number | null
       /** Industry */
       industry?: string | null
+      /**
+       * Insider Buy Value
+       * @description Insiders' open-market purchases over 90 days, in dollars.
+       */
+      insider_buy_value?: number | null
+      /**
+       * Insider Buyers
+       * @description How many insiders bought on the open market over 90 days.
+       */
+      insider_buyers?: number | null
       /**
        * Insider Net Value
        * @description Open-market insider purchases less sales over 90 days, in dollars.
        */
       insider_net_value?: number | null
+      /**
+       * Insider Sell Value
+       * @description Insiders' open-market sales over 90 days, in dollars, as a positive sum.
+       */
+      insider_sell_value?: number | null
       /**
        * Lenses
        * @description The measures this security led the screener on, such as 12-month momentum or free cash flow yield.
@@ -10380,6 +10403,11 @@ export interface components {
        * @description Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.
        */
       market_cap_rank?: number | null
+      /**
+       * Max Daily Return 1M
+       * @description The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.
+       */
+      max_daily_return_1m?: number | null
       /**
        * Max Drawdown
        * @description Largest peak-to-trough decline over a year.
@@ -10458,6 +10486,11 @@ export interface components {
        * @description Return over 21 trading days.
        */
       return_1m?: number | null
+      /**
+       * Return 1W
+       * @description Return over 5 trading days; without a price history, the provider's 5-day return.
+       */
+      return_1w?: number | null
       /**
        * Return 6M
        * @description Return over 126 trading days.
@@ -13218,6 +13251,11 @@ export interface components {
       /** Gross Margin */
       gross_margin?: number | null
       /**
+       * High 52W Ratio
+       * @description The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.
+       */
+      high_52w_ratio?: number | null
+      /**
        * Industry
        * @description Industry, as Financial Modeling Prep classifies it.
        */
@@ -13237,6 +13275,11 @@ export interface components {
        * @enum {string}
        */
       market_cap_source: 'provider' | 'sec_shares'
+      /**
+       * Max Daily Return 1M
+       * @description The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.
+       */
+      max_daily_return_1m?: number | null
       /**
        * Max Drawdown
        * @description Largest peak-to-trough decline over a year.
@@ -13287,6 +13330,11 @@ export interface components {
        * @description Return over 21 trading days.
        */
       return_1m?: number | null
+      /**
+       * Return 1W
+       * @description Return over 5 trading days; without a price history, the provider's 5-day return.
+       */
+      return_1w?: number | null
       /**
        * Return 6M
        * @description Return over 126 trading days.
@@ -14369,11 +14417,14 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'return_1w'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
+        | 'high_52w_ratio'
         | 'volatility'
         | 'max_drawdown'
+        | 'max_daily_return_1m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -14497,11 +14548,14 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'return_1w'
         | 'return_1m'
         | 'return_6m'
         | 'momentum_12_1'
+        | 'high_52w_ratio'
         | 'volatility'
         | 'max_drawdown'
+        | 'max_daily_return_1m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -14594,6 +14648,11 @@ export interface components {
       /** Gross Margin */
       gross_margin?: number | null
       /**
+       * High 52W Ratio
+       * @description The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.
+       */
+      high_52w_ratio?: number | null
+      /**
        * Industry
        * @description Industry, as Financial Modeling Prep classifies it.
        */
@@ -14613,6 +14672,11 @@ export interface components {
        * @enum {string}
        */
       market_cap_source: 'provider' | 'sec_shares'
+      /**
+       * Max Daily Return 1M
+       * @description The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.
+       */
+      max_daily_return_1m?: number | null
       /**
        * Max Drawdown
        * @description Largest peak-to-trough decline over a year.
@@ -14658,6 +14722,11 @@ export interface components {
        * @description Return over 21 trading days.
        */
       return_1m?: number | null
+      /**
+       * Return 1W
+       * @description Return over 5 trading days; without a price history, the provider's 5-day return.
+       */
+      return_1w?: number | null
       /**
        * Return 6M
        * @description Return over 126 trading days.
@@ -14810,13 +14879,33 @@ export interface components {
       fundamentals_period_end?: string | null
       /** Gross Margin */
       gross_margin?: number | null
+      /**
+       * High 52W Ratio
+       * @description The latest close over the highest close of the last 252 trading days (1 is at the high); without a price history, the price over the provider's 52-week high.
+       */
+      high_52w_ratio?: number | null
       /** Industry */
       industry?: string | null
+      /**
+       * Insider Buy Value
+       * @description Insiders' open-market purchases over 90 days, in dollars.
+       */
+      insider_buy_value?: number | null
+      /**
+       * Insider Buyers
+       * @description How many insiders bought on the open market over 90 days.
+       */
+      insider_buyers?: number | null
       /**
        * Insider Net Value
        * @description Open-market insider purchases less sales over 90 days, in dollars.
        */
       insider_net_value?: number | null
+      /**
+       * Insider Sell Value
+       * @description Insiders' open-market sales over 90 days, in dollars, as a positive sum.
+       */
+      insider_sell_value?: number | null
       /**
        * Market Cap
        * @description Null for an ETF, which is not a company.
@@ -14827,6 +14916,11 @@ export interface components {
        * @description Rank by market cap in the screener, a company's share classes counted once; null for an ETF. The top 500 are the screener's large caps, the top 3,000 its broad market.
        */
       market_cap_rank?: number | null
+      /**
+       * Max Daily Return 1M
+       * @description The largest one-day gain of the last 21 trading days: a very large one marks a lottery-like stock.
+       */
+      max_daily_return_1m?: number | null
       /**
        * Max Drawdown
        * @description Largest peak-to-trough decline over a year.
@@ -14895,6 +14989,11 @@ export interface components {
        * @description Return over 21 trading days.
        */
       return_1m?: number | null
+      /**
+       * Return 1W
+       * @description Return over 5 trading days; without a price history, the provider's 5-day return.
+       */
+      return_1w?: number | null
       /**
        * Return 6M
        * @description Return over 126 trading days.

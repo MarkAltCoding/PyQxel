@@ -384,8 +384,8 @@ def test_the_candidates_go_to_claude_as_a_table(screener: list[PicksContext]) ->
     )
     assert table[0].endswith(
         "volatility_sector_pct,analyst_buy,analyst_hold,analyst_sell,"
-        "analyst_buy_change,eps_surprise,eps_beats,insider_net_value,"
-        "fundamentals_period_end"
+        "analyst_buy_change,eps_surprise,eps_beats,insider_net_value,insider_buy_value,"
+        "insider_sell_value,insider_buyers,fundamentals_period_end"
     )
     big = next(line for line in table if line.startswith("BIG,"))
     assert "largest companies; 12-month momentum" in big and ",0.4," in big
@@ -1007,6 +1007,11 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert '"sizing":"risk"' in exported["prompt"]
     assert "claude_weight" not in schema and "claude_weight" not in exported["prompt"]
     assert "the app sets the final weights of the stocks" in exported["prompt"]
+    assert "high_52w_ratio is the price over its highest close" in exported["prompt"]
+    header = exported["prompt"].split("<candidates>\n", 1)[1].split("\n", 1)[0]
+    assert {"return_1w", "high_52w_ratio", "max_daily_return_1m", "insider_buyers"} <= set(
+        header.split(",")
+    )
 
 
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:
@@ -2303,3 +2308,42 @@ def test_composite_ranks_are_counted_again_after_the_prompt_is_trimmed(
         ("S4", 2),
         ("S5", 1),
     ]
+
+
+def test_insider_purchases_and_sales_are_shown_apart_with_the_buyers_counted() -> None:
+    """Purchases predict where sales mostly do not, so the table splits them (B9)."""
+    from datetime import date as day
+
+    from app.models.signals import InsiderTrade
+    from app.stats.picks import signal_facts
+
+    def trade(name: str, code: str, value: float) -> InsiderTrade:
+        return InsiderTrade(
+            name=name, transaction_date=day(2026, 12, 1), code=code, shares=1.0, value=value
+        )
+
+    facts = signal_facts(
+        None,
+        None,
+        [
+            trade("Ann Lee", "P", 50_000.0),
+            trade("ann lee ", "P", 25_000.0),
+            trade("Bo Chan", "P", 10_000.0),
+            trade("Cy Dunn", "S", -200_000.0),
+        ],
+    )
+    assert facts["insider_net_value"] == -115_000.0
+    assert facts["insider_buy_value"] == 85_000.0
+    assert facts["insider_sell_value"] == 200_000.0
+    assert facts["insider_buyers"] == 2, "one insider buying twice counts once"
+    assert "insider_buyers" not in signal_facts(None, None, None), "unknown, not zero"
+
+
+def test_the_one_month_winners_lens_is_now_stocks_near_their_52_week_high() -> None:
+    names = {lens.name: lens for lens in LENSES}
+    assert "1-month return" not in names
+    near = names["near 52-week high"]
+    request = near.request()
+    assert (request.sort.field, request.sort.descending) == ("high_52w_ratio", True)
+    assert any(f.field == "momentum_12_1" and f.min == 0.0 for f in request.filters)
+    assert "1-month pullback in an uptrend" in names, "kept"

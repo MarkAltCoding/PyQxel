@@ -152,7 +152,13 @@ LENSES: tuple[Lens, ...] = (
     Lens("largest companies", "market_cap", True, 50),
     Lens("12-month momentum", "momentum_12_1", True, 30),
     Lens("6-month return", "return_6m", True, 20),
-    Lens("1-month return", "return_1m", True, 20),
+    Lens(
+        "near 52-week high",
+        "high_52w_ratio",
+        True,
+        20,
+        filters=(_bounded("momentum_12_1", low=0.0),),
+    ),
     Lens(
         "1-month pullback in an uptrend",
         "return_1m",
@@ -811,9 +817,14 @@ def signal_facts(
         if recent:
             facts["eps_beats"] = sum(1 for q in recent if (q.surprise or 0.0) > 0)
     if trades is not None:
-        facts["insider_net_value"] = round(
-            sum(trade.value or 0.0 for trade in trades if trade.code in ("P", "S")), 2
-        )
+        bought = [trade for trade in trades if trade.code == "P"]
+        sold = [trade for trade in trades if trade.code == "S"]
+        facts["insider_net_value"] = round(sum(trade.value or 0.0 for trade in [*bought, *sold]), 2)
+        # Purchases have predicted returns where sales, mostly for taxes or diversifying,
+        # have not, so they are shown apart, with how many insiders bought.
+        facts["insider_buy_value"] = round(sum(abs(trade.value or 0.0) for trade in bought), 2)
+        facts["insider_sell_value"] = round(sum(abs(trade.value or 0.0) for trade in sold), 2)
+        facts["insider_buyers"] = len({trade.name.strip().lower() for trade in bought})
     return facts
 
 

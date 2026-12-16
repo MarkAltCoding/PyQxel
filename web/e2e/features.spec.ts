@@ -59,6 +59,9 @@ test('the screener narrows to Nasdaq and sorts by a column', async ({ page }, in
     'F-score',
     'Forward P/E',
     'Forward EPS',
+    '1-week return',
+    'Share of 52-week high',
+    'Best day this month',
   ])
     await expect(add.locator('option', { hasText: name })).toHaveCount(1)
   await add.selectOption({ label: 'F-score' })

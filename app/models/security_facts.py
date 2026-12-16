@@ -92,6 +92,21 @@ class ScreenerFacts(ScreenMetrics):
         default=None,
         description="Open-market insider purchases less sales over 90 days, in dollars.",
     )
+    insider_buy_value: float | None = Field(
+        default=None,
+        ge=0,
+        description="Insiders' open-market purchases over 90 days, in dollars.",
+    )
+    insider_sell_value: float | None = Field(
+        default=None,
+        ge=0,
+        description="Insiders' open-market sales over 90 days, in dollars, as a positive sum.",
+    )
+    insider_buyers: int | None = Field(
+        default=None,
+        ge=0,
+        description="How many insiders bought on the open market over 90 days.",
+    )
     pe_ratio_sector_pct: float | None = Field(
         default=None,
         description="Percent of its sector's profitable stocks with a lower P/E (low is "
