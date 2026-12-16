@@ -93,6 +93,7 @@ from app.api.v1.endpoints.picks import (
     UNATTENDED,
     gather_candidates,
     make_scheduled_picks,
+    without_first_pass,
     make_picks_prompt,
 )
 from app.api.v1.endpoints.research import check_ai_limits
@@ -1157,7 +1158,8 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     unattended = UNATTENDED.set(True)
     for which in due.which:
         profile = due.request.profile.model_copy(update={"horizon": horizon_for(which)})
-        request = due.request.model_copy(update={"profile": profile})
+        # A schedule never runs the paid first pass; the score leaders stand in for it.
+        request = without_first_pass(due.request).model_copy(update={"profile": profile})
         try:
             await check_ai_limits(user)
             await make_scheduled_picks(user.id, request, due.keys.anthropic)

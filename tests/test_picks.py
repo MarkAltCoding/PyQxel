@@ -22,6 +22,7 @@ from app.ai import web
 from app.ai.claude import AIRefusalError, Written
 from app.ai.picks import (
     COLUMNS,
+    SCORE_COLUMNS,
     candidates_table,
     picks_messages,
     picks_research_task,
@@ -378,7 +379,8 @@ def test_the_candidates_go_to_claude_as_a_table(screener: list[PicksContext]) ->
     table = candidates_table(context.candidates).splitlines()
     assert table[0].startswith(
         "symbol,name,asset_type,exchange,sector,industry,market_cap_rank,sp500,"
-        "other_classes,competitors,next_earnings,lenses,price,market_cap"
+        "other_classes,competitors,next_earnings,lenses,composite_score,composite_rank,"
+        "momentum_score,quality_score,value_score,low_risk_score,price,market_cap"
     )
     assert table[0].endswith(
         "volatility_sector_pct,analyst_buy,analyst_hold,analyst_sell,"
@@ -2032,7 +2034,8 @@ def test_scores_are_stored_on_lists_made_in_the_app_and_outside_it_alike(
     screener: list[PicksContext],
 ) -> None:
     """The scores ride on each candidate of the context a list keeps, whether the list was
-    made in the app or exported, and stay out of what Claude is shown, for now."""
+    made in the app or exported, and Claude is shown them, with how to read them, in
+    both prompts alike."""
     tech = [
         _stock(f"T{i}", 10 + i, sector="Technology", momentum_12_1=0.1 * i, volatility=0.1 * i)
         for i in range(1, 7)
@@ -2051,7 +2054,33 @@ def test_scores_are_stored_on_lists_made_in_the_app_and_outside_it_alike(
         (c.symbol, c.composite_score, c.composite_rank) for c in stored
     ]
     for text in (str(picks_messages(screener[0])[0]["content"]), exported["prompt"]):
-        assert "composite" not in text and "quality_score" not in text
+        header = text.split("<candidates>\n", 1)[1].split("\n", 1)[0].split(",")
+        assert header[header.index("lenses") + 1 :][:6] == list(SCORE_COLUMNS)
+    for prompt in (PICKS_SYSTEM_PROMPT, exported["prompt"]):
+        assert "Treat it as the starting order for stocks" in prompt
+
+
+def test_the_score_leaders_are_the_whole_screeners_best_scored_liquid_stocks() -> None:
+    """The lens takes the best composite scores among stocks as easy to trade as any
+    lens's leaders, each scored against its whole sector."""
+    from app.stats.picks import SCORE_LEADERS, score_leaders
+
+    stocks = [
+        _stock(f"T{i}", i, sector="Technology", momentum_12_1=0.1 * i, volatility=0.5 - 0.05 * i)
+        for i in range(1, 9)
+    ]
+    thin = _stock("THIN", 20, sector="Technology", momentum_12_1=0.9, volatility=0.05)
+    thin = thin.model_copy(update={"avg_dollar_volume": 1e6})
+    best = score_leaders([*stocks, thin], count=3)
+    assert [s.symbol for s in best] == ["T8", "T7", "T6"], "THIN scores best but trades too little"
+    merged = merge_candidates(
+        [
+            (SCORE_LEADERS, best),
+            (LENSES[0], [RankedStock(**s.model_dump(), rank=1) for s in stocks]),
+        ]
+    )
+    assert [c.symbol for c in merged][:3] == ["T8", "T7", "T6"], "they lead the table"
+    assert merged[0].lenses == [SCORE_LEADERS, LENSES[0].name]
 
 
 def test_a_lists_usage_counts_every_model_its_parts_and_searches_at_their_prices() -> None:

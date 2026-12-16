@@ -323,6 +323,15 @@ function ScheduledRunUses({
         </span>
         <InfoTip topic="automaticChecks" />
       </p>
+      {shown.whole_screener === true && (
+        <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
+          <span>
+            Scheduled runs skip the first pass over the whole screener and add PyQxel’s 80
+            best-scored stocks instead, at no cost. Lists you make here keep it.
+          </span>
+          <InfoTip topic="picksScheduleFirstPass" />
+        </p>
+      )}
       <p className="disclaimer heading-with-info" style={{ margin: 0 }}>
         <span>
           Once a list’s week or month is over, the next run adds its handoff

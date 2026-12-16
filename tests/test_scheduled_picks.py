@@ -177,6 +177,37 @@ def test_a_scheduled_run_makes_each_horizons_picks_and_records_failures(
     assert after.last_error is not None and "monthly" in after.last_error
 
 
+def test_a_scheduled_run_skips_the_first_pass_its_stored_request_asks_for(
+    user: User, key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D7: a schedule never pays for Sonnet's first pass over the whole screener; the score
+    leaders lens stands in. Lists asked for by hand keep it (the background route calls
+    make_scheduled_picks directly, with the request as asked)."""
+    asked: dict[str, Any] = dict(SETTINGS["request"])  # type: ignore[arg-type]
+    asked["whole_screener"] = True
+    whole = {**SETTINGS, "request": asked}
+    client.put(URL, headers=_headers(key, anthropic=ANTHROPIC), json=whole)
+    made: list[PicksRequest] = []
+
+    async def make(user_id: str, request: PicksRequest, api_key: Any) -> None:
+        made.append(request)
+
+    monkeypatch.setattr(job, "make_scheduled_picks", make)
+    record = _stored(user)
+    assert record is not None and record.request["whole_screener"] is True, "stored as asked"
+    due = storage.DuePicks(
+        user_id=user.id,
+        which=["weekly"],
+        keys=storage._keys(record),
+        request=PicksRequest.model_validate(record.request),
+    )
+
+    asyncio.run(job.run_scheduled_picks(due))
+
+    assert [(r.whole_screener, r.first_pass) for r in made] == [(False, None)]
+    assert made[0].profile.notes == "no banks", "the rest of the request is kept"
+
+
 def test_the_screener_refresh_follows_its_schedule(key: str) -> None:
     response = client.put(
         "/api/v1/me/nightly-refresh",

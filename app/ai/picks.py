@@ -46,10 +46,18 @@ SECTOR_PERCENTILE_COLUMNS: tuple[str, ...] = tuple(
 )
 """Where each figure falls in the candidate's sector, after the figures themselves."""
 
+SCORE_COLUMNS: tuple[str, ...] = (
+    "composite_score", "composite_rank", "momentum_score", "quality_score", "value_score",
+    "low_risk_score",
+)  # fmt: skip
+"""PyQxel's composite score of each stock, its rank among the candidates, and its four
+themes (:func:`app.stats.picks.with_composite_scores`): Claude's starting order for
+stocks, empty for funds."""
+
 COLUMNS: tuple[str, ...] = (
     "symbol", "name", "asset_type", "exchange", "sector", "industry", "market_cap_rank",
-    "sp500", "other_classes", "competitors", "next_earnings", "lenses", *METRIC_COLUMNS,
-    *SECTOR_PERCENTILE_COLUMNS, *SIGNAL_COLUMNS,
+    "sp500", "other_classes", "competitors", "next_earnings", "lenses", *SCORE_COLUMNS,
+    *METRIC_COLUMNS, *SECTOR_PERCENTILE_COLUMNS, *SIGNAL_COLUMNS,
     "fundamentals_period_end",
 )  # fmt: skip
 """The candidates table's columns: everything the screener filters on, and more."""
@@ -69,7 +77,15 @@ def _cell(value: object) -> str:
     return str(value)
 
 
-FACT_COLUMNS: tuple[str, ...] = tuple(column for column in COLUMNS if column != "lenses")
+UNSCORED_COLUMNS: tuple[str, ...] = tuple(
+    column for column in COLUMNS if column not in SCORE_COLUMNS
+)
+""":data:`COLUMNS` without PyQxel's scores: a portfolio review's screener candidates, which
+its prompt does not score."""
+
+FACT_COLUMNS: tuple[str, ...] = tuple(column for column in UNSCORED_COLUMNS if column != "lenses")
+"""The columns of a table of securities that were not found through a lens, such as a
+portfolio's holdings."""
 
 COMPETITOR_COLUMNS: tuple[str, ...] = (
     "symbol", "name", "industry", "market_cap", "market_cap_rank", "pe_ratio",
@@ -89,17 +105,15 @@ def competitors_section(figures: Sequence[ScreenerFacts]) -> str:
     return f"\n\n<competitor_figures>\n{table}\n</competitor_figures>"
 
 
-"""The columns of a table of securities that were not found through a lens, such as a
-portfolio's holdings."""
-
-
-def ranked_columns(candidates: Sequence[PickCandidate]) -> tuple[str, ...]:
-    """:data:`COLUMNS`, with ``first_pass_rank`` after ``lenses`` when a first pass
+def ranked_columns(
+    candidates: Sequence[PickCandidate], columns: tuple[str, ...] = COLUMNS
+) -> tuple[str, ...]:
+    """``columns``, with ``first_pass_rank`` after ``lenses`` when a first pass
     shortlisted any of ``candidates``."""
     if not any(candidate.first_pass_rank is not None for candidate in candidates):
-        return COLUMNS
-    at = COLUMNS.index("lenses") + 1
-    return (*COLUMNS[:at], "first_pass_rank", *COLUMNS[at:])
+        return columns
+    at = columns.index("lenses") + 1
+    return (*columns[:at], "first_pass_rank", *columns[at:])
 
 
 def candidates_table(

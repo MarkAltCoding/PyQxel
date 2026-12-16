@@ -296,11 +296,15 @@ from app.stats.picks import (
     EVENTS_SHORTLIST,
     events_shortlist,
     likeliest_stocks,
+    SCORE_LEADERS,
+    Lens,
     lenses_for,
     merge_candidates,
     screener_facts,
     sector_snapshots,
     with_listing_facts,
+    score_leaders,
+    wants_stocks,
     with_composite_ranks,
     with_composite_scores,
     with_sector_percentiles,
@@ -1814,7 +1818,13 @@ async def _leaders(
     ranked = await screen_leaders(
         session, universe, [(lens.request(), lens.skips) for lens in lenses]
     )
-    leaders = merge_candidates(list(zip(lenses, ranked, strict=True)))
+    led: list[tuple[Lens | str, Sequence[ScreenedStock]]] = list(zip(lenses, ranked, strict=True))
+    if wants_stocks(kinds):  # type: ignore[arg-type]
+        # The whole screener's best-scored stocks lead the table, from the companies the
+        # sector ranks are read from anyway, so they cost no more of the database.
+        companies = await universe_companies(session, universe)
+        led.insert(0, (SCORE_LEADERS, await asyncio.to_thread(score_leaders, companies)))
+    leaders = merge_candidates(led)
     _leaders_memory[key] = (time.monotonic(), leaders)
     while len(_leaders_memory) > 32:
         _leaders_memory.popitem(last=False)
@@ -4657,6 +4667,16 @@ async def with_scheduled_handoff(
     return request.model_copy(
         update={"extra_context": with_handoff(request.extra_context, block, MAX_EXTRA_CONTEXT)}
     )
+
+
+def without_first_pass(request: PicksRequest) -> PicksRequest:
+    """``request`` as a schedule runs it: without the paid first pass over the whole
+    screener, even when the stored request asks for it. The score leaders lens gives the
+    table the screener's best-scored stocks at no cost instead; a list asked for by hand,
+    in the app, in the background, or outside it, keeps the first pass when it asks."""
+    if not request.whole_screener and request.first_pass is None:
+        return request
+    return request.model_copy(update={"whole_screener": False, "first_pass": None})
 
 
 async def make_scheduled_picks(

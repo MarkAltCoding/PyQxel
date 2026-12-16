@@ -1179,6 +1179,11 @@ const entries = {
     what: 'Whether Claude searches the web before each scheduled list, as with picks made here. It uses the form’s choice when you save the schedule.',
     note: 'Anthropic bills about 1 cent per search, up to six a list, plus the tokens to read the results, to your key.',
   },
+  picksScheduleFirstPass: {
+    title: 'No first pass on scheduled picks',
+    what: 'A scheduled list does not pay Sonnet to read the whole screener first. Instead the table gets the 80 stocks with the best PyQxel score in the whole screener, beside the usual leaders.',
+    note: 'Lists you make here, in the background, or outside the app still run the first pass when you ask for it.',
+  },
   picksScheduleHandoff: {
     title: 'Handoff on scheduled picks',
     what: 'Each scheduled list starts from the last list for the same period: its note for the next list, what its checks found, and, when recurring, how its limit buys went.',

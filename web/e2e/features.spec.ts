@@ -1202,6 +1202,14 @@ test('picks can be scheduled, weekly on Sunday and monthly on the last day by de
   await expect(schedule.getByRole('combobox').nth(1)).toHaveValue('-1')
   // No Anthropic key in this browser: it says so rather than store nothing.
   await expect(schedule.getByText('Add an Anthropic key in Settings first.')).toBeVisible()
+  // A schedule never pays for the first pass over the whole screener, and says so.
+  const firstPass = schedule.getByText(/Scheduled runs skip the first pass/)
+  await expect(firstPass).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Weigh the whole screener' }).check()
+  await expect(firstPass).toBeVisible()
+  await expect(
+    schedule.getByRole('button', { name: /No first pass on scheduled picks/ }),
+  ).toBeVisible()
 })
 
 test('a weekly rebuild of a taxed portfolio, and a schedule’s fixed cash, are warned of', async ({

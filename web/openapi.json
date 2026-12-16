@@ -15001,7 +15001,7 @@
             "items": {
               "$ref": "#/components/schemas/PickCandidate"
             },
-            "maxItems": 1115,
+            "maxItems": 1195,
             "title": "Candidates",
             "type": "array"
           },

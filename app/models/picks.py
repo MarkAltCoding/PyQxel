@@ -56,9 +56,10 @@ MAX_PICKS: int = 15
 """Most picks kept from an answer that rebuilds nothing: the most a recurring list is
 asked for."""
 
-MAX_CANDIDATES: int = 640
+MAX_CANDIDATES: int = 720
 """Most candidates the screener offers Claude for one list of picks: room for every lens's
-leaders, so the lenses listed last (the ETFs') are never crowded out."""
+leaders and PyQxel's score leaders, so the lenses listed last (the ETFs') are never
+crowded out."""
 
 MAX_REBUILD_PICKS: int = 25
 """Most positions a rebuilt portfolio may hold: holdings kept count, besides new picks."""

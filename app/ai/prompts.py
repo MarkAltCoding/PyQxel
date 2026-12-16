@@ -709,6 +709,16 @@ stock that is cheaper, growing faster, more profitable, or gaining momentum agai
 companies it competes with makes a stronger case, and where a rival looks better on \
 the same figures, say why you prefer the one you pick, or pick the rival instead.
 
+Each stock in the table has composite_score, from 0 to 100, with composite_rank and \
+its four parts: momentum_score (twelve-month momentum against its sector), \
+quality_score (returns on capital, margins, the F-score, and light debt), value_score \
+(cash flow and earnings yields against its sector), and low_risk_score (lower \
+volatility than its sector). Across many decades and markets these traits have gone \
+with better returns for the risk, though none works every year, and the score reads only \
+figures, not news. Treat it as the starting order for stocks: hold mostly stocks that \
+score well, and when you pick one that scores poorly or pass over one near the top, say \
+why, from news, filings, events, or a figure the score misses.
+
 When the snapshot's rebuild is true, the person wants their portfolio turned into your \
 picks: reallocate portfolio_value, the priced holdings plus cash (money-market funds, \
 marked money_market, and the cash available to trade). Each pick's weight is then its \

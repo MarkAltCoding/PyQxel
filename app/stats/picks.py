@@ -30,7 +30,6 @@ from app.models.alternative import SecFiling
 from app.models.signals import EarningsSurprise, InsiderTrade, RecommendationMonth
 from app.models.screener import (
     AssetType,
-    RankedStock,
     ScreenedStock,
     ScreenField,
     ScreenFilter,
@@ -289,22 +288,76 @@ def lenses_for(asset_types: list[AssetType]) -> list[Lens]:
     return [lens for lens in LENSES if not asset_types or lens.asset_type in asset_types]
 
 
-def merge_candidates(found: list[tuple[Lens, list[RankedStock]]]) -> list[PickCandidate]:
-    """The union of every lens's leaders, each security once with the lenses it led on, in
-    the order first found, up to :data:`~app.models.picks.MAX_CANDIDATES`."""
+SCORE_LEADERS: str = "PyQxel score leaders"
+"""The lens of the stocks with PyQxel's best composite scores in the whole screener."""
+
+SCORE_LEADERS_COUNT: int = 80
+"""How many of the whole screener's best-scored stocks the score leaders lens takes: they
+give the table breadth on every theme at once, at no cost, where the first pass over the
+whole screener is not made."""
+
+
+def wants_stocks(asset_types: Collection[AssetType]) -> bool:
+    """Whether stocks are among the kinds of security wanted (every kind when none is
+    named)."""
+    return not asset_types or "stock" in asset_types
+
+
+def score_leaders(
+    companies: Sequence[ScreenedStock], count: int = SCORE_LEADERS_COUNT
+) -> list[ScreenedStock]:
+    """The ``count`` stocks of ``companies`` (the whole screener's) with the best composite
+    scores (:func:`with_composite_scores`, ties to the earlier ticker) among those as easy
+    to buy as any lens's leaders: trading at least :data:`MIN_DOLLAR_VOLUME` a day, at
+    :data:`MIN_PRICE` a share or more, and worth :data:`MIN_MARKET_CAP` or more.
+
+    Each is scored against its whole sector, as every candidate is, so a stock's score
+    here is the score it carries in the table."""
+
+    def above(value: float | None, floor: float) -> bool:
+        return value is not None and value >= floor
+
+    liquid = [
+        stock
+        for stock in companies
+        if stock.asset_type == "stock"
+        and above(stock.avg_dollar_volume, MIN_DOLLAR_VOLUME)
+        and above(stock.price, MIN_PRICE)
+        and above(stock.market_cap, MIN_MARKET_CAP)
+    ]
+    rows = [
+        PickCandidate(**stock.model_dump(include=set(PickCandidate.model_fields)), lenses=[])
+        for stock in liquid
+    ]
+    scored = with_composite_scores(with_sector_percentiles(rows, companies))
+    best = sorted(
+        (row for row in scored if row.composite_score is not None),
+        key=lambda row: (-(row.composite_score or 0.0), row.symbol),
+    )[:count]
+    by_symbol = {stock.symbol: stock for stock in liquid}
+    return [by_symbol[row.symbol] for row in best]
+
+
+def merge_candidates(
+    found: Sequence[tuple[Lens | str, Sequence[ScreenedStock]]],
+) -> list[PickCandidate]:
+    """The union of every lens's leaders (a lens, or a lens's name such as
+    :data:`SCORE_LEADERS`), each security once with the lenses it led on, in the order
+    first found, up to :data:`~app.models.picks.MAX_CANDIDATES`."""
     candidates: dict[str, PickCandidate] = {}
     for lens, stocks in found:
+        name = lens if isinstance(lens, str) else lens.name
         for stock in stocks:
             known = candidates.get(stock.symbol)
             if known is not None:
-                if lens.name not in known.lenses:
-                    known.lenses.append(lens.name)
+                if name not in known.lenses:
+                    known.lenses.append(name)
                 continue
             if len(candidates) >= MAX_CANDIDATES:
                 continue
             candidates[stock.symbol] = PickCandidate(
                 **stock.model_dump(include=set(PickCandidate.model_fields) - {"lenses"}),
-                lenses=[lens.name],
+                lenses=[name],
             )
     return list(candidates.values())
 
