@@ -34,9 +34,7 @@ import math
 import time
 import zlib
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterator, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal, TypeVar
@@ -54,6 +52,7 @@ from app.core.cache import cache_get, cache_increment, cache_set
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
 from app.data import usage
+from app.data.pacing import patience, shared_pacer, wait_for
 from app.db import price_store
 from app.db.price_store import StoredHistory
 from app.db.session import get_sessionmaker
@@ -389,11 +388,15 @@ class FinnhubRateLimitError(ProviderLimitError):
         message: str,
         retry_after: int | None = None,
         resets_at: datetime | None = None,
+        refused: bool = False,
     ) -> None:
         if resets_at is None and retry_after is not None:
             resets_at = datetime.now(timezone.utc) + timedelta(seconds=retry_after)
         super().__init__(message, "finnhub", resets_at)
         self.retry_after = retry_after
+        self.refused = refused
+        """Whether Finnhub itself answered 429, rather than PyQxel holding the request
+        back at the key's minute."""
 
 
 def finnhub_limit_message(api_key: str) -> str:
@@ -890,11 +893,6 @@ def finnhub_requests_per_minute(api_key: str, share: float = FINNHUB_PACE_SHARE)
     return max(1, math.floor(limit * share))
 
 
-_finnhub_patience: ContextVar[float | None] = ContextVar("finnhub_patience", default=None)
-"""When, on the event loop's clock, the current request stops waiting out Finnhub's
-per-minute limit; ``None`` when it does not wait at all."""
-
-
 async def finnhub_sent_this_minute(api_key: str) -> int:
     """The Finnhub requests already sent on ``api_key`` in the current minute, which the
     next ones share the minute's limit with."""
@@ -905,34 +903,31 @@ async def finnhub_sent_this_minute(api_key: str) -> int:
     return _finnhub_counts.get((digest, minute), 0)
 
 
-@contextmanager
-def finnhub_patience(seconds: float) -> Iterator[None]:
-    """Within the block, a Finnhub request beyond the key's minute waits for the next
-    minute instead of being refused, as long as that is within ``seconds`` from now: for a
-    report the person chose to wait for, so it gets more data."""
-    token = _finnhub_patience.set(
-        asyncio.get_running_loop().time() + seconds if seconds > 0 else None
-    )
-    try:
-        yield
-    finally:
-        _finnhub_patience.reset(token)
+finnhub_patience = patience
+"""Within the block, a Finnhub request beyond the key's minute, or refused by Finnhub for
+now, waits and is asked again instead of failing, as long as that is within the seconds
+given (:func:`app.data.pacing.patience`, which EDGAR's requests share)."""
 
 
 async def _wait_for(seconds: float) -> bool:
-    """Wait ``seconds`` if the current request's patience allows it; whether it did."""
-    deadline = _finnhub_patience.get()
-    if deadline is None or asyncio.get_running_loop().time() + seconds > deadline:
-        return False
-    await asyncio.sleep(seconds)
-    return True
+    """Wait ``seconds`` if the current run's patience allows it; whether it did."""
+    return await wait_for(seconds)
+
+
+FINNHUB_PER_SECOND: int = 25
+"""The most Finnhub requests started in a second on this server, under Finnhub's cap of
+30 a second on every plan. When a minute turns, every request waiting for it would
+otherwise start at once, and Finnhub refuses those past 30 with a 429, as it did to news,
+signals, and peer lists at the start of most minutes of the Dec 14, 2026 background runs."""
 
 
 async def _finnhub_slot(api_key: str) -> None:
     """Count a request against the key's minute, refusing it beyond
     :func:`finnhub_requests_per_minute`, or, within :func:`finnhub_patience`, waiting for
-    the next minute. The count is shared through Redis when it is set."""
+    the next minute. Requests start no faster than :data:`FINNHUB_PER_SECOND`. The count
+    is shared through Redis when it is set."""
     while True:
+        await shared_pacer("finnhub", FINNHUB_PER_SECOND).wait()
         now = time.time()
         minute, digest = int(now // 60), _key_digest(api_key)
         count = await cache_increment(f"finnhub:count:{digest}:{minute}", 60)
@@ -965,6 +960,22 @@ async def finnhub_get(
     rate limit leaves Finnhub out for :data:`FINNHUB_LIMIT_PAUSE_SECONDS`; either is
     answered at once, without a request.
     """
+    while True:
+        try:
+            return await _finnhub_get_once(path, params, api_key, client)
+        except FinnhubRateLimitError as exc:
+            # Refused by Finnhub itself: within the run's patience, ask again once its
+            # pause is over, rather than leave the data out.
+            pause = exc.retry_after if exc.retry_after is not None else FINNHUB_LIMIT_PAUSE_SECONDS
+            if not exc.refused or not await _wait_for(pause + FINNHUB_MINUTE_SLACK_SECONDS):
+                raise
+            logger.info("Finnhub refused a request at its limit; asking again: %s", path)
+
+
+async def _finnhub_get_once(
+    path: str, params: dict[str, str], api_key: str, client: httpx2.AsyncClient | None
+) -> Any:
+    """One try of :func:`finnhub_get`."""
     symbol = params.get("symbol", "")
     digest = _key_digest(api_key)
     refused, paused = f"finnhub:refused:{digest}:{path}:{symbol}", f"finnhub:paused:{digest}"
@@ -975,7 +986,8 @@ async def finnhub_get(
         else None
     )
     if (ends := await _recall(paused)) is not None:
-        left = (ends - datetime.now(timezone.utc)).total_seconds()
+        # On the clock the pause was set by (:func:`_remember`).
+        left = ends.timestamp() - time.time()
         if not await _wait_for(max(left, 0.0) + FINNHUB_MINUTE_SLACK_SECONDS):
             raise FinnhubRateLimitError(finnhub_limit_message(api_key), resets_at=ends)
     if await _recall(refused) or (plan_wide is not None and await _recall(plan_wide)):
@@ -1013,6 +1025,7 @@ async def finnhub_get(
         raise FinnhubRateLimitError(
             finnhub_limit_message(api_key),
             int(value) if value is not None and value.isdigit() else None,
+            refused=True,
         )
     if response.status_code >= 400:
         raise DataFetchError(f"Finnhub returned an error ({response.status_code}).")

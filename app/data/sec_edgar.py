@@ -26,6 +26,7 @@ from typing import Any
 import httpx2
 
 from app.core.config import get_settings
+from app.data.pacing import shared_pacer, wait_for
 from app.data.markdown import html_to_markdown
 from app.models.research import Filing, FilingForm, FilingSection
 
@@ -39,7 +40,16 @@ HTTP_TIMEOUT_SECONDS: float = 30.0
 """Primary documents of large filers run to several megabytes."""
 
 MAX_RETRIES: int = 3
-"""Retries of a throttled or failed request before giving up."""
+"""Retries of a throttled or failed request before giving up, unless the run is patient
+(:func:`app.data.pacing.patience`): then a throttled one is asked again while it may wait."""
+
+EDGAR_PER_SECOND: int = 8
+"""The most EDGAR requests started in a second on this server, under the SEC's limit of
+ten. Requests a few at a time once went faster than that, and EDGAR refused about 300
+companies' filings in each Dec 14, 2026 background run."""
+
+PATIENT_RETRY_SECONDS: float = 30.0
+"""The longest wait between tries of a throttled request in a patient run."""
 
 RETRY_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
@@ -135,9 +145,16 @@ def _retry_delay(response: httpx2.Response | None, attempt: int) -> float:
 
 
 async def edgar_get(client: httpx2.AsyncClient, url: str) -> httpx2.Response:
-    """GET ``url``, retrying throttling, server errors, and transport failures with backoff."""
-    for attempt in range(MAX_RETRIES + 1):
+    """GET ``url``, retrying throttling, server errors, and transport failures with backoff.
+
+    Requests start no faster than :data:`EDGAR_PER_SECOND`. Past :data:`MAX_RETRIES`, a
+    throttled request (429) is asked again for as long as the run's patience allows
+    (:func:`app.data.pacing.patience`), so a run with time to spare leaves no filing out.
+    """
+    attempt = 0
+    while True:
         response: httpx2.Response | None = None
+        await shared_pacer("edgar", EDGAR_PER_SECOND).wait()
         try:
             response = await client.get(url)
             if response.status_code not in RETRY_STATUSES:
@@ -152,12 +169,15 @@ async def edgar_get(client: httpx2.AsyncClient, url: str) -> httpx2.Response:
             raise
         except httpx2.TransportError as exc:
             error = exc
-        if attempt == MAX_RETRIES:
-            raise error
-        delay = _retry_delay(response, attempt)
-        logger.warning("EDGAR request to %s failed (%s); retrying in %.1fs", url, error, delay)
-        await asyncio.sleep(delay)
-    raise AssertionError("unreachable")
+        throttled = response is not None and response.status_code == 429
+        delay = _retry_delay(response, min(attempt, 4))
+        if attempt >= MAX_RETRIES:
+            if not throttled or not await wait_for(min(delay, PATIENT_RETRY_SECONDS)):
+                raise error
+        else:
+            logger.warning("EDGAR request to %s failed (%s); retrying in %.1fs", url, error, delay)
+            await asyncio.sleep(delay)
+        attempt += 1
 
 
 async def fetch_industry_code(

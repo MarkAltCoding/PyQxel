@@ -229,6 +229,13 @@ def test_waiting_requests_take_the_next_minute(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("app.data.fetcher.asyncio.sleep", sleep)
     monkeypatch.setattr(fetcher, "finnhub_minute_limit", lambda key: None)
 
+    class Unpaced:
+        async def wait(self) -> None:
+            pass
+
+    # The spacing within a second is tested on its own.
+    monkeypatch.setattr(fetcher, "shared_pacer", lambda name, per_second: Unpaced())
+
     async def run(patience: float) -> None:
         with fetcher.finnhub_patience(patience):
             for _ in range(fetcher.FINNHUB_REQUESTS_PER_MINUTE + 1):

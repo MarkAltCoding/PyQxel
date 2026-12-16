@@ -90,6 +90,7 @@ from app.core.clock import market_day
 from app.api.auth import uses_restricted_sources
 from app.api.v1.endpoints.picks import (
     RUN_LIMIT,
+    UNATTENDED,
     gather_candidates,
     make_scheduled_picks,
     make_picks_prompt,
@@ -1152,6 +1153,8 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     )
     errors: list[str] = []
     clock = time.monotonic()
+    # No one waits on it, so it waits out providers' limits rather than leave data out.
+    unattended = UNATTENDED.set(True)
     for which in due.which:
         profile = due.request.profile.model_copy(update={"horizon": horizon_for(which)})
         request = due.request.model_copy(update={"profile": profile})
@@ -1163,6 +1166,7 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
         except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
             logger.warning("User %s's %s picks failed: %s", due.user_id, which, exc)
             errors.append(f"The {which} picks were not made: {exc or type(exc).__name__}")
+    UNATTENDED.reset(unattended)
     cost = run_cost_micros(time.monotonic() - clock)
     async with get_sessionmaker()() as session:
         await finish_picks_run(session, due.user_id, " ".join(errors) or None)
@@ -1194,6 +1198,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
         )
     )
     limit = RUN_LIMIT.set(BACKGROUND_RUN_SECONDS)
+    unattended = UNATTENDED.set(True)
     clock = time.monotonic()
     picks_id: str | None = None
     prompt: dict[str, Any] | None = None
@@ -1221,6 +1226,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
         error = f"{failed}: {exc or type(exc).__name__}"
     finally:
         RUN_LIMIT.reset(limit)
+        UNATTENDED.reset(unattended)
     cost = run_cost_micros(time.monotonic() - clock)
     async with get_sessionmaker()() as session:
         await finish_background(session, due.user_id, picks_id, error, prompt)

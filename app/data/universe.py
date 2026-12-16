@@ -20,7 +20,6 @@ import asyncio
 import logging
 import math
 import re
-import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import date
@@ -38,6 +37,7 @@ from app.data.fetcher import (
     ProviderNotConfiguredError,
     ProviderPlanError,
 )
+from app.data.pacing import RequestPacer as RequestPacer  # Re-exported for its older importers.
 from app.data.sec_edgar import edgar_get
 
 logger = logging.getLogger(__name__)
@@ -183,33 +183,6 @@ def parse_profiles(rows: object) -> dict[str, Profile]:
             industry=_text(row.get("industry")),
         )
     return profiles
-
-
-class RequestPacer:
-    """Spaces request starts evenly so no more than ``per_minute`` start in any minute."""
-
-    def __init__(self, per_minute: int) -> None:
-        self._interval = 60.0 / per_minute
-        self._next = 0.0
-        self._lock = asyncio.Lock()
-
-    @property
-    def per_minute(self) -> float:
-        """The requests a minute this pacer allows."""
-        return 60.0 / self._interval
-
-    def set_rate(self, per_minute: int) -> None:
-        """Allow ``per_minute`` requests a minute from the next slot on."""
-        self._interval = 60.0 / per_minute
-
-    async def wait(self) -> None:
-        """Wait for the next free slot."""
-        async with self._lock:
-            now = time.monotonic()
-            start = max(now, self._next)
-            self._next = start + self._interval
-        if start > now:
-            await asyncio.sleep(start - now)
 
 
 class FmpSession:

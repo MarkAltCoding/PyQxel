@@ -635,6 +635,12 @@ RUN_LIMIT: ContextVar[int] = ContextVar("RUN_LIMIT", default=RUN_SECONDS)
 """The longest the current run may take: :data:`RUN_SECONDS` for a request or a scheduled
 run, longer for a list made in the background, which its job sets."""
 
+UNATTENDED: ContextVar[bool] = ContextVar("UNATTENDED", default=False)
+"""Whether no person waits on the current run: a scheduled or background list or prompt,
+made by the nightly job. It then waits out every provider's limit for as long as the run
+has left, rather than leave data out, and a background run (:data:`RUN_LIMIT` past
+:data:`RUN_SECONDS`, made only for "All data") plans to gather everything."""
+
 RUN_MARGIN_SECONDS: int = 240
 """Seconds kept free of the run's limit besides the wait, Claude's writing, and the web
 search: the minute of requests sent before any waiting, :data:`GATHER_SECONDS`, the
@@ -2274,7 +2280,10 @@ async def picks_context(
     if request.whole_screener:
         first = request.first_pass
         if first is None and api_key is not None:
-            first = await run_first_pass(user_id, universe, request, api_key)
+            # A run no one waits on waits out Finnhub for the first pass's calendar too.
+            unattended = RUN_LIMIT.get() - RUN_MARGIN_SECONDS if UNATTENDED.get() else 0
+            with finnhub_patience(unattended):
+                first = await run_first_pass(user_id, universe, request, api_key)
         elif first_pass_needed:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=NO_FIRST_PASS)
     async with get_sessionmaker()() as session:
@@ -2337,13 +2346,31 @@ async def picks_context(
     named, peers_order = rival_symbols(
         candidates, request.added_symbols, held_figures, every=first is not None
     )
+    # A run no one waits on may wait out providers' limits for all the time it has left,
+    # after Claude's writing; a background run also gathers everything in that time.
+    room = _patience(wait)
+    plan_wait = wait
+    if UNATTENDED.get():
+        room = max(
+            room,
+            await fitting_wait(
+                RUN_LIMIT.get(),
+                started,
+                "picks",
+                request.whole_screener,
+                request.web_search,
+                writes=api_key is not None,
+            ),
+        )
+        if RUN_LIMIT.get() > RUN_SECONDS:
+            plan_wait = max(wait, int(room))
     plan = await plan_requests(
-        len(shortlist), horizon_days, wait, len(likeliest), peers_wanted=len(peers_order)
+        len(shortlist), horizon_days, plan_wait, len(likeliest), peers_wanted=len(peers_order)
     )
     shortlist = shortlist[: plan.news]
     estimate = await gather_estimate(plan, wait, priority)
     async with timed(gather_stage("picks"), estimate):
-        with finnhub_patience(_patience(wait)):
+        with finnhub_patience(room):
             (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
                 _candidate_events(
