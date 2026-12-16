@@ -332,12 +332,26 @@ ALL_STOCKS: str = "All stocks"
 """The name of the whole screener's row among the sector snapshots."""
 
 
+LOSS_MULTIPLES: frozenset[str] = frozenset({"pe_ratio", "forward_pe", "ev_to_ebitda"})
+"""Valuation multiples that are a loss, not a bargain, when zero or negative: such a
+figure is left out of its sector's ranks and medians, and is given no rank of its own, so
+a loss-making company never reads as cheap, and its peers' ranks are not pushed up by it.
+(A negative EV/EBITDA can also be a company worth less than its cash; that is rare enough
+to leave out too.)"""
+
+
+def _is_loss(field: str, value: float) -> bool:
+    """Whether ``value`` of ``field`` is a multiple of a loss rather than of earnings."""
+    return field in LOSS_MULTIPLES and value <= 0
+
+
 def _usable(stock: ScreenedStock, field: ScreenField) -> float | None:
-    """``field`` of ``stock``, leaving out a P/E that is a loss and anything not finite."""
+    """``field`` of ``stock``, leaving out a multiple that is a loss
+    (:data:`LOSS_MULTIPLES`) and anything not finite."""
     value: float | None = getattr(stock, field)
     if value is None or value != value:
         return None
-    if field == "pe_ratio" and value <= 0:
+    if _is_loss(field, value):
         return None
     return value
 
@@ -419,7 +433,7 @@ def with_sector_percentiles(
         if candidate.asset_type == "stock" and candidate.sector in sectors:
             for field in SECTOR_PERCENTILE_FIELDS:
                 own = getattr(candidate, field)
-                if own is None or (field == "pe_ratio" and own <= 0):
+                if own is None or own != own or _is_loss(field, own):
                     continue
                 peers = values[candidate.sector, field]
                 if len(peers) >= MIN_SECTOR_STOCKS:
@@ -521,14 +535,28 @@ def with_composite_scores(candidates: list[PickCandidate]) -> list[PickCandidate
                 update={**themes, "composite_score": composite_score(list(themes.values()))}
             )
         )
+    return with_composite_ranks(scored)
+
+
+def with_composite_ranks(candidates: list[PickCandidate]) -> list[PickCandidate]:
+    """``candidates`` with each scored stock's ``composite_rank`` among them (1 the
+    highest; ties go to the earlier ticker), in their own order.
+
+    Run again on the candidates Claude is shown, after a prompt too long to read whole
+    has lost its last rows (:func:`app.api.v1.endpoints.picks.fit_picks`), so the ranks
+    run 1, 2, 3, and on with no gap for a stock that is no longer there."""
     order = sorted(
-        (candidate for candidate in scored if candidate.composite_score is not None),
+        (candidate for candidate in candidates if candidate.composite_score is not None),
         key=lambda candidate: (-(candidate.composite_score or 0.0), candidate.symbol),
     )
     rank = {candidate.symbol: at for at, candidate in enumerate(order, start=1)}
     return [
-        candidate.model_copy(update={"composite_rank": rank.get(candidate.symbol)})
-        for candidate in scored
+        (
+            candidate
+            if candidate.composite_rank == rank.get(candidate.symbol)
+            else candidate.model_copy(update={"composite_rank": rank.get(candidate.symbol)})
+        )
+        for candidate in candidates
     ]
 
 

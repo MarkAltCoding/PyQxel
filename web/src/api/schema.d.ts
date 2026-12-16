@@ -10426,7 +10426,7 @@ export interface components {
       pe_ratio?: number | null
       /**
        * Pe Ratio Sector Pct
-       * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.
+       * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing. The P/E, forward P/E, and EV/EBITDA ranks count only positive multiples, and are null for a loss.
        */
       pe_ratio_sector_pct?: number | null
       /**
@@ -14858,7 +14858,7 @@ export interface components {
       pe_ratio?: number | null
       /**
        * Pe Ratio Sector Pct
-       * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing.
+       * @description Percent of its sector's profitable stocks with a lower P/E (low is cheap). Every *_sector_pct column is a percentile from 0 to 100 among the stocks of its sector in the whole screener, counting ties as half; null for an ETF or when the figure is missing. The P/E, forward P/E, and EV/EBITDA ranks count only positive multiples, and are null for a loss.
        */
       pe_ratio_sector_pct?: number | null
       /**

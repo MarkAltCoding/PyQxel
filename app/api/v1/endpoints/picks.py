@@ -16,7 +16,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 
@@ -301,6 +301,7 @@ from app.stats.picks import (
     screener_facts,
     sector_snapshots,
     with_listing_facts,
+    with_composite_ranks,
     with_composite_scores,
     with_sector_percentiles,
 )
@@ -2604,8 +2605,13 @@ async def fit_picks(
 ) -> Fitted[PicksContext]:
     """``context`` trimmed, if it must be, so the prompt fits what Claude reads at once:
     counted on ``api_key`` when there is one, else estimated (:func:`fit_to_window`). With
-    ``outside``, room is kept for claude.ai's own instructions too."""
-    return await fit_to_window(
+    ``outside``, room is kept for claude.ai's own instructions too.
+
+    The candidates' composite ranks are counted again among the rows that are left, since
+    the trim drops the table's last rows whatever their scores: the ranks Claude reads,
+    and the list keeps, run from 1 with no gaps. Trimming only shortens the ranks, so the
+    prompt still fits."""
+    fitted = await fit_to_window(
         context,
         picks_prompt,
         events="candidate_events",
@@ -2614,6 +2620,8 @@ async def fit_picks(
         outside=outside,
         api_key=api_key,
     )
+    ranked = with_composite_ranks(list(fitted.context.candidates))
+    return replace(fitted, context=fitted.context.model_copy(update={"candidates": ranked}))
 
 
 def picks_prompt(context: PicksContext) -> str:

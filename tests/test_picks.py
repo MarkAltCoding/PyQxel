@@ -2192,3 +2192,71 @@ def test_every_lens_from_one_read_ranks_as_its_own_screen_would() -> None:
             assert shared, "some page lists a company's classes together"
 
     asyncio.run(run())
+
+
+def test_a_loss_multiple_is_never_ranked_cheap_nor_pushes_its_peers_up() -> None:
+    """A negative EV/EBITDA is a loss, not a bargain: it gets no sector rank, and the
+    profitable stocks are ranked among themselves alone. (A forward P/E is never stored
+    below zero; an expected loss leaves it empty.)"""
+    from app.stats.picks import with_composite_scores
+
+    stocks = [
+        _stock(f"T{i}", i, sector="Technology", forward_pe=10.0 * i, ev_to_ebitda=5.0 * i)
+        for i in range(1, 6)
+    ] + [_stock(f"L{i}", 10 + i, sector="Technology", ev_to_ebitda=-3.0) for i in range(1, 4)]
+    candidates = merge_candidates(
+        [(LENSES[0], [RankedStock(**stock.model_dump(), rank=1) for stock in stocks])]
+    )
+    ranked = {
+        c.symbol: c for c in with_composite_scores(with_sector_percentiles(candidates, stocks))
+    }
+
+    assert ranked["L1"].ev_to_ebitda_sector_pct is None, "a loss has no EV/EBITDA rank"
+    assert ranked["L1"].value_score is None, "a loss leaves the value score empty"
+    assert ranked["T1"].ev_to_ebitda_sector_pct == 10.0, "half of itself among five, not eight"
+    assert ranked["T1"].value_score == 90.0, "the cheapest on both; 73.1 when losses counted"
+    assert sector_snapshots(stocks)[1].median_ev_to_ebitda == 15.0, "losses out of the median"
+
+
+def test_composite_ranks_are_counted_again_after_the_prompt_is_trimmed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the prompt is too long, its last rows go whatever their scores; the ranks left
+    run from 1 with no gap, in the same order."""
+    import asyncio
+
+    from app.ai import prompt_budget
+    from app.api.v1.endpoints.picks import fit_picks
+    from app.models.picks import PicksRequest
+    from app.stats.picks import with_composite_scores
+
+    scored = with_composite_scores(
+        [
+            _scored(symbol=f"S{at}", momentum_12_1_sector_pct=float(at), volatility_sector_pct=50.0)
+            for at in range(1, 7)
+        ]
+    )
+    context = PicksContext.model_validate(
+        {
+            "profile": {},
+            "horizon": "1 week",
+            "horizon_weeks": 1,
+            "today": "2026-11-16",
+            "universe": {"securities": 6, "own": False, "has_etfs": True},
+            "candidates": [c.model_dump() for c in scored],
+        }
+    )
+    assert [c.composite_rank for c in context.candidates] == [6, 5, 4, 3, 2, 1]
+
+    async def fitted(context: PicksContext, *args: object, **kwargs: object) -> object:
+        kept = [c for c in context.candidates if c.symbol not in ("S6", "S3")]
+        return prompt_budget.Fitted(context.model_copy(update={"candidates": kept}), 100, False)
+
+    monkeypatch.setattr(picks_route, "fit_to_window", fitted)
+    result = asyncio.run(fit_picks(context, PicksRequest(), None))
+    assert [(c.symbol, c.composite_rank) for c in result.context.candidates] == [
+        ("S1", 4),
+        ("S2", 3),
+        ("S4", 2),
+        ("S5", 1),
+    ]
