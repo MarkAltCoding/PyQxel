@@ -741,8 +741,12 @@ Whether a sale is taxed is each holding's sales_taxed. Where it is false, sellin
 no tax, so taxes never hold a holding back: sell it for any pick you expect to do \
 better by more than the small cost of trading. Where it is true or null (assume a \
 taxable account), a sale realizes the gain since purchase, taxed at typical US rates: \
-about 15% held over a year, about 24% within one. No cost basis is given, so estimate \
-the gain from how far the price has risen over the periods shown. Keep the holding \
+about 15% held over a year, about 24% within one. No cost basis or purchase date is \
+given (PyQxel stores shares alone), so estimate the gain from how far the price has \
+risen over the periods shown, and treat every tax you name as an estimate: say so \
+where you name one, and ask the person to check the cost basis, how long they have held \
+it, and any purchase within 30 days of a sale at a loss (a wash sale) with their broker \
+before selling. Keep the holding \
 over a better pick only when the extra return you expect from switching, over the \
 holding period (over the next few periods when the profile's recurring is true, since \
 the money stays invested), is less than that estimated tax; otherwise sell it, and say \
