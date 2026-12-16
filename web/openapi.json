@@ -10289,6 +10289,55 @@
         "title": "MarketNews",
         "type": "object"
       },
+      "MarketRegime": {
+        "description": "Where the market stands as the picks are made: facts for Claude, never a rule.",
+        "properties": {
+          "as_of": {
+            "description": "The day of the last close used.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "index_volatility_1m": {
+            "description": "SPY's annualized volatility over the last month (21 sessions).",
+            "minimum": 0.0,
+            "title": "Index Volatility 1M",
+            "type": "number"
+          },
+          "index_volatility_1y": {
+            "description": "SPY's annualized volatility over the last year (252 sessions).",
+            "minimum": 0.0,
+            "title": "Index Volatility 1Y",
+            "type": "number"
+          },
+          "index_vs_average": {
+            "description": "SPY's last close over its 200-day average, less 1: 0.05 is 5% above it, -0.05 is 5% below.",
+            "title": "Index Vs Average",
+            "type": "number"
+          },
+          "portfolio_drawdown": {
+            "anyOf": [
+              {
+                "maximum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The holdings shown, at today's shares, valued daily over the past year: how far below their peak they are now (-0.08 is 8% below); null without holdings.",
+            "title": "Portfolio Drawdown"
+          }
+        },
+        "required": [
+          "index_vs_average",
+          "index_volatility_1m",
+          "index_volatility_1y",
+          "as_of"
+        ],
+        "title": "MarketRegime",
+        "type": "object"
+      },
       "MarketSignals": {
         "description": "Analyst ratings, earnings results and dates, and insider trading for a company.",
         "properties": {
@@ -15290,6 +15339,17 @@
             "title": "Rebuild",
             "type": "boolean"
           },
+          "regime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketRegime"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the market stands: SPY against its 200-day average, its volatility over a month and a year, and the holdings' drawdown from their peak; null when SPY's closes could not be had, and for lists made before December 2026."
+          },
           "sectors": {
             "description": "The whole screener's stocks, then each sector's, as medians: what a candidate's figures compare against.",
             "items": {
@@ -16722,6 +16782,17 @@
             "title": "Model",
             "type": "string"
           },
+          "plan_risk": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanRisk"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list's estimated annual volatility and beta beside its risk tolerance's target, as advice; null when its positions could not be priced over enough days, and for lists saved before December 2026."
+          },
           "report": {
             "$ref": "#/components/schemas/PicksReport"
           },
@@ -17158,6 +17229,76 @@
           "verified"
         ],
         "title": "PlanChoice",
+        "type": "object"
+      },
+      "PlanRisk": {
+        "description": "A list's estimated swings, from a year of its positions' daily returns: shown beside\nits target as advice, never acted on.",
+        "properties": {
+          "as_of": {
+            "description": "The day of the last close used.",
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "beta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's beta against SPY over the same days: 1 moves with the market, below 1 less.",
+            "title": "Beta"
+          },
+          "contributors": {
+            "description": "The positions that add the most to the plan's swings, largest first, at most five.",
+            "items": {
+              "$ref": "#/components/schemas/RiskContribution"
+            },
+            "title": "Contributors",
+            "type": "array"
+          },
+          "days": {
+            "description": "The trading days of returns the estimate used.",
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "left_out": {
+            "description": "Picks with too little price history to count, left out of the estimate.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The annual volatility its risk tolerance aims to stay under: 12% for conservative, 16% for moderate; null for aggressive or none set.",
+            "title": "Target"
+          },
+          "volatility": {
+            "description": "The plan's estimated annual volatility at the picks' weights, cash counted as steady, from a Ledoit-Wolf shrunk covariance of daily returns.",
+            "minimum": 0.0,
+            "title": "Volatility",
+            "type": "number"
+          }
+        },
+        "required": [
+          "volatility",
+          "days",
+          "as_of"
+        ],
+        "title": "PlanRisk",
         "type": "object"
       },
       "PlannedFetch": {
@@ -21022,6 +21163,26 @@
           }
         },
         "title": "RiskAdjustedMomentum",
+        "type": "object"
+      },
+      "RiskContribution": {
+        "description": "How much one position adds to a plan's swings.",
+        "properties": {
+          "share": {
+            "description": "Its share of the plan's variance: its weight times its covariance with the plan, over the plan's variance. The shares of every position add to 1.",
+            "title": "Share",
+            "type": "number"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "share"
+        ],
+        "title": "RiskContribution",
         "type": "object"
       },
       "RiskFactor": {

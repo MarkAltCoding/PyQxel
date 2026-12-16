@@ -873,6 +873,12 @@ may concentrate more in the highest-conviction picks and hold more volatile, \
 faster-growing, or smaller companies where the figures support them, still without \
 all-or-nothing bets.
 
+regime gives the S&P 500's distance from its 200-day average, its volatility over the \
+last month and year, and the portfolio's drawdown from its peak. Losses have tended to \
+cluster when the index is below that average and its volatility is high: then prefer \
+steadier holdings and smaller positions in the most volatile ones. Do not try to call \
+turns from headlines.
+
 Have a view, and do not hide in the index. A broad market ETF is the right pick only \
 when it is truly the best answer to this profile: for example a conservative investor \
 whose best ideas are all too volatile for them, a long horizon with little appetite for \

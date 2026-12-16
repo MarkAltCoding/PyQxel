@@ -1209,6 +1209,19 @@ const entries = {
     what: 'The share Claude chose for this pick, before PyQxel sized the stocks by risk. The larger figure beside the name is the one to follow.',
     note: 'A gap shows where Claude’s conviction and the stock’s risk pull apart.',
   },
+  planVolatility: {
+    title: 'Estimated swings',
+    what: 'How much this plan’s value may move in a year, as annual volatility, from the past year of its picks’ daily prices at their weights. Cash counts as steady.',
+    good: 'At or under the target: 12% for conservative, 16% for moderate. The S&P 500 has averaged about 15% to 20%.',
+    bad: 'Well above the target: the plan may swing more than your risk tolerance allows.',
+    note: 'An estimate from the past year, for your judgment: PyQxel changes nothing because of it. The positions named add the most to the swings.',
+  },
+  planBeta: {
+    title: 'Beta',
+    what: 'How much the plan has moved with the S&P 500 (SPY) over the past year: 1 moves with it, 0.5 half as much.',
+    typical: 'About 0.8 to 1.2 for a plan of stocks.',
+    note: 'Low beta does not mean low swings: a plan can swing on its own.',
+  },
   picksScheduleFirstPass: {
     title: 'No first pass on scheduled picks',
     what: 'A scheduled list does not pay Sonnet to read the whole screener first. Instead the table gets the 80 stocks with the best PyQxel score in the whole screener, beside the usual leaders.',

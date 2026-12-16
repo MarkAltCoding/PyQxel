@@ -23,6 +23,7 @@ import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
 import { PickCard } from './PickCard'
 import { Handoff } from './PicksHandoff'
+import { PlanRiskLine } from './PlanRiskLine'
 import {
   AskedFor,
   FinePrint,
@@ -106,6 +107,9 @@ export function PicksReport({
           ) : null}
           {report.account_notice && <Notice>{report.account_notice}</Notice>}
           {report.limits_notice && <Notice>{report.limits_notice}</Notice>}
+          {response.plan_risk && (
+            <PlanRiskLine risk={response.plan_risk} tolerance={context.profile.risk_tolerance} />
+          )}
           {byAccount && <AccountOrdersList groups={groups} rebuilt={rebuilt} units={shownUnits} />}
           {rebuilt && !byAccount && (
             <p className="disclaimer">

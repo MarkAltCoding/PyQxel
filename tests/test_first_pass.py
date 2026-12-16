@@ -16,6 +16,7 @@ from app.ai.claude import Written
 from app.api.v1.endpoints import picks as picks_route
 from app.api.v1.endpoints import portfolio as portfolio_route
 from app.api.v1.endpoints.picks import HoldingFacts
+from app.data.fetcher import DataFetchError
 from app.main import app
 from app.models.markets import EarningsEvent
 from app.models.first_pass import FirstPassAnswer, FirstPassPick
@@ -149,8 +150,14 @@ def test_the_estimate_says_what_the_whole_screener_costs(whole: list[PicksContex
 
 
 def test_outside_the_app_the_first_pass_comes_first_then_the_main_prompt(
-    whole: list[PicksContext],
+    whole: list[PicksContext], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    async def unpriced(*_: object, **__: object) -> None:
+        raise DataFetchError("No prices in this test.")
+
+    # The regime and the plan's risk price SPY in each request, which the test client runs
+    # in an event loop of its own: a lock one request waited on would be another's.
+    monkeypatch.setattr(picks_route, "fetch_close_panel", unpriced)
     request = {"whole_screener": True, "shortlist_size": 50}
     blocked = client.post(f"{PICKS}/prompt", json=request)
     assert blocked.status_code == 409

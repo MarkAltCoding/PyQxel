@@ -6,11 +6,14 @@ Claude and the market calendar are faked; the screener is a small stored univers
 
 import asyncio
 import json
+import zlib
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timezone
 from typing import Any, cast, get_args
 
 import httpx2
+import numpy as np
+import pandas as pd
 import pytest
 from anthropic import AsyncAnthropic, DefaultAsyncHttpxClient
 from fastapi.testclient import TestClient
@@ -52,6 +55,7 @@ from app.main import app
 from app.api.v1.endpoints.markets import PicksBackdrop
 from app.data.alternative import form_8k_items
 from app.data.fetcher import DataFetchError
+from app.data.panel import ClosePanel
 from app.data.index_members import IndexMembers
 from app.db import screener as screener_storage
 from app.data.news import NewsNotConfiguredError
@@ -926,6 +930,18 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
         ]
 
     monkeypatch.setattr(picks_route, "with_composite_scores", scored)
+
+    async def closes(symbols: list[str], *_: object, **__: object) -> ClosePanel:
+        # A year of each symbol's own random walk, the same for every call.
+        days = pd.bdate_range(end="2026-12-15", periods=260)
+        walks = {
+            s: 100
+            * np.cumprod(1 + np.random.default_rng(zlib.crc32(s.encode())).normal(0, 0.01, 260))
+            for s in symbols
+        }
+        return ClosePanel(closes=pd.DataFrame(walks, index=days), timezones={})
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", closes)
     request = {
         "profile": {
             "horizon": {"weeks": 1},
@@ -1008,6 +1024,14 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     assert "claude_weight" not in schema and "claude_weight" not in exported["prompt"]
     assert "the app sets the final weights of the stocks" in exported["prompt"]
     assert "high_52w_ratio is the price over its highest close" in exported["prompt"]
+    # The plan's estimated swings are measured alike in both, beside the moderate target,
+    # and never shown to Claude; the market's regime is, in the export too.
+    assert in_app["plan_risk"] is not None and in_app["plan_risk"] == outside["plan_risk"]
+    assert in_app["plan_risk"]["target"] == 0.16 and in_app["plan_risk"]["beta"] is not None
+    assert "plan_risk" not in schema and "plan_risk" not in exported["prompt"]
+    assert in_app["context"]["regime"] is not None
+    assert '"regime":{"index_vs_average":' in exported["prompt"]
+    assert "regime gives the S&P 500's distance from its 200-day average" in exported["prompt"]
     header = exported["prompt"].split("<candidates>\n", 1)[1].split("\n", 1)[0]
     assert {"return_1w", "high_52w_ratio", "max_daily_return_1m", "insider_buyers"} <= set(
         header.split(",")

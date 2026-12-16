@@ -8699,6 +8699,38 @@ export interface components {
       provider?: 'finnhub' | 'alpha_vantage' | 'tiingo' | 'fmp' | 'eodhd'
     }
     /**
+     * MarketRegime
+     * @description Where the market stands as the picks are made: facts for Claude, never a rule.
+     */
+    MarketRegime: {
+      /**
+       * As Of
+       * Format: date
+       * @description The day of the last close used.
+       */
+      as_of: string
+      /**
+       * Index Volatility 1M
+       * @description SPY's annualized volatility over the last month (21 sessions).
+       */
+      index_volatility_1m: number
+      /**
+       * Index Volatility 1Y
+       * @description SPY's annualized volatility over the last year (252 sessions).
+       */
+      index_volatility_1y: number
+      /**
+       * Index Vs Average
+       * @description SPY's last close over its 200-day average, less 1: 0.05 is 5% above it, -0.05 is 5% below.
+       */
+      index_vs_average: number
+      /**
+       * Portfolio Drawdown
+       * @description The holdings shown, at today's shares, valued daily over the past year: how far below their peak they are now (-0.08 is 8% below); null without holdings.
+       */
+      portfolio_drawdown?: number | null
+    }
+    /**
      * MarketSignals
      * @description Analyst ratings, earnings results and dates, and insider trading for a company.
      */
@@ -11129,6 +11161,8 @@ export interface components {
        * @default false
        */
       rebuild?: boolean
+      /** @description Where the market stands: SPY against its 200-day average, its volatility over a month and a year, and the holdings' drawdown from their peak; null when SPY's closes could not be had, and for lists made before December 2026. */
+      regime?: components['schemas']['MarketRegime'] | null
       /**
        * Sectors
        * @description The whole screener's stocks, then each sector's, as medians: what a candidate's figures compare against.
@@ -11876,6 +11910,8 @@ export interface components {
        * @description Claude model that made the picks.
        */
       model: string
+      /** @description The list's estimated annual volatility and beta beside its risk tolerance's target, as advice; null when its positions could not be priced over enough days, and for lists saved before December 2026. */
+      plan_risk?: components['schemas']['PlanRisk'] | null
       report: components['schemas']['PicksReport']
       /**
        * Securities
@@ -12073,6 +12109,49 @@ export interface components {
        * @description False when its limits come from third-party listings, as the provider's page could not be read.
        */
       verified: boolean
+    }
+    /**
+     * PlanRisk
+     * @description A list's estimated swings, from a year of its positions' daily returns: shown beside
+     *     its target as advice, never acted on.
+     */
+    PlanRisk: {
+      /**
+       * As Of
+       * Format: date
+       * @description The day of the last close used.
+       */
+      as_of: string
+      /**
+       * Beta
+       * @description The plan's beta against SPY over the same days: 1 moves with the market, below 1 less.
+       */
+      beta?: number | null
+      /**
+       * Contributors
+       * @description The positions that add the most to the plan's swings, largest first, at most five.
+       */
+      contributors?: components['schemas']['RiskContribution'][]
+      /**
+       * Days
+       * @description The trading days of returns the estimate used.
+       */
+      days: number
+      /**
+       * Left Out
+       * @description Picks with too little price history to count, left out of the estimate.
+       */
+      left_out?: string[]
+      /**
+       * Target
+       * @description The annual volatility its risk tolerance aims to stay under: 12% for conservative, 16% for moderate; null for aggressive or none set.
+       */
+      target?: number | null
+      /**
+       * Volatility
+       * @description The plan's estimated annual volatility at the picks' weights, cash counted as steady, from a Ledoit-Wolf shrunk covariance of daily returns.
+       */
+      volatility: number
     }
     /**
      * PlannedFetch
@@ -14046,6 +14125,19 @@ export interface components {
        * @enum {string}
        */
       type: 'risk_adjusted_momentum'
+    }
+    /**
+     * RiskContribution
+     * @description How much one position adds to a plan's swings.
+     */
+    RiskContribution: {
+      /**
+       * Share
+       * @description Its share of the plan's variance: its weight times its covariance with the plan, over the plan's variance. The shares of every position add to 1.
+       */
+      share: number
+      /** Symbol */
+      symbol: string
     }
     /**
      * RiskFactor

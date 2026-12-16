@@ -33,6 +33,8 @@ from app.models.picks import (
     PicksUniverse,
     PicksUsage,
     ModelUsage,
+    PlanRisk,
+    RiskContribution,
 )
 from app.models.portfolio import HoldingShares
 from app.models.screener import ScreenedStock
@@ -114,6 +116,18 @@ def picks() -> PicksResponse:
             data_limitations=["No news."],
         ),
         securities=[stock for stock in UNIVERSE if stock.symbol in ("BRAVO", "CHARL")],
+        # Above the moderate target, so the page says by how much and what adds the most.
+        plan_risk=PlanRisk(
+            volatility=0.19,
+            beta=1.05,
+            target=0.16,
+            contributors=[
+                RiskContribution(symbol="BRAVO", share=0.7),
+                RiskContribution(symbol="CHARL", share=0.28),
+            ],
+            days=252,
+            as_of=date(2026, 11, 10),
+        ),
         context=PicksContext(
             profile=profile,
             horizon=profile.horizon.label,

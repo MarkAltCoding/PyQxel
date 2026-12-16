@@ -203,6 +203,18 @@ test('Claude’s Picks are shown, and the screener can list them alone', async (
   await expect(steps).toContainText('limit order at $48.25')
   await expect(steps).toContainText('keep the money in cash')
   await expect(steps).toContainText('stop-loss) at $42.00')
+  // The plan's estimated swings beside its target, explained, and what to do above it.
+  const swings = page.locator('#picks .plan-risk')
+  await expect(swings).toContainText(
+    'Estimated swings: 19% a year, against a 16% target for a moderate risk tolerance',
+  )
+  await expect(swings).toContainText('Beta 1.05')
+  await expect(swings.getByRole('button', { name: 'About Estimated swings' })).toBeVisible()
+  await expect(
+    page.getByText(
+      /swing 3\.0 percentage points more a year than your target\. BRAVO and CHARL add the most\./,
+    ),
+  ).toBeVisible()
 
   await page.getByRole('link', { name: 'Show in the screener' }).click()
   await expect(page).toHaveURL(/\/screener\?picks=latest/)

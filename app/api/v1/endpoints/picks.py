@@ -179,6 +179,8 @@ from app.models.security_facts import MAX_COMPETITOR_FIGURES
 from app.models.picks import (
     BackgroundPicksRequest,
     BackgroundPicksStatus,
+    MarketRegime,
+    PlanRisk,
     MissingData,
     MAX_HORIZON_YEARS,
     WEEKS_PER_YEAR,
@@ -285,6 +287,7 @@ from app.stats.picks_twin import (
     twin_turnover,
 )
 from app.stats.follow import final_on, followable
+from app.stats.plan_risk import market_regime, plan_risk
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
 from app.stats.picks_limits import (
@@ -2314,6 +2317,37 @@ async def screener_prices_notice(
     return old_prices_notice(universe.prices_as_of, horizon_weeks, review=True)
 
 
+REGIME_INDEX: str = "SPY"
+"""The fund that stands for the market in the regime's facts and a plan's beta."""
+
+
+async def _regime(held: Sequence[PicksHolding], cash: float | None) -> MarketRegime | None:
+    """Where the market stands (:func:`app.stats.plan_risk.market_regime`), from a year of
+    SPY's closes, with the holdings shown valued daily at today's shares (a money-market
+    fund and ``cash`` as steady) for their drawdown; ``None`` when SPY cannot be priced."""
+    symbols = [h.symbol for h in held if not (h.money_market or is_money_market(h.symbol))]
+    try:
+        panel = await fetch_close_panel(
+            list(dict.fromkeys([REGIME_INDEX, *symbols])), "1y", tolerate_failures=True
+        )
+    except DataFetchError as exc:
+        logger.info("No market regime for the picks: %s", exc)
+        return None
+    closes = panel.closes
+    if REGIME_INDEX not in closes.columns:
+        return None
+    value: pd.Series | None = None
+    priced = [h for h in held if h.symbol in closes.columns and h.symbol != REGIME_INDEX]
+    if priced:
+        steady = (cash or 0.0) + sum(
+            h.value or 0.0 for h in held if h.money_market or is_money_market(h.symbol)
+        )
+        value = closes[priced[0].symbol].ffill() * priced[0].shares + steady
+        for holding in priced[1:]:
+            value = value + closes[holding.symbol].ffill() * holding.shares
+    return await asyncio.to_thread(market_regime, closes[REGIME_INDEX], value)
+
+
 async def picks_context(
     user_id: str,
     request: PicksRequest,
@@ -2458,7 +2492,13 @@ async def picks_context(
     failed_peers: list[str] = []
     async with timed(gather_stage("picks"), estimate):
         with finnhub_patience(room):
-            (backdrop, market_notice), events, signals, listed_peers = await asyncio.gather(
+            (
+                (backdrop, market_notice),
+                events,
+                signals,
+                listed_peers,
+                regime,
+            ) = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
                 _candidate_events(
                     shortlist,
@@ -2471,6 +2511,7 @@ async def picks_context(
                 ),
                 _signals([c.symbol for c in likeliest[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers], failed_peers),
+                _regime(held, None if rebuilt is None else rebuilt.cash),
             )
     missing = missing_data(
         wanted_news,
@@ -2569,6 +2610,7 @@ async def picks_context(
         additional_context=(request.extra_context or "").strip() or None,
         notice=" ".join(notice for notice in notices if notice) or None,
         missing_data=missing,
+        regime=regime,
     )
     return context
 
@@ -3400,6 +3442,32 @@ async def _response(
         generated_at=datetime.now(timezone.utc),
         usage=usage,
         twin=_twin(report, context, previous),
+        plan_risk=await _plan_risk(report, context),
+    )
+
+
+async def _plan_risk(report: PicksReport, context: PicksContext) -> PlanRisk | None:
+    """The settled list's estimated volatility and beta beside its target
+    (:func:`app.stats.plan_risk.plan_risk`), from a year of its picks' and SPY's closes;
+    ``None`` when they cannot be priced. Advice only: nothing is changed by it."""
+    weights: dict[str, float] = {}
+    for pick in report.picks:
+        weights[pick.symbol] = weights.get(pick.symbol, 0.0) + pick.weight
+    try:
+        panel = await fetch_close_panel(
+            list(dict.fromkeys([*weights, REGIME_INDEX])), "1y", tolerate_failures=True
+        )
+    except DataFetchError as exc:
+        logger.info("No plan risk for the picks: %s", exc)
+        return None
+    cash_like = [symbol for symbol in weights if is_money_market(symbol)]
+    return await asyncio.to_thread(
+        plan_risk,
+        weights,
+        panel.closes,
+        REGIME_INDEX,
+        context.profile.risk_tolerance,
+        cash_like,
     )
 
 
