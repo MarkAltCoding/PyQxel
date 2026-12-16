@@ -267,9 +267,82 @@ export function PicksRecordPanel({
             />
           )}
           {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+          {data.twin && <RecordTwin record={data} />}
           {data.average_turnover != null && <RecordTurnover record={data} />}
           {(data.order_costs ?? []).length > 0 && <RecordOrderCosts record={data} />}
         </>
+      )}
+    </div>
+  )
+}
+
+/** Claude's lists against their twins, day by day: the record's gain beside the twins'
+ * on the days both were measured. */
+function twinPoints(record: PicksRecord): EquityPoint[] {
+  const twin = new Map((record.twin?.series ?? []).map((point) => [point.date, point.picks]))
+  return (record.series ?? [])
+    .filter((point) => twin.has(point.date))
+    .map((point) => ({
+      timestamp: point.date,
+      strategy: 1 + (point.picks ?? 0),
+      benchmark: 1 + (twin.get(point.date) ?? Number.NaN),
+    })) as EquityPoint[]
+}
+
+/** The score-only twins of the chosen lists, measured beside them: what Claude's choices
+ * of stocks added to rules alone, on the same candidates and days. */
+function RecordTwin({ record }: { record: PicksRecord }) {
+  const twin = record.twin
+  const series = useMemo(() => twinPoints(record), [record])
+  if (!twin) return null
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className="heading-with-info">
+        <h4 style={{ margin: 0 }}>Claude Versus the Score-Only Twin</h4>
+        <InfoTip topic="picksTwin" />
+      </div>
+      <div className="stats">
+        <Stat
+          label="Claude versus the twin, per list"
+          info="picksTwinVersus"
+          value={signedPercent(twin.versus)}
+          detail={`${twin.lists} ${twin.lists === 1 ? 'list' : 'lists'}`}
+          className={tone(twin.versus)}
+        />
+        <Stat
+          label="Twin’s return"
+          info="picksTwinReturn"
+          value={signedPercent(twin.total_return)}
+          detail={
+            twin.claude_return != null ? `Claude ${signedPercent(twin.claude_return)}` : undefined
+          }
+          className={tone(twin.total_return)}
+        />
+        {twin.stats?.sharpe_ratio != null && (
+          <Stat label="Twin’s Sharpe ratio" info="sharpe" value={ratio(twin.stats.sharpe_ratio)} />
+        )}
+        {twin.stats && (
+          <Stat
+            label="Twin’s max drawdown"
+            info="maxDrawdown"
+            value={percent(twin.stats.max_drawdown)}
+          />
+        )}
+        {twin.average_turnover != null && (
+          <Stat
+            label="Twin’s turnover per list"
+            info="picksTwinTurnover"
+            value={percent(twin.average_turnover, 1)}
+          />
+        )}
+      </div>
+      {series.length > 1 && (
+        <EquityExplorer
+          points={series}
+          strategyLabel="Claude’s lists"
+          benchmarkLabel="Score-only twin"
+          benchmarkShort="Twin"
+        />
       )}
     </div>
   )

@@ -115,6 +115,7 @@ from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
     made_at,
+    previous_twin,
     recent_horizons,
     recent_picks,
     record_lists,
@@ -208,6 +209,7 @@ from app.models.picks import (
     PicksReport,
     PicksRequest,
     PicksResponse,
+    PicksTwin,
     PicksUsage,
     PicksBenchmark,
     PicksScope,
@@ -257,9 +259,19 @@ from app.stats.picks_performance import (
     record,
     start_day,
     track,
+    twin_record,
 )
 from app.stats.check_state import with_checks
-from app.stats.picks_outcome import Outcome, frozen, ready_to_freeze, thawed, variant_key
+from app.stats.picks_outcome import (
+    ABSENT,
+    Outcome,
+    frozen,
+    is_absent,
+    ready_to_freeze,
+    thawed,
+    variant_key,
+)
+from app.stats.picks_twin import list_twin, twin_list, twin_of, twin_turnover
 from app.stats.follow import final_on, followable
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
@@ -3300,6 +3312,7 @@ async def _response(
     used to make it when the app asked it; the figures are left out when the database
     cannot be read."""
     securities = []
+    previous = None
     try:
         async with get_sessionmaker()() as session:
             universe = await _universe(session, user_id)
@@ -3308,6 +3321,7 @@ async def _response(
                     session, universe, [pick.symbol for pick in report.picks]
                 )
                 securities = [found[p.symbol] for p in report.picks if p.symbol in found]
+            previous = await previous_twin(session, user_id, context.horizon_weeks)
     except SQLAlchemyError as exc:
         logger.error("Could not read the picks' figures: %s", exc)
     return PicksResponse(
@@ -3317,7 +3331,21 @@ async def _response(
         model=model,
         generated_at=datetime.now(timezone.utc),
         usage=usage,
+        twin=_twin(report, context, previous),
     )
+
+
+def _twin(
+    report: PicksReport, context: PicksContext, previous: PicksTwin | None
+) -> PicksTwin | None:
+    """The list's score-only twin, carrying over the ``previous`` one's stocks that still
+    rank high, with how much it traded since; never shown to Claude."""
+    twin = twin_of(
+        report, context, [h.symbol for h in previous.holdings] if previous is not None else ()
+    )
+    if twin is None:
+        return None
+    return twin.model_copy(update={"turnover": twin_turnover(twin, previous)})
 
 
 async def _remember(
@@ -3727,6 +3755,33 @@ async def _frozen(
     return {picks_id: outcome for picks_id, outcome in found.items() if outcome is not None}
 
 
+@dataclass
+class _Measured:
+    """Lists measured: each one's outcome, and with twins asked, each one's twin's
+    (``None`` for a list without a twin)."""
+
+    outcomes: dict[UUID, Outcome] = field(default_factory=dict)
+    twins: dict[UUID, Outcome | None] = field(default_factory=dict)
+
+
+def twin_key(benchmark: PicksBenchmark) -> str:
+    """The name a list's twin's outcome is kept under: its scope and the checks do not
+    apply to it."""
+    return f"twin|{benchmark}"
+
+
+async def _keep(
+    session: AsyncSession, user_id: str, picks_id: UUID, key: str, value: dict[str, Any]
+) -> None:
+    """Keep ``value`` as an outcome; a failure is logged, and the list measured again
+    next time."""
+    try:
+        await save_outcome(session, user_id, picks_id, key, value)
+    except SQLAlchemyError as exc:
+        logger.warning("The outcome of picks %s could not be kept: %s", picks_id, exc)
+        await session.rollback()
+
+
 async def _measured(
     session: AsyncSession,
     user_id: str,
@@ -3736,20 +3791,28 @@ async def _measured(
     other: Collection[UUID],
     include_checks: bool,
     cash: pd.Series | None,
-) -> dict[UUID, Outcome]:
+    twins: bool = False,
+    kept: Collection[UUID] = (),
+) -> _Measured:
     """Each of ``lists`` measured as asked (its Claude checks read fresh when
-    ``include_checks``), and each one whose period is over and whose prices are final
-    kept for good as its outcome (:func:`ready_to_freeze`), so it is never measured, or
-    loaded whole, for this again.
+    ``include_checks``), and with ``twins``, its score-only twin measured as market buys
+    at the first open; each one whose period is over and whose prices are final kept for
+    good as its outcome (:func:`ready_to_freeze`), so it is never measured, or loaded
+    whole, for this again, except the lists in ``kept``, whose own outcome is kept
+    already. A list without a twin is kept as having none.
 
     Raises:
         DataFetchError: If nothing at all can be priced.
         SQLAlchemyError: If the checks cannot be read.
     """
     checks = await _claude_checks(session, user_id, lists, include_checks)
-    closes, bars = await _closes(lists, benchmark, _check_buys(checks))
+    found_twins = {picks.id: list_twin(picks) for picks in lists} if twins else {}
+    extra = _check_buys(checks) + [
+        h.symbol for twin in found_twins.values() if twin is not None for h in twin.holdings
+    ]
+    closes, bars = await _closes(lists, benchmark, extra)
     today = market_today()
-    found: dict[UUID, Outcome] = {}
+    found = _Measured()
     for picks in lists:
         assert picks.id is not None, "stored picks have an ID"
         list_scope = scope_of(picks.id, scope, other)
@@ -3757,20 +3820,31 @@ async def _measured(
             picks, closes, benchmark, today, bars, cash, list_scope, checks
         )
         outcome = Outcome(performance, gains, picks.context.horizon_weeks)
-        found[picks.id] = outcome
-        if ready_to_freeze(picks, outcome, closes, cash is not None):
-            try:
-                await save_outcome(
-                    session,
-                    user_id,
-                    picks.id,
-                    variant_key(benchmark, list_scope, include_checks),
-                    frozen(outcome),
-                )
-            except SQLAlchemyError as exc:
-                # Measured again next time; the answer itself stands.
-                logger.warning("The outcome of picks %s could not be kept: %s", picks.id, exc)
-                await session.rollback()
+        found.outcomes[picks.id] = outcome
+        if picks.id not in kept and ready_to_freeze(picks, outcome, closes, cash is not None):
+            key = variant_key(benchmark, list_scope, include_checks)
+            await _keep(session, user_id, picks.id, key, frozen(outcome))
+        if not twins:
+            continue
+        twin = found_twins[picks.id]
+        if twin is None:
+            found.twins[picks.id] = None
+            # Nothing at all is kept before the period is over.
+            if performance.ended:
+                await _keep(session, user_id, picks.id, twin_key(benchmark), ABSENT)
+            continue
+        as_bought = twin_list(picks, twin)
+        twin_performance, twin_gains = measure(
+            as_bought, closes, benchmark, today, bars, cash, "picks"
+        )
+        twin_outcome = Outcome(
+            twin_performance.model_copy(update={"turnover": twin.turnover}),
+            twin_gains,
+            picks.context.horizon_weeks,
+        )
+        found.twins[picks.id] = twin_outcome
+        if ready_to_freeze(as_bought, twin_outcome, closes, cash is not None):
+            await _keep(session, user_id, picks.id, twin_key(benchmark), frozen(twin_outcome))
     return found
 
 
@@ -3834,11 +3908,10 @@ async def read_saved_picks(
             else None
         )
         try:
-            outcomes.update(
-                await _measured(
-                    session, user.id, lists, benchmark, scope, other, include_checks, cash
-                )
+            measured = await _measured(
+                session, user.id, lists, benchmark, scope, other, include_checks, cash
             )
+            outcomes.update(measured.outcomes)
         except SQLAlchemyError as exc:
             raise _database_error(exc) from exc
         except DataFetchError as exc:
@@ -3939,7 +4012,7 @@ async def read_picks_performance(
             measured = await _measured(
                 session, user.id, [picks], benchmark, scope, (), include_checks, cash
             )
-            return measured[picks_id].performance
+            return measured.outcomes[picks_id].performance
         checks = await _claude_checks(session, user.id, [picks], include_checks)
         closes, bars = await _closes([picks], benchmark, _check_buys(checks))
     except SQLAlchemyError as exc:
@@ -3962,6 +4035,16 @@ async def _bill_returns(oldest: date) -> pd.Series | None:
         return None
 
 
+@dataclass
+class _RecordLists:
+    """The lists of a record, oldest first, each measured, with its twin's outcome where
+    it has one, and the Treasury bills' daily returns since the oldest."""
+
+    outcomes: list[Outcome]
+    twins: list[Outcome | None]
+    cash: pd.Series | None
+
+
 async def _record_outcomes(
     session: AsyncSession,
     user_id: str,
@@ -3970,11 +4053,10 @@ async def _record_outcomes(
     scope: PicksScope,
     other: Collection[UUID],
     include_checks: bool,
-) -> tuple[list[Outcome], pd.Series | None]:
+) -> _RecordLists:
     """The lists in ``made`` (each with when it was made), oldest first, each measured
-    as asked: its kept outcome where it has one, else loaded whole and measured, at most
-    :data:`MAX_TRACKED_LISTS` at a time; and the Treasury bills' daily returns since the
-    oldest.
+    as asked, and its score-only twin: their kept outcomes where they have them, else
+    the list loaded whole and measured, at most :data:`MAX_TRACKED_LISTS` at a time.
 
     Raises:
         DataFetchError: If a group of lists cannot be priced at all.
@@ -3982,40 +4064,73 @@ async def _record_outcomes(
     """
     ids = sorted(made, key=lambda picks_id: (made[picks_id], str(picks_id)))
     if not ids:
-        return [], None
+        return _RecordLists([], [], None)
     cash = await _bill_returns(min(start_day(when) for when in made.values()))
     outcomes = await _frozen(
         session,
         user_id,
         {picks_id: _key(benchmark, picks_id, scope, other, include_checks) for picks_id in ids},
     )
-    rest = [picks_id for picks_id in ids if picks_id not in outcomes]
+    twins: dict[UUID, Outcome | None] = {}
+    for picks_id, value in (
+        await stored_outcomes(session, user_id, {i: twin_key(benchmark) for i in ids})
+    ).items():
+        if is_absent(value):
+            twins[picks_id] = None
+        elif (twin := thawed(value)) is not None:
+            twins[picks_id] = twin
+    rest = [i for i in ids if i not in outcomes or i not in twins]
     for at in range(0, len(rest), MAX_TRACKED_LISTS):
         lists = await _loaded(session, user_id, rest[at : at + MAX_TRACKED_LISTS])
         if lists:
-            outcomes.update(
-                await _measured(
-                    session, user_id, lists, benchmark, scope, other, include_checks, cash
-                )
+            measured = await _measured(
+                session,
+                user_id,
+                lists,
+                benchmark,
+                scope,
+                other,
+                include_checks,
+                cash,
+                twins=True,
+                kept=set(outcomes),
             )
-    return [outcomes[picks_id] for picks_id in ids if picks_id in outcomes], cash
+            outcomes.update({k: v for k, v in measured.outcomes.items() if k not in outcomes})
+            twins.update(measured.twins)
+    kept = [picks_id for picks_id in ids if picks_id in outcomes]
+    return _RecordLists(
+        [outcomes[picks_id] for picks_id in kept],
+        [twins.get(picks_id) for picks_id in kept],
+        cash,
+    )
 
 
 def _record_of(
-    outcomes: list[Outcome],
+    lists: _RecordLists,
     benchmark: PicksBenchmark,
-    cash: pd.Series | None,
     scope: PicksScope,
     include_checks: bool,
 ) -> PicksRecord:
-    """``outcomes`` as one record (:func:`record`)."""
+    """The lists as one record (:func:`record`), with their twins beside them
+    (:func:`twin_record`)."""
+    pairs = [
+        ((own.performance, own.gains), (twin.performance, twin.gains))
+        for own, twin in zip(lists.outcomes, lists.twins, strict=True)
+        if twin is not None
+    ]
+    turnovers = [twin.performance.turnover for twin in lists.twins if twin is not None]
     return record(
-        [(outcome.performance, outcome.gains) for outcome in outcomes],
+        [(outcome.performance, outcome.gains) for outcome in lists.outcomes],
         benchmark,
-        cash,
+        lists.cash,
         scope,
-        [outcome.horizon_weeks or 0.0 for outcome in outcomes],
-    ).model_copy(update={"include_checks": include_checks})
+        [outcome.horizon_weeks or 0.0 for outcome in lists.outcomes],
+    ).model_copy(
+        update={
+            "include_checks": include_checks,
+            "twin": twin_record(pairs, benchmark, lists.cash, turnovers),
+        }
+    )
 
 
 @router.post(
@@ -4050,14 +4165,14 @@ async def read_picks_record(
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {missing[0]}."
             )
-        outcomes, cash = await _record_outcomes(
+        lists = await _record_outcomes(
             session, user.id, made, body.benchmark, body.scope, other, body.include_checks
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return _record_of(outcomes, body.benchmark, cash, body.scope, body.include_checks)
+    return _record_of(lists, body.benchmark, body.scope, body.include_checks)
 
 
 @router.get(
@@ -4105,14 +4220,14 @@ async def read_track_record(
     try:
         found = await record_lists(session, user.id, horizon_weeks, start, recurring_only)
         made = dict(found)
-        outcomes, cash = await _record_outcomes(
+        lists = await _record_outcomes(
             session, user.id, made, benchmark, scope, set(), include_checks
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    return _record_of(outcomes, benchmark, cash, scope, include_checks).model_copy(
+    return _record_of(lists, benchmark, scope, include_checks).model_copy(
         update={"first_made": min(made.values()) if made else None}
     )
 

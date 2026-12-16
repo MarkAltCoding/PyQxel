@@ -1552,6 +1552,28 @@ const entries = {
     what: 'Every recurring list held for the same period, from the first one on, run as one record, however many there are.',
     note: 'A list whose period has ended is measured once and kept, so the record reads quickly. Every list counts what the switch above says it counts.',
   },
+  picksTwin: {
+    title: 'Score-only twin',
+    what: 'A portfolio built by rules alone beside each list, from the same candidates on the same days: Claude’s funds at Claude’s weights, and the stocks with PyQxel’s best composite scores, sized by risk.',
+    note: 'Bought at market at the first open and held to the period’s end. Claude is never shown it.',
+    more: 'It holds as many stocks as Claude’s list, at least eight, keeps the previous twin’s stocks while they rank within twice that, and stays within the same limits on one stock and one sector. Lists saved before twins were kept get one built from their stored candidates, without the one before.',
+  },
+  picksTwinVersus: {
+    title: 'Claude versus the twin',
+    what: 'Each list’s return minus its twin’s, on average: what Claude’s choice of stocks added to rules alone.',
+    good: 'Above 0 over many lists.',
+    bad: 'Below 0 over many lists: the rules alone did better.',
+    note: 'A few weeks are noise; it takes many lists to tell skill from luck.',
+  },
+  picksTwinReturn: {
+    title: 'Twin’s return',
+    what: 'The twins run as one record, compounded, beside Claude’s lists over the same lists.',
+  },
+  picksTwinTurnover: {
+    title: 'Twin’s turnover',
+    what: 'How much of the twin’s money changed from one list’s twin to the next, on average.',
+    good: 'Under 15% a week: the rules hold their stocks for months.',
+  },
   picksWinRate: {
     title: 'Lists that beat the benchmark',
     what: 'How many of the chosen lists ended ahead of the benchmark over their own days.',

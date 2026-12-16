@@ -114,6 +114,11 @@ def test_an_ended_list_is_frozen_and_then_read_from_its_outcome_alone(
     assert stored is not None and set(stored) == {variant_key("SPY", "portfolio", False)}
     assert stored[variant_key("SPY", "portfolio", False)]["version"] == OUTCOME_VERSION
 
+    # The record measures each list's twin too, the first time; this list has none.
+    first_record = client.post(f"{PICKS}/record", json={"ids": [str(picks_id)]})
+    assert first_record.status_code == 200, first_record.text
+    assert first_record.json()["twin"] is None
+
     _no_whole_lists(monkeypatch)
     second = client.get(f"{PICKS}/{picks_id}/performance")
     saved = client.get(f"{PICKS}/performance")

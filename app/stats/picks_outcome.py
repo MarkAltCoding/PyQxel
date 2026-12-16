@@ -28,6 +28,21 @@ OUTCOME_VERSION: int = 1
 again, so a change to how lists are measured reaches the lists already frozen."""
 
 
+ABSENT: dict[str, Any] = {"version": OUTCOME_VERSION, "absent": True}
+"""What is kept for a list measured with nothing to measure: a twin it has none of, since
+none of its candidates has a score to rank by. Final from the start, since the list's
+candidates never change."""
+
+
+def is_absent(stored: object) -> bool:
+    """Whether ``stored`` is :data:`ABSENT` under the current version."""
+    return (
+        isinstance(stored, dict)
+        and stored.get("version") == OUTCOME_VERSION
+        and stored.get("absent") is True
+    )
+
+
 def variant_key(benchmark: PicksBenchmark, scope: PicksScope, include_checks: bool) -> str:
     """The name one way of measuring a list is kept under in its outcome."""
     return f"{benchmark}|{scope}|{'checks' if include_checks else 'plan'}"

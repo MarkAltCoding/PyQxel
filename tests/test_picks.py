@@ -911,6 +911,19 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     )
     monkeypatch.setattr(picks_route, "write_picks", write_picks)
     monkeypatch.setattr(picks_route, "anthropic_client", lambda api_key: fake)
+
+    def scored(candidates: list[PickCandidate]) -> list[PickCandidate]:
+        # The test screener's sectors are too small for percentiles: score by order.
+        return [
+            (
+                c.model_copy(update={"composite_score": 90.0 - at, "composite_rank": at + 1})
+                if c.asset_type == "stock"
+                else c
+            )
+            for at, c in enumerate(candidates)
+        ]
+
+    monkeypatch.setattr(picks_route, "with_composite_scores", scored)
     request = {
         "profile": {
             "horizon": {"weeks": 1},
@@ -964,6 +977,20 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     # of new money buys every pick, so the mark is cleared alike in both.
     assert "no_order" in schema and "no_order" in exported["prompt"]
     assert not any(p["no_order"] for body in (in_app, outside) for p in body["report"]["picks"])
+    # The score-only twin is built alike for both, and never shown to Claude.
+    assert in_app["twin"] is not None and in_app["twin"]["holdings"]
+    assert in_app["twin"]["holdings"] == outside["twin"]["holdings"]
+    fund = in_app["twin"]["holdings"][0]
+    assert (fund["symbol"], fund["kind"]) == ("MKT", "etf")
+    assert fund["weight"] == pytest.approx(
+        dict(settled(in_app))["MKT"], abs=1e-6
+    ), "Claude's fund at Claude's settled weight"
+    stocks = [h for h in in_app["twin"]["holdings"] if h["kind"] == "stock"]
+    assert stocks and sum(h["weight"] for h in in_app["twin"]["holdings"]) == pytest.approx(1)
+    # The imported list carries over the twin written in the app a moment before.
+    assert in_app["twin"]["turnover"] is None and outside["twin"]["turnover"] == 0.0
+    assert "twin" not in schema and "score-only" not in exported["prompt"]
+    assert '"twin"' not in exported["prompt"]
 
 
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:

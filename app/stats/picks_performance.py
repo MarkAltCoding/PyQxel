@@ -59,6 +59,7 @@ from app.models.picks import (
     PicksScope,
     Pick,
     PickSell,
+    TwinRecord,
 )
 from app.stats.picks_stats import blended_returns, daily_returns, risk_stats
 
@@ -1134,6 +1135,42 @@ def record(
         order_costs=costs,
         average_turnover=turnover,
         annual_turnover=annual_turnover,
+    )
+
+
+def twin_record(
+    pairs: list[
+        tuple[tuple[PicksPerformance, pd.DataFrame], tuple[PicksPerformance, pd.DataFrame]]
+    ],
+    benchmark: PicksBenchmark,
+    cash: pd.Series | None,
+    turnovers: Sequence[float | None] = (),
+) -> TwinRecord | None:
+    """The score-only twins of the lists in ``pairs`` (each Claude's list measured and its
+    twin measured, oldest first) as one record, beside Claude's lists over the same ones:
+    the twins' return, risk, and series, and how much Claude's choices added per list.
+    ``turnovers`` are the twins' own. ``None`` without a pair."""
+    if not pairs:
+        return None
+    claude = record([own for own, _ in pairs], benchmark, cash)
+    twins = record([twin for _, twin in pairs], benchmark, cash)
+    each = [
+        round(own.total_return - twin.total_return, 6)
+        for (own, _), (twin, _) in pairs
+        if own.total_return is not None and twin.total_return is not None
+    ]
+    traded = [t for t in turnovers if t is not None]
+    return TwinRecord(
+        lists=len(pairs),
+        total_return=twins.total_return,
+        benchmark_return=twins.benchmark_return,
+        claude_return=claude.total_return,
+        average_excess=twins.average_excess,
+        versus=_finite(round(sum(each) / len(each), 6)) if each else None,
+        versus_each=each,
+        stats=twins.picks,
+        series=twins.series,
+        average_turnover=_finite(round(sum(traded) / len(traded), 6)) if traded else None,
     )
 
 

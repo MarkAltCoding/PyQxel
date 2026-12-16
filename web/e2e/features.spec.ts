@@ -390,9 +390,29 @@ test('saved picks are listed, and outside Claude is told it may search the web',
         benchmark_return: 0.05,
         picks: stats(1.1),
         benchmark_stats: { ...stats(0.9), beta: null, alpha: null, information_ratio: null },
-        series: [],
+        series: [
+          { date: '2026-06-12', picks: 0, benchmark: 0 },
+          { date: '2026-06-19', picks: 0.03, benchmark: 0.02 },
+          { date: '2026-06-26', picks: 0.07, benchmark: 0.05 },
+        ],
         notice: null,
         first_made: '2026-06-14T15:00:00Z',
+        twin: {
+          lists: 3,
+          total_return: 0.05,
+          benchmark_return: 0.05,
+          claude_return: 0.07,
+          average_excess: 0.0,
+          versus: 0.006,
+          versus_each: [0.01, -0.002, 0.01],
+          stats: { ...stats(0.8), beta: null, alpha: null, information_ratio: null },
+          series: [
+            { date: '2026-06-12', picks: 0, benchmark: 0 },
+            { date: '2026-06-19', picks: 0.02, benchmark: 0.02 },
+            { date: '2026-06-26', picks: 0.05, benchmark: 0.05 },
+          ],
+          average_turnover: 0.08,
+        },
       },
     })
   })
@@ -404,6 +424,15 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   expect(history).not.toBeNull()
   expect(history!.searchParams.get('horizon_weeks')).toBe('26')
   expect(history!.searchParams.get('recurring_only')).toBe('true')
+  // The score-only twin beside Claude's lists.
+  await expect(record.getByText('Claude Versus the Score-Only Twin')).toBeVisible()
+  await expect(record.getByText('+0.6%', { exact: true })).toBeVisible()
+  await expect(record.getByText('Twin’s turnover per list')).toBeVisible()
+  await record.getByText('Claude Versus the Score-Only Twin').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `test-results/record-twin-${info.project.name}.png` })
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(wide).toBeLessThanOrEqual(info.project.name === 'phone' ? 412 : 1280)
+  await record.getByText(/3 lists since/).scrollIntoViewIfNeeded()
   await page.screenshot({ path: `test-results/record-history-${info.project.name}.png` })
   // Ticking lists again leaves the whole history.
   await record.getByRole('button', { name: /^All/ }).click()

@@ -11503,6 +11503,8 @@ export interface components {
        * @description The record's compounded return, a decimal.
        */
       total_return?: number | null
+      /** @description The lists' score-only twins measured as one record beside them; null when no list's twin could be measured. */
+      twin?: components['schemas']['TwinRecord'] | null
     }
     /**
      * PicksRecordRequest
@@ -11778,6 +11780,8 @@ export interface components {
        * @description The screener's figures for each pick when the picks were made, in the picks' order; a pick the screener does not hold is left out.
        */
       securities?: components['schemas']['ScreenedStock'][]
+      /** @description The list's score-only twin, built by rules from the same candidates when the list was saved; null for a list saved before twins were kept (one is then built from its candidates where it is measured). */
+      twin?: components['schemas']['PicksTwin'] | null
       /** @description What Claude used to make the list, when the app asked it; null for a list written outside the app or made before usage was kept. */
       usage?: components['schemas']['PicksUsage'] | null
     }
@@ -11882,6 +11886,25 @@ export interface components {
        * @description The picks' tickers, best first.
        */
       symbols: string[]
+    }
+    /**
+     * PicksTwin
+     * @description A score-only portfolio built by rules alone from the same candidates as the list,
+     *     measured beside it to show what Claude's judgment adds: Claude's funds at Claude's
+     *     weights, and the stocks with the best composite scores in the rest, sized by risk and
+     *     held within the profile's limits. Claude is never shown it.
+     */
+    PicksTwin: {
+      /**
+       * Holdings
+       * @description Funds first, then stocks best first.
+       */
+      holdings: components['schemas']['TwinHolding'][]
+      /**
+       * Turnover
+       * @description How much of its money changed from the previous twin's, as a decimal: half the sum of how far each weight moved; null without a previous twin.
+       */
+      turnover?: number | null
     }
     /**
      * PicksUniverse
@@ -15539,6 +15562,85 @@ export interface components {
        * @default false
        */
       save_card?: boolean
+    }
+    /**
+     * TwinHolding
+     * @description One holding of a list's score-only twin.
+     */
+    TwinHolding: {
+      /**
+       * Composite Score
+       * @description PyQxel's composite score that chose a stock (0 to 100).
+       */
+      composite_score?: number | null
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'stock' | 'etf'
+      /** Name */
+      name?: string | null
+      /** Symbol */
+      symbol: string
+      /**
+       * Weight
+       * @description Its share of the twin's money.
+       */
+      weight: number
+    }
+    /**
+     * TwinRecord
+     * @description The score-only twins of the record's lists run as one record, beside Claude's
+     *     lists over the same lists and days: what Claude's judgment added.
+     */
+    TwinRecord: {
+      /**
+       * Average Excess
+       * @description The twins' average return beyond the benchmark, per list.
+       */
+      average_excess?: number | null
+      /**
+       * Average Turnover
+       * @description How much of the twin's money changed from one list's twin to the next, on average; null when no twin follows another.
+       */
+      average_turnover?: number | null
+      /**
+       * Benchmark Return
+       * @description The benchmark's over the twins' days.
+       */
+      benchmark_return?: number | null
+      /**
+       * Claude Return
+       * @description Claude's lists' compounded return over the same lists.
+       */
+      claude_return?: number | null
+      /**
+       * Lists
+       * @description Lists whose twin could be measured.
+       */
+      lists: number
+      /**
+       * Series
+       * @description The twins' gain by day (``picks``) and the benchmark's.
+       */
+      series?: components['schemas']['PerformancePoint'][]
+      /** @description The twins' risk, run as one. */
+      stats?: components['schemas']['RiskStats'] | null
+      /**
+       * Total Return
+       * @description The twins' compounded return, a decimal.
+       */
+      total_return?: number | null
+      /**
+       * Versus
+       * @description Claude's lists' average return minus their twins', per list: what Claude's choices added (positive) or cost.
+       */
+      versus?: number | null
+      /**
+       * Versus Each
+       * @description Each list's return minus its twin's, oldest first.
+       */
+      versus_each?: number[]
     }
     /**
      * TwoFactorCode

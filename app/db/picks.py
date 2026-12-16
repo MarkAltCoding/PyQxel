@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +18,7 @@ from app.db.tables import (
     as_utc,
     stated_effort,
 )
-from app.models.picks import PicksList, PicksResponse, PicksSummary
+from app.models.picks import PicksList, PicksResponse, PicksSummary, PicksTwin
 
 
 def _response(record: PicksRecord) -> PicksResponse:
@@ -167,6 +168,32 @@ async def recent_horizons(
         .limit(limit)
     )
     return [(UUID(picks_id), weeks) for picks_id, weeks in rows]
+
+
+async def previous_twin(
+    session: AsyncSession, user_id: str, horizon_weeks: float, limit: int = 20
+) -> PicksTwin | None:
+    """The score-only twin of the account's newest stored list held ``horizon_weeks``,
+    among its newest ``limit``, read by JSON paths alone; ``None`` when that list has none
+    stored (saved before twins were kept) or no list matches."""
+    rows = await session.execute(
+        select(
+            PicksRecord.result[("context", "horizon_weeks")].as_float(),
+            PicksRecord.result["twin"],
+        )
+        .where(PicksRecord.user_id == user_id)
+        .order_by(PicksRecord.created_at.desc(), PicksRecord.id)
+        .limit(limit)
+    )
+    for weeks, twin in rows:
+        if weeks is not None and abs(weeks - horizon_weeks) < 1e-6:
+            if not isinstance(twin, dict):
+                return None
+            try:
+                return PicksTwin.model_validate(twin)
+            except ValidationError:
+                return None
+    return None
 
 
 async def stored_outcomes(
