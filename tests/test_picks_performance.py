@@ -347,6 +347,41 @@ def test_a_rebuild_counts_what_was_held_from_the_close_whether_kept_or_sold() ->
     assert only.benchmark_return == pytest.approx(bench, abs=1e-6)
 
 
+def test_a_holding_kept_or_trimmed_is_never_bought_again() -> None:
+    """BIG held at 70% and picked at 50% (trimmed), CHEAP held at its 25% (kept as it is):
+    neither is bought, so a limit far under the price, which never fills, changes nothing."""
+    never = {**MARKET, "order_type": "limit", "limit_price": 1.0, "if_unfilled": "skip"}
+    holdings = [
+        PicksHolding(symbol="BIG", shares=7, accounts=["One: 7"], value=700.0, price=100.0),
+        PicksHolding(symbol="CHEAP", shares=5, accounts=["One: 5"], value=250.0, price=50.0),
+    ]
+    picks = _with_orders(
+        _picks(datetime(2026, 11, 16, 23, tzinfo=timezone.utc)),
+        rebuild=True,
+        portfolio_value=1000.0,
+        holdings=holdings,
+    )
+    report = picks.report.model_copy(
+        update={
+            "picks": [
+                p.model_copy(update={"order": PickOrder.model_validate(never), "no_order": True})
+                for p in picks.report.picks
+            ]
+        }
+    )
+    picks = picks.model_copy(update={"report": report})
+
+    result = track(
+        picks, CLOSES, "SPY", date(2026, 11, 19), _daily_bars(["BIG", "CHEAP", "STEADY", "SPY"])
+    )
+
+    found = {p.symbol: p for p in result.picks}
+    for symbol in ("BIG", "CHEAP"):
+        assert found[symbol].status == "held", symbol
+        assert "Already held" in (found[symbol].note or ""), symbol
+    assert found["STEADY"].status != "held", "a pick not held waits on its limit"
+
+
 def _cheap_stopped(holding_value: float, weeks: float = 52.18) -> PicksResponse:
     """A rebuild holding ``holding_value`` of CHEAP in a $1,000 portfolio, its pick (a
     quarter of the money) guarded by a stop-loss at $46, which CHEAP falls through on the

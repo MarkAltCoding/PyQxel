@@ -9896,6 +9896,12 @@ export interface components {
        * @description The company's or fund's name.
        */
       name: string
+      /**
+       * No Order
+       * @description True only when rebuilding, for a holding you keep at no more than the weight it has now (kept as it is, or trimmed by a sell): nothing is bought, so its order serves only for its stop_loss and take_profit, which guard the shares kept; give the rest of the order as a market day order with if_unfilled skip, which is not placed. False for every pick that buys.
+       * @default false
+       */
+      no_order?: boolean
       /** @description The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given. */
       order?: components['schemas']['PickOrder'] | null
       /**
@@ -13573,6 +13579,12 @@ export interface components {
        * @description The company's or fund's name.
        */
       name: string
+      /**
+       * No Order
+       * @description True only when rebuilding, for a holding you keep at no more than the weight it has now (kept as it is, or trimmed by a sell): nothing is bought, so its order serves only for its stop_loss and take_profit, which guard the shares kept; give the rest of the order as a market day order with if_unfilled skip, which is not placed. False for every pick that buys.
+       * @default false
+       */
+      no_order?: boolean
       /** @description The buy order to place, with its contingency, stop-loss, and profit target; null on lists made before orders were given. */
       order?: components['schemas']['PickOrder'] | null
       /**

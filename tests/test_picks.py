@@ -880,7 +880,7 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
         update={
             "picks": [
                 _pick("BIG", 0.5, conviction="high"),
-                _pick("CHEAP", 0.2),
+                _pick("CHEAP", 0.2, no_order=True),
                 _pick("STEADY", 0.2),
                 _pick("MKT", 0.1, kind="etf"),
             ]
@@ -960,6 +960,10 @@ def test_an_imported_answer_is_settled_exactly_as_one_written_in_the_app(
     schema = json.dumps(sent[0]["output_config"]["format"]["schema"])
     assert "limits_notice" not in schema and "limits_notice" not in exported["prompt"]
     assert "account_notice" in schema, "the schema is the answer's, as before"
+    # Claude may mark a kept holding's order as none, in the app and outside it; a list
+    # of new money buys every pick, so the mark is cleared alike in both.
+    assert "no_order" in schema and "no_order" in exported["prompt"]
+    assert not any(p["no_order"] for body in (in_app, outside) for p in body["report"]["picks"])
 
 
 def test_each_wait_says_what_it_gathers_for_the_picks(screener: list[PicksContext]) -> None:
@@ -2067,3 +2071,33 @@ def test_a_lists_usage_counts_every_model_its_parts_and_searches_at_their_prices
     assert usage.models[0] == sonnet, "the costliest first"
     assert usage.dollars == pytest.approx(sonnet.dollars + opus.dollars)
     assert UsageMeter().summary() is None
+
+
+def test_no_order_stays_only_on_a_holding_the_rebuild_buys_none_of() -> None:
+    from app.models.picks import PicksHolding
+
+    context = cast(Any, PicksContext).model_construct(
+        rebuild=True,
+        portfolio_value=1000.0,
+        holdings=[
+            PicksHolding(symbol="BIG", shares=7, accounts=["One"], value=700.0),
+            PicksHolding(symbol="CHEAP", shares=2, accounts=["One"], value=100.0),
+            PicksHolding(symbol="STEADY", shares=1, accounts=["One"], value=248.0),
+        ],
+    )
+    report = REPORT.model_copy(
+        update={
+            "picks": [
+                _pick("BIG", 0.5, no_order=True),  # Trimmed from 70%.
+                _pick("CHEAP", 0.25, no_order=True),  # 10% held, so 15% is bought.
+                _pick("STEADY", 0.25, no_order=True),  # Within half a percent of 24.8%.
+                _pick("NEW", 0.0, no_order=True),  # Not held at all.
+            ]
+        }
+    )
+
+    marked = picks_route.with_no_order_marks(report, context)
+
+    assert [p.no_order for p in marked.picks] == [True, False, True, False]
+    new_money = context.model_copy(update={"rebuild": False})
+    assert not any(p.no_order for p in picks_route.with_no_order_marks(report, new_money).picks)

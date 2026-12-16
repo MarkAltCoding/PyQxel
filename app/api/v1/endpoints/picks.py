@@ -241,6 +241,7 @@ from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window, sessions_since
 from app.stats.picks_performance import (
+    REBUILD_TOLERANCE,
     ends_on,
     history_period,
     measure,
@@ -3104,6 +3105,40 @@ def with_funded_buys(report: PicksReport, context: PicksContext) -> PicksReport:
     return report.model_copy(update={"sells": sells})
 
 
+def with_no_order_marks(report: PicksReport, context: PicksContext) -> PicksReport:
+    """``report`` with each pick's ``no_order`` kept only where it holds: in a rebuild, on a
+    holding whose share of the portfolio the pick does not pass by more than
+    :data:`REBUILD_TOLERANCE`, so nothing is bought, as the app's steps and the record
+    already treat it. Anywhere else the pick buys, so the mark is cleared."""
+    total = context.portfolio_value or 0.0
+    held = (
+        {
+            h.symbol.upper(): h.value / total
+            for h in context.holdings
+            if not h.money_market and h.value is not None
+        }
+        if context.rebuild and total > 0
+        else {}
+    )
+
+    def holds(pick: Pick) -> bool:
+        share = held.get(pick.symbol.upper())
+        return share is not None and pick.weight - share <= REBUILD_TOLERANCE
+
+    return report.model_copy(
+        update={
+            "picks": [
+                (
+                    pick.model_copy(update={"no_order": False})
+                    if pick.no_order and not holds(pick)
+                    else pick
+                )
+                for pick in report.picks
+            ]
+        }
+    )
+
+
 def settle_report(
     report: PicksReport, context: PicksContext, quotes: Mapping[str, float] | None = None
 ) -> PicksReport:
@@ -3111,7 +3146,8 @@ def settle_report(
     its profile (:func:`app.stats.picks_limits.limited_report`), their orders settled, and
     a rebuild's sells added, those
     whose money the buys need at market (:func:`with_funded_buys`), moved to ``quotes``
-    where given (:func:`with_orders`).
+    where given (:func:`with_orders`), and each ``no_order`` mark kept only where nothing
+    is bought (:func:`with_no_order_marks`).
 
     Raises:
         TooFewPicksError: If the answer holds too few usable picks.
@@ -3122,9 +3158,10 @@ def settle_report(
     # A recurring list is held within its limits first, then made clean within them.
     picked = settle_picks(report, clean and not recurring, most)
     settled = with_orders(limited_report(picked, context, clean), context, quotes)
-    return with_funded_buys(
+    funded = with_funded_buys(
         with_sells(with_allocations(settled, context), context, quotes), context
     )
+    return with_no_order_marks(funded, context)
 
 
 async def latest_quotes(symbols: Collection[str]) -> dict[str, float]:
