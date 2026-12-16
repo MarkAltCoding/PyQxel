@@ -1575,6 +1575,11 @@ class PicksRecord(BaseModel):
         description="The same over a year: each list's turnover times the lists of its "
         "holding period a year holds (52 weekly ones), averaged; null when none rebuilt.",
     )
+    first_made: datetime | None = Field(
+        default=None,
+        description="When the oldest list counted was made; null with none. Set by "
+        "``/picks/track-record``.",
+    )
 
 
 class SavedPicks(PicksSummary):
@@ -1591,6 +1596,15 @@ class SavedPicks(PicksSummary):
     )
     scope: PicksScope = Field(
         default="portfolio", description="What this list's return counted: see ``PicksScope``."
+    )
+    horizon_weeks: float | None = Field(
+        default=None,
+        description="The holding period in weeks, for ``/picks/track-record``; null where the "
+        "list records none.",
+    )
+    recurring: bool = Field(
+        default=False,
+        description="Whether the list was made as part of a routine, new picks each period.",
     )
 
 

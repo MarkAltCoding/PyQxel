@@ -302,6 +302,16 @@ test('a Claude check is offered beside the automatic checks, in the app or outsi
 test('saved picks are listed, and outside Claude is told it may search the web', async ({
   page,
 }, info) => {
+  // The seeded list, marked as one of a routine of lists, offers their whole history.
+  await page.route('**/api/v1/picks/performance?*', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    for (const item of json.items) {
+      item.recurring = true
+      item.horizon_weeks = 26
+    }
+    return route.fulfill({ response, json })
+  })
   await page.goto('/picks')
 
   const saved = page.locator('#saved-picks')
@@ -362,6 +372,42 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await record.getByText('How Much the Lists Traded').scrollIntoViewIfNeeded()
   await page.screenshot({ path: `test-results/record-turnover-${info.project.name}.png` })
   expect(asked).toMatchObject({ benchmark: 'SPY' })
+
+  // The whole history of the routine's holding period, beyond the lists shown.
+  let history: URL | null = null
+  await page.route('**/api/v1/picks/track-record?*', (route) => {
+    history = new URL(route.request().url())
+    return route.fulfill({
+      json: {
+        benchmark: 'SPY',
+        benchmark_name: 'S&P 500 (SPY)',
+        lists: 3,
+        measured: 3,
+        beat_benchmark: 2,
+        average_excess: 0.004,
+        excess_spread: 0.01,
+        total_return: 0.07,
+        benchmark_return: 0.05,
+        picks: stats(1.1),
+        benchmark_stats: { ...stats(0.9), beta: null, alpha: null, information_ratio: null },
+        series: [],
+        notice: null,
+        first_made: '2026-06-14T15:00:00Z',
+      },
+    })
+  })
+  const whole = record.getByRole('button', { name: /^Whole history, held/ })
+  await whole.click()
+  await expect(whole).toHaveAttribute('aria-pressed', 'true')
+  await expect(record.getByText(/3 lists since Jun 14, 2026/)).toBeVisible()
+  await expect(record.getByText('2 of 3')).toBeVisible()
+  expect(history).not.toBeNull()
+  expect(history!.searchParams.get('horizon_weeks')).toBe('26')
+  expect(history!.searchParams.get('recurring_only')).toBe('true')
+  await page.screenshot({ path: `test-results/record-history-${info.project.name}.png` })
+  // Ticking lists again leaves the whole history.
+  await record.getByRole('button', { name: /^All/ }).click()
+  await expect(whole).toHaveAttribute('aria-pressed', 'false')
 
   await openMakePicks(page)
   await expect(page.locator('.action-bar')).toContainText('web search on')

@@ -447,6 +447,18 @@ export function SavedPicksCard({
     .filter((id) => known.has(id))
     .slice(0, MAX_RECORD_LISTS)
   const choices = quickChoices(items)
+  // The whole history of the newest recurring list's holding period, beyond the lists
+  // shown here.
+  const [wholeHistory, setWholeHistory] = useState(false)
+  const routine = items.find((item) => item.recurring && item.horizon_weeks != null)
+  const history =
+    wholeHistory && routine?.horizon_weeks != null
+      ? { horizonWeeks: routine.horizon_weeks, horizon: routine.horizon }
+      : null
+  const choose = (ids: string[]) => {
+    setWholeHistory(false)
+    setChosen(ids)
+  }
   const rebuilds = items.some((item) => item.rebuild)
   return (
     <Card title="Saved Claude’s Picks" id="saved-picks" aria-busy={saved.isFetching}>
@@ -548,7 +560,7 @@ export function SavedPicksCard({
                       type="checkbox"
                       aria-label={`Include the list of ${dateTime(item.generated_at)} in the track record`}
                       checked={selected.includes(item.id)}
-                      onChange={() => setChosen(toggled(selected, item.id))}
+                      onChange={() => choose(toggled(selected, item.id))}
                     />
                   </td>
                   <td>
@@ -634,14 +646,25 @@ export function SavedPicksCard({
                 type="button"
                 className="choice-chip"
                 aria-pressed={
+                  history === null &&
                   choice.ids.length === selected.length &&
                   choice.ids.every((id) => selected.includes(id))
                 }
-                onClick={() => setChosen(choice.ids)}
+                onClick={() => choose(choice.ids)}
               >
                 {choice.label}
               </button>
             ))}
+            {routine && (
+              <button
+                type="button"
+                className="choice-chip"
+                aria-pressed={history !== null}
+                onClick={() => setWholeHistory(true)}
+              >
+                {`Whole history, held ${routine.horizon}`}
+              </button>
+            )}
           </div>
           <PicksRecordPanel
             ids={selected}
@@ -649,6 +672,7 @@ export function SavedPicksCard({
             scope={scope}
             others={others}
             includeChecks={withChecks}
+            history={history}
           />
         </div>
       )}

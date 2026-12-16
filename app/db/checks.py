@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credentials import ProviderKeys
 from app.core.security import decrypt_secret, encrypt_secret
+from app.db.picks import forget_outcome
 from app.db.tables import (
     CheckCredentialsRecord,
     NightlyRefreshRecord,
@@ -379,6 +380,9 @@ async def delete_check(
         )
     for found in doomed:
         await session.delete(found)
+    if record.kind == "claude":
+        # The list's measurement adjusted by its checks changes, even after its period.
+        await forget_outcome(session, record.picks_id)
     await session.commit()
     return len(doomed)
 

@@ -532,6 +532,24 @@ export const getPicksRecord = (
       ...(includeChecks ? { include_checks: true } : {}),
     },
   })
+/** Every stored list of one holding period measured as one record, over years: those
+ * made as part of a routine with `recurringOnly`. */
+export const getTrackRecord = (
+  benchmark: PicksBenchmark,
+  scope: PicksScope = 'portfolio',
+  includeChecks = false,
+  horizonWeeks: number | null = null,
+  recurringOnly = false,
+) =>
+  api<PicksRecord>(`${V1}/picks/track-record`, {
+    query: {
+      benchmark,
+      scope,
+      ...(includeChecks ? { include_checks: 'true' } : {}),
+      ...(horizonWeeks != null ? { horizon_weeks: String(horizonWeeks) } : {}),
+      ...(recurringOnly ? { recurring_only: 'true' } : {}),
+    },
+  })
 export const deletePicks = (id: string) => api<void>(`${V1}/picks/${id}`, { method: 'DELETE' })
 export const streamPicks = (body: PicksRequest, signal: AbortSignal) =>
   send(`${V1}/picks/stream`, { method: 'POST', body, signal })

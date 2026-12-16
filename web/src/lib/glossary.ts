@@ -1547,6 +1547,11 @@ const entries = {
     note: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Does not count spreads, taxes, or what each list cost in Claude usage.',
     more: 'Weekly lists, one after another, chain into one record. Lists that overlap, such as a yearly list beside weekly ones, are averaged on the days they share. Days no chosen list is held are left out, so cash between lists does not count.',
   },
+  picksWholeHistory: {
+    title: 'Whole history',
+    what: 'Every recurring list held for the same period, from the first one on, run as one record, however many there are.',
+    note: 'A list whose period has ended is measured once and kept, so the record reads quickly. Every list counts what the switch above says it counts.',
+  },
   picksWinRate: {
     title: 'Lists that beat the benchmark',
     what: 'How many of the chosen lists ended ahead of the benchmark over their own days.',

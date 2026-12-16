@@ -15934,6 +15934,19 @@
             "description": "How much that varied from list to list: the standard deviation of their excess returns, with two lists or more.",
             "title": "Excess Spread"
           },
+          "first_made": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the oldest list counted was made; null with none. Set by ``/picks/track-record``.",
+            "title": "First Made"
+          },
           "idle_sessions": {
             "anyOf": [
               {
@@ -20849,6 +20862,18 @@
             "title": "Horizon",
             "type": "string"
           },
+          "horizon_weeks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The holding period in weeks, for ``/picks/track-record``; null where the list records none.",
+            "title": "Horizon Weeks"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -20862,6 +20887,12 @@
             "default": false,
             "description": "Whether the list rebuilt a portfolio, so the two scopes can differ.",
             "title": "Rebuild",
+            "type": "boolean"
+          },
+          "recurring": {
+            "default": false,
+            "description": "Whether the list was made as part of a routine, new picks each period.",
+            "title": "Recurring",
             "type": "boolean"
           },
           "risk_tolerance": {
@@ -28345,7 +28376,7 @@
     },
     "/api/v1/picks/performance": {
       "get": {
-        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then. The benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;\nthe lists in ``other_scope`` are measured the other way. With ``include_checks``,\neach is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
+        "description": "Return your stored lists of picks, newest first, each with its gain or loss since it\nwas made and the benchmark's over the same days.\n\nEach pick is bought when its order would have filled on the day's prices, at that\nprice, and an order that never fills leaves its money in cash; a list from before\norders were given is measured from the last close before it was made. In a rebuild,\nwhat was already held, kept or sold, counts from that close too. Each is held in\nClaude's weights without rebalancing, until its holding period ends; after that its\nrecord stays as it was then, and is kept, so it is read rather than measured again.\nThe benchmark's money goes in when the list's does.\n``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;\nthe lists in ``other_scope`` are measured the other way. With ``include_checks``,\neach is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.\nPrices come from your keys, as on the Portfolio page, and from your stored price\nhistory. When nothing can be priced the lists are still returned,\nwithout returns, and ``notice`` says why. Returns 503 when the database is unavailable.",
         "operationId": "read_saved_picks_api_v1_picks_performance_get",
         "parameters": [
           {
@@ -28532,7 +28563,7 @@
     },
     "/api/v1/picks/record": {
       "post": {
-        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it, to its\nperiod's last close (``through_next_open`` must stay false), with what its buy orders\ngained or cost against market buys summed, and each list's beside it. With\n``include_checks``, each list is adjusted by its Claude checks, as there.\n\nReturns 422 with ``through_next_open`` true, 404 when a list is unknown or another\naccount's, 403 without a key that prices them, 502 when they cannot be priced, and\n503 when the database is unavailable.",
+        "description": "Measure the chosen lists together: how many beat the benchmark, their average\nreturn beyond it and how much that varied, and the risk of running them side by side\n(each an equal share on the days it is held, so weekly lists chain into one record and\nlists that overlap are blended): drawdown, and with about a month of trading days or\nmore, volatility, Sharpe and Sortino ratios over Treasury bills, beta, alpha, and the\ninformation ratio. Each list is measured as ``/{id}/performance`` measures it, to its\nperiod's last close (``through_next_open`` must stay false), with what its buy orders\ngained or cost against market buys summed, and each list's beside it. With\n``include_checks``, each list is adjusted by its Claude checks, as there. A list whose\nperiod is over is read from its kept outcome.\n\nReturns 422 with ``through_next_open`` true, 404 when a list is unknown or another\naccount's, 403 without a key that prices them, 502 when they cannot be priced, and\n503 when the database is unavailable.",
         "operationId": "read_picks_record_api_v1_picks_record_post",
         "requestBody": {
           "content": {
@@ -28653,6 +28684,137 @@
           }
         },
         "summary": "Stream Claude's Picks as Server-Sent Events",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/track-record": {
+      "get": {
+        "description": "Measure every stored list that matches, oldest first, as one record, with no limit\non how many: the same figures as ``/record`` (which measures up to 20 chosen lists).\nEach list whose holding period is over is read from its kept outcome, measured once\nand kept the first time; only lists still running are measured afresh, so a record\nof years reads little. ``first_made`` says when the oldest list counted was made.\nWith no list matching, the record is empty.\n\nReturns 403 without a key that prices the lists, 502 when they cannot be priced, and\n503 when the database is unavailable.",
+        "operationId": "read_track_record_api_v1_picks_track_record_get",
+        "parameters": [
+          {
+            "description": "The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market.",
+            "in": "query",
+            "name": "benchmark",
+            "required": false,
+            "schema": {
+              "default": "SPY",
+              "description": "The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market.",
+              "enum": [
+                "SPY",
+                "QQQ",
+                "DIA",
+                "IWM",
+                "VTI"
+              ],
+              "title": "Benchmark",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "portfolio",
+              "description": "What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out.",
+              "enum": [
+                "portfolio",
+                "picks"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+            "in": "query",
+            "name": "include_checks",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone.",
+              "title": "Include Checks",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only lists held this many weeks (1 for weekly lists); every list when left out.",
+            "in": "query",
+            "name": "horizon_weeks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only lists held this many weeks (1 for weekly lists); every list when left out.",
+              "title": "Horizon Weeks"
+            }
+          },
+          {
+            "description": "Only lists made on or after this day (New York time).",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only lists made on or after this day (New York time).",
+              "title": "Since"
+            }
+          },
+          {
+            "description": "Only lists made as part of a routine (new picks each period), as a schedule or a weekly rebuild by hand makes them.",
+            "in": "query",
+            "name": "recurring_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only lists made as part of a routine (new picks each period), as a schedule or a weekly rebuild by hand makes them.",
+              "title": "Recurring Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every stored list of one holding period measured as one record, over years",
         "tags": [
           "picks"
         ]
@@ -29244,7 +29406,7 @@
     },
     "/api/v1/picks/{picks_id}/performance": {
       "get": {
-        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff. With ``include_checks``, the plan is adjusted by\nevery Claude check's advice, read fresh, with each check's buy as its own row and its\nsales and fills in ``check_marks``.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff. With ``include_checks``, the plan is adjusted by\nevery Claude check's advice, read fresh, with each check's buy as its own row and its\nsales and fills in ``check_marks``. Once the period is over and its prices are final,\nthe answer is kept and read back from then on (without ``through_next_open``).\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
         "operationId": "read_picks_performance_api_v1_picks__picks_id__performance_get",
         "parameters": [
           {

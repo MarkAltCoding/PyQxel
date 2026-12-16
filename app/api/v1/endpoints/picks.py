@@ -114,13 +114,18 @@ from app.db.follow import start_following, stop_following
 from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
     delete_picks,
+    made_at,
     recent_horizons,
     recent_picks,
+    record_lists,
     find_recent_picks,
     get_picks,
     latest_picks,
     list_picks,
+    save_outcome,
     save_picks,
+    saved_summaries,
+    stored_outcomes,
 )
 from app.db.holdings import account_settings, get_holdings, get_portfolio_name
 from app.db.holdings import held_symbols as stored_held_symbols
@@ -243,6 +248,7 @@ from app.stats.picks_orders import settle_orders, settle_sell
 from app.stats.share_classes import main_classes, other_classes
 from app.stats.schedule import holding_window, sessions_since
 from app.stats.picks_performance import (
+    MARKET_TIME,
     REBUILD_TOLERANCE,
     ends_on,
     history_period,
@@ -253,6 +259,7 @@ from app.stats.picks_performance import (
     track,
 )
 from app.stats.check_state import with_checks
+from app.stats.picks_outcome import Outcome, frozen, ready_to_freeze, thawed, variant_key
 from app.stats.follow import final_on, followable
 from app.stats.competitors import with_competitors
 from app.stats.handoff import checks_text, handoff_block, handoff_with_orders, with_handoff
@@ -3699,6 +3706,80 @@ async def _closes(
     return panel.closes, {symbol: daily_bars(frame) for symbol, frame in panel.frames.items()}
 
 
+def _key(
+    benchmark: PicksBenchmark,
+    picks_id: UUID | None,
+    scope: PicksScope,
+    other: Collection[UUID],
+    include_checks: bool,
+) -> str:
+    """The name a list's outcome is kept under, measured as asked."""
+    return variant_key(benchmark, scope_of(picks_id, scope, other), include_checks)
+
+
+async def _frozen(
+    session: AsyncSession, user_id: str, keys: Mapping[UUID, str]
+) -> dict[UUID, Outcome]:
+    """The stored outcomes of the lists in ``keys``, each under its key, that can still be
+    read; a list without one is measured afresh."""
+    stored = await stored_outcomes(session, user_id, keys)
+    found = {picks_id: thawed(value) for picks_id, value in stored.items()}
+    return {picks_id: outcome for picks_id, outcome in found.items() if outcome is not None}
+
+
+async def _measured(
+    session: AsyncSession,
+    user_id: str,
+    lists: list[PicksResponse],
+    benchmark: PicksBenchmark,
+    scope: PicksScope,
+    other: Collection[UUID],
+    include_checks: bool,
+    cash: pd.Series | None,
+) -> dict[UUID, Outcome]:
+    """Each of ``lists`` measured as asked (its Claude checks read fresh when
+    ``include_checks``), and each one whose period is over and whose prices are final
+    kept for good as its outcome (:func:`ready_to_freeze`), so it is never measured, or
+    loaded whole, for this again.
+
+    Raises:
+        DataFetchError: If nothing at all can be priced.
+        SQLAlchemyError: If the checks cannot be read.
+    """
+    checks = await _claude_checks(session, user_id, lists, include_checks)
+    closes, bars = await _closes(lists, benchmark, _check_buys(checks))
+    today = market_today()
+    found: dict[UUID, Outcome] = {}
+    for picks in lists:
+        assert picks.id is not None, "stored picks have an ID"
+        list_scope = scope_of(picks.id, scope, other)
+        performance, gains = _measure(
+            picks, closes, benchmark, today, bars, cash, list_scope, checks
+        )
+        outcome = Outcome(performance, gains, picks.context.horizon_weeks)
+        found[picks.id] = outcome
+        if ready_to_freeze(picks, outcome, closes, cash is not None):
+            try:
+                await save_outcome(
+                    session,
+                    user_id,
+                    picks.id,
+                    variant_key(benchmark, list_scope, include_checks),
+                    frozen(outcome),
+                )
+            except SQLAlchemyError as exc:
+                # Measured again next time; the answer itself stands.
+                logger.warning("The outcome of picks %s could not be kept: %s", picks.id, exc)
+                await session.rollback()
+    return found
+
+
+async def _loaded(session: AsyncSession, user_id: str, ids: Sequence[UUID]) -> list[PicksResponse]:
+    """The account's lists in ``ids`` in full, in order, leaving out unknown ones."""
+    found = [await get_picks(session, user_id, picks_id) for picks_id in ids]
+    return [picks for picks in found if picks is not None]
+
+
 @router.get(
     "/performance",
     response_model=SavedPicksList,
@@ -3721,7 +3802,8 @@ async def read_saved_picks(
     orders were given is measured from the last close before it was made. In a rebuild,
     what was already held, kept or sold, counts from that close too. Each is held in
     Claude's weights without rebalancing, until its holding period ends; after that its
-    record stays as it was then. The benchmark's money goes in when the list's does.
+    record stays as it was then, and is kept, so it is read rather than measured again.
+    The benchmark's money goes in when the list's does.
     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;
     the lists in ``other_scope`` are measured the other way. With ``include_checks``,
     each is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.
@@ -3729,58 +3811,66 @@ async def read_saved_picks(
     history. When nothing can be priced the lists are still returned,
     without returns, and ``notice`` says why. Returns 503 when the database is unavailable.
     """
+    other = set(other_scope or [])
     try:
-        lists = await recent_picks(session, user.id, limit)
-        checks = await _claude_checks(session, user.id, lists, include_checks)
+        summaries = await saved_summaries(session, user.id, limit)
+        outcomes = await _frozen(
+            session,
+            user.id,
+            {s.id: _key(benchmark, s.id, scope, other, include_checks) for s, _, _ in summaries},
+        )
+        lists = await _loaded(
+            session, user.id, [s.id for s, _, _ in summaries if s.id not in outcomes]
+        )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     notice = None
-    other = set(other_scope or [])
-    performances: dict[str, PicksPerformance] = {}
+    today = market_today()
     if lists:
+        # Treasury bills only when a list may be kept for good, whose ratios use them.
+        cash = (
+            await _bill_returns(min(start_day(p.generated_at) for p in lists))
+            if any(today > ends_on(p) for p in lists)
+            else None
+        )
         try:
-            closes, bars = await _closes(lists, benchmark, _check_buys(checks))
-            today = market_today()
-            performances = {
-                str(picks.id): _measure(
-                    picks,
-                    closes,
-                    benchmark,
-                    today,
-                    bars,
-                    None,
-                    scope_of(picks.id, scope, other),
-                    checks,
-                )[0]
-                for picks in lists
-            }
+            outcomes.update(
+                await _measured(
+                    session, user.id, lists, benchmark, scope, other, include_checks, cash
+                )
+            )
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
         except DataFetchError as exc:
             logger.info("Saved picks could not be priced: %s", exc)
             notice = (
                 f"The picks could not be priced just now, so their returns are missing: {exc} "
                 "A key that prices them, added in Settings, fills them in."
             )
+    whole = {picks.id: picks for picks in lists}
     items = []
-    for picks in lists:
-        assert picks.id is not None, "stored picks have an ID"
-        found = performances.get(str(picks.id))
+    for summary, weeks, recurring in summaries:
+        found = outcomes.get(summary.id)
+        picks = whole.get(summary.id)
+        if found is not None:
+            last, rebuild = found.performance.ends_on, found.performance.rebuild
+        elif picks is not None:
+            last, rebuild = ends_on(picks), picks.context.rebuild
+        else:
+            continue  # deleted meanwhile
+        performance = None if found is None else found.performance
         items.append(
             SavedPicks(
-                id=picks.id,
-                generated_at=picks.generated_at,
-                horizon=picks.context.horizon,
-                risk_tolerance=picks.context.profile.risk_tolerance,
-                model=picks.model,
-                effort=picks.effort,
-                headline=picks.report.headline,
-                symbols=[pick.symbol for pick in picks.report.picks],
-                ends_on=ends_on(picks),
-                ended=market_today() > ends_on(picks),
-                total_return=None if found is None else found.total_return,
-                benchmark_return=None if found is None else found.benchmark_return,
-                excess_return=None if found is None else found.excess_return,
-                rebuild=picks.context.rebuild,
-                scope=scope_of(picks.id, scope, other),
+                **summary.model_dump(),
+                ends_on=last,
+                ended=today > last,
+                total_return=None if performance is None else performance.total_return,
+                benchmark_return=None if performance is None else performance.benchmark_return,
+                excess_return=None if performance is None else performance.excess_return,
+                rebuild=rebuild,
+                scope=scope_of(summary.id, scope, other),
+                horizon_weeks=weeks,
+                recurring=recurring,
             )
         )
     return SavedPicksList(
@@ -3823,51 +3913,109 @@ async def read_picks_performance(
     first open, how much money they left in cash and for how long, and how each limit
     went, for the next list's handoff. With ``include_checks``, the plan is adjusted by
     every Claude check's advice, read fresh, with each check's buy as its own row and its
-    sales and fills in ``check_marks``.
+    sales and fills in ``check_marks``. Once the period is over and its prices are final,
+    the answer is kept and read back from then on (without ``through_next_open``).
 
     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
     them, 502 when they cannot be priced, and 503 when the database is unavailable.
     """
     try:
+        if not through_next_open:
+            kept = await _frozen(
+                session, user.id, {picks_id: variant_key(benchmark, scope, include_checks)}
+            )
+            if picks_id in kept:
+                return kept[picks_id].performance
         picks = await get_picks(session, user.id, picks_id)
-        checks = (
-            None
-            if picks is None
-            else await _claude_checks(session, user.id, [picks], include_checks)
-        )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     if picks is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {picks_id}."
         )
+    cash = await _bill_returns(start_day(picks.generated_at))
     try:
+        if not through_next_open:
+            measured = await _measured(
+                session, user.id, [picks], benchmark, scope, (), include_checks, cash
+            )
+            return measured[picks_id].performance
+        checks = await _claude_checks(session, user.id, [picks], include_checks)
         closes, bars = await _closes([picks], benchmark, _check_buys(checks))
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
     return _measure(
-        picks,
-        closes,
-        benchmark,
-        market_today(),
-        bars,
-        await _cash([picks]),
-        scope,
-        checks,
-        through_next_open,
+        picks, closes, benchmark, market_today(), bars, cash, scope, checks, through_next_open
     )[0]
 
 
-async def _cash(lists: list[PicksResponse]) -> pd.Series | None:
-    """Each day's return on 4-week Treasury bills since the oldest of ``lists`` was made,
-    from the Treasury with no key, for the Sharpe and Sortino ratios; ``None`` when it
-    cannot be had, when cash counts as earning nothing."""
-    oldest = min(start_day(picks.generated_at) for picks in lists)
+async def _bill_returns(oldest: date) -> pd.Series | None:
+    """Each day's return on 4-week Treasury bills since ``oldest``, from the Treasury with
+    no key, for the Sharpe and Sortino ratios; ``None`` when it cannot be had, when cash
+    counts as earning nothing (and nothing measured is kept for good)."""
     try:
         return await fetch_bill_returns(oldest)
     except DataFetchError as exc:
         logger.info("Treasury bill rates are unavailable for the picks' ratios: %s", exc)
         return None
+
+
+async def _record_outcomes(
+    session: AsyncSession,
+    user_id: str,
+    made: Mapping[UUID, datetime],
+    benchmark: PicksBenchmark,
+    scope: PicksScope,
+    other: Collection[UUID],
+    include_checks: bool,
+) -> tuple[list[Outcome], pd.Series | None]:
+    """The lists in ``made`` (each with when it was made), oldest first, each measured
+    as asked: its kept outcome where it has one, else loaded whole and measured, at most
+    :data:`MAX_TRACKED_LISTS` at a time; and the Treasury bills' daily returns since the
+    oldest.
+
+    Raises:
+        DataFetchError: If a group of lists cannot be priced at all.
+        SQLAlchemyError: If the database cannot be read.
+    """
+    ids = sorted(made, key=lambda picks_id: (made[picks_id], str(picks_id)))
+    if not ids:
+        return [], None
+    cash = await _bill_returns(min(start_day(when) for when in made.values()))
+    outcomes = await _frozen(
+        session,
+        user_id,
+        {picks_id: _key(benchmark, picks_id, scope, other, include_checks) for picks_id in ids},
+    )
+    rest = [picks_id for picks_id in ids if picks_id not in outcomes]
+    for at in range(0, len(rest), MAX_TRACKED_LISTS):
+        lists = await _loaded(session, user_id, rest[at : at + MAX_TRACKED_LISTS])
+        if lists:
+            outcomes.update(
+                await _measured(
+                    session, user_id, lists, benchmark, scope, other, include_checks, cash
+                )
+            )
+    return [outcomes[picks_id] for picks_id in ids if picks_id in outcomes], cash
+
+
+def _record_of(
+    outcomes: list[Outcome],
+    benchmark: PicksBenchmark,
+    cash: pd.Series | None,
+    scope: PicksScope,
+    include_checks: bool,
+) -> PicksRecord:
+    """``outcomes`` as one record (:func:`record`)."""
+    return record(
+        [(outcome.performance, outcome.gains) for outcome in outcomes],
+        benchmark,
+        cash,
+        scope,
+        [outcome.horizon_weeks or 0.0 for outcome in outcomes],
+    ).model_copy(update={"include_checks": include_checks})
 
 
 @router.post(
@@ -3886,48 +4034,86 @@ async def read_picks_record(
     information ratio. Each list is measured as ``/{id}/performance`` measures it, to its
     period's last close (``through_next_open`` must stay false), with what its buy orders
     gained or cost against market buys summed, and each list's beside it. With
-    ``include_checks``, each list is adjusted by its Claude checks, as there.
+    ``include_checks``, each list is adjusted by its Claude checks, as there. A list whose
+    period is over is read from its kept outcome.
 
     Returns 422 with ``through_next_open`` true, 404 when a list is unknown or another
     account's, 403 without a key that prices them, 502 when they cannot be priced, and
     503 when the database is unavailable.
     """
     ids = list(dict.fromkeys(body.ids))
+    other = set(body.other_scope)
     try:
-        found = [await get_picks(session, user.id, picks_id) for picks_id in ids]
-        checks = await _claude_checks(
-            session, user.id, [p for p in found if p is not None], body.include_checks
+        made = await made_at(session, user.id, ids)
+        missing = [str(picks_id) for picks_id in ids if picks_id not in made]
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {missing[0]}."
+            )
+        outcomes, cash = await _record_outcomes(
+            session, user.id, made, body.benchmark, body.scope, other, body.include_checks
         )
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    missing = [str(picks_id) for picks_id, picks in zip(ids, found, strict=True) if picks is None]
-    if missing:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"No picks with ID {missing[0]}."
-        )
-    lists = [picks for picks in found if picks is not None]
-    try:
-        closes, bars = await _closes(lists, body.benchmark, _check_buys(checks))
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
-    cash = await _cash(lists)
-    today = market_today()
-    measured = [
-        _measure(
-            picks,
-            closes,
-            body.benchmark,
-            today,
-            bars,
-            cash,
-            scope_of(picks.id, body.scope, set(body.other_scope)),
-            checks,
+    return _record_of(outcomes, body.benchmark, cash, body.scope, body.include_checks)
+
+
+@router.get(
+    "/track-record",
+    response_model=PicksRecord,
+    summary="Every stored list of one holding period measured as one record, over years",
+)
+async def read_track_record(
+    session: Session,
+    user: CurrentUser,
+    benchmark: Benchmark = "SPY",
+    scope: Scope = "portfolio",
+    include_checks: IncludeChecks = False,
+    horizon_weeks: Annotated[
+        float | None,
+        Query(
+            gt=0,
+            description="Only lists held this many weeks (1 for weekly lists); every list "
+            "when left out.",
+        ),
+    ] = None,
+    since: Annotated[
+        date | None,
+        Query(description="Only lists made on or after this day (New York time)."),
+    ] = None,
+    recurring_only: Annotated[
+        bool,
+        Query(
+            description="Only lists made as part of a routine (new picks each period), as "
+            "a schedule or a weekly rebuild by hand makes them."
+        ),
+    ] = False,
+) -> PicksRecord:
+    """Measure every stored list that matches, oldest first, as one record, with no limit
+    on how many: the same figures as ``/record`` (which measures up to 20 chosen lists).
+    Each list whose holding period is over is read from its kept outcome, measured once
+    and kept the first time; only lists still running are measured afresh, so a record
+    of years reads little. ``first_made`` says when the oldest list counted was made.
+    With no list matching, the record is empty.
+
+    Returns 403 without a key that prices the lists, 502 when they cannot be priced, and
+    503 when the database is unavailable.
+    """
+    start = None if since is None else datetime.combine(since, datetime.min.time(), MARKET_TIME)
+    try:
+        found = await record_lists(session, user.id, horizon_weeks, start, recurring_only)
+        made = dict(found)
+        outcomes, cash = await _record_outcomes(
+            session, user.id, made, benchmark, scope, set(), include_checks
         )
-        for picks in lists
-    ]
-    horizons = [picks.context.horizon_weeks for picks in lists]
-    return record(measured, body.benchmark, cash, body.scope, horizons).model_copy(
-        update={"include_checks": body.include_checks}
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    except DataFetchError as exc:
+        raise upstream_error(exc) from exc
+    return _record_of(outcomes, benchmark, cash, scope, include_checks).model_copy(
+        update={"first_made": min(made.values()) if made else None}
     )
 
 

@@ -1705,7 +1705,8 @@ export interface paths {
      *     orders were given is measured from the last close before it was made. In a rebuild,
      *     what was already held, kept or sold, counts from that close too. Each is held in
      *     Claude's weights without rebalancing, until its holding period ends; after that its
-     *     record stays as it was then. The benchmark's money goes in when the list's does.
+     *     record stays as it was then, and is kept, so it is read rather than measured again.
+     *     The benchmark's money goes in when the list's does.
      *     ``scope`` ``picks`` counts only what Claude said to hold, leaving a rebuild's sales out;
      *     the lists in ``other_scope`` are measured the other way. With ``include_checks``,
      *     each is adjusted by its Claude checks' advice, as ``/{id}/performance`` does.
@@ -1770,7 +1771,8 @@ export interface paths {
      *     information ratio. Each list is measured as ``/{id}/performance`` measures it, to its
      *     period's last close (``through_next_open`` must stay false), with what its buy orders
      *     gained or cost against market buys summed, and each list's beside it. With
-     *     ``include_checks``, each list is adjusted by its Claude checks, as there.
+     *     ``include_checks``, each list is adjusted by its Claude checks, as there. A list whose
+     *     period is over is read from its kept outcome.
      *
      *     Returns 422 with ``through_next_open`` true, 404 when a list is unknown or another
      *     account's, 403 without a key that prices them, 502 when they cannot be priced, and
@@ -1804,6 +1806,34 @@ export interface paths {
      *     are sent as ``context`` then ``result`` alone.
      */
     post: operations['stream_picks_events_api_v1_picks_stream_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/track-record': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Every stored list of one holding period measured as one record, over years
+     * @description Measure every stored list that matches, oldest first, as one record, with no limit
+     *     on how many: the same figures as ``/record`` (which measures up to 20 chosen lists).
+     *     Each list whose holding period is over is read from its kept outcome, measured once
+     *     and kept the first time; only lists still running are measured afresh, so a record
+     *     of years reads little. ``first_made`` says when the oldest list counted was made.
+     *     With no list matching, the record is empty.
+     *
+     *     Returns 403 without a key that prices the lists, 502 when they cannot be priced, and
+     *     503 when the database is unavailable.
+     */
+    get: operations['read_track_record_api_v1_picks_track_record_get']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2089,7 +2119,8 @@ export interface paths {
      *     first open, how much money they left in cash and for how long, and how each limit
      *     went, for the next list's handoff. With ``include_checks``, the plan is adjusted by
      *     every Claude check's advice, read fresh, with each check's buy as its own row and its
-     *     sales and fills in ``check_marks``.
+     *     sales and fills in ``check_marks``. Once the period is over and its prices are final,
+     *     the answer is kept and read back from then on (without ``through_next_open``).
      *
      *     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
      *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
@@ -11414,6 +11445,11 @@ export interface components {
        */
       excess_spread?: number | null
       /**
+       * First Made
+       * @description When the oldest list counted was made; null with none. Set by ``/picks/track-record``.
+       */
+      first_made?: string | null
+      /**
        * Idle Sessions
        * @description The sessions money sat in cash waiting for buy orders, per list, on average: each list's idle money times its sessions, averaged over the lists with orders.
        */
@@ -14004,6 +14040,11 @@ export interface components {
        */
       horizon: string
       /**
+       * Horizon Weeks
+       * @description The holding period in weeks, for ``/picks/track-record``; null where the list records none.
+       */
+      horizon_weeks?: number | null
+      /**
        * Id
        * Format: uuid
        */
@@ -14016,6 +14057,12 @@ export interface components {
        * @default false
        */
       rebuild?: boolean
+      /**
+       * Recurring
+       * @description Whether the list was made as part of a routine, new picks each period.
+       * @default false
+       */
+      recurring?: boolean
       /** Risk Tolerance */
       risk_tolerance?: string | null
       /**
@@ -18457,6 +18504,48 @@ export interface operations {
         }
         content: {
           'text/event-stream': unknown
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_track_record_api_v1_picks_track_record_get: {
+    parameters: {
+      query?: {
+        /** @description The fund the picks are compared with: SPY for the S&P 500, QQQ for the Nasdaq-100, DIA for the Dow, IWM for small caps, or VTI for the whole US market. */
+        benchmark?: 'SPY' | 'QQQ' | 'DIA' | 'IWM' | 'VTI'
+        /** @description What a rebuild counts: ``portfolio``, everything held before it, kept or sold, from the last close before the list (a sale up to its fill); ``picks``, only what Claude said to hold, the holdings sold left out. */
+        scope?: 'portfolio' | 'picks'
+        /** @description Adjust each list by its Claude checks' advice: each sell or trim at the open after its check, each suggested buy replayed as a list's buys are (its own row, counted in the total), and money a check held kept as cash. Off by default: the original plan alone. */
+        include_checks?: boolean
+        /** @description Only lists held this many weeks (1 for weekly lists); every list when left out. */
+        horizon_weeks?: number | null
+        /** @description Only lists made on or after this day (New York time). */
+        since?: string | null
+        /** @description Only lists made as part of a routine (new picks each period), as a schedule or a weekly rebuild by hand makes them. */
+        recurring_only?: boolean
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksRecord']
         }
       }
       /** @description Validation Error */

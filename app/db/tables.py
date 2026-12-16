@@ -503,6 +503,11 @@ class PicksRecord(Base):
     app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     """The PyQxel version that made it (``app.version``); null for one made before versions
     were recorded, or ``pre-release`` for the owner's from before v0.1.0."""
+    outcome: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    """How the list did once its holding period was over, which no longer changes: each way
+    of measuring it (``stats/picks_outcome.py: variant_key``) mapped to that measurement,
+    small enough to read without ``result``. Null until it is first measured after its
+    end (``stats/picks_outcome.py``)."""
 
 
 class SavedStateRecord(Base):

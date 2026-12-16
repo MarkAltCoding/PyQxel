@@ -1,6 +1,8 @@
 """Storage of Claude's Picks."""
 
+from collections.abc import Mapping, Sequence
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select, update
@@ -165,6 +167,139 @@ async def recent_horizons(
         .limit(limit)
     )
     return [(UUID(picks_id), weeks) for picks_id, weeks in rows]
+
+
+async def stored_outcomes(
+    session: AsyncSession, user_id: str, keys: Mapping[UUID, str]
+) -> dict[UUID, object]:
+    """Each list's stored outcome under its key in ``keys`` (one way of measuring it),
+    read by its JSON path alone, never with the list itself; a list without one, or
+    another account's, is left out."""
+    found: dict[UUID, object] = {}
+    by_key: dict[str, list[str]] = {}
+    for picks_id, key in keys.items():
+        by_key.setdefault(key, []).append(str(picks_id))
+    for key, ids in by_key.items():
+        rows = await session.execute(
+            select(PicksRecord.id, PicksRecord.outcome[key]).where(
+                PicksRecord.user_id == user_id, PicksRecord.id.in_(ids)
+            )
+        )
+        for picks_id, value in rows:
+            if value is not None:
+                found[UUID(picks_id)] = value
+    return found
+
+
+async def save_outcome(
+    session: AsyncSession, user_id: str, picks_id: UUID, key: str, value: dict[str, Any]
+) -> None:
+    """Keep ``value`` as the list's outcome under ``key``, beside its others: the outcome
+    column alone is read and written, never the list.
+
+    Raises:
+        sqlalchemy.exc.SQLAlchemyError: If the database cannot be written.
+    """
+    current = await session.scalar(
+        select(PicksRecord.outcome).where(
+            PicksRecord.id == str(picks_id), PicksRecord.user_id == user_id
+        )
+    )
+    await session.execute(
+        update(PicksRecord)
+        .where(PicksRecord.id == str(picks_id), PicksRecord.user_id == user_id)
+        .values(outcome={**(current or {}), key: value})
+    )
+    await session.commit()
+
+
+async def forget_outcome(session: AsyncSession, picks_id: str) -> None:
+    """Drop the list's stored outcome, so it is measured afresh: for a change to what it
+    counts, such as a Claude check deleted. The caller commits."""
+    await session.execute(
+        update(PicksRecord).where(PicksRecord.id == picks_id).values(outcome=None)
+    )
+
+
+async def record_lists(
+    session: AsyncSession,
+    user_id: str,
+    horizon_weeks: float | None = None,
+    since: datetime | None = None,
+    recurring_only: bool = False,
+) -> list[tuple[UUID, datetime]]:
+    """The ID and time made of every stored list a long record measures, oldest first:
+    those held ``horizon_weeks`` (all when ``None``), made at or after ``since``, and with
+    ``recurring_only``, only those made as part of a routine. Read from small columns and
+    JSON paths, never the lists themselves."""
+    weeks = PicksRecord.result[("context", "horizon_weeks")].as_float()
+    recurring = PicksRecord.result[("context", "profile", "recurring")].as_boolean()
+    query = select(PicksRecord.id, PicksRecord.created_at, weeks, recurring).where(
+        PicksRecord.user_id == user_id
+    )
+    if since is not None:
+        query = query.where(PicksRecord.created_at >= since)
+    rows = await session.execute(query.order_by(PicksRecord.created_at, PicksRecord.id))
+    return [
+        (UUID(picks_id), as_utc(created))
+        for picks_id, created, held, routine in rows
+        if (horizon_weeks is None or (held is not None and abs(held - horizon_weeks) < 1e-6))
+        and (not recurring_only or bool(routine))
+    ]
+
+
+async def saved_summaries(
+    session: AsyncSession, user_id: str, limit: int = 20
+) -> list[tuple[PicksSummary, float | None, bool]]:
+    """The account's newest stored lists, newest first, from their small columns alone,
+    each with its holding period in weeks (``None`` where it records none) and whether it
+    was made as part of a routine (``recurring``)."""
+    rows = await session.execute(
+        select(
+            PicksRecord.id,
+            PicksRecord.created_at,
+            PicksRecord.horizon,
+            PicksRecord.risk_tolerance,
+            PicksRecord.model,
+            PicksRecord.effort,
+            PicksRecord.headline,
+            PicksRecord.symbols,
+            PicksRecord.app_version,
+            PicksRecord.result[("context", "horizon_weeks")].as_float(),
+            PicksRecord.result[("context", "profile", "recurring")].as_boolean(),
+        )
+        .where(PicksRecord.user_id == user_id)
+        .order_by(PicksRecord.created_at.desc(), PicksRecord.id)
+        .limit(limit)
+    )
+    return [
+        (
+            PicksSummary(
+                id=UUID(row[0]),
+                generated_at=as_utc(row[1]),
+                horizon=row[2],
+                risk_tolerance=row[3],
+                model=row[4],
+                effort=stated_effort(row[5]),
+                headline=row[6],
+                symbols=list(row[7]),
+                app_version=row[8],
+            ),
+            row[9],
+            bool(row[10]),
+        )
+        for row in rows
+    ]
+
+
+async def made_at(session: AsyncSession, user_id: str, ids: Sequence[UUID]) -> dict[UUID, datetime]:
+    """When each of the account's lists in ``ids`` was made; others are left out."""
+    rows = await session.execute(
+        select(PicksRecord.id, PicksRecord.created_at).where(
+            PicksRecord.user_id == user_id, PicksRecord.id.in_([str(i) for i in ids])
+        )
+    )
+    return {UUID(picks_id): as_utc(created) for picks_id, created in rows}
 
 
 async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> bool:

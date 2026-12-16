@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getPicksRecord } from '../api/endpoints'
+import { getPicksRecord, getTrackRecord } from '../api/endpoints'
 import type {
   EquityPoint,
   PicksBenchmark,
@@ -176,6 +176,7 @@ export function PicksRecordPanel({
   scope = 'portfolio',
   others = [],
   includeChecks = false,
+  history = null,
 }: {
   ids: string[]
   benchmark: PicksBenchmark
@@ -184,24 +185,43 @@ export function PicksRecordPanel({
   others?: string[]
   /** Whether each list is adjusted by its Claude checks. */
   includeChecks?: boolean
+  /** Instead of `ids`, every recurring list held this long, from the first one on. */
+  history?: { horizonWeeks: number; horizon: string } | null
 }) {
   const sorted = [...ids].sort()
   const flipped = others.filter((id) => sorted.includes(id)).sort()
+  const weeks = history?.horizonWeeks ?? null
   const record = useQuery({
-    queryKey: ['picks', 'record', sorted, benchmark, scope, flipped, includeChecks],
-    queryFn: () => getPicksRecord(sorted, benchmark, scope, flipped, includeChecks),
-    enabled: sorted.length > 0,
+    queryKey:
+      weeks != null
+        ? ['picks', 'track-record', weeks, benchmark, scope, includeChecks]
+        : ['picks', 'record', sorted, benchmark, scope, flipped, includeChecks],
+    queryFn: () =>
+      weeks != null
+        ? getTrackRecord(benchmark, scope, includeChecks, weeks, true)
+        : getPicksRecord(sorted, benchmark, scope, flipped, includeChecks),
+    enabled: weeks != null || sorted.length > 0,
   })
   const short = PICKS_BENCHMARKS.find((option) => option.value === benchmark)?.label ?? benchmark
   const data = record.data
   const series = useMemo(() => (data ? points(data) : []), [data])
-  if (sorted.length === 0)
+  if (weeks == null && sorted.length === 0)
     return (
       <p className="muted">Tick lists above, or use a quick choice, to measure them together.</p>
     )
   return (
     <div className="stack" style={{ gap: 12 }} aria-busy={record.isFetching}>
       {record.error !== null && <ErrorNotice error={record.error} />}
+      {history && data && (
+        <p className="muted heading-with-info" style={{ margin: 0 }}>
+          <span>
+            {data.first_made
+              ? `Every recurring list held ${history.horizon}, ${data.lists} ${data.lists === 1 ? 'list' : 'lists'} since ${shortDate(data.first_made)}.`
+              : `No recurring list held ${history.horizon} yet.`}
+          </span>
+          <InfoTip topic="picksWholeHistory" />
+        </p>
+      )}
       {record.isLoading && <div className="spinner" />}
       {data && (
         <>
