@@ -21,6 +21,7 @@ import {
   unseenFlags,
   usePicksChecks,
 } from '../lib/checks'
+import { summaryBlocks } from '../lib/checkSummary'
 import { percent, shortDate } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import { PICKS_LIST_KEY } from '../lib/picks'
@@ -302,7 +303,7 @@ function CheckCard({ check, onDelete }: { check: PicksCheck; onDelete: () => voi
           Delete
         </button>
       </div>
-      {check.summary && <p style={{ margin: '6px 0' }}>{check.summary}</p>}
+      <CheckSummary text={check.summary} />
       {(check.flags ?? []).length > 0 && (
         <ul className="check-flags" aria-label={`Flags of ${shortDate(check.market_day)}`}>
           {(check.flags ?? []).map((flag) => (
@@ -423,6 +424,33 @@ export function SavedChecks({ id }: { id: string }) {
           )}
           {remove.error !== null && <ErrorNotice error={remove.error} />}
         </ConfirmDialog>
+      )}
+    </div>
+  )
+}
+
+/** A check's summary: its overview, then its main developments and what to watch as
+ * lists (`lib/checkSummary.ts`). */
+function CheckSummary({ text }: { text: string | null | undefined }) {
+  const blocks = summaryBlocks(text)
+  if (!blocks.length) return null
+  return (
+    <div className="check-summary">
+      {blocks.map((block, index) =>
+        block.kind === 'text' ? (
+          <p key={index}>{block.text}</p>
+        ) : (
+          <div key={index}>
+            {block.heading && (
+              <p className="check-summary-heading">{block.heading.replace(/:$/, '')}</p>
+            )}
+            <ul aria-label={block.heading?.replace(/:$/, '') ?? undefined}>
+              {block.items.map((item, at) => (
+                <li key={at}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ),
       )}
     </div>
   )

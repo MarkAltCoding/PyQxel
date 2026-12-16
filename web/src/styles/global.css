@@ -2038,6 +2038,33 @@ table.data.sign-ins td:first-child {
   overflow-wrap: anywhere;
 }
 
+/* A check's summary: its overview, then short lists under small headings. */
+.check-summary {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.check-summary p {
+  margin: 0;
+}
+
+.check-summary-heading {
+  font-weight: 600;
+  font-size: 0.92em;
+}
+
+.check-summary ul {
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.check-summary li + li {
+  margin-top: 2px;
+}
+
 /* A check's note for the next list keeps the lines Claude wrote it in. */
 .check-next-note {
   margin: 4px 0 6px;

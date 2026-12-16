@@ -13,7 +13,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.checks import check_prompt, settle_check, stream_check
+from app.ai.checks import check_prompt, check_summary, settle_check, stream_check
 from app.ai.claude import AIRateLimitError, AnalysisError, Written, anthropic_client
 from app.ai.external import (
     PASTED_MODEL,
@@ -361,7 +361,7 @@ async def _save(
             context.state.as_of or context.today,
             "claude",
             [],
-            summary=report.summary,
+            summary=check_summary(report),
             model=model,
             effort=effort,
             advice=report.advice,

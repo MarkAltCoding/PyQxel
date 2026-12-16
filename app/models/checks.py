@@ -99,7 +99,12 @@ class PicksCheck(BaseModel):
     flags: list[CheckFlag] = Field(default_factory=list)
     advice: list[CheckAdvice] = Field(default_factory=list)
     buys: list[CheckBuy] = Field(default_factory=list)
-    summary: str | None = Field(default=None, description="The check in a line or two.")
+    summary: str | None = Field(
+        default=None,
+        description="The check in a line or two. A Claude check's starts with its overview, "
+        "then may give its main developments and what to watch, each a heading line followed "
+        'by an item on each line starting with "- ".',
+    )
     next_picks_note: str | None = Field(
         default=None,
         description="A Claude check's note for the next list of picks, written when the "
@@ -346,7 +351,17 @@ class ClaudeCheckReport(BaseModel):
     """Claude's answer to a check: keep, trim, or sell each holding, with a reason, and
     what to buy with the money a sale or trim frees, else hold it as cash."""
 
-    summary: str = Field(description="The check in two or three sentences.")
+    summary: str = Field(description="An overview of the list as a whole, in one or two sentences.")
+    developments: list[str] = Field(
+        default_factory=list,
+        description="The two to four larger things going on with the picks, a short sentence "
+        "each, as plain text without list marks.",
+    )
+    watch: list[str] = Field(
+        default_factory=list,
+        description="The few things to watch before the next check or list, a short phrase "
+        "each, as plain text without list marks.",
+    )
     advice: list[CheckAdvice] = Field(
         description="One entry for each holding still held, in the order given."
     )

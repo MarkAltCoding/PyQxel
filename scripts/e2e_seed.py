@@ -173,7 +173,9 @@ async def seed(key_file: Path) -> None:
             date(2026, 11, 11),
             "claude",
             [],
-            summary="Most of the list holds up; BRAVO's case has weakened.",
+            summary="Most of the list holds up; BRAVO's case has weakened.\n"
+            "Main developments:\n- BRAVO cut its guidance.\n- CHARL won a hospital contract.\n"
+            "What to watch:\n- BRAVO's reset guidance\n- what CHARL's 8-K says",
             model="claude-opus-5-5",
             effort="high",
             advice=[

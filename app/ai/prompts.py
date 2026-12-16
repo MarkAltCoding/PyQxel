@@ -1316,8 +1316,12 @@ tool buys only with cash and sales that have filled.
 Give one advice entry for every holding still held, in the order given (state.holdings, \
 both the list's picks and buys earlier checks made, whose source is "check_buy"), each with a \
 reason of one or two sentences that cites the event or figure behind it. A price move \
-alone, without news, is not a reason to sell. Write summary as two or three sentences \
-on the list as a whole. In data_limitations, say what the data could not show.
+alone, without news, is not a reason to sell. Write summary as an overview of the list \
+as a whole in one or two sentences; developments as the two to four larger things going \
+on with the picks, a short sentence each naming the holdings and the event or figure \
+behind it; and watch as the few things to watch before the next check or list, a short \
+phrase each. Write each as plain text without dashes or list marks: the app shows them \
+as lists. In data_limitations, say what the data could not show.
 
 When for_next_picks is true, this is the person's last check before they make the next \
 list of picks, which will read your next_picks_note in its additional context but will \

@@ -66,11 +66,52 @@ def settle_check(context: CheckContext, report: ClaudeCheckReport) -> ClaudeChec
     note = (report.next_picks_note or "").strip() if context.for_next_picks else ""
     return report.model_copy(
         update={
+            "developments": _items(report.developments, MAX_DEVELOPMENTS),
+            "watch": _items(report.watch, MAX_WATCH),
             "advice": advice,
             "buys": _settle_buys(context, advice, report.buys),
             "next_picks_note": note or None,
         }
     )
+
+
+MAX_DEVELOPMENTS: int = 4
+"""The most main developments a check's summary keeps."""
+
+MAX_WATCH: int = 6
+"""The most things to watch a check's summary keeps."""
+
+DEVELOPMENTS_HEADING: str = "Main developments:"
+"""The line above a check's main developments in its stored summary."""
+
+WATCH_HEADING: str = "What to watch:"
+"""The line above what a check says to watch in its stored summary."""
+
+
+def _items(items: list[str], most: int) -> list[str]:
+    """``items`` on one line each, without a list mark Claude may have added, empty ones
+    dropped, the first ``most`` kept."""
+    kept: list[str] = []
+    for item in items:
+        text = " ".join(item.split()).lstrip("-–—•* ").strip()
+        if text:
+            kept.append(text)
+    return kept[:most]
+
+
+def check_summary(report: ClaudeCheckReport) -> str:
+    """The text a settled check's summary is stored as: its overview, then its main
+    developments and what to watch, each under its heading line with an item on each line
+    starting with "- ". The web draws these as lists (``web/src/lib/checkSummary.ts``),
+    and the handoff and older apps read the same text."""
+    lines = [" ".join(report.summary.split())]
+    for heading, items in (
+        (DEVELOPMENTS_HEADING, report.developments),
+        (WATCH_HEADING, report.watch),
+    ):
+        if items:
+            lines += [heading, *(f"- {item}" for item in items)]
+    return "\n".join(line for line in lines if line)
 
 
 MIN_BUY_WEIGHT: float = 0.005

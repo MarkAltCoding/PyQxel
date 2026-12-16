@@ -328,3 +328,44 @@ def test_deleting_a_claude_check_deletes_the_later_ones_and_keeps_automatic_ones
     assert client.delete(f"{url}/{first}").json()["checks"][0]["id"] == automatic
     assert client.delete(f"{url}/{first}").status_code == 404
     assert client.delete(f"{PICKS}/{uuid4()}/checks/{automatic}").status_code == 404
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_checks_overview_developments_and_watch_list_are_stored_alike_in_and_outside_the_app(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    report = REPORT.model_copy(
+        update={
+            "summary": "One session in,\nthe list is down a little.",
+            "developments": ["BIG's results beat.", "  ", "CHEAP cut its guidance."],
+            "watch": ["- what CHEAP's officer-change filing says", "• BIG's next earnings"],
+        }
+    )
+    expected = (
+        "One session in, the list is down a little.\n"
+        "Main developments:\n- BIG's results beat.\n- CHEAP cut its guidance.\n"
+        "What to watch:\n- what CHEAP's officer-change filing says\n- BIG's next earnings"
+    )
+    _fake_claude(monkeypatch, report)
+    picks_id = _list()
+    url = f"{PICKS}/{picks_id}/checks/claude"
+
+    events = _sse_events(client.post(f"{url}/stream", json={}).text)
+    in_app: dict[str, Any] = events[-1][1]  # type: ignore[assignment]
+    exported = client.post(f"{url}/prompt", json={}).json()
+    assert "developments" in exported["prompt"] and "watch" in exported["prompt"]
+    outside = client.post(
+        f"{url}/import",
+        json={"context": exported["context"], "response": report.model_dump_json()},
+    ).json()
+
+    assert in_app["summary"] == outside["summary"] == expected
+    # An answer written before the lists were asked for keeps its summary alone.
+    older = client.post(
+        f"{url}/import",
+        json={
+            "context": exported["context"],
+            "response": REPORT.model_dump_json(exclude={"developments", "watch"}),
+        },
+    ).json()
+    assert older["summary"] == "Most of the list holds up."

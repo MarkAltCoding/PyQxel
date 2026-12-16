@@ -213,7 +213,7 @@ test('Claude’s Picks are shown, and the screener can list them alone', async (
 
 test('an automatic check’s flags are noticed on the list and kept under Saved Checks', async ({
   page,
-}) => {
+}, info) => {
   await page.goto('/picks')
 
   // The seeded evening flagged an exit and an event; the notice never advises selling.
@@ -240,6 +240,21 @@ test('an automatic check’s flags are noticed on the list and kept under Saved 
   // The seeded Claude check: its model and effort, a line per holding, reasons on click.
   await expect(panel.getByText('Claude check', { exact: true })).toBeVisible()
   await expect(panel.getByText(/Opus 5\.5.*high/i)).toBeVisible()
+  // Its overview, then its main developments and what to watch as lists.
+  await expect(
+    panel.getByText("Most of the list holds up; BRAVO's case has weakened."),
+  ).toBeVisible()
+  await expect(
+    panel.getByRole('list', { name: 'Main developments' }).getByRole('listitem'),
+  ).toHaveText(['BRAVO cut its guidance.', 'CHARL won a hospital contract.'])
+  await expect(panel.getByRole('list', { name: 'What to watch' }).getByRole('listitem')).toHaveText(
+    ["BRAVO's reset guidance", "what CHARL's 8-K says"],
+  )
+  await panel
+    .locator('.check-card')
+    .filter({ has: page.getByText('Claude check', { exact: true }) })
+    .first()
+    .screenshot({ path: info.outputPath('claude-check.png') })
   const advice = panel.getByRole('list', { name: /Advice of/ })
   await expect(advice.getByText('Trim', { exact: true })).toBeVisible()
   await expect(
@@ -1536,6 +1551,12 @@ test('a handoff is added to the next picks’ context as a labeled block, and ta
     '',
     `Claude check ${made}, on prices through Nov 11, 2026:`,
     escaped("In short: Most of the list holds up; BRAVO's case has weakened."),
+    'Main developments:',
+    escaped('- BRAVO cut its guidance.'),
+    escaped('- CHARL won a hospital contract.'),
+    'What to watch:',
+    escaped("- BRAVO's reset guidance"),
+    escaped("- what CHARL's 8-K says"),
     escaped('- ALFA: keep. Its results beat estimates.'),
     escaped(
       '- BRAVO: trim to 10% at the next open. Its guidance was cut, though the thesis holds.',

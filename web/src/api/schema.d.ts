@@ -10701,7 +10701,7 @@ export interface components {
       seen?: boolean
       /**
        * Summary
-       * @description The check in a line or two.
+       * @description The check in a line or two. A Claude check's starts with its overview, then may give its main developments and what to watch, each a heading line followed by an item on each line starting with "- ".
        */
       summary?: string | null
     }
