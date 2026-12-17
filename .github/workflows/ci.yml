@@ -142,6 +142,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Docker Hub's own servers failed CI on December 16, 2026. Google's mirror of Docker
+      # Hub serves the same official images and tags (python, node, postgres, and redis),
+      # and Docker falls back to Docker Hub itself for anything the mirror lacks.
+      - name: Pull Docker Hub images through Google's mirror
+        run: |
+          daemon=/etc/docker/daemon.json
+          current=$(sudo cat "$daemon" 2>/dev/null || echo '{}')
+          echo "$current" | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' | sudo tee "$daemon"
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
+
       - name: Build the image
         run: docker compose build api
 
