@@ -331,11 +331,12 @@ async def made_at(session: AsyncSession, user_id: str, ids: Sequence[UUID]) -> d
 
 async def list_costs(
     session: AsyncSession, user_id: str, ids: Sequence[UUID]
-) -> dict[UUID, tuple[str, float | None, float | None, float | None, float | None, bool]]:
+) -> dict[UUID, tuple[str, float | None, float | None, float | None, float | None, bool, bool]]:
     """For each of the account's lists in ``ids``: the model recorded, what Claude cost
     (``usage.dollars``, ``None`` when not kept), its portfolio value, the amount asked,
-    its holding period in weeks, and whether it rebuilt a portfolio, read by JSON paths
-    alone."""
+    its holding period in weeks, whether it rebuilt a portfolio, and whether its prompt's
+    articles were written up outside the app (``usage.articles_outside``), read by JSON
+    paths alone."""
     rows = await session.execute(
         select(
             PicksRecord.id,
@@ -345,9 +346,13 @@ async def list_costs(
             PicksRecord.result[("context", "profile", "amount")].as_float(),
             PicksRecord.result[("context", "horizon_weeks")].as_float(),
             PicksRecord.result[("context", "rebuild")].as_boolean(),
+            PicksRecord.result[("usage", "articles_outside")].as_boolean(),
         ).where(PicksRecord.user_id == user_id, PicksRecord.id.in_([str(i) for i in ids]))
     )
-    return {UUID(row[0]): (row[1], row[2], row[3], row[4], row[5], bool(row[6])) for row in rows}
+    return {
+        UUID(row[0]): (row[1], row[2], row[3], row[4], row[5], bool(row[6]), bool(row[7]))
+        for row in rows
+    }
 
 
 async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> bool:

@@ -26,7 +26,10 @@ import ipaddress
 import logging
 import socket
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 import httpx2
@@ -34,6 +37,7 @@ from bs4 import BeautifulSoup
 
 from app.data.markdown import html_to_markdown
 from app.models.news import NewsHeadline
+from app.models.outside_articles import ArticleKind
 from app.stats.sentiment import balance_sentiment
 
 logger = logging.getLogger(__name__)
@@ -213,9 +217,12 @@ write-up is asked for in words, which come out a little long or short, and cutti
 loses its last facts for a few hundred characters' saving."""
 
 
-def _write_up(text: str, limit: int) -> str:
+def write_up(text: str, limit: int) -> str:
     """Claude's write-up of an article, cut only well past ``limit``."""
     return _cut(text, round(limit * WRITE_UP_SLACK))
+
+
+_write_up = write_up
 
 
 def _cut(text: str, limit: int) -> str:
@@ -302,6 +309,32 @@ async def _read_remotely(urls: list[str], max_chars: int) -> dict[str, str]:
     return {by_target[target]: _write_up(text, max_chars) for target, text in texts.items() if text}
 
 
+RESOLVING_AT_ONCE: int = 16
+"""Providers' redirecting links asked at once where they lead, for Claude outside the app."""
+
+
+async def resolved_links(urls: Sequence[str]) -> dict[str, str]:
+    """Where each of ``urls`` leads, by link: a provider's redirecting link
+    (:data:`REDIRECT_HOSTS`) asked of the provider alone, never the publisher, as the app
+    does before its own reader; any other link as it is. For the article prompts pasted
+    into Claude outside the app, whose web fetch tool is then handed the publisher's page."""
+    wanted = list(dict.fromkeys(urls))
+    redirecting = [url for url in wanted if urlsplit(url).hostname in REDIRECT_HOSTS]
+    found = {url: url for url in wanted}
+    if not redirecting:
+        return found
+    slots = asyncio.Semaphore(RESOLVING_AT_ONCE)
+    async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
+
+        async def one(url: str) -> str:
+            async with slots:
+                return await _resolved(client, url)
+
+        targets = await asyncio.gather(*(one(url) for url in redirecting))
+    found.update(zip(redirecting, targets, strict=True))
+    return found
+
+
 async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
     """The text of each article in ``urls`` that could be read, as Markdown of at most
     ``max_chars``, by link: read by the server itself where the admin allows it (and
@@ -378,6 +411,92 @@ def _chosen(
     return always + taken + seconds + rest[:room]
 
 
+@dataclass(frozen=True)
+class WantedArticles:
+    """One call of :func:`with_article_texts` made while articles are left for Claude
+    outside the app (:func:`articles_left_unread`): what it would have read, and from what."""
+
+    kind: ArticleKind
+    names: list[str]
+    """Each group's name: its ticker, or the market's or the deals'."""
+    ranked: list[list[NewsHeadline]]
+    """Each group's headlines that may be read, the most important first."""
+    each: int
+    max_chars: int
+    total: int | None
+    first_groups: int
+    first_each: int
+
+
+_left_unread: ContextVar[list[WantedArticles] | None] = ContextVar(
+    "articles_left_unread", default=None
+)
+
+
+@contextmanager
+def articles_left_unread(on: bool = True) -> Iterator[list[WantedArticles]]:
+    """Within it (when ``on``), :func:`with_article_texts` reads nothing: each call records
+    what it would have read in the list yielded and gives its headlines back as they were,
+    for Claude outside the app to write up. Tasks started inside share the list."""
+    wanted: list[WantedArticles] = []
+    if not on:
+        yield wanted
+        return
+    token = _left_unread.set(wanted)
+    try:
+        yield wanted
+    finally:
+        _left_unread.reset(token)
+
+
+def outside_choice(
+    wanted: WantedArticles,
+) -> list[tuple[list[NewsHeadline], list[NewsHeadline]]]:
+    """For each of ``wanted``'s groups, the articles the app would read first, and the
+    backups it would read in their place, as far as :data:`MAX_READ_ROUNDS` goes, were
+    every page unreadable: everything it could try, the most important first. Claude
+    outside the app reads the first choices, and a backup only for one it cannot read."""
+    args = (wanted.each, wanted.total)
+    tops = (wanted.first_groups, wanted.first_each)
+    first = set(_chosen(wanted.ranked, *args, set(), *tops))
+    tried = set(first)
+    for _ in range(MAX_READ_ROUNDS - 1):
+        new = [link for link in _chosen(wanted.ranked, *args, tried, *tops) if link not in tried]
+        if not new:
+            break
+        tried.update(new)
+    return [
+        (
+            [h for h in group if h.link in first],
+            [h for h in group if h.link in tried and h.link not in first],
+        )
+        for group in wanted.ranked
+    ]
+
+
+def kept_among(
+    ranked: list[list[NewsHeadline]],
+    each: int,
+    total: int | None,
+    first_groups: int,
+    first_each: int,
+    readable: set[str],
+) -> list[str]:
+    """The links whose write-ups the app would keep had exactly ``readable`` of
+    ``ranked``'s pages been readable: its choice made again in place of each that was not,
+    until nothing new is chosen, so write-ups pasted back from outside the app are chosen
+    among as the app chooses among the pages it read."""
+    tried: set[str] = set()
+    failed: set[str] = set()
+    while True:
+        chosen = _chosen(ranked, each, total, failed, first_groups, first_each)
+        new = [link for link in chosen if link not in tried]
+        if not new:
+            return [link for link in dict.fromkeys(chosen) if link in readable]
+        tried.update(new)
+        failed.update(link for link in new if link not in readable)
+
+
 async def with_article_texts(
     groups: list[list[NewsHeadline]],
     each: int,
@@ -385,6 +504,8 @@ async def with_article_texts(
     total: int | None = None,
     first_groups: int = 0,
     first_each: int = 0,
+    kind: ArticleKind = "company",
+    names: Sequence[str] | None = None,
 ) -> list[list[NewsHeadline]]:
     """``groups`` of headlines (one company's, or the market's), with the text of the
     ``each`` articles that matter most in every group, as far as ``total`` articles in all
@@ -405,8 +526,13 @@ async def with_article_texts(
     its headlines allow, in up to :data:`MAX_READ_ROUNDS` rounds. Publishers whose pages
     the reader in use never gets (:func:`unreadable_publishers`) are not tried. Every
     headline is kept either way: one whose article was not read keeps its headline and
-    the provider's summary."""
-    skipped = await unreadable_publishers()
+    the provider's summary.
+
+    Within :func:`articles_left_unread`, nothing is read: what would have been is
+    recorded under ``kind`` and ``names`` (each group's name), for Claude outside the app,
+    whose web fetch tool never reads :data:`WEB_FETCH_UNREADABLE`'s publishers either."""
+    left = _left_unread.get()
+    skipped = WEB_FETCH_UNREADABLE if left is not None else await unreadable_publishers()
     ranked = [
         sorted(
             (
@@ -418,6 +544,20 @@ async def with_article_texts(
         )
         for group in groups
     ]
+    if left is not None:
+        left.append(
+            WantedArticles(
+                kind=kind,
+                names=list(names) if names is not None else [kind] * len(groups),
+                ranked=ranked,
+                each=each,
+                max_chars=max_chars,
+                total=total,
+                first_groups=first_groups,
+                first_each=first_each,
+            )
+        )
+        return groups
     texts: dict[str, str] = {}
     failed: set[str] = set()
     chosen: list[str] = []

@@ -137,6 +137,8 @@ async def background_status(
         error=error,
         kind=_kind(record),
         prompt_ready=record.prompt is not None,
+        outside_articles=bool(record.request.get("outside_articles")),
+        articles_pending=bool(((record.prompt or {}).get("outside_articles") or {}).get("pending")),
     )
 
 
@@ -148,6 +150,30 @@ async def background_prompt(session: AsyncSession, user_id: str) -> dict[str, An
     """The prompt ``user_id``'s latest background run made, if it made one."""
     record = await session.get(BackgroundPicksRecord, user_id)
     return None if record is None else record.prompt
+
+
+async def background_export(
+    session: AsyncSession, user_id: str
+) -> tuple[PicksRequest, dict[str, Any]] | None:
+    """The request and the prompt of ``user_id``'s own latest background run, if it made
+    a prompt: read by the user's id alone, so no one completes another's."""
+    record = await session.get(BackgroundPicksRecord, user_id)
+    if record is None or record.prompt is None:
+        return None
+    return PicksRequest.model_validate(record.request), record.prompt
+
+
+async def keep_background_prompt(
+    session: AsyncSession, user_id: str, prompt: dict[str, Any]
+) -> bool:
+    """Replace ``user_id``'s background prompt with ``prompt`` (the same prompt with its
+    news articles written up outside the app); false when it has none any more."""
+    record = await session.get(BackgroundPicksRecord, user_id)
+    if record is None or record.prompt is None:
+        return False
+    record.prompt = prompt
+    await session.commit()
+    return True
 
 
 CANCELED: str = "Canceled before it started."

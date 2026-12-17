@@ -351,6 +351,9 @@ class ListCost:
     horizon_weeks: float | None
     outside: bool = False
     """Made outside the app, where only the articles read for its prompt were on the key."""
+    articles_outside: bool = False
+    """Made outside the app with its prompt's articles written up there too: nothing on
+    the key."""
 
 
 def ai_cost(lists: Sequence[ListCost]) -> RecordAiCost | None:
@@ -376,10 +379,17 @@ def ai_cost(lists: Sequence[ListCost]) -> RecordAiCost | None:
             f"{'adds' if uncounted == 1 else 'add'} nothing: made before costs were kept "
             "(lists made outside the app kept none before version 0.5.2)."
         )
-    if any(found.outside for found in known):
+    if any(found.outside and not found.articles_outside for found in known):
         notes.append(
             "Lists made outside the app count only the news articles read on your key for "
             "their prompts: Claude's own work there is paid for by your Claude plan."
+        )
+    whole = sum(1 for found in known if found.articles_outside)
+    if whole:
+        notes.append(
+            f"{whole} of the {len(lists)} lists {'counts' if whole == 1 else 'count'} "
+            f"nothing: {'its' if whole == 1 else 'their'} news articles were written up "
+            "outside the app too, on your Claude plan."
         )
     notice = " ".join(notes) or None
     return RecordAiCost(

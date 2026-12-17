@@ -11,6 +11,12 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.ai.external import MAX_RESPONSE_LENGTH
 from app.models.first_pass import MAX_FIRST_PASS_PARTS
+from app.models.outside_articles import (
+    MAX_OUTSIDE_BATCHES,
+    ArticleAnswer,
+    ArticleJob,
+    OutsideArticles,
+)
 from app.models.picks import PicksContext, PicksRequest, PicksUsage
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, PortfolioContext
 from app.models.research import AnalysisContext, AnalysisRequest
@@ -53,6 +59,13 @@ class PicksPromptExport(PromptExport):
         description="What gathering the prompt cost on the Anthropic key: the news articles "
         "read and written up by ``ARTICLE_MODEL``; null when nothing was asked of Claude. "
         "Send it back with the answer, so the saved list keeps it.",
+    )
+    outside_articles: OutsideArticles | None = Field(
+        default=None,
+        description="With ``outside_articles`` asked: the article prompts, one per batch, to "
+        "paste into Claude outside the app, and once completed, what their answers gave. "
+        "While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers "
+        "to ``/picks/articles/import`` for the prompt with the write-ups.",
     )
 
 
@@ -100,6 +113,35 @@ class PicksImport(OutsideSettings):
         default=None,
         description="The ``usage`` the export returned: what gathering the prompt cost on "
         "the Anthropic key, kept as the list's usage.",
+    )
+
+
+class PicksArticlesImport(OutsideSettings):
+    """Claude's answers to a picks prompt's article batches, written outside the app, to
+    complete the prompt with; ``effort_used`` is the effort the article chats were written
+    at. Send the export's ``context`` and ``outside_articles.jobs`` (the batches are made
+    again from them, so their prompts need not be sent back), or ``background`` for the
+    prompt your background run made."""
+
+    request: PicksRequest = Field(
+        default_factory=PicksRequest, description="The options the prompt was exported with."
+    )
+    background: bool = Field(
+        default=False,
+        description="Complete the prompt your latest background run made, stored on the "
+        "server, in place of ``context`` and ``jobs``.",
+    )
+    context: PicksContext | None = Field(
+        default=None, description="The context the export returned."
+    )
+    jobs: list[ArticleJob] = Field(
+        default_factory=list, max_length=10, description="The export's ``outside_articles.jobs``."
+    )
+    answers: list[ArticleAnswer] = Field(
+        default_factory=list,
+        max_length=MAX_OUTSIDE_BATCHES,
+        description="One answer per batch pasted, in any order; a batch left out keeps its "
+        "stocks' headlines only.",
     )
 
 

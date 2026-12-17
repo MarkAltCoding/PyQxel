@@ -1597,6 +1597,259 @@
         "title": "AppSignInKey",
         "type": "object"
       },
+      "ArticleAnswer": {
+        "description": "Claude's answer to one batch, pasted back.",
+        "properties": {
+          "number": {
+            "description": "The batch it answers.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "response": {
+            "maxLength": 600000,
+            "minLength": 1,
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "response"
+        ],
+        "title": "ArticleAnswer",
+        "type": "object"
+      },
+      "ArticleBatch": {
+        "description": "One prompt of article links, to paste into its own chat on claude.ai.",
+        "properties": {
+          "asked": {
+            "description": "Write-ups it asks for, its groups' counts added up.",
+            "minimum": 0.0,
+            "title": "Asked",
+            "type": "integer"
+          },
+          "filename": {
+            "description": "A name to save the prompt under.",
+            "title": "Filename",
+            "type": "string"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Write-ups its answer gave, once pasted; null before.",
+            "title": "Found"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/BatchGroup"
+            },
+            "maxItems": 600,
+            "title": "Groups",
+            "type": "array"
+          },
+          "number": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "of": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Of",
+            "type": "integer"
+          },
+          "prompt": {
+            "description": "The whole message to paste: the rules and the links.",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "of",
+          "asked",
+          "groups",
+          "prompt",
+          "filename"
+        ],
+        "title": "ArticleBatch",
+        "type": "object"
+      },
+      "ArticleBatchCheck": {
+        "description": "An answer to one batch, to count before the main prompt is built.",
+        "properties": {
+          "groups": {
+            "description": "The batch's ``groups``, as the export gave them.",
+            "items": {
+              "$ref": "#/components/schemas/BatchGroup"
+            },
+            "maxItems": 600,
+            "title": "Groups",
+            "type": "array"
+          },
+          "response": {
+            "maxLength": 600000,
+            "minLength": 1,
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "response"
+        ],
+        "title": "ArticleBatchCheck",
+        "type": "object"
+      },
+      "ArticleBatchCount": {
+        "description": "What one pasted answer gave.",
+        "properties": {
+          "asked": {
+            "description": "Write-ups the batch asks for.",
+            "minimum": 0.0,
+            "title": "Asked",
+            "type": "integer"
+          },
+          "found": {
+            "description": "Write-ups it gave, up to each group's count, for links it listed.",
+            "minimum": 0.0,
+            "title": "Found",
+            "type": "integer"
+          },
+          "ignored": {
+            "default": 0,
+            "description": "Sections for links the batch did not list, left out.",
+            "minimum": 0.0,
+            "title": "Ignored",
+            "type": "integer"
+          },
+          "short": {
+            "description": "Groups that got fewer write-ups than they asked.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Short",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asked",
+          "found"
+        ],
+        "title": "ArticleBatchCount",
+        "type": "object"
+      },
+      "ArticleGroup": {
+        "description": "One stock's articles (or the market's, or the deals'), most important first.",
+        "properties": {
+          "count": {
+            "description": "Write-ups the group gets.",
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "links": {
+            "description": "Its first choices and backups, the most important first; empty for a group none of whose articles would be read.",
+            "items": {
+              "$ref": "#/components/schemas/OutsideLink"
+            },
+            "maxItems": 200,
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "description": "The ticker, or the market's or deals' name.",
+            "maxLength": 40,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count"
+        ],
+        "title": "ArticleGroup",
+        "type": "object"
+      },
+      "ArticleJob": {
+        "description": "One choice of articles the gathering made, as the app would have read them: the\nsame groups and shares, so the write-ups pasted back are chosen among as the app\nchooses among the pages it could read.",
+        "properties": {
+          "each": {
+            "description": "Articles for each group after the first ones.",
+            "minimum": 0.0,
+            "title": "Each",
+            "type": "integer"
+          },
+          "first_each": {
+            "default": 0,
+            "description": "Articles for each of those.",
+            "minimum": 0.0,
+            "title": "First Each",
+            "type": "integer"
+          },
+          "first_groups": {
+            "default": 0,
+            "description": "Groups that matter most, first.",
+            "minimum": 0.0,
+            "title": "First Groups",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleGroup"
+            },
+            "maxItems": 600,
+            "title": "Groups",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "company",
+              "market",
+              "deals"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_chars": {
+            "description": "Characters each write-up is kept to.",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Chars",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Articles in all; null for no cap.",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "kind",
+          "each",
+          "max_chars",
+          "groups"
+        ],
+        "title": "ArticleJob",
+        "type": "object"
+      },
       "AssetBacktest": {
         "description": "One holding's part in a portfolio backtest.",
         "properties": {
@@ -2245,6 +2498,12 @@
       "BackgroundPicksStatus": {
         "description": "The user's latest list made in the background, and where it stands.",
         "properties": {
+          "articles_pending": {
+            "default": false,
+            "description": "Whether its prompt is ready but its articles are still to be written up outside the app and pasted back (``/picks/articles/import``).",
+            "title": "Articles Pending",
+            "type": "boolean"
+          },
           "available": {
             "description": "Whether this server can store keys to run one.",
             "title": "Available",
@@ -2306,6 +2565,12 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "outside_articles": {
+            "default": false,
+            "description": "Whether a ``prompt`` run leaves its news articles to be written up in Claude outside the app.",
+            "title": "Outside Articles",
+            "type": "boolean"
           },
           "picks_id": {
             "anyOf": [
@@ -2908,6 +3173,41 @@
           "as_of"
         ],
         "title": "BalanceItem",
+        "type": "object"
+      },
+      "BatchGroup": {
+        "description": "A group as one batch lists it: what its answer is checked against.",
+        "properties": {
+          "count": {
+            "description": "Write-ups the group gets.",
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "links": {
+            "description": "Every link it lists.",
+            "items": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Links",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 40,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "count",
+          "links"
+        ],
+        "title": "BatchGroup",
         "type": "object"
       },
       "BillingEntry": {
@@ -12150,6 +12450,153 @@
         "title": "OHLCVBar",
         "type": "object"
       },
+      "OutsideArticles": {
+        "description": "The article step of a prompt whose articles are written up in Claude outside the\napp: the batches to paste, and once their answers are back, what they gave.",
+        "properties": {
+          "asked": {
+            "description": "Write-ups asked for in all.",
+            "minimum": 0.0,
+            "title": "Asked",
+            "type": "integer"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleBatch"
+            },
+            "maxItems": 20,
+            "title": "Batches",
+            "type": "array"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort the article chats were written at, as noted.",
+            "title": "Effort"
+          },
+          "found": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Write-ups the main prompt holds, once completed.",
+            "title": "Found"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleJob"
+            },
+            "maxItems": 10,
+            "title": "Jobs",
+            "type": "array"
+          },
+          "pending": {
+            "default": true,
+            "description": "Whether the answers are still to be pasted: until they are, the prompt holds headlines and summaries alone.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "skipped": {
+            "description": "Batches with no answer when the prompt was completed: their stocks keep their headlines only.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs",
+          "batches",
+          "asked"
+        ],
+        "title": "OutsideArticles",
+        "type": "object"
+      },
+      "OutsideLink": {
+        "description": "One article Claude may read outside the app for a group.",
+        "properties": {
+          "first": {
+            "description": "One of the articles the app would read first; else a backup, read only in place of one that cannot be.",
+            "title": "First",
+            "type": "boolean"
+          },
+          "headline": {
+            "description": "Its headline, to find it in the context.",
+            "maxLength": 2000,
+            "title": "Headline",
+            "type": "string"
+          },
+          "link": {
+            "description": "The article's address as the batch lists it: the publisher's page, a provider's redirecting link already followed to where it leads.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Link",
+            "type": "string"
+          },
+          "published_at": {
+            "description": "When it was published, to find it in the context.",
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "publisher": {
+            "description": "Who published it, as the feed names it.",
+            "maxLength": 200,
+            "title": "Publisher",
+            "type": "string"
+          },
+          "rank": {
+            "description": "Where it stands among the group's articles, 0 first.",
+            "minimum": 0.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "sentiment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "positive",
+                  "negative",
+                  "neutral"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether it reads as good, bad, or neutral news; null if unknown.",
+            "title": "Sentiment"
+          }
+        },
+        "required": [
+          "link",
+          "publisher",
+          "headline",
+          "published_at",
+          "rank",
+          "first"
+        ],
+        "title": "OutsideLink",
+        "type": "object"
+      },
       "PairCorrelation": {
         "description": "Correlation of two holdings' daily returns over the window.",
         "properties": {
@@ -14818,6 +15265,71 @@
         "title": "PicksAccountHolding",
         "type": "object"
       },
+      "PicksArticlesImport": {
+        "description": "Claude's answers to a picks prompt's article batches, written outside the app, to\ncomplete the prompt with; ``effort_used`` is the effort the article chats were written\nat. Send the export's ``context`` and ``outside_articles.jobs`` (the batches are made\nagain from them, so their prompts need not be sent back), or ``background`` for the\nprompt your background run made.",
+        "properties": {
+          "answers": {
+            "description": "One answer per batch pasted, in any order; a batch left out keeps its stocks' headlines only.",
+            "items": {
+              "$ref": "#/components/schemas/ArticleAnswer"
+            },
+            "maxItems": 20,
+            "title": "Answers",
+            "type": "array"
+          },
+          "background": {
+            "default": false,
+            "description": "Complete the prompt your latest background run made, stored on the server, in place of ``context`` and ``jobs``.",
+            "title": "Background",
+            "type": "boolean"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The context the export returned."
+          },
+          "effort_used": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
+            "title": "Effort Used"
+          },
+          "jobs": {
+            "description": "The export's ``outside_articles.jobs``.",
+            "items": {
+              "$ref": "#/components/schemas/ArticleJob"
+            },
+            "maxItems": 10,
+            "title": "Jobs",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PicksRequest",
+            "description": "The options the prompt was exported with."
+          }
+        },
+        "title": "PicksArticlesImport",
+        "type": "object"
+      },
       "PicksCandidateList": {
         "description": "The securities the next list of picks would weigh, for the settings given.",
         "properties": {
@@ -16159,6 +16671,17 @@
             "title": "Filename",
             "type": "string"
           },
+          "outside_articles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutsideArticles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ``outside_articles`` asked: the article prompts, one per batch, to paste into Claude outside the app, and once completed, what their answers gave. While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers to ``/picks/articles/import`` for the prompt with the write-ups."
+          },
           "prompt": {
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
@@ -16764,6 +17287,12 @@
             "maxItems": 5,
             "title": "Holdings Portfolios",
             "type": "array"
+          },
+          "outside_articles": {
+            "default": false,
+            "description": "For a prompt for Claude outside the app (``/picks/prompt``, or ``/picks/background`` with ``kind`` ``prompt``): read no news article on the Anthropic key, and return the article prompts instead, one per batch, for Claude outside the app to write up (``outside_articles`` in the export), completed by ``/picks/articles/import``. Ignored for a list made in the app.",
+            "title": "Outside Articles",
+            "type": "boolean"
           },
           "profile": {
             "$ref": "#/components/schemas/PicksProfile"
@@ -17459,6 +17988,31 @@
       "PicksUsage": {
         "description": "What Claude used to make a list of picks in the app, on the person's own Anthropic\nkey: the first pass over the whole screener, when one was made for it, the web search,\nand the writing.",
         "properties": {
+          "articles_effort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort those article chats were written at, as the person noted it.",
+            "title": "Articles Effort"
+          },
+          "articles_outside": {
+            "default": false,
+            "description": "Whether the prompt's news articles were written up in Claude outside the app, so none was read on the Anthropic key.",
+            "title": "Articles Outside",
+            "type": "boolean"
+          },
           "dollars": {
             "description": "About what the list cost on the Anthropic key, at base prices.",
             "minimum": 0.0,
@@ -30159,6 +30713,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -30206,6 +30761,90 @@
           }
         },
         "summary": "Claude's Picks for a holding period",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/articles/check": {
+      "post": {
+        "description": "Count what Claude's pasted answer to one article batch gave, before the main prompt\nis built: write-ups for the links the batch listed (``groups``, as the export gave\nthem), up to each stock's count, against what it asked, the stocks left short, and how\nmany sections named a link it did not list (left out). Nothing is stored or fetched.",
+        "operationId": "check_article_batch_api_v1_picks_articles_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleBatchCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleBatchCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Count the write-ups in Claude's answer to one batch of articles",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
+    "/api/v1/picks/articles/import": {
+      "post": {
+        "description": "Fill a prompt exported with ``outside_articles`` with the write-ups Claude made\noutside the app, and return it ready to paste, as ``/picks/prompt`` returns one.\n\nSend the answers, one per batch in any order, with the export's ``context`` and\n``outside_articles.jobs``; or with ``background``, the prompt your latest background\nrun made is completed, and kept so. Only links a batch listed are kept, each write-up\nis cut to the length the app keeps and made unable to close its tag, and an article\nwith none keeps its headline and summary: a batch left out keeps its stocks' headlines\nonly. Nothing is fetched. The prompt's ``usage`` counts nothing on the Anthropic key.\n\nReturns 404 with ``background`` when no background run made a prompt, 422 when the\ncontext or the jobs are missing, and 503 when the database is unavailable.",
+        "operationId": "import_article_write_ups_api_v1_picks_articles_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PicksArticlesImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete a picks prompt with the articles Claude wrote up outside the app",
         "tags": [
           "picks"
         ]
@@ -30334,6 +30973,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -30427,6 +31067,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -30540,6 +31181,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -30835,6 +31477,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -30948,6 +31591,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {
@@ -31165,6 +31809,7 @@
                   "cash_by_portfolio": {},
                   "follow_portfolio": false,
                   "holdings_portfolios": [],
+                  "outside_articles": false,
                   "profile": {
                     "asset_types": [],
                     "horizon": {

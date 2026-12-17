@@ -44,6 +44,12 @@ from app.ai.external import (
 )
 from app.ai.first_pass import first_pass_messages, read_parts, tokens_of
 from app.ai.metering import UsageMeter, metered
+from app.ai.outside_articles import (
+    articles_from_jobs,
+    batch_count,
+    outside_articles,
+    with_write_ups,
+)
 from app.ai.pricing import dollars
 from app.ai.picks import (
     COLUMNS,
@@ -78,7 +84,7 @@ from app.core.credentials import current_provider_keys
 from app.core.cloud_run import JobStartError, run_job
 from app.core.security import CredentialsUnavailableError, encryption_available
 from app.data.alternative import fetch_company_filings
-from app.data.articles import with_article_texts
+from app.data.articles import articles_left_unread, with_article_texts
 from app.core.text import listed
 from app.data.cash import MONEY_MARKET_PRICE, is_money_market
 from app.data.exchange_rates import dollars_per_unit
@@ -104,9 +110,11 @@ from app.data.panel import daily_bars, fetch_close_panel
 from app.data.sec_edgar import FilingFetchError, edgar_client
 from app.db.background_picks import (
     BackgroundRunGoingError,
+    background_export,
     background_prompt,
     background_status,
     cancel_background,
+    keep_background_prompt,
     start_background,
 )
 from app.db.billing import PICKS_RUN_SECONDS, refresh_paid_for, run_cost_micros
@@ -163,7 +171,18 @@ from app.db.timings import (
     writing_timer,
 )
 from app.models.checks import PicksCheck
-from app.models.external import FirstPassImport, PicksImport, PicksPromptExport
+from app.models.external import (
+    FirstPassImport,
+    PicksArticlesImport,
+    PicksImport,
+    PicksPromptExport,
+)
+from app.models.outside_articles import (
+    ArticleBatchCheck,
+    ArticleBatchCount,
+    OutsideArticles,
+    OutsideEffort,
+)
 from app.models.first_pass import (
     FirstPassAnswer,
     FirstPassEstimate,
@@ -1100,6 +1119,7 @@ async def _candidate_events(
         budget,
         first_groups=min(priority, len(events)),
         first_each=top,
+        names=[event.symbol for event in events],
     )
     return [
         event.model_copy(update={"headlines": headlines})
@@ -4561,15 +4581,16 @@ async def _with_ai_cost(
 ) -> PicksRecord:
     """``found`` with what Claude cost on the Anthropic key for its lists: all of it for a
     list made in the app; for one made outside it, only the articles read while its prompt
-    was gathered (Claude's own work there is paid by a Claude plan, and the answer says
-    so); read from each list's stored usage alone."""
+    was gathered, nothing when they too were written up outside it (Claude's own work there
+    is paid by a Claude plan, and the answer says so); read from each list's stored usage
+    alone."""
     ids = [outcome.performance.id for outcome in lists.outcomes]
     rows = await list_costs(session, user_id, ids)
     costs = []
     for picks_id in ids:
         if picks_id not in rows:
             continue
-        model, dollars, value, amount, weeks, rebuild = rows[picks_id]
+        model, dollars, value, amount, weeks, rebuild, articles_outside = rows[picks_id]
         outside = model == PASTED_MODEL or model.endswith(OUTSIDE_SUFFIX)
         costs.append(
             ListCost(
@@ -4577,6 +4598,7 @@ async def _with_ai_cost(
                 money=value if rebuild and value else amount,
                 horizon_weeks=weeks,
                 outside=outside,
+                articles_outside=outside and articles_outside,
             )
         )
     return found.model_copy(update={"ai_cost": ai_cost(costs)})
@@ -4735,14 +4757,47 @@ async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptE
     in the app sends, from the same data, gathered within :data:`RUN_LIMIT`. A request
     and a run made in the background both make it here (:func:`picks_prompt` is the
     prompt's text alone). It holds no database session while it gathers, so hours of
-    waiting in the background cannot outlast one."""
+    waiting in the background cannot outlast one.
+
+    With ``outside_articles``, the same articles are chosen but none is read on the key:
+    the export carries their prompts, one per batch, for Claude outside the app, and its
+    prompt holds headlines and summaries until ``/picks/articles/import`` completes it."""
     # What reading the articles costs on the key is kept with the list once it is
     # imported, as a list made in the app keeps it.
+    outside = request.outside_articles
     try:
-        with metered(UsageMeter()) as usage:
+        with metered(UsageMeter()) as usage, articles_left_unread(outside) as wanted:
             context = await picks_context(user_id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
+    articles = await outside_articles(wanted) if outside else None
+    return await _picks_export(
+        context,
+        request,
+        outside_usage() if outside else usage.summary(),
+        articles,
+    )
+
+
+def outside_usage(effort: OutsideEffort | None = None) -> PicksUsage:
+    """The usage of a prompt whose articles are written up in Claude outside the app:
+    nothing on the Anthropic key, and that said, so the record counts it as nothing."""
+    return PicksUsage(
+        models=[],
+        dollars=0.0,
+        articles_outside=True,
+        articles_effort=effort,
+    )
+
+
+async def _picks_export(
+    context: PicksContext,
+    request: PicksRequest,
+    usage: PicksUsage | None,
+    articles: OutsideArticles | None = None,
+) -> PicksPromptExport:
+    """``context`` fitted to what Claude outside the app reads at once, as the prompt to
+    paste, with the data it holds."""
     fitted = await fit_picks(context, request, current_provider_keys().anthropic, outside=True)
     context = fitted.context
     return PicksPromptExport(
@@ -4754,8 +4809,78 @@ async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptE
         filename=f"pyqxel-claudes-picks-{context.horizon.replace(', ', '-').replace(' ', '-')}"
         "-prompt.md",
         context=context,
-        usage=usage.summary(),
+        usage=usage,
+        outside_articles=articles,
     )
+
+
+@router.post(
+    "/articles/check",
+    response_model=ArticleBatchCount,
+    summary="Count the write-ups in Claude's answer to one batch of articles",
+)
+async def check_article_batch(
+    user: CurrentUser, body: Annotated[ArticleBatchCheck, Body()]
+) -> ArticleBatchCount:
+    """Count what Claude's pasted answer to one article batch gave, before the main prompt
+    is built: write-ups for the links the batch listed (``groups``, as the export gave
+    them), up to each stock's count, against what it asked, the stocks left short, and how
+    many sections named a link it did not list (left out). Nothing is stored or fetched."""
+    return batch_count(body.groups, body.response)
+
+
+@router.post(
+    "/articles/import",
+    response_model=PicksPromptExport,
+    summary="Complete a picks prompt with the articles Claude wrote up outside the app",
+)
+async def import_article_write_ups(
+    user: CurrentUser, session: Session, body: Annotated[PicksArticlesImport, Body()]
+) -> PicksPromptExport:
+    """Fill a prompt exported with ``outside_articles`` with the write-ups Claude made
+    outside the app, and return it ready to paste, as ``/picks/prompt`` returns one.
+
+    Send the answers, one per batch in any order, with the export's ``context`` and
+    ``outside_articles.jobs``; or with ``background``, the prompt your latest background
+    run made is completed, and kept so. Only links a batch listed are kept, each write-up
+    is cut to the length the app keeps and made unable to close its tag, and an article
+    with none keeps its headline and summary: a batch left out keeps its stocks' headlines
+    only. Nothing is fetched. The prompt's ``usage`` counts nothing on the Anthropic key.
+
+    Returns 404 with ``background`` when no background run made a prompt, 422 when the
+    context or the jobs are missing, and 503 when the database is unavailable.
+    """
+    request, context, jobs = body.request, body.context, body.jobs
+    if body.background:
+        try:
+            stored = await background_export(session, user.id)
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+        if stored is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No prompt was made in the background.",
+            )
+        request, prompt = stored
+        exported = PicksPromptExport.model_validate(prompt)
+        context = exported.context
+        jobs = [] if exported.outside_articles is None else exported.outside_articles.jobs
+    if context is None or not jobs:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This prompt's articles were not left for Claude outside the app: get the "
+            "prompt again with that choice.",
+        )
+    completed, articles = with_write_ups(
+        context, articles_from_jobs(jobs), body.answers, body.effort_used
+    )
+    made = await _picks_export(completed, request, outside_usage(body.effort_used), articles)
+    if body.background:
+        try:
+            await keep_background_prompt(session, user.id, made.model_dump(mode="json"))
+        except SQLAlchemyError as exc:
+            raise _database_error(exc) from exc
+    return made
 
 
 @router.post(

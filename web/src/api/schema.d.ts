@@ -1402,6 +1402,60 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/articles/check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Count the write-ups in Claude's answer to one batch of articles
+     * @description Count what Claude's pasted answer to one article batch gave, before the main prompt
+     *     is built: write-ups for the links the batch listed (``groups``, as the export gave
+     *     them), up to each stock's count, against what it asked, the stocks left short, and how
+     *     many sections named a link it did not list (left out). Nothing is stored or fetched.
+     */
+    post: operations['check_article_batch_api_v1_picks_articles_check_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/picks/articles/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Complete a picks prompt with the articles Claude wrote up outside the app
+     * @description Fill a prompt exported with ``outside_articles`` with the write-ups Claude made
+     *     outside the app, and return it ready to paste, as ``/picks/prompt`` returns one.
+     *
+     *     Send the answers, one per batch in any order, with the export's ``context`` and
+     *     ``outside_articles.jobs``; or with ``background``, the prompt your latest background
+     *     run made is completed, and kept so. Only links a batch listed are kept, each write-up
+     *     is cut to the length the app keeps and made unable to close its tag, and an article
+     *     with none keeps its headline and summary: a batch left out keeps its stocks' headlines
+     *     only. Nothing is fetched. The prompt's ``usage`` counts nothing on the Anthropic key.
+     *
+     *     Returns 404 with ``background`` when no background run made a prompt, 422 when the
+     *     context or the jobs are missing, and 503 when the database is unavailable.
+     */
+    post: operations['import_article_write_ups_api_v1_picks_articles_import_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/background': {
     parameters: {
       query?: never
@@ -4402,6 +4456,154 @@ export interface components {
       next: string
     }
     /**
+     * ArticleAnswer
+     * @description Claude's answer to one batch, pasted back.
+     */
+    ArticleAnswer: {
+      /**
+       * Number
+       * @description The batch it answers.
+       */
+      number: number
+      /** Response */
+      response: string
+    }
+    /**
+     * ArticleBatch
+     * @description One prompt of article links, to paste into its own chat on claude.ai.
+     */
+    ArticleBatch: {
+      /**
+       * Asked
+       * @description Write-ups it asks for, its groups' counts added up.
+       */
+      asked: number
+      /**
+       * Filename
+       * @description A name to save the prompt under.
+       */
+      filename: string
+      /**
+       * Found
+       * @description Write-ups its answer gave, once pasted; null before.
+       */
+      found?: number | null
+      /** Groups */
+      groups: components['schemas']['BatchGroup'][]
+      /** Number */
+      number: number
+      /** Of */
+      of: number
+      /**
+       * Prompt
+       * @description The whole message to paste: the rules and the links.
+       */
+      prompt: string
+    }
+    /**
+     * ArticleBatchCheck
+     * @description An answer to one batch, to count before the main prompt is built.
+     */
+    ArticleBatchCheck: {
+      /**
+       * Groups
+       * @description The batch's ``groups``, as the export gave them.
+       */
+      groups: components['schemas']['BatchGroup'][]
+      /** Response */
+      response: string
+    }
+    /**
+     * ArticleBatchCount
+     * @description What one pasted answer gave.
+     */
+    ArticleBatchCount: {
+      /**
+       * Asked
+       * @description Write-ups the batch asks for.
+       */
+      asked: number
+      /**
+       * Found
+       * @description Write-ups it gave, up to each group's count, for links it listed.
+       */
+      found: number
+      /**
+       * Ignored
+       * @description Sections for links the batch did not list, left out.
+       * @default 0
+       */
+      ignored?: number
+      /**
+       * Short
+       * @description Groups that got fewer write-ups than they asked.
+       */
+      short?: string[]
+    }
+    /**
+     * ArticleGroup
+     * @description One stock's articles (or the market's, or the deals'), most important first.
+     */
+    ArticleGroup: {
+      /**
+       * Count
+       * @description Write-ups the group gets.
+       */
+      count: number
+      /**
+       * Links
+       * @description Its first choices and backups, the most important first; empty for a group none of whose articles would be read.
+       */
+      links?: components['schemas']['OutsideLink'][]
+      /**
+       * Name
+       * @description The ticker, or the market's or deals' name.
+       */
+      name: string
+    }
+    /**
+     * ArticleJob
+     * @description One choice of articles the gathering made, as the app would have read them: the
+     *     same groups and shares, so the write-ups pasted back are chosen among as the app
+     *     chooses among the pages it could read.
+     */
+    ArticleJob: {
+      /**
+       * Each
+       * @description Articles for each group after the first ones.
+       */
+      each: number
+      /**
+       * First Each
+       * @description Articles for each of those.
+       * @default 0
+       */
+      first_each?: number
+      /**
+       * First Groups
+       * @description Groups that matter most, first.
+       * @default 0
+       */
+      first_groups?: number
+      /** Groups */
+      groups: components['schemas']['ArticleGroup'][]
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'company' | 'market' | 'deals'
+      /**
+       * Max Chars
+       * @description Characters each write-up is kept to.
+       */
+      max_chars: number
+      /**
+       * Total
+       * @description Articles in all; null for no cap.
+       */
+      total?: number | null
+    }
+    /**
      * AssetBacktest
      * @description One holding's part in a portfolio backtest.
      */
@@ -4731,6 +4933,12 @@ export interface components {
      */
     BackgroundPicksStatus: {
       /**
+       * Articles Pending
+       * @description Whether its prompt is ready but its articles are still to be written up outside the app and pasted back (``/picks/articles/import``).
+       * @default false
+       */
+      articles_pending?: boolean
+      /**
        * Available
        * @description Whether this server can store keys to run one.
        */
@@ -4753,6 +4961,12 @@ export interface components {
        * @enum {string}
        */
       kind?: 'picks' | 'prompt'
+      /**
+       * Outside Articles
+       * @description Whether a ``prompt`` run leaves its news articles to be written up in Claude outside the app.
+       * @default false
+       */
+      outside_articles?: boolean
       /**
        * Picks Id
        * @description The list it made, once done.
@@ -5024,6 +5238,24 @@ export interface components {
        * @description The same item about a year before ``as_of``, if reported.
        */
       year_ago?: number | null
+    }
+    /**
+     * BatchGroup
+     * @description A group as one batch lists it: what its answer is checked against.
+     */
+    BatchGroup: {
+      /**
+       * Count
+       * @description Write-ups the group gets.
+       */
+      count: number
+      /**
+       * Links
+       * @description Every link it lists.
+       */
+      links: string[]
+      /** Name */
+      name: string
     }
     /**
      * BillingEntry
@@ -9721,6 +9953,85 @@ export interface components {
       volume?: number | null
     }
     /**
+     * OutsideArticles
+     * @description The article step of a prompt whose articles are written up in Claude outside the
+     *     app: the batches to paste, and once their answers are back, what they gave.
+     */
+    OutsideArticles: {
+      /**
+       * Asked
+       * @description Write-ups asked for in all.
+       */
+      asked: number
+      /** Batches */
+      batches: components['schemas']['ArticleBatch'][]
+      /**
+       * Effort
+       * @description The effort the article chats were written at, as noted.
+       */
+      effort?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Found
+       * @description Write-ups the main prompt holds, once completed.
+       */
+      found?: number | null
+      /** Jobs */
+      jobs: components['schemas']['ArticleJob'][]
+      /**
+       * Pending
+       * @description Whether the answers are still to be pasted: until they are, the prompt holds headlines and summaries alone.
+       * @default true
+       */
+      pending?: boolean
+      /**
+       * Skipped
+       * @description Batches with no answer when the prompt was completed: their stocks keep their headlines only.
+       */
+      skipped?: number[]
+    }
+    /**
+     * OutsideLink
+     * @description One article Claude may read outside the app for a group.
+     */
+    OutsideLink: {
+      /**
+       * First
+       * @description One of the articles the app would read first; else a backup, read only in place of one that cannot be.
+       */
+      first: boolean
+      /**
+       * Headline
+       * @description Its headline, to find it in the context.
+       */
+      headline: string
+      /**
+       * Link
+       * @description The article's address as the batch lists it: the publisher's page, a provider's redirecting link already followed to where it leads.
+       */
+      link: string
+      /**
+       * Published At
+       * Format: date-time
+       * @description When it was published, to find it in the context.
+       */
+      published_at: string
+      /**
+       * Publisher
+       * @description Who published it, as the feed names it.
+       */
+      publisher: string
+      /**
+       * Rank
+       * @description Where it stands among the group's articles, 0 first.
+       */
+      rank: number
+      /**
+       * Sentiment
+       * @description Whether it reads as good, bad, or neutral news; null if unknown.
+       */
+      sentiment?: ('positive' | 'negative' | 'neutral') | null
+    }
+    /**
      * PairCorrelation
      * @description Correlation of two holdings' daily returns over the window.
      */
@@ -10945,6 +11256,41 @@ export interface components {
       value?: number | null
     }
     /**
+     * PicksArticlesImport
+     * @description Claude's answers to a picks prompt's article batches, written outside the app, to
+     *     complete the prompt with; ``effort_used`` is the effort the article chats were written
+     *     at. Send the export's ``context`` and ``outside_articles.jobs`` (the batches are made
+     *     again from them, so their prompts need not be sent back), or ``background`` for the
+     *     prompt your background run made.
+     */
+    PicksArticlesImport: {
+      /**
+       * Answers
+       * @description One answer per batch pasted, in any order; a batch left out keeps its stocks' headlines only.
+       */
+      answers?: components['schemas']['ArticleAnswer'][]
+      /**
+       * Background
+       * @description Complete the prompt your latest background run made, stored on the server, in place of ``context`` and ``jobs``.
+       * @default false
+       */
+      background?: boolean
+      /** @description The context the export returned. */
+      context?: components['schemas']['PicksContext'] | null
+      /**
+       * Effort Used
+       * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
+       */
+      effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Jobs
+       * @description The export's ``outside_articles.jobs``.
+       */
+      jobs?: components['schemas']['ArticleJob'][]
+      /** @description The options the prompt was exported with. */
+      request?: components['schemas']['PicksRequest']
+    }
+    /**
      * PicksCandidateList
      * @description The securities the next list of picks would weigh, for the settings given.
      */
@@ -11600,6 +11946,8 @@ export interface components {
        * @description A name to save the prompt under.
        */
       filename: string
+      /** @description With ``outside_articles`` asked: the article prompts, one per batch, to paste into Claude outside the app, and once completed, what their answers gave. While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers to ``/picks/articles/import`` for the prompt with the write-ups. */
+      outside_articles?: components['schemas']['OutsideArticles'] | null
       /**
        * Prompt
        * @description Markdown to paste into one message to Claude.
@@ -11916,6 +12264,12 @@ export interface components {
        * @description Saved portfolios whose holdings Claude is shown, so it picks with what you already own in mind; empty for none. They come with what PyQxel already knows of them (the screener's figures), at no extra request.
        */
       holdings_portfolios?: number[]
+      /**
+       * Outside Articles
+       * @description For a prompt for Claude outside the app (``/picks/prompt``, or ``/picks/background`` with ``kind`` ``prompt``): read no news article on the Anthropic key, and return the article prompts instead, one per batch, for Claude outside the app to write up (``outside_articles`` in the export), completed by ``/picks/articles/import``. Ignored for a list made in the app.
+       * @default false
+       */
+      outside_articles?: boolean
       profile?: components['schemas']['PicksProfile']
       /**
        * Rebuild
@@ -12267,6 +12621,17 @@ export interface components {
      *     and the writing.
      */
     PicksUsage: {
+      /**
+       * Articles Effort
+       * @description The effort those article chats were written at, as the person noted it.
+       */
+      articles_effort?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Articles Outside
+       * @description Whether the prompt's news articles were written up in Claude outside the app, so none was read on the Anthropic key.
+       * @default false
+       */
+      articles_outside?: boolean
       /**
        * Dollars
        * @description About what the list cost on the Anthropic key, at base prices.
@@ -19061,6 +19426,72 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksResponse']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  check_article_batch_api_v1_picks_articles_check_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ArticleBatchCheck']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ArticleBatchCount']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  import_article_write_ups_api_v1_picks_articles_import_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PicksArticlesImport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksPromptExport']
         }
       }
       /** @description Validation Error */

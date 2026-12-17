@@ -373,7 +373,7 @@ MARKET_ARTICLE_CHARS: int = 4000
 async def _with_market_articles(context: MarketContext) -> MarketContext:
     """``context`` with the text of its most market-moving articles."""
     [headlines] = await with_article_texts(
-        [context.headlines], MARKET_ARTICLES_READ, MARKET_ARTICLE_CHARS
+        [context.headlines], MARKET_ARTICLES_READ, MARKET_ARTICLE_CHARS, kind="market"
     )
     return context.model_copy(update={"headlines": headlines})
 
@@ -530,7 +530,10 @@ async def fetch_picks_backdrop(
             ).model_copy(update={"calendar_days": days, "economy": economy})
         ),
         with_article_texts(
-            [top_headlines(deals, PICKS_DEAL_HEADLINES)], DEAL_ARTICLES_READ, MARKET_ARTICLE_CHARS
+            [top_headlines(deals, PICKS_DEAL_HEADLINES)],
+            DEAL_ARTICLES_READ,
+            MARKET_ARTICLE_CHARS,
+            kind="deals",
         ),
     )
     return PicksBackdrop(

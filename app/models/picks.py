@@ -199,6 +199,14 @@ class PicksRequest(BaseModel):
         "now written up briefly (about 160 words each, the facts that matter most), so a "
         "prompt that weighs the whole screener fits what claude.ai reads at once.",
     )
+    outside_articles: bool = Field(
+        default=False,
+        description="For a prompt for Claude outside the app (``/picks/prompt``, or "
+        "``/picks/background`` with ``kind`` ``prompt``): read no news article on the "
+        "Anthropic key, and return the article prompts instead, one per batch, for Claude "
+        "outside the app to write up (``outside_articles`` in the export), completed by "
+        "``/picks/articles/import``. Ignored for a list made in the app.",
+    )
     wait_seconds: int = Field(
         default=0, ge=0, le=MAX_PICKS_WAIT_SECONDS, description=WAIT_DESCRIPTION
     )
@@ -450,6 +458,16 @@ class BackgroundPicksStatus(BaseModel):
         default=False,
         description="Whether a ``prompt`` run's prompt is ready, at "
         "``GET /picks/background/prompt``.",
+    )
+    outside_articles: bool = Field(
+        default=False,
+        description="Whether a ``prompt`` run leaves its news articles to be written up in "
+        "Claude outside the app.",
+    )
+    articles_pending: bool = Field(
+        default=False,
+        description="Whether its prompt is ready but its articles are still to be written "
+        "up outside the app and pasted back (``/picks/articles/import``).",
     )
 
 
@@ -1232,6 +1250,15 @@ class PicksUsage(BaseModel):
     models: list[ModelUsage] = Field(description="Each model asked, the costliest first.")
     dollars: float = Field(
         ge=0, description="About what the list cost on the Anthropic key, at base prices."
+    )
+    articles_outside: bool = Field(
+        default=False,
+        description="Whether the prompt's news articles were written up in Claude outside "
+        "the app, so none was read on the Anthropic key.",
+    )
+    articles_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
+        default=None,
+        description="The effort those article chats were written at, as the person noted it.",
     )
 
 
