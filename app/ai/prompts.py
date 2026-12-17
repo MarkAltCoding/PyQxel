@@ -431,7 +431,10 @@ under 0.2 is steady); roic (return on invested capital, a decimal); \
 net_debt_to_ebitda (years of earnings to repay debt beyond cash; over 3 is heavy); \
 piotroski_f_score (0 to 9, 7 or more strong, 3 or less weak); forward_pe (the price \
 over analysts' estimate of next year's EPS, empty without one) and forward_eps (that \
-estimate, in dollars per share); the Carhart betas; each \
+estimate, in dollars per share); forward_eps_change_1m and forward_eps_change_3m (how \
+that estimate moved over one and three months, as decimals, empty until PyQxel has \
+tracked it that long: rising estimates have tended to predict returns over the \
+following months); the Carhart betas; each \
 *_sector_pct column, the percentile from 0 to 100 of that figure among its sector's \
 stocks in the whole screener; fundamentals_period_end, which says how old the ratios \
 are; and, where they could be fetched, analyst_buy, analyst_hold, and analyst_sell \
@@ -681,7 +684,11 @@ of profits, debt, liquidity, and efficiency improving on the year before, 0 to 9
 more is strong, 3 or less weak); forward_pe (the price over analysts' estimate of next \
 fiscal year's EPS, empty without an estimate or with an expected loss: below \
 pe_ratio, earnings are expected to grow) and forward_eps (that estimate, in dollars per \
-share); the Carhart betas to the market, size, value, and \
+share); forward_eps_change_1m and forward_eps_change_3m (how that estimate has moved \
+over one and three months, as decimals, from PyQxel's weekly record of it, empty until \
+the record is that long: rising estimates have tended to predict returns over the \
+following months, and a jump can also mean the estimate moved on to a new fiscal year); \
+the Carhart betas to the market, size, value, and \
 momentum, with factor_r_squared; then each *_sector_pct column, the percentile from 0 \
 to 100 of that figure among the stocks of its sector in the whole screener (a P/E \
 percentile of 20 is cheaper than 80% of its profitable peers; a higher percentile is a \

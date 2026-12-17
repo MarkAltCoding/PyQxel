@@ -59,6 +59,8 @@ test('the screener narrows to Nasdaq and sorts by a column', async ({ page }, in
     'F-score',
     'Forward P/E',
     'Forward EPS',
+    'Estimate change, 1 month',
+    'Estimate change, 3 months',
     '1-week return',
     'Share of 52-week high',
     'Best day this month',

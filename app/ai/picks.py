@@ -377,8 +377,8 @@ def picks_research_task(context: PicksContext) -> str:
         "recent headlines, full articles, and SEC filings, chosen for the holding period, for the "
         f"{len(context.candidate_events)} candidates likeliest to be picked, analysts' "
         "rating counts and earnings surprises for some of them, and the Treasury yield "
-        "curve, inflation, and jobs figures. It has no analysts' price targets or "
-        "estimate revisions.",
+        "curve, inflation, and jobs figures. It has no analysts' price targets, and "
+        "estimate revisions only for stocks it has tracked a month or more.",
         "Search for the market and economic backdrop that matters over that holding period "
         "(interest rates and the Federal Reserve, inflation, earnings trends, and what is "
         "leading or lagging the market), for analysts' views and estimate changes, and for "

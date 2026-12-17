@@ -64,6 +64,8 @@ ScreenField = Literal[
     "piotroski_f_score",
     "forward_pe",
     "forward_eps",
+    "forward_eps_change_1m",
+    "forward_eps_change_3m",
     "return_1w",
     "return_1m",
     "return_6m",
@@ -149,6 +151,18 @@ class ScreenMetrics(BaseModel):
         gt=0,
         description="Analysts' estimate of the next fiscal year's earnings per share, as the "
         "price over the forward P/E, per share of this listing in US dollars.",
+    )
+    forward_eps_change_1m: float | None = Field(
+        default=None,
+        description="How analysts' forward EPS estimate has moved over 4 weeks, as a "
+        "fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 "
+        "weekly snapshots exist.",
+    )
+    forward_eps_change_3m: float | None = Field(
+        default=None,
+        description="How analysts' forward EPS estimate has moved over 13 weeks, as a "
+        "fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly "
+        "snapshots exist.",
     )
     return_1w: float | None = Field(
         default=None,

@@ -500,6 +500,22 @@ const entries = {
     bad: 'Below this year’s EPS, or missing because a loss is expected.',
     note: 'From Finnhub, refreshed nightly. Estimates can be wrong, and small companies may have none.',
   },
+  forwardEpsChange1m: {
+    title: 'Estimate change, 1 month',
+    what: 'How analysts’ forward EPS estimate has moved over the last 4 weeks.',
+    formula: 'Change = forward EPS now ÷ forward EPS 4 weeks ago − 1',
+    good: 'Rising: analysts raising estimates has tended to come before gains over the next months.',
+    bad: 'Falling, above all by more than a few percent.',
+    note: 'Blank until PyQxel has 5 weekly readings. A jump can mean the estimate moved to a new fiscal year.',
+  },
+  forwardEpsChange3m: {
+    title: 'Estimate change, 3 months',
+    what: 'How analysts’ forward EPS estimate has moved over the last 13 weeks.',
+    formula: 'Change = forward EPS now ÷ forward EPS 13 weeks ago − 1',
+    good: 'Rising: analysts raising estimates has tended to come before gains over the next months.',
+    bad: 'Falling, above all by more than a few percent.',
+    note: 'Blank until PyQxel has 14 weekly readings. A jump can mean the estimate moved to a new fiscal year.',
+  },
   peg: {
     title: 'PEG ratio',
     what: 'The P/E adjusted for growth, to judge whether a high P/E is earned.',

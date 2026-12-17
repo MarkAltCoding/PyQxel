@@ -9937,6 +9937,8 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'forward_eps_change_1m'
+        | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
         | 'return_6m'
@@ -10433,6 +10435,16 @@ export interface components {
        * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
        */
       forward_eps?: number | null
+      /**
+       * Forward Eps Change 1M
+       * @description How analysts' forward EPS estimate has moved over 4 weeks, as a fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 weekly snapshots exist.
+       */
+      forward_eps_change_1m?: number | null
+      /**
+       * Forward Eps Change 3M
+       * @description How analysts' forward EPS estimate has moved over 13 weeks, as a fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly snapshots exist.
+       */
+      forward_eps_change_3m?: number | null
       /**
        * Forward Pe
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
@@ -13485,6 +13497,16 @@ export interface components {
        */
       forward_eps?: number | null
       /**
+       * Forward Eps Change 1M
+       * @description How analysts' forward EPS estimate has moved over 4 weeks, as a fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 weekly snapshots exist.
+       */
+      forward_eps_change_1m?: number | null
+      /**
+       * Forward Eps Change 3M
+       * @description How analysts' forward EPS estimate has moved over 13 weeks, as a fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly snapshots exist.
+       */
+      forward_eps_change_3m?: number | null
+      /**
        * Forward Pe
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
        */
@@ -14761,6 +14783,16 @@ export interface components {
        */
       forward_eps?: number | null
       /**
+       * Forward Eps Change 1M
+       * @description How analysts' forward EPS estimate has moved over 4 weeks, as a fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 weekly snapshots exist.
+       */
+      forward_eps_change_1m?: number | null
+      /**
+       * Forward Eps Change 3M
+       * @description How analysts' forward EPS estimate has moved over 13 weeks, as a fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly snapshots exist.
+       */
+      forward_eps_change_3m?: number | null
+      /**
        * Forward Pe
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
        */
@@ -14983,6 +15015,8 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'forward_eps_change_1m'
+        | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
         | 'return_6m'
@@ -15114,6 +15148,8 @@ export interface components {
         | 'piotroski_f_score'
         | 'forward_pe'
         | 'forward_eps'
+        | 'forward_eps_change_1m'
+        | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
         | 'return_6m'
@@ -15201,6 +15237,16 @@ export interface components {
        * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
        */
       forward_eps?: number | null
+      /**
+       * Forward Eps Change 1M
+       * @description How analysts' forward EPS estimate has moved over 4 weeks, as a fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 weekly snapshots exist.
+       */
+      forward_eps_change_1m?: number | null
+      /**
+       * Forward Eps Change 3M
+       * @description How analysts' forward EPS estimate has moved over 13 weeks, as a fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly snapshots exist.
+       */
+      forward_eps_change_3m?: number | null
       /**
        * Forward Pe
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.
@@ -15431,6 +15477,16 @@ export interface components {
        * @description Analysts' estimate of the next fiscal year's earnings per share, as the price over the forward P/E, per share of this listing in US dollars.
        */
       forward_eps?: number | null
+      /**
+       * Forward Eps Change 1M
+       * @description How analysts' forward EPS estimate has moved over 4 weeks, as a fraction (0.05 is up 5%), from the weekly snapshots PyQxel keeps; null until 5 weekly snapshots exist.
+       */
+      forward_eps_change_1m?: number | null
+      /**
+       * Forward Eps Change 3M
+       * @description How analysts' forward EPS estimate has moved over 13 weeks, as a fraction, from the weekly snapshots PyQxel keeps; null until 14 weekly snapshots exist.
+       */
+      forward_eps_change_3m?: number | null
       /**
        * Forward Pe
        * @description Price over analysts' estimate of the next fiscal year's earnings per share, from Finnhub's basic financials; null without an estimate, after an expected loss, and in a universe built without Finnhub.

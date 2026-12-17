@@ -80,6 +80,7 @@ from app.data.universe import (
     fetch_share_counts,
     is_common_name,
 )
+from app.db.estimate_revisions import with_estimate_revisions
 from app.db.screener import (
     finish_run,
     fundamentals_refreshed_at,
@@ -592,6 +593,7 @@ async def _refresh_with(market: FmpSession, sec: SecStage, today: date) -> Refre
         _score, universe, caps, profiles, financials, factors, exchange_rates, today
     )
     async with get_sessionmaker()() as session:
+        stocks = await with_estimate_revisions(session, stocks, today)
         count = await replace_universe(session, stocks)
     logger.info("Stored %d stocks in the screened universe.", count)
 

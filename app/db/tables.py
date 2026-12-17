@@ -585,6 +585,8 @@ class ScreenedStockColumns:
     piotroski_f_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     forward_pe: Mapped[float | None] = mapped_column(Float, nullable=True)
     forward_eps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forward_eps_change_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    forward_eps_change_3m: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_6m: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_12_1: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -1029,6 +1031,18 @@ class ProviderFeatureUsageRecord(Base):
     feature: Mapped[str] = mapped_column(String(16), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     requests: Mapped[int] = mapped_column(Integer)
+
+
+class ForwardEpsSnapshotRecord(Base):
+    """A stock's forward EPS (analysts' estimate of next fiscal year's earnings per share)
+    in one week, shared by every universe: the latest refresh in the week sets it. Kept so
+    the screener can show how the estimate has moved (:mod:`app.db.estimate_revisions`)."""
+
+    __tablename__ = "forward_eps_snapshots"
+
+    symbol: Mapped[str] = mapped_column(String(32), primary_key=True)
+    week: Mapped[date] = mapped_column(Date, primary_key=True)
+    forward_eps: Mapped[float] = mapped_column(Float)
 
 
 class ProviderSymbolRecord(Base):

@@ -176,6 +176,7 @@ from app.db.scheduled_picks import (
     horizon_for,
     start_picks_run,
 )
+from app.db.estimate_revisions import with_estimate_revisions
 from app.db.holdings import get_holdings
 from app.db.refresh_progress import (
     BURST_SPACING,
@@ -900,6 +901,7 @@ async def _finish(
     if not screened:
         raise RuntimeError("No stock passed the baseline filters; your universe was kept.")
     async with get_sessionmaker()() as session:
+        screened = await with_estimate_revisions(session, screened, today)
         count = await replace_user_universe(session, user_id, screened)
     kept = {stock.symbol for stock in screened}
     priced = [symbol for symbol in histories if symbol in kept]
