@@ -401,8 +401,12 @@ describe('PicksPage', () => {
     await screen.findByText('The latest.')
     const savedCard = () => document.getElementById('saved-picks')!
     await screen.findByRole('heading', { name: 'Saved Claude’s Picks' })
-    const table = await within(savedCard()).findByRole('table')
-    expect(within(table).getByText('+5.0%')).toBeInTheDocument()
+    // Under the Picks tab the saved lists show no returns; the Performance tab has them.
+    await within(savedCard()).findByRole('table')
+    expect(within(savedCard()).queryByText('+5.0%')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Performance' }))
+    const table = within(savedCard()).getByRole('table')
+    expect(await within(table).findByText('+5.0%')).toBeInTheDocument()
     expect(within(table).getByText(/\(ended\)/)).toBeInTheDocument()
 
     const compare = screen.getByRole('group', { name: 'Compare saved picks with' })
@@ -423,6 +427,7 @@ describe('PicksPage', () => {
       'href',
       `/screener?picks=${older}`,
     )
+    await userEvent.click(screen.getByRole('tab', { name: 'Picks' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete these picks' }))
 
     expect(await screen.findByText('The latest.')).toBeInTheDocument()

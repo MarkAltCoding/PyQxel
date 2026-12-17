@@ -314,6 +314,24 @@ test('a Claude check is offered beside the automatic checks, in the app or outsi
   expect(wide).toBeLessThanOrEqual(375)
 })
 
+test('with no saved lists, the saved card offers no benchmark or checks to choose', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/picks/latest', (route) =>
+    route.fulfill({ status: 404, json: { detail: 'No picks yet.' } }),
+  )
+  await page.route('**/api/v1/picks/performance?*', (route) =>
+    route.fulfill({
+      json: { benchmark: 'SPY', benchmark_name: 'S&P 500 (SPY)', scope: 'portfolio', items: [] },
+    }),
+  )
+  await page.goto('/picks')
+  const saved = page.locator('#saved-picks')
+  await expect(saved.getByText('Lists of picks Claude makes for you are saved here.')).toBeVisible()
+  await expect(saved.getByRole('group', { name: 'Compare saved picks with' })).toHaveCount(0)
+  await expect(saved.getByRole('checkbox', { name: 'Include checks' })).toHaveCount(0)
+})
+
 test('saved picks are listed, and outside Claude is told it may search the web', async ({
   page,
 }, info) => {
@@ -333,11 +351,29 @@ test('saved picks are listed, and outside Claude is told it may search the web',
   await expect(saved.getByRole('heading', { name: 'Saved Claude’s Picks' })).toBeVisible()
   await expect(saved.locator('tbody tr')).toHaveCount(1)
   await expect(saved.getByRole('cell', { name: 'BRAVO, CHARL, BNDX' })).toBeVisible()
+  // Under the Picks tab the saved lists show what finds, opens, and deletes one; how
+  // they have done waits for the Performance tab.
+  await expect(saved.getByRole('columnheader', { name: 'Made' })).toBeVisible()
+  await expect(saved.getByRole('button', { name: 'Delete' })).toBeVisible()
+  await expect(saved.getByRole('columnheader', { name: /^Return/ })).toHaveCount(0)
+  await expect(saved.getByRole('group', { name: 'Compare saved picks with' })).toHaveCount(0)
+  await expect(saved.locator('#picks-record')).toHaveCount(0)
+  // The shown list's performance is a tab of its own.
+  await saved.getByRole('button', { name: 'Performance tab' }).click()
+  await expect(page.locator('#picks-performance')).toBeVisible()
   // The test server has no price keys, so the lists stay listed without their returns.
   await expect(saved.getByText(/could not be priced/)).toBeVisible()
-  // The shown list's performance is a tab of its own.
+  await expect(saved.getByRole('columnheader', { name: /^Return/ })).toBeVisible()
+  // A choice made there is kept while another tab is open.
+  await saved.getByRole('button', { name: 'Nasdaq-100' }).click()
+  await page.getByRole('tab', { name: 'Saved Checks' }).click()
+  await expect(saved.getByRole('group', { name: 'Compare saved picks with' })).toHaveCount(0)
   await page.getByRole('tab', { name: 'Performance' }).click()
-  await expect(page.locator('#picks-performance')).toBeVisible()
+  await expect(saved.getByRole('button', { name: 'Nasdaq-100' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await saved.getByRole('button', { name: 'S&P 500' }).click()
 
   // The track record of the chosen lists, with a month of days for its ratios.
   const stats = (sharpe: number) => ({

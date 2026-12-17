@@ -615,6 +615,11 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
           onScope={chooseScope}
           others={scopeOthers}
           onListScope={chooseListScope}
+          performance={!shown?.id || runTab === 'performance'}
+          onPerformance={() => {
+            setRunTab('performance')
+            document.getElementById('picks')?.scrollIntoView?.({ behavior: 'smooth' })
+          }}
         />
       </div>
     )

@@ -433,7 +433,15 @@ export function SavedPicksCard({
   onScope,
   others,
   onListScope,
+  performance = true,
+  onPerformance,
 }: {
+  /** Whether to show how the lists have done (the benchmark, the returns, and the track
+   * record): with the run's Performance tab alone, so the other tabs keep only what finds,
+   * opens, and deletes a list. The choices are kept while hidden. */
+  performance?: boolean
+  /** Opens the Performance tab, offered while the performance parts are hidden. */
+  onPerformance?: () => void
   /** The list shown above, marked in the table. */
   openedId: string | null
   onOpen: (id: string) => void
@@ -484,23 +492,38 @@ export function SavedPicksCard({
           <InfoTip topic="savedPicks" />
         </div>
       </div>
-      <div className="filter-row card-filters">
-        <IncludeChecks checked={withChecks} onChange={setWithChecks} />
-        {rebuilds && (
-          <ScopeChoice
-            label="What every rebuild's performance counts"
-            value={scope}
-            onChange={onScope}
+      {!performance && items.length > 0 && (
+        <p className="muted" style={{ marginTop: 0 }}>
+          How these lists have done, and their track record, are on the{' '}
+          {onPerformance ? (
+            <button type="button" className="link-button" onClick={onPerformance}>
+              Performance tab
+            </button>
+          ) : (
+            'Performance tab'
+          )}
+          .
+        </p>
+      )}
+      {performance && items.length > 0 && (
+        <div className="filter-row card-filters">
+          <IncludeChecks checked={withChecks} onChange={setWithChecks} />
+          {rebuilds && (
+            <ScopeChoice
+              label="What every rebuild's performance counts"
+              value={scope}
+              onChange={onScope}
+            />
+          )}
+          <BenchmarkChoice
+            label="Compare saved picks with"
+            value={benchmark}
+            onChange={onBenchmark}
           />
-        )}
-        <BenchmarkChoice
-          label="Compare saved picks with"
-          value={benchmark}
-          onChange={onBenchmark}
-        />
-      </div>
+        </div>
+      )}
       {saved.error !== null && <ErrorNotice error={saved.error} />}
-      {saved.data?.notice && <Notice tone="warning">{saved.data.notice}</Notice>}
+      {performance && saved.data?.notice && <Notice tone="warning">{saved.data.notice}</Notice>}
       {saved.isLoading && (
         <div className="empty">
           <div className="spinner" style={{ margin: '0 auto' }} />
@@ -514,48 +537,54 @@ export function SavedPicksCard({
           <table className="data">
             <thead>
               <tr>
-                <th>
-                  <span className="heading-with-info">
-                    Compare
-                    <InfoTip topic="picksRecord" />
-                  </span>
-                </th>
+                {performance && (
+                  <th>
+                    <span className="heading-with-info">
+                      Compare
+                      <InfoTip topic="picksRecord" />
+                    </span>
+                  </th>
+                )}
                 <th>Made</th>
                 <th>Held for</th>
                 <th>Picks</th>
                 <th>Written by</th>
-                <th className="num">
-                  <span className="heading-with-info">
-                    Return
-                    <InfoTip topic="picksReturn" />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="heading-with-info">
-                    {short}
-                    <InfoTip topic="picksBenchmarkReturn" />
-                  </span>
-                </th>
-                <th className="num">
-                  <span className="heading-with-info">
-                    Versus
-                    <InfoTip topic="picksExcess" />
-                  </span>
-                </th>
-                {rebuilds && (
-                  <th>
-                    <span className="heading-with-info">
-                      Counts
-                      <InfoTip topic="picksScope" />
-                    </span>
-                  </th>
+                {performance && (
+                  <>
+                    <th className="num">
+                      <span className="heading-with-info">
+                        Return
+                        <InfoTip topic="picksReturn" />
+                      </span>
+                    </th>
+                    <th className="num">
+                      <span className="heading-with-info">
+                        {short}
+                        <InfoTip topic="picksBenchmarkReturn" />
+                      </span>
+                    </th>
+                    <th className="num">
+                      <span className="heading-with-info">
+                        Versus
+                        <InfoTip topic="picksExcess" />
+                      </span>
+                    </th>
+                    {rebuilds && (
+                      <th>
+                        <span className="heading-with-info">
+                          Counts
+                          <InfoTip topic="picksScope" />
+                        </span>
+                      </th>
+                    )}
+                    <th>
+                      <span className="heading-with-info">
+                        Tracked until
+                        <InfoTip topic="picksTracking" />
+                      </span>
+                    </th>
+                  </>
                 )}
-                <th>
-                  <span className="heading-with-info">
-                    Tracked until
-                    <InfoTip topic="picksTracking" />
-                  </span>
-                </th>
                 <th>
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -571,14 +600,16 @@ export function SavedPicksCard({
                   }
                   onClick={() => onOpen(item.id)}
                 >
-                  <td onClick={(event) => event.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      aria-label={`Include the list of ${dateTime(item.generated_at)} in the track record`}
-                      checked={selected.includes(item.id)}
-                      onChange={() => choose(toggled(selected, item.id))}
-                    />
-                  </td>
+                  {performance && (
+                    <td onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Include the list of ${dateTime(item.generated_at)} in the track record`}
+                        checked={selected.includes(item.id)}
+                        onChange={() => choose(toggled(selected, item.id))}
+                      />
+                    </td>
+                  )}
                   <td>
                     <button
                       type="button"
@@ -599,38 +630,42 @@ export function SavedPicksCard({
                   <td title={modelName(item.model, item.effort)}>
                     {shortModelName(item.model, item.effort)}
                   </td>
-                  <td className={`num ${tone(item.total_return) ?? ''}`}>
-                    {signedPercent(item.total_return)}
-                  </td>
-                  <td className="num">{signedPercent(item.benchmark_return)}</td>
-                  <td className={`num ${tone(item.excess_return) ?? ''}`}>
-                    {signedPercent(item.excess_return)}
-                  </td>
-                  {rebuilds && (
-                    <td onClick={(event) => event.stopPropagation()}>
-                      {item.rebuild ? (
-                        <select
-                          aria-label={`What the list of ${dateTime(item.generated_at)} counts`}
-                          value={scopeOf(item.id, scope, others)}
-                          onChange={(event) =>
-                            onListScope(item.id, event.target.value as PicksScope)
-                          }
-                        >
-                          {PICKS_SCOPES.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="muted">Picks only (no rebuild)</span>
+                  {performance && (
+                    <>
+                      <td className={`num ${tone(item.total_return) ?? ''}`}>
+                        {signedPercent(item.total_return)}
+                      </td>
+                      <td className="num">{signedPercent(item.benchmark_return)}</td>
+                      <td className={`num ${tone(item.excess_return) ?? ''}`}>
+                        {signedPercent(item.excess_return)}
+                      </td>
+                      {rebuilds && (
+                        <td onClick={(event) => event.stopPropagation()}>
+                          {item.rebuild ? (
+                            <select
+                              aria-label={`What the list of ${dateTime(item.generated_at)} counts`}
+                              value={scopeOf(item.id, scope, others)}
+                              onChange={(event) =>
+                                onListScope(item.id, event.target.value as PicksScope)
+                              }
+                            >
+                              {PICKS_SCOPES.map((option) => (
+                                <option key={option.value} value={option.value}>
+                                  {option.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="muted">Picks only (no rebuild)</span>
+                          )}
+                        </td>
                       )}
-                    </td>
+                      <td className="muted">
+                        {shortDate(item.ends_on)}
+                        {item.ended ? ' (ended)' : ''}
+                      </td>
+                    </>
                   )}
-                  <td className="muted">
-                    {shortDate(item.ends_on)}
-                    {item.ended ? ' (ended)' : ''}
-                  </td>
                   <td>
                     <button
                       type="button"
@@ -649,7 +684,7 @@ export function SavedPicksCard({
           </table>
         </div>
       )}
-      {items.length > 0 && (
+      {performance && items.length > 0 && (
         <div id="picks-record" className="stack" style={{ gap: 10, marginTop: 16 }}>
           <div className="heading-with-info">
             <h3>Track Record of the Chosen Lists</h3>
