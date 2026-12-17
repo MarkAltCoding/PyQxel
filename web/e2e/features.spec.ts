@@ -1554,7 +1554,7 @@ test('the portfolio links to Claude’s Picks, which the review can weigh', asyn
 test('the Markets page explains the trading sessions beside its status', async ({ page }) => {
   await signIn(page)
   // With no Finnhub key the server knows no status, so give the page one in the overnight
-  // session that begins on December 6, 2026.
+  // session that began on December 6, 2026.
   await page.route('**/api/v1/markets/calendar**', async (route) => {
     const response = await route.fetch()
     const body = await response.json()
@@ -1578,7 +1578,7 @@ test('the Markets page explains the trading sessions beside its status', async (
     page.getByText(/^US markets open, overnight session, regular hours open .* at 9:30 AM ET$/),
   ).toBeVisible()
   await page.getByRole('button', { name: 'About US trading sessions' }).click()
-  await expect(page.getByRole('tooltip')).toContainText('NYSE Arca trades 23 hours a day')
+  await expect(page.getByRole('tooltip')).toContainText('Nasdaq and NYSE Arca also trade overnight')
   await expect(page.getByRole('tooltip')).toContainText(
     'Fidelity’s extended hours take limit orders only',
   )

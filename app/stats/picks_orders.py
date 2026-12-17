@@ -3,7 +3,7 @@ bars to say whether, when, and at what price each would have filled.
 
 Daily bars hold the regular session's open, high, low, and close (9:30 a.m. to the 4 p.m.
 official close), not the order prices came in. That is the session the orders are for:
-Fidelity fills market, day, and fractional orders only then, and offers no overnight
+Fidelity fills market and fractional orders only then, and publishes no overnight
 session, so the trading Nasdaq and NYSE Arca add outside it from December 6, 2026 is left
 out. The replay takes the conservative reading where a bar allows two:
 

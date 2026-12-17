@@ -62,20 +62,20 @@ could tie to a page, not that nothing happened."""
 
 TRADING_HOURS: str = """
 
-US trading hours, in Eastern Time (ET): from December 6, 2026, Nasdaq and NYSE Arca trade \
+US trading hours, in Eastern Time (ET): since December 6, 2026, Nasdaq and NYSE Arca trade \
 23 hours a day, from Sunday 9 p.m. to Friday 8 p.m., in four sessions: overnight (9 p.m. \
 to 4 a.m., Sunday through Thursday nights, counted as the next day's trading), \
 pre-market (4 to 9:30 a.m.), regular (9:30 a.m. to 4 p.m.), and after-hours (4 to 8 \
-p.m.), with a pause from 8 to 9 p.m. The NYSE itself keeps its hours. The opening and \
-closing auctions stay at 9:30 a.m. and 4 p.m., and the 4 p.m. close is still the \
-official close: every daily price and "latest close" in the data is the regular \
-session's. Outside the regular session trading is thinner and spreads wider, and orders \
-must be limit orders. Fidelity does not offer the overnight session yet (it plans to in \
-2027); its pre-market runs 7 to 9:28 a.m. and its after-hours 4 to 8 p.m., for limit \
-orders on whole shares only, and its market orders, day orders, and fractional-share \
-orders fill only in the regular session. So when you say when or how to place an order, \
-plan it for the regular session unless an extended session clearly suits it better, and \
-then say it needs a limit order on whole shares."""
+p.m.), with a pause from 8 to 9 p.m. Monday through Thursday. The New York Stock Exchange \
+itself keeps its hours. The opening and closing auctions stay at 9:30 a.m. and 4 p.m., \
+and the 4 p.m. close is still the official close: every daily price and "latest close" in \
+the data is the regular session's. Outside the regular session trading is usually thinner \
+and spreads wider. Some brokers offer overnight trading, but do not assume a Fidelity \
+account can: the extended sessions Fidelity publishes are a pre-market from 7 to 9:28 \
+a.m. and an after-hours from 4 to 8 p.m. They take limit orders only, and its market \
+orders and fractional-share orders fill only in the regular session. So when you say when \
+or how to place an order, plan it for the regular session unless an extended session \
+clearly suits it better, and then say it needs a limit order on whole shares."""
 """The US trading sessions and what a Fidelity account can trade in each, for any report
 that says when or how to place an order."""
 

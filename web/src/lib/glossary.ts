@@ -1167,9 +1167,9 @@ const entries = {
   },
   marketSessions: {
     title: 'US trading sessions',
-    what: 'Regular hours are 9:30 a.m.–4 p.m. Eastern, with pre-market and after-hours sessions around them. Since Dec 6, 2026, NYSE Arca trades 23 hours a day, five days a week.',
+    what: 'Regular hours are 9:30 a.m.–4 p.m. Eastern, with pre-market and after-hours sessions. Since Dec 6, 2026, Nasdaq and NYSE Arca also trade overnight, 23 hours a day, five days a week.',
     note: 'Prices here use the 4 p.m. official close. Fidelity’s extended hours take limit orders only, and fractions trade only in regular hours.',
-    more: 'Outside regular hours fewer people trade, so prices jump more and the gap between buy and sell prices is wider. Fidelity’s pre-market runs 7 to 9:28 a.m. and its after-hours 4 to 8 p.m. Eastern.',
+    more: 'Outside regular hours fewer people trade, so prices usually jump more and the gap between buy and sell prices is wider. Fidelity’s pre-market runs 7 to 9:28 a.m. and its after-hours 4 to 8 p.m. Eastern; don’t count on trading overnight there.',
   },
   refreshSchedule: {
     title: 'How often it refreshes',

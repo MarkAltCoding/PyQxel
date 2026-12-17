@@ -7,10 +7,9 @@
 // canceled (up to 180 days), and conditional orders (OCO, one-cancels-the-other, and
 // OTOCO, one-triggers-a-one-cancels-the-other). Fractional shares, entered in dollars (from
 // $1), take a market order or a day limit order, filled only in the regular session (9:30
-// a.m. to 4 p.m. Eastern), and no stop or conditional orders. Fidelity does not offer the
-// overnight session that began on December 6, 2026, and its pre-market and after-hours
-// sessions take limit orders on whole shares only, so every step is for the regular
-// session. The picks keep their ideal sizes: the whole shares take Claude's order as
+// a.m. to 4 p.m. Eastern), and no stop or conditional orders. The extended sessions Fidelity
+// publishes, pre-market and after-hours, take limit orders on whole shares only (it
+// publishes no overnight one), so every step is for the regular session. The picks keep their ideal sizes: the whole shares take Claude's order as
 // given, and the fraction left over is bought with an order of the same kind in dollars:
 // at market, or with a day limit at the same price, entered again each morning until the
 // order's last day, which is what a good-'til-canceled order would do.
