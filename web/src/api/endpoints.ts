@@ -47,6 +47,7 @@ import type {
   ArticleBatchCount,
   FirstPassImport,
   PicksArticlesImport,
+  ReviewArticlesImport,
   ReviewFirstPassImport,
   FirstPassPromptExport,
   FirstPassResult,
@@ -602,6 +603,12 @@ export const checkArticleBatch = (groups: ArticleBatch['groups'], response: stri
 /** The picks prompt completed with the articles Claude wrote up outside the app. */
 export const importArticleWriteUps = (body: PicksArticlesImport) =>
   api<PicksPromptExport>(`${V1}/picks/articles/import`, { method: 'POST', body })
+/** The review prompt completed with the articles Claude wrote up outside the app. */
+export const importReviewArticleWriteUps = (body: ReviewArticlesImport) =>
+  api<PortfolioPromptExport>(`${V1}/portfolio/analysis/articles/import`, {
+    method: 'POST',
+    body,
+  })
 /** What weighing the whole screener would read and cost for a review's candidates. */
 export const estimateReviewFirstPass = (body: PortfolioAnalysisRequest) =>
   api<FirstPassEstimate>(`${V1}/portfolio/analysis/first-pass/estimate`, { method: 'POST', body })

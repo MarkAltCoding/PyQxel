@@ -425,9 +425,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // Outside the app, the news articles may be written up there too, in chats of their own
   // before the main prompt; the choice is remembered.
   const hasAnthropicKey = Boolean(providerKeys().anthropic)
-  const [articleWriter, setArticleWriter] = useState<ArticleWriter>(() =>
-    storedArticleWriter(hasAnthropicKey),
-  )
+  const [articleWriter, setArticleWriter] = useState<ArticleWriter>(() => storedArticleWriter())
   const chooseArticleWriter = (writer: ArticleWriter) => {
     setArticleWriter(writer)
     storeArticleWriter(writer)

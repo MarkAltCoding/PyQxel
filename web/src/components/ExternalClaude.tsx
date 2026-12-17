@@ -24,6 +24,8 @@ export interface ExportedPrompt {
   pending?: boolean
   /** What that step made of the prompt, shown above it once done. */
   stepNote?: string | null
+  /** Something to do with this prompt outside the app, shown beside it. */
+  note?: string | null
 }
 
 /** What to tell Claude with a long prompt, so that it reads the tables rather than
@@ -288,6 +290,7 @@ export function ExternalClaude({
                   your Claude plan it costs nothing extra.
                 </p>
               )}
+              {exported?.note && !stepping && <Notice>{exported.note}</Notice>}
               {exported?.notice && <Notice tone="warning">{exported.notice}</Notice>}
               {exported && !stepping && message && (
                 <div className="opening-message">

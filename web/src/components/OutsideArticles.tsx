@@ -17,6 +17,7 @@ import {
 } from '../lib/outsideClaude'
 import { promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
+import type { InfoKey } from '../lib/glossary'
 import { Segmented } from './Segmented'
 import { ErrorNotice, Notice } from './Notice'
 
@@ -243,24 +244,25 @@ export function ArticleWriterChoice({
   value,
   onChange,
   hasKey,
+  label = 'Write up the news articles',
+  topic = 'picksOutsideArticles',
 }: {
   value: ArticleWriter
   onChange: (value: ArticleWriter) => void
   /** Whether an Anthropic key is in Settings; without one, the key leaves no articles. */
   hasKey: boolean
+  /** What the choice is called, as for a stock report, whose articles are read in place. */
+  label?: string
+  /** The glossary entry that explains it for this kind of prompt. */
+  topic?: InfoKey
 }) {
   return (
     <div className="field article-writer">
       <span className="heading-with-info">
-        <span>Write up the news articles</span>
-        <InfoTip topic="picksOutsideArticles" />
+        <span>{label}</span>
+        <InfoTip topic={topic} />
       </span>
-      <Segmented
-        label="Write up the news articles"
-        value={value}
-        options={ARTICLE_WRITERS}
-        onChange={onChange}
-      />
+      <Segmented label={label} value={value} options={ARTICLE_WRITERS} onChange={onChange} />
       {value === 'key' && !hasKey && (
         <p className="disclaimer" style={{ margin: 0 }}>
           With no Anthropic key, the prompt would have headlines only: choose Claude outside the

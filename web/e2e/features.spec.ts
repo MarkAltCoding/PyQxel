@@ -1315,6 +1315,150 @@ test('the news articles can be written up in Claude outside the app, batch by ba
   await expect(outside.getByLabel('Claude’s answer to batch 1')).toHaveValue(/Wrote 60 of 60/)
 })
 
+test('a stock report’s prompt leaves its articles for Claude to read in the same chat', async ({
+  page,
+}, info) => {
+  // The test server reaches no market data, so the report's prompt is stood in for.
+  let asked: unknown = null
+  await page.route('**/api/v1/stocks/*/analysis/prompt', (route) => {
+    asked = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        prompt: '# A report prompt\n\n## News articles to read first\n',
+        filename: 'pyqxel-ALFA-thesis-1y-prompt.md',
+        context: { ticker: { symbol: 'ALFA' } },
+        articles_to_read: 30,
+      },
+    })
+  })
+  await page.goto('/stocks/ALFA#ai-report')
+  const panel = page.locator('#ai-report')
+  await panel.locator('.external-claude summary').click()
+  const choice = panel.getByRole('group', { name: 'Read the news articles' })
+  // Outside the app is the default, so getting the prompt costs nothing on the key.
+  await expect(choice.getByRole('button', { name: 'In Claude outside the app' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(panel.getByRole('button', { name: 'About Who reads the articles' })).toBeVisible()
+
+  await panel.getByRole('button', { name: 'Get the prompt', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
+  expect(asked).toMatchObject({ outside_articles: true })
+  await expect(
+    panel.getByText(/Claude reads 30 news articles itself in the same chat/),
+  ).toBeVisible()
+  await panel.locator('.external-claude').screenshot({ path: info.outputPath('report.png') })
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(wide).toBeLessThanOrEqual(info.project.name === 'phone' ? 412 : 1280)
+})
+
+test('a review’s articles can be written up in Claude outside the app first', async ({
+  page,
+}, info) => {
+  // The seeded holdings have no prices, so the review's prompt and its completion are
+  // stood in for; counting an answer goes to the real API.
+  const link = (n: number) => `https://news.example.com/review/${n}`
+  const links = [0, 1, 2].map((i) => ({
+    link: link(i),
+    publisher: 'Wire',
+    sentiment: i % 2 ? 'negative' : 'positive',
+    headline: `ALFA story ${i}`,
+    published_at: '2026-12-16T14:00:00Z',
+    rank: i,
+    first: i < 2,
+  }))
+  const jobs = [
+    {
+      kind: 'company',
+      each: 2,
+      first_groups: 0,
+      first_each: 0,
+      max_chars: 4000,
+      groups: [{ name: 'ALFA', count: 2, links }],
+    },
+  ]
+  const batch = {
+    number: 1,
+    of: 1,
+    asked: 2,
+    groups: [{ name: 'ALFA', count: 2, links: links.map((l) => l.link) }],
+    prompt: '# News articles to write up: batch 1 of 1',
+    filename: 'pyqxel-articles-batch-1-of-1-prompt.md',
+  }
+  const exported = {
+    prompt: '# A review prompt, headlines only',
+    filename: 'pyqxel-portfolio-review-1y-prompt.md',
+    context: { period: '1y' },
+    outside_articles: { jobs, batches: [batch], asked: 2, pending: true },
+  }
+  let asked: unknown = null
+  await page.route('**/api/v1/portfolio/analysis/prompt', (route) => {
+    asked = route.request().postDataJSON()
+    return route.fulfill({ json: exported })
+  })
+  let completed: unknown = null
+  await page.route('**/api/v1/portfolio/analysis/articles/import', (route) => {
+    completed = route.request().postDataJSON()
+    return route.fulfill({
+      json: {
+        ...exported,
+        prompt: '# A review prompt, with the write-ups',
+        outside_articles: {
+          ...exported.outside_articles,
+          batches: [{ ...batch, found: 1 }],
+          pending: false,
+          found: 1,
+          skipped: [],
+        },
+      },
+    })
+  })
+  // A review needs priced holdings, which the test server cannot price: weights stand in.
+  await page.route('**/api/v1/portfolio/holdings?*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    const json = await response.json()
+    const holdings = json.holdings.map((h: object) => ({ ...h, weight: 1 / json.holdings.length }))
+    return route.fulfill({ response, json: { ...json, holdings } })
+  })
+  await page.goto('/portfolio')
+  await openPortfolio(page, 1)
+  await page
+    .getByRole('navigation', { name: 'Portfolio pages' })
+    .getByRole('link', { name: 'AI Review' })
+    .click()
+  const review = page.locator('#ai-review')
+  await review.locator('.external-claude summary').click()
+  const choice = review.getByRole('group', { name: 'Write up the news articles' })
+  await expect(choice.getByRole('button', { name: 'In Claude outside the app' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(
+    review.getByRole('button', { name: 'About Who writes up the articles' }),
+  ).toBeVisible()
+
+  await review.getByRole('button', { name: 'Get the prompt', exact: true }).click()
+  await expect(review.getByText('First, the news articles: one chat in Sonnet')).toBeVisible()
+  expect(asked).toMatchObject({ outside_articles: true })
+  await expect(review.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0)
+  await review
+    .getByLabel('Claude’s answer to batch 1')
+    .fill(`=== ${link(0)}\nALFA beat.\n=== ${link(1)}\nUNREADABLE\n=== END`)
+  await expect(review.getByText('Found 1 of 2 write-ups. Fewer than asked for ALFA.')).toBeVisible()
+  await review.locator('.outside-articles').screenshot({ path: info.outputPath('review.png') })
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(wide).toBeLessThanOrEqual(info.project.name === 'phone' ? 412 : 1280)
+
+  await review.getByRole('button', { name: 'Build the main prompt' }).click()
+  await expect(review.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
+  expect(completed).toMatchObject({ jobs, answers: [{ number: 1 }], context: { period: '1y' } })
+  await expect(
+    review.getByText('The main prompt holds 1 of the 2 article write-ups asked for.'),
+  ).toBeVisible()
+})
+
 test('the prompt is offered once the wait plans say how much data it needs', async ({
   page,
 }, info) => {

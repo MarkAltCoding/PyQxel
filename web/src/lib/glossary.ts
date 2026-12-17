@@ -1387,6 +1387,19 @@ const entries = {
     note: 'Outside takes one chat per 100 articles (5 for “All data”). A page a publisher refuses keeps its headline and summary.',
     more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the main prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
   },
+  reportOutsideArticles: {
+    title: 'Who reads the articles',
+    what: 'The report weighs the news articles that matter most. Choose who reads them: Claude on your Anthropic key while the prompt is made, or Claude outside the app in the same chat as the report.',
+    good: 'On your key: about 2 cents an article, under $1 a report. Outside: nothing on your key, only a little more of your Claude plan’s usage.',
+    note: 'Outside, the prompt lists the links at its end; turn web search on so Claude can open them. A page a publisher refuses keeps its headline and summary.',
+  },
+  reviewOutsideArticles: {
+    title: 'Who writes up the articles',
+    what: 'Claude reads the news articles that matter most to the review and writes up each one for the prompt. Choose where: on your Anthropic key, or in Claude outside the app.',
+    good: 'On your key: about 2 cents an article, up to about $8 for “All data.” Outside: nothing on your key, only a share of your Claude plan’s usage.',
+    note: 'Outside takes one chat per 100 articles, before the review’s own chat. A page a publisher refuses keeps its headline and summary.',
+    more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the review’s prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
+  },
   picksAdded: {
     title: 'Also weigh these tickers',
     what: 'Tickers you want Claude to consider beside the screener’s leaders. Each is weighed like every other candidate, and picked only if it is among the best.',

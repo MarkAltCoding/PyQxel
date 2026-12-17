@@ -1,7 +1,9 @@
-// Who writes up a picks prompt's news articles: Claude on the person's Anthropic key (the
-// app reads each article, about two cents apiece), or Claude outside the app, where each
-// batch of links is pasted into its own chat on claude.ai and the answers pasted back.
-// The choice is remembered; without an Anthropic key, outside the app is the default.
+// Who reads a prompt's news articles for Claude outside the app: Claude on the person's
+// Anthropic key (the app reads each article, about two cents apiece), or Claude outside
+// the app, at nothing on the key. For a list of picks or a review, each batch of links is
+// pasted into its own chat on claude.ai and the answers pasted back; a stock report's
+// prompt lists its links for Claude to read in the same chat. One choice serves all three,
+// remembered; outside the app is the default, so getting a prompt costs nothing.
 
 import type { OutsideArticles } from '../api/types'
 import { listed } from './format'
@@ -16,11 +18,18 @@ export const ARTICLE_WRITERS: { value: ArticleWriter; label: string }[] = [
   { value: 'outside', label: 'In Claude outside the app' },
 ]
 
-/** The remembered choice, else the key when there is one and outside the app when not. */
-export function storedArticleWriter(hasKey: boolean): ArticleWriter {
+/** The remembered choice, else outside the app, which costs nothing on the key. */
+export function storedArticleWriter(): ArticleWriter {
   const stored = readStored(KEY)
   if (stored === 'key' || stored === 'outside') return stored
-  return hasKey ? 'key' : 'outside'
+  return 'outside'
+}
+
+/** What a stock report's prompt asks of Claude when it reads its own articles. */
+export function readingNote(count: number | null | undefined): string | null {
+  if (!count) return null
+  const articles = count === 1 ? 'one news article' : `${count} news articles`
+  return `Claude reads ${articles} itself in the same chat, from the links at the end of the prompt: turn web search on in the chat so it can open them.`
 }
 
 export function storeArticleWriter(writer: ArticleWriter): void {

@@ -12,12 +12,15 @@ import {
   getUniverseStatus,
   getStoredPortfolioReview,
   importPortfolioReview,
+  importReviewArticleWriteUps,
   streamPortfolioReview,
 } from '../api/endpoints'
 import { ApiError } from '../api/client'
 import type {
   AccountGoals,
   AccountPlan,
+  ArticleAnswer,
+  PortfolioPromptExport,
   FirstPassResult,
   GroupMode,
   InvestorProfile,
@@ -51,7 +54,14 @@ import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
 import { ContributionLimitsNote } from './AccountSettings'
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
-import { ExternalClaude } from './ExternalClaude'
+import { ExternalClaude, type ExportedPrompt } from './ExternalClaude'
+import { ArticleWriterChoice, OutsideArticles } from './OutsideArticles'
+import {
+  completedNote,
+  storeArticleWriter,
+  storedArticleWriter,
+  type ArticleWriter,
+} from '../lib/outsideArticles'
 import { FirstPassOutside } from './FirstPassOutside'
 import { accountTypeLabel, CAPPED_ACCOUNT_TYPES } from '../lib/accounts'
 import { NoAnthropicKey } from './NoAnthropicKey'
@@ -336,6 +346,19 @@ export function PortfolioReviewCard({
   const idBase = useId()
   const [webSearch, setWebSearch] = useWebSearchChoice()
   const [briefArticles, setBriefArticles] = useBriefArticlesChoice()
+  // Outside the app, the news articles may be written up there too, in chats of their own
+  // before the review's; the choice is remembered, and shared with the picks.
+  const [articleWriter, setArticleWriter] = useState<ArticleWriter>(storedArticleWriter)
+  const chooseArticleWriter = (writer: ArticleWriter) => {
+    setArticleWriter(writer)
+    storeArticleWriter(writer)
+  }
+  // A prompt whose articles are still to be written up, and the answers pasted for them.
+  const [articleStep, setArticleStep] = useState<{
+    exported: PortfolioPromptExport
+    request: PortfolioAnalysisRequest
+  } | null>(null)
+  const [articleAnswers, setArticleAnswers] = useState<Record<number, string>>({})
   const [wait, setWait] = useWaitChoice()
   // Most brokers trade fractions of a share now; the choice is remembered in this browser.
   const [fractional, setFractional] = useState(() => readStored(FRACTIONAL_KEY) !== 'off')
@@ -501,17 +524,39 @@ export function PortfolioReviewCard({
       include_picks: withPicks,
       candidates: candidates && { ...candidates, first_pass: keptFirstPass },
       extra_context: contextForRequest(extra),
+      outside_articles: articleWriter === 'outside',
     }
     try {
       const exported = await exportPortfolioPrompt(request)
       keepExport(exportKey, { request, context: exported.context })
-      return exported
+      const pending = Boolean(exported.outside_articles?.pending)
+      setArticleStep(pending ? { exported, request } : null)
+      setArticleAnswers({})
+      return { ...exported, pending, stepNote: completedNote(exported.outside_articles) }
     } catch (failure) {
       // The whole screener needs its first pass first, unless the candidates cover it.
       if (failure instanceof ApiError && failure.status === 409)
         throw new Error('Make the first pass in step 1 first.')
       throw failure
     }
+  }
+  const buildWithArticles = async (
+    answers: ArticleAnswer[],
+    effort: OutsideEffort | null,
+    finish: (next: ExportedPrompt) => void,
+  ) => {
+    if (!articleStep) return
+    setArticleAnswers(Object.fromEntries(answers.map((a) => [a.number, a.response])))
+    const { exported, request } = articleStep
+    const made = await importReviewArticleWriteUps({
+      request,
+      context: exported.context,
+      jobs: exported.outside_articles?.jobs ?? [],
+      answers,
+      effort_used: effort,
+    })
+    keepExport(exportKey, { request, context: made.context })
+    finish({ ...made, pending: false, stepNote: completedNote(made.outside_articles) })
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
     const kept = keptExport<{ request: PortfolioAnalysisRequest; context: PortfolioContext }>(
@@ -894,6 +939,23 @@ export function PortfolioReviewCard({
         askEffort
         disabled={writing || blocked}
         webSearch={webSearch}
+        beforePrompt={
+          <ArticleWriterChoice
+            value={articleWriter}
+            onChange={chooseArticleWriter}
+            hasKey={Boolean(providerKeys().anthropic)}
+            topic="reviewOutsideArticles"
+          />
+        }
+        promptStep={(_, finish) =>
+          articleStep?.exported.outside_articles && (
+            <OutsideArticles
+              plan={articleStep.exported.outside_articles}
+              initial={articleAnswers}
+              onBuild={(answers, effort) => buildWithArticles(answers, effort, finish)}
+            />
+          )
+        }
         waitingForFirstStep={
           Boolean(candidates?.whole_screener) &&
           keptFirstPass === null &&

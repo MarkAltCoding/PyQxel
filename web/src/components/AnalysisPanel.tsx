@@ -30,6 +30,13 @@ import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
 import type { OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
 import { ExternalClaude } from './ExternalClaude'
+import { ArticleWriterChoice } from './OutsideArticles'
+import {
+  readingNote,
+  storeArticleWriter,
+  storedArticleWriter,
+  type ArticleWriter,
+} from '../lib/outsideArticles'
 import { NoAnthropicKey } from './NoAnthropicKey'
 import { providerKeys } from '../lib/providerKeys'
 import { ErrorNotice } from './Notice'
@@ -80,6 +87,12 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
   const [progress, setProgress] = useState<Progress | null>(null)
   const [streamError, setStreamError] = useState<unknown>(null)
   const [webSearch, setWebSearch] = useWebSearchChoice()
+  // Outside the app, Claude there may read the news articles itself, at nothing on the key.
+  const [articleWriter, setArticleWriter] = useState<ArticleWriter>(storedArticleWriter)
+  const chooseArticleWriter = (writer: ArticleWriter) => {
+    setArticleWriter(writer)
+    storeArticleWriter(writer)
+  }
   const [wait, setWait] = useWaitChoice()
   // Reports written in this visit, by kind; the panel is remounted for another symbol.
   const [writtenByKind, setWritten] = useState<Partial<Record<AnalysisKind, AnalysisResponse>>>({})
@@ -196,10 +209,11 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
       web_search: webSearch,
       wait_seconds: reportWait,
       extra_context: contextForRequest(extra),
+      outside_articles: articleWriter === 'outside',
     }
     const exported = await exportAnalysisPrompt(symbol, request)
     keepExport(exportName, { request, context: exported.context })
-    return exported
+    return { ...exported, note: readingNote(exported.articles_to_read) }
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
     const kept = keptExport<{ request: AnalysisRequest; context: AnalysisContext }>(exportName)
@@ -318,6 +332,15 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
         askEffort
         disabled={writing}
         webSearch={webSearch}
+        beforePrompt={
+          <ArticleWriterChoice
+            value={articleWriter}
+            onChange={chooseArticleWriter}
+            hasKey={Boolean(providerKeys().anthropic)}
+            label="Read the news articles"
+            topic="reportOutsideArticles"
+          />
+        }
       />
     </Card>
   )
