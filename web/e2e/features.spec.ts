@@ -1579,7 +1579,9 @@ test('the Markets page explains the trading sessions beside its status', async (
   ).toBeVisible()
   await page.getByRole('button', { name: 'About US trading sessions' }).click()
   await expect(page.getByRole('tooltip')).toContainText('NYSE Arca trades 23 hours a day')
-  await expect(page.getByRole('tooltip')).toContainText('Fidelity’s extended hours take limit orders only')
+  await expect(page.getByRole('tooltip')).toContainText(
+    'Fidelity’s extended hours take limit orders only',
+  )
 })
 
 test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page }, info) => {
