@@ -635,11 +635,13 @@ test('at 320 pixels the pages fit, checkbox labels keep apart, and the wait choi
     if (i > 0) expect(box.top).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 0.5)
   })
 
-  // The wait choice is as wide as its chosen name, within its card.
+  // The wait choice is as wide as its chosen name, or, where a font draws that wider than
+  // the card, as wide as the whole row under its label, and never past the card.
   const wait = page.getByRole('combobox', { name: 'Wait for more data' })
   await wait.scrollIntoViewIfNeeded()
   const fit = await wait.evaluate((select) => {
     const card = select.closest('.card')!.getBoundingClientRect()
+    const row = select.parentElement!.getBoundingClientRect()
     const probe = select.cloneNode(true) as HTMLSelectElement
     probe.style.cssText = 'position:absolute;visibility:hidden;max-width:none;width:auto'
     document.body.append(probe)
@@ -647,8 +649,8 @@ test('at 320 pixels the pages fit, checkbox labels keep apart, and the wait choi
     const needed = probe.getBoundingClientRect().width
     probe.remove()
     const box = select.getBoundingClientRect()
-    return { needed, width: box.width, right: box.right, cardRight: card.right }
+    return { needed, row: row.width, width: box.width, right: box.right, cardRight: card.right }
   })
-  expect(fit.width).toBeGreaterThanOrEqual(fit.needed - 0.5)
+  expect(fit.width).toBeGreaterThanOrEqual(Math.min(fit.needed, fit.row) - 0.5)
   expect(fit.right).toBeLessThanOrEqual(fit.cardRight)
 })
