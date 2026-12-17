@@ -1591,6 +1591,44 @@ def test_chosen_portfolios_count_as_untaxed_for_this_list_alone(
     assert refused.status_code == 422
 
 
+def test_a_merged_holding_in_both_kinds_of_account_gives_its_taxed_and_untaxed_shares(
+    screener: list[PicksContext],
+    market: list[PortfolioContext],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests import test_portfolio_review as review_tests
+
+    for symbol in ("BIG", "CHEAP"):
+        monkeypatch.setitem(review_tests.PRICES, symbol, 50.0)
+        monkeypatch.setitem(review_tests.SECTORS, symbol, "Technology")
+    client.put("/api/v1/portfolio/holdings", json={"holdings": [{"symbol": "BIG", "shares": 10}]})
+    client.put(
+        "/api/v1/portfolio/holdings",
+        params={"portfolio": 2},
+        json={"holdings": [{"symbol": "BIG", "shares": 3}, {"symbol": "CHEAP", "shares": 5}]},
+    )
+    for number, kind in ((1, "taxable"), (2, "roth_ira")):
+        client.put(
+            "/api/v1/portfolio/account",
+            params={"portfolio": number},
+            json={"account_type": kind},
+        )
+    both = {"holdings_portfolios": [1, 2]}
+    assert client.post(PICKS, json=both).status_code == 200
+    held = {h.symbol: h for h in screener[-1].holdings}
+    big, cheap = held["BIG"], held["CHEAP"]
+    assert (big.shares, big.sales_taxed) == (13, True), "sales_taxed is kept as it was"
+    assert (big.taxed_shares, big.untaxed_shares) == (10, 3)
+    assert (cheap.sales_taxed, cheap.taxed_shares, cheap.untaxed_shares) == (False, None, None)
+
+    # The export carries the split and what it means, as the app's request does.
+    exported = client.post(f"{PICKS}/prompt", json=both).json()["prompt"]
+    assert '"taxed_shares":10.0,"untaxed_shares":3.0' in exported
+    assert "untaxed_shares" in PICKS_SYSTEM_PROMPT
+    assert "pay only for buys in the same account" in exported
+    assert "per-account planning" in exported
+
+
 def test_sales_are_taxed_where_any_taxable_account_holds_the_security() -> None:
     from app.models.accounts import sales_taxed
 

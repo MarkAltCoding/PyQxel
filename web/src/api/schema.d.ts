@@ -11310,6 +11310,16 @@ export interface components {
       /** Symbol */
       symbol: string
       /**
+       * Taxed Shares
+       * @description Of ``shares``, those held in accounts whose sales may be taxed (a taxable account, or one whose type was never said); given only when the holding is also held where sales are not taxed, so ``sales_taxed`` (true) speaks for these shares alone.
+       */
+      taxed_shares?: number | null
+      /**
+       * Untaxed Shares
+       * @description Of ``shares``, those held in accounts whose sales are not taxed (an IRA, a 401(k), an HSA, a 529, or a portfolio in ``untaxed_portfolios``); given only when the holding is held in both kinds of account.
+       */
+      untaxed_shares?: number | null
+      /**
        * Value
        * @description Shares times the price (the screener's, else a quote when rebuilding; a money-market fund at $1); null when unpriced.
        */

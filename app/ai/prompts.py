@@ -784,6 +784,18 @@ untaxed_portfolios lists the portfolios the person marked, for this list, as acc
 whose sales owe no tax whatever their account type; each holding's sales_taxed already \
 says so.
 
+When per_account is false but the holdings come from more than one portfolio (a \
+holding's accounts names each one), the plan is made as one portfolio, yet they are \
+separate accounts at the broker: money cannot move between them, so a sale's money can \
+pay only for buys in the same account. Plan so that each account's sales pay for buys \
+placed in that account, and say in considerations which account each buy goes in where \
+it matters. A holding held in both kinds of account gives taxed_shares and \
+untaxed_shares: its sales_taxed (true) speaks for the taxed shares alone, and selling up \
+to untaxed_shares owes no tax, so a cut comes from those first. PyQxel can instead plan \
+each account apart (per-account planning: the person gives each portfolio's cash or new \
+money on the form); suggest it in considerations when the plan would need money to move \
+between accounts.
+
 When the snapshot's per_account is true, the person holds several accounts and wants \
 the plan made for each: accounts lists each one by its portfolio number, with its name, \
 account_type, sales_taxed, contribution_room, its holdings (shares and value), and, \

@@ -1643,6 +1643,9 @@ async def _holdings(
     shares: dict[str, float] = {}
     accounts: dict[str, list[str]] = {}
     taxed: dict[str, list[bool | None]] = {}
+    # Shares held where sales are not taxed, apart from the rest, for a holding held in
+    # both kinds of account.
+    untaxed_shares: dict[str, float] = {}
     each: list[HeldPortfolio] = []
     for number in sorted(set(portfolios)):
         name = await get_portfolio_name(session, user_id, number)
@@ -1655,6 +1658,10 @@ async def _holdings(
             own[holding.symbol] = own.get(holding.symbol, 0.0) + holding.shares
             accounts.setdefault(holding.symbol, []).append(f"{name} ({holding.shares:g})")
             taxed.setdefault(holding.symbol, []).append(status)
+            if status is False:
+                untaxed_shares[holding.symbol] = (
+                    untaxed_shares.get(holding.symbol, 0.0) + holding.shares
+                )
         room = settings.contribution_room if settings is not None else None
         each.append(HeldPortfolio(number, name, kind, room, status, own))
     if not shares:
@@ -1675,8 +1682,11 @@ async def _holdings(
                 value=values.get(symbol),
                 weight=None if symbol not in values or not total else values[symbol] / total,
                 sales_taxed=any_sales_taxed(taxed[symbol]),
+                taxed_shares=split[0],
+                untaxed_shares=split[1],
             )
             for symbol, count in shares.items()
+            for split in [_tax_split(count, untaxed_shares.get(symbol, 0.0))]
         ),
         key=lambda holding: -(holding.value or 0.0),
     )
@@ -1684,6 +1694,16 @@ async def _holdings(
         [screener_facts(found[h.symbol]) for h in held if h.symbol in found], companies
     )
     return held, figures, each
+
+
+def _tax_split(shares: float, untaxed: float) -> tuple[float | None, float | None]:
+    """A merged holding's taxed and untaxed shares, given only when it is held in both
+    kinds of account; both ``None`` otherwise, since ``sales_taxed`` then speaks for every
+    share."""
+    taxed = shares - untaxed
+    if untaxed <= 0 or taxed <= 1e-9:
+        return None, None
+    return round(taxed, 6), round(untaxed, 6)
 
 
 def account_snapshots(
