@@ -574,7 +574,11 @@ follows the same rule as every other source: one user's key, one user's results.
 
 - **Cost:** $10 per 1,000 searches on top of the tokens, billed by Anthropic to the
   user's key, and nothing for a search that fails. PyQxel allows up to
-  `WEB_SEARCH_MAX_USES` (6) a report, so a few cents in all; the checkbox says so.
+  `WEB_SEARCH_MAX_USES` (6) a report or review, so a few cents in all, and up to
+  `PICKS_WEB_SEARCHES` (40) before a list of picks, a safety cap: the task asks for the
+  backdrop, the likeliest picks' news, the case against each new buy, and the holdings'
+  events, and to stop when more searches add nothing. Search results are read as input
+  tokens, so such a list's searches cost about $1 to $3 in all. The checkbox says so.
 - **Plans:** every Anthropic API key, with no plan needed, unless the organization's
   admin turned web search off in the Claude Console. Then the report is written without
   it and says so (`WEB_FAILED_NOTICE`).

@@ -26,6 +26,7 @@ from app.core.config import get_settings
 from app.models.research import AnalysisDelta
 from app.models.web import (
     MAX_FINDING_LENGTH,
+    MAX_FINDING_SOURCES,
     MAX_FINDINGS,
     WebFinding,
     WebResearch,
@@ -43,10 +44,10 @@ WEB_SEARCH_TOOL: str = "web_search_20250305"
 """The web search tool that calls the search directly, so every statement comes back tied
 to the pages it rests on, and that every Claude model accepts."""
 
-RESEARCH_MAX_TOKENS: int = 16000
+RESEARCH_MAX_TOKENS: int = 32000
 """Output ceiling of the search request: its reasoning and a short briefing."""
 
-MAX_RESUMES: int = 3
+MAX_RESUMES: int = 8
 """Most times a search the API paused (``pause_turn``) is sent back to continue."""
 
 
@@ -82,7 +83,7 @@ def findings_in(response: BetaMessage, start: int = 1) -> list[WebFinding]:
                 WebFinding(
                     id=start + len(findings),
                     text=text[:MAX_FINDING_LENGTH],
-                    sources=list(sources.values()),
+                    sources=list(sources.values())[:MAX_FINDING_SOURCES],
                 )
             )
     return findings
@@ -126,6 +127,9 @@ async def stream_web_research(
                 system=WEB_RESEARCH_SYSTEM_PROMPT,
                 messages=messages,
                 tools=[tool],  # type: ignore[list-item]
+                # Each step of the search loop reads the results so far again; cached,
+                # they cost a twentieth as much as when read anew.
+                cache_control={"type": "ephemeral"},
                 thinking={"type": "adaptive", "display": "summarized"},
                 output_config={"effort": settings.anthropic_effort},
                 fallbacks="default",

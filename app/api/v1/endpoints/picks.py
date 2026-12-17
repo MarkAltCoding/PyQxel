@@ -49,7 +49,6 @@ from app.ai.picks import (
     COLUMNS,
     candidates_table,
     picks_messages,
-    PICKS_WEB_SEARCHES,
     picks_research_task,
     stream_picks,
     write_picks,
@@ -3664,7 +3663,7 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
                                 context,
                                 picks_research_task(context),
                                 client=client,
-                                searches=PICKS_WEB_SEARCHES,
+                                searches=get_settings().picks_web_searches,
                             )
                     async with writing_timer("picks", prepared.request.whole_screener):
                         report, model = await write_picks(context, client=client)
@@ -3712,7 +3711,7 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
                                 context,
                                 picks_research_task(context),
                                 client=client,
-                                searches=PICKS_WEB_SEARCHES,
+                                searches=get_settings().picks_web_searches,
                             ):
                                 if isinstance(found, AnalysisDelta):
                                     yield ServerSentEvent(event=found.channel, data=found)
@@ -5102,7 +5101,7 @@ async def make_scheduled_picks(
                         context,
                         picks_research_task(context),
                         client=client,
-                        searches=PICKS_WEB_SEARCHES,
+                        searches=get_settings().picks_web_searches,
                     )
             async with writing_timer("picks", request.whole_screener):
                 report, model = await write_picks(context, client=client)

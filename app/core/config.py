@@ -365,6 +365,15 @@ class Settings(BaseSettings):
         description="Most web searches Claude may make for one report when the user asks "
         "for the web to be searched; Anthropic bills each search to the user's key.",
     )
+    picks_web_searches: int = Field(
+        default=40,
+        ge=1,
+        le=100,
+        description="Most web searches the research step before a list of picks may make, "
+        "a safety cap on the user's key: the task asks for the backdrop, the likeliest "
+        "picks' news, the case against each new buy, and the holdings' events in the "
+        "holding period, and stops when more searches add nothing.",
+    )
     analysis_cache_ttl_seconds: float = Field(
         default=86_400.0,
         ge=0,

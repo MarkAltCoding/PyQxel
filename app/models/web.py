@@ -10,6 +10,10 @@ MAX_FINDINGS: int = 40
 MAX_FINDING_LENGTH: int = 600
 """Longest statement kept as one finding, in characters."""
 
+MAX_FINDING_SOURCES: int = 3
+"""Most pages kept for one finding, so a search's findings stay within the room a list of
+picks keeps for them (:data:`app.ai.prompt_budget.WEB_RESEARCH_TOKENS`)."""
+
 
 class WebSource(BaseModel):
     """A web page a finding came from, as the search returned it."""

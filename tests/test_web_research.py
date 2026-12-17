@@ -130,6 +130,7 @@ async def test_research_streams_reasoning_searches_and_findings() -> None:
         "output_config" in call and "format" not in call["output_config"]
     ), "the search is not a structured request, which could not carry its citations"
     assert call["messages"] == [{"role": "user", "content": "About AAPL."}]
+    assert call["cache_control"] == {"type": "ephemeral"}, "results re-read from the cache"
 
 
 @pytest.mark.asyncio

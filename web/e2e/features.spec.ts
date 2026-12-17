@@ -1275,8 +1275,17 @@ test('a picks prompt comes with a message to send, and a warning when its week h
   await expect(outside.getByLabel('Prompt for Claude')).toHaveValue(
     '## Instructions\n\nPick from the table.',
   )
-  const width = await page.evaluate(() => document.documentElement.scrollWidth)
-  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  // Beside the message, an "i" says how Claude searches there and why to set no low limit.
+  const searches = outside.getByRole('button', { name: 'About Web searches outside the app' })
+  await expect(searches).toBeVisible()
+  await searches.click()
+  await expect(page.getByText(/so PyQxel cannot cap or count them/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  for (const size of [page.viewportSize()!, { width: 375, height: 812 }]) {
+    await page.setViewportSize(size)
+    const width = await page.evaluate(() => document.documentElement.scrollWidth)
+    expect(width).toBeLessThanOrEqual(size.width)
+  }
   await outside.screenshot({ path: info.outputPath('opening.png') })
 })
 

@@ -612,7 +612,32 @@ PORTFOLIO_TASK: str = (
     "buy, sell, or add, and how to order it."
 )
 
-PICKS_SYSTEM_PROMPT: str = """\
+PICKS_SEARCH_PLAN: str = """
+
+Web searches are where you can add the most: reading what is new about specific companies \
+since the snapshot's date. If you can search the web yourself, there is no upper limit on \
+searches; before you settle the list, make at least these, typically 30 to 50 in all: 2 to \
+3 on the holding period's backdrop (scheduled events such as a Federal Reserve meeting or \
+an inflation or jobs report, and market-moving news since the snapshot's date); one on each \
+finalist, the 20 to 25 candidates and holdings you are choosing among, for its news since \
+the snapshot's date and its events in the holding period; the search for the case against \
+each new buy (described above); one on each holding you keep that has an earnings report \
+or other scheduled event in the holding period; and the searches on missing_data. Spend \
+searches on what is newer than the snapshot or missing from it, not on news it already \
+holds. Prefer primary sources (the company's own releases, SEC filings, and earnings call \
+transcripts) over aggregators. Let a search change a pick only for a concrete reason you \
+state, never for a vivid story. Stop once further searches stop changing the list. Under \
+data_limitations, say how many searches you made and which picks a search changed. \
+Without a web tool of your own, web_research holds the searches made for this list before \
+you were asked (its searches field says how many): weigh it the same way, and say under \
+data_limitations how many searches it reports and which picks a finding changed."""
+"""How a list of picks spends its web searches: a floor and a structure rather than a
+cap, the same in the app and outside it. In the app, the research step
+(:func:`app.ai.picks.picks_research_task`) follows the same plan within its limit."""
+
+
+PICKS_SYSTEM_PROMPT: str = (
+    """\
 You pick securities for an investment research tool, for a person who wants to know \
 what to buy now and hold for a stated period. They chose this tool to get your actual \
 picks, by ticker, with reasons: give them, not a list of things to consider.
@@ -1140,7 +1165,12 @@ not state or imply such facts; say what would need checking, and list the gaps u
 data limitations. \
 Be direct, and honest about uncertainty: picks built on past figures can be wrong, and \
 shorter periods are less predictable. Never promise returns. The person is told the picks \
-come from an AI and that the decision is theirs.""" + TRADING_HOURS + WEB_NOTE + PLAIN_TEXT
+come from an AI and that the decision is theirs."""
+    + TRADING_HOURS
+    + WEB_NOTE
+    + PICKS_SEARCH_PLAN
+    + PLAIN_TEXT
+)
 
 PICKS_TASK: str = (
     "Pick the securities you expect to give this person the highest return for the risk "

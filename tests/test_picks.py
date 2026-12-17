@@ -2211,7 +2211,7 @@ def test_the_stocks_missing_data_reach_the_app_and_the_export_alike(
     assert (
         '"missing_data"' not in exported["prompt"].split("<candidates>")[0]
     ), "listed once, in its own block, not in the snapshot too"
-    assert "Search first for what the tool could not gather" in picks_research_task(in_app)
+    assert "Then search for what the tool could not gather" in picks_research_task(in_app)
 
 
 def test_each_new_buy_is_searched_for_the_case_against_it_in_the_app_and_outside(
@@ -2220,7 +2220,6 @@ def test_each_new_buy_is_searched_for_the_case_against_it_in_the_app_and_outside
     """The research step in the app searches for the case against the likeliest new buys,
     with a larger budget than a report's; the prompt, in the app and exported alike, asks
     Claude to look for it before naming a new buy and to note it in the main risk."""
-    from app.ai.picks import PICKS_WEB_SEARCHES
     from app.ai.prompts import CASE_AGAINST
     from app.core.config import get_settings
 
@@ -2237,11 +2236,15 @@ def test_each_new_buy_is_searched_for_the_case_against_it_in_the_app_and_outside
     exported = client.post(f"{PICKS}/prompt", json={"web_search": True}).json()
 
     ((task, searches),) = searched
-    assert f"search for the case against each: {CASE_AGAINST}." in task
-    assert searches == PICKS_WEB_SEARCHES > get_settings().web_search_max_uses
+    assert f"search for the case against it: {CASE_AGAINST}." in task
+    assert searches == get_settings().picks_web_searches == 40
+    assert searches > get_settings().web_search_max_uses
     assert f"case against it: {CASE_AGAINST}." in PICKS_SYSTEM_PROMPT
     assert f"case against it: {CASE_AGAINST}." in exported["prompt"]
     assert "Name what you found in that pick's main risk" in exported["prompt"]
+    # The search plan, with its floor and no upper limit, reaches Claude outside the app.
+    assert "there is no upper limit on searches" in exported["prompt"]
+    assert "say how many searches you made and which picks a search changed" in (exported["prompt"])
 
 
 def test_lists_think_harder_than_reports_reviews_and_checks() -> None:
@@ -2681,3 +2684,68 @@ def test_article_reading_counts_in_a_lists_cost_made_in_the_app_or_outside_it(
     assert imported.status_code == 200, imported.text
     assert imported.json()["usage"] == exported.json()["usage"]
     assert older.json()["usage"] is None, "an app that sends none keeps none"
+
+
+def test_the_research_task_follows_the_lists_search_plan() -> None:
+    """The research step in the app searches in the plan the picks prompt gives Claude
+    outside it: the backdrop, the likeliest picks' news, the case against each not held,
+    and the holdings with events in the period, within the setting's limit, and reads
+    only those securities, not the whole table."""
+    from datetime import date
+    from types import SimpleNamespace
+
+    from app.ai.picks import LIKELIEST_SEARCHED, picks_research_task
+    from app.ai.prompts import PICKS_SEARCH_PLAN
+    from app.core.config import get_settings
+    from app.models.picks import PicksHolding, ScoredFacts
+
+    candidates = [_scored(symbol=f"S{rank:02d}", composite_rank=rank) for rank in range(30, 0, -1)]
+    holdings = [
+        ScoredFacts(
+            symbol="HELD",
+            name="Held",
+            price=1.0,
+            avg_dollar_volume=1e6,
+            next_earnings=date(2026, 12, 17),
+        ),
+        ScoredFacts(
+            symbol="LATER",
+            name="Later",
+            price=1.0,
+            avg_dollar_volume=1e6,
+            next_earnings=date(2027, 2, 1),
+        ),
+        ScoredFacts(symbol="S01", name="S01", price=1.0, avg_dollar_volume=1e6, next_earnings=None),
+    ]
+    context = cast(Any, PicksContext).model_construct(
+        profile=PicksProfile(horizon=Horizon(weeks=1)),
+        horizon="1 week",
+        horizon_weeks=1.0,
+        today=date(2026, 12, 14),
+        holding_from=None,
+        holding_until=None,
+        universe=cast(Any, SimpleNamespace(prices_as_of=date(2026, 12, 11))),
+        candidates=candidates,
+        candidate_events=[],
+        holdings=[
+            PicksHolding(symbol=symbol, shares=1, accounts=["One"])
+            for symbol in ("HELD", "LATER", "S01")
+        ],
+        holding_figures=holdings,
+        first_pass=None,
+        missing_data=None,
+    )
+
+    task = picks_research_task(context)
+
+    likeliest = [f"S{rank:02d}" for rank in range(1, LIKELIEST_SEARCHED + 1)]
+    assert f"You may make up to {get_settings().picks_web_searches};" in task
+    assert "2 to 3 on the backdrop" in task and "since December 11, 2026" in task
+    assert f"its events in the holding period: {', '.join(likeliest)}." in task
+    assert f"({', '.join(likeliest[1:])}), search for the case against it" in task, "S01 held"
+    assert "earnings report in the holding period, for what is expected of it: HELD." in task
+    table = task.split("<securities>")[1]
+    assert "S21" not in table and "HELD" in table and "LATER" not in table
+    assert "symbol,name,asset_type,sector,industry,next_earnings" in table
+    assert "Stop once further searches stop changing the list." in PICKS_SEARCH_PLAN
+    assert PICKS_SEARCH_PLAN in PICKS_SYSTEM_PROMPT, "the same plan in the app and outside"

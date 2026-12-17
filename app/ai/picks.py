@@ -5,7 +5,7 @@ import csv
 import io
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import TYPE_CHECKING
 
@@ -30,6 +30,7 @@ from app.models.picks import (
     ScreenerFacts,
 )
 from app.models.research import AnalysisDelta, ModelFallback
+from app.models.web import MAX_FINDINGS
 from app.models.screener import ScreenMetrics
 from app.models.security_facts import CandidateEvents
 from app.stats.evidence import short_summary
@@ -352,17 +353,61 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     return [{"role": "user", "content": content}]
 
 
-PICKS_WEB_SEARCHES: int = 10
-"""Most web searches before a list of picks is made: more than a report's, since besides
-the backdrop and the candidates' news it searches for the case against the likeliest new
-buys."""
+LIKELIEST_SEARCHED: int = 20
+"""How many of the likeliest picks the research step searches news on, one search each."""
+
+RESEARCH_COLUMNS: tuple[str, ...] = (
+    "symbol", "name", "asset_type", "sector", "industry", "next_earnings",
+)  # fmt: skip
+"""The columns of the research step's table: enough to search for each security, without
+the figures the list itself weighs."""
 
 
-def picks_research_task(context: PicksContext) -> str:
-    """What the web is searched for before picks are made: the backdrop for the holding
-    period, and news on the candidates most likely to be picked."""
+def likeliest_picks(context: PicksContext, count: int = LIKELIEST_SEARCHED) -> list[str]:
+    """The ``count`` securities likeliest to be picked: the first pass's shortlist in its
+    order when one was made, else the candidates by composite rank, then the unranked
+    ones (funds) in the table's order."""
+    if context.first_pass is not None and context.first_pass.shortlist:
+        order = [pick.symbol for pick in context.first_pass.shortlist]
+    else:
+        ranked = sorted(
+            (c for c in context.candidates if c.composite_rank is not None),
+            key=lambda c: c.composite_rank or 0,
+        )
+        order = [c.symbol for c in ranked] + [
+            c.symbol for c in context.candidates if c.composite_rank is None
+        ]
+    return list(dict.fromkeys(order))[:count]
+
+
+def holdings_with_events(context: PicksContext) -> list[str]:
+    """The holdings with an earnings report due before the holding period ends."""
+    if context.holding_until is not None:
+        end = context.holding_until.date()
+    else:
+        end = context.today + timedelta(weeks=context.horizon_weeks)
+    return [
+        holding.symbol
+        for holding in context.holding_figures
+        if holding.next_earnings is not None and context.today <= holding.next_earnings <= end
+    ]
+
+
+def picks_research_task(context: PicksContext, searches: int | None = None) -> str:
+    """What the web is searched for before picks are made, in the same plan the picks
+    prompt gives Claude outside the app (:data:`~app.ai.prompts.PICKS_SEARCH_PLAN`): the
+    backdrop for the holding period, what the tool could not gather, the likeliest picks'
+    news since the data's date, the case against each of them not yet held, and the
+    holdings' events in the period, within ``searches`` (the setting by default)."""
     profile = context.profile
+    limit = searches or get_settings().picks_web_searches
     kinds = listed([f"{kind}s" for kind in profile.asset_types]) or "stocks and ETFs"
+    as_of = context.universe.prices_as_of or context.today
+    since = f"{as_of:%B %-d, %Y}"
+    held = {holding.symbol for holding in context.holdings}
+    likeliest = likeliest_picks(context)
+    new_buys = [symbol for symbol in likeliest if symbol not in held]
+    events = holdings_with_events(context)
     lines = [
         f"Today is {context.today:%B %-d, %Y}. The report will pick US-listed {kinds} to buy "
         f"now and hold for {context.horizon}"
@@ -386,12 +431,11 @@ def picks_research_task(context: PicksContext) -> str:
         "rating counts and earnings surprises for some of them, and the Treasury yield "
         "curve, inflation, and jobs figures. It has no analysts' price targets, and "
         "estimate revisions only for stocks it has tracked a month or more.",
-        "Search for the market and economic backdrop that matters over that holding period "
-        "(interest rates and the Federal Reserve, inflation, earnings trends, and what is "
-        "leading or lagging the market), for analysts' views and estimate changes, and for "
-        "recent news on the candidates below that look strongest for this profile but have "
-        "no headlines of their own in the tool: results and guidance, analyst actions, "
-        "deals, and legal or regulatory trouble.",
+        f"Searches are where this list can learn what is new since {since}. You may make up "
+        f"to {limit}; make at least these, in this order:",
+        "First, 2 to 3 on the backdrop over that holding period: scheduled events such as a "
+        "Federal Reserve meeting or an inflation or jobs report, and market-moving news "
+        f"since {since}.",
     ]
     missing = context.missing_data
     # Competitors' lists are not news the web gives, so the search leaves them out.
@@ -402,16 +446,42 @@ def picks_research_task(context: PicksContext) -> str:
     ]
     if wanted:
         lines.append(
-            "Search first for what the tool could not gather on these stocks, the "
+            "Then search for what the tool could not gather on these stocks, the "
             f"likeliest picks and holdings first: {'; '.join(wanted)}."
         )
+    if likeliest:
+        lines.append(
+            "Then one search on each of the likeliest picks, for its news since "
+            f"{since} and its events in the holding period: {', '.join(likeliest)}."
+        )
+    if new_buys:
+        lines.append(
+            "Then, for each of those the person does not already hold "
+            f"({', '.join(new_buys)}), search for the case against it: {CASE_AGAINST}."
+        )
+    if events:
+        lines.append(
+            "Then one search on each holding with an earnings report in the holding "
+            f"period, for what is expected of it: {', '.join(events)}."
+        )
     lines.append(
-        "Then, for the candidates likeliest to be new buys (ones the person does not "
-        f"already hold), search for the case against each: {CASE_AGAINST}."
+        "Spend searches on what is newer than the tool's data or missing from it, not on "
+        "news it already has. Prefer primary sources (the company's own releases, SEC "
+        "filings, and earnings call transcripts) over aggregators. Stop once further "
+        "searches add nothing new on these. State the facts that bear most on the picks "
+        f"first: only the first {MAX_FINDINGS} are kept."
     )
     if profile.notes:
         lines.append(f"The person added: {profile.notes}")
-    lines.append(f"<candidates>\n{candidates_table(context.candidates)}\n</candidates>")
+    named = set(likeliest) | set(events)
+    rows: list[ScreenerFacts] = [c for c in context.candidates if c.symbol in named]
+    rows += [
+        h
+        for h in context.holding_figures
+        if h.symbol in named and h.symbol not in {r.symbol for r in rows}
+    ]
+    if rows:
+        lines.append(f"<securities>\n{candidates_table(rows, RESEARCH_COLUMNS)}\n</securities>")
     return "\n\n".join(lines)
 
 

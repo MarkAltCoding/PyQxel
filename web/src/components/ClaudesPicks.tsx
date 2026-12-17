@@ -760,6 +760,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         getPrompt={getPrompt}
         onPaste={pasteAnswer}
         opening={PICKS_OPENING}
+        openingInfo={webSearch ? 'picksOutsideSearches' : undefined}
         askEffort
         saveLabel="Save picks"
         disabled={

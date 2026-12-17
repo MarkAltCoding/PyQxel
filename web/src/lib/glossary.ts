@@ -1117,8 +1117,8 @@ const entries = {
     title: 'Let Claude search the web',
     what: 'Before writing, Claude searches the web for what PyQxel’s data cannot show, such as the latest results, analyst actions, deals, and legal news, and cites each source.',
     good: 'Worth it when recent news matters: around earnings, after a market move, or for short holding periods.',
-    note: 'On by default. It adds a few cents and about a minute.',
-    more: 'Anthropic bills about 1 cent per search, up to six searches, plus the tokens to read the results. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
+    note: 'On by default. A report adds a few cents and about a minute; a list of picks, more.',
+    more: 'Anthropic bills about 1 cent per search plus the tokens to read the results: up to six searches for a report or review, and up to 40 for a list of picks (about $1 to $3), which searches the backdrop, its likeliest picks, and the case against each new buy. A report that searches is always written anew. Outside the app, this choice goes into the prompt: Claude is told to search and name sources, or to keep to PyQxel’s data.',
   },
   barInterval: {
     title: 'Daily or weekly prices',
@@ -1153,6 +1153,12 @@ const entries = {
     title: 'Claude outside the app',
     what: 'The exact prompt the app would send, with the same data, for a chat on your own Claude plan. It costs no API credit and does not count against your AI limits.',
     note: 'With web search, Claude searches in that chat (turn it on under the + button) and names its sources in its answer, not as numbered links.',
+  },
+  picksOutsideSearches: {
+    title: 'Web searches outside the app',
+    what: 'Claude.ai runs these searches, so PyQxel cannot cap or count them. The prompt asks for about 30 to 50, with no upper limit.',
+    note: 'A limit you write in your own message overrides the prompt’s: leave it out, or set 50 or more.',
+    more: 'Claude.ai may still stop a very long run when search results fill Claude’s context, so the prompt tells Claude to stop once more searches stop changing the list.',
   },
   marketCalendar: {
     title: 'Market calendar',
@@ -1219,7 +1225,7 @@ const entries = {
   picksScheduleWebSearch: {
     title: 'Web search on scheduled picks',
     what: 'Whether Claude searches the web before each scheduled list, as with picks made here. It uses the form’s choice when you save the schedule.',
-    note: 'Anthropic bills about 1 cent per search, up to six a list, plus the tokens to read the results, to your key.',
+    note: 'Anthropic bills your key about 1 cent per search, up to 40 a list, plus the tokens to read the results: about $1 to $3 a list.',
   },
   picksStockSizing: {
     title: 'Stock sizes',

@@ -9,6 +9,7 @@ import {
 import { money } from '../lib/format'
 import { LONG_PROMPT_TOKENS, leastApiCost, promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
+import type { InfoKey } from '../lib/glossary'
 import { ErrorNotice, Notice } from './Notice'
 
 export interface ExportedPrompt {
@@ -42,6 +43,7 @@ export function ExternalClaude({
   saveLabel = 'Save answer',
   disabled = false,
   webSearch,
+  openingInfo,
   askEffort = false,
   firstStep,
   waitingForFirstStep = false,
@@ -80,6 +82,8 @@ export function ExternalClaude({
    * requests without that choice, such as the coding assistant.
    */
   webSearch?: boolean
+  /** An explanation beside the opening message, such as how Claude searches there. */
+  openingInfo?: InfoKey
 }) {
   const [exported, setExported] = useState<ExportedPrompt | null>(null)
   const [loading, setLoading] = useState(false)
@@ -252,7 +256,10 @@ export function ExternalClaude({
               {exported?.notice && <Notice tone="warning">{exported.notice}</Notice>}
               {exported && message && (
                 <div className="opening-message">
-                  <span className="disclaimer">Send this message with the prompt:</span>
+                  <span className="heading-with-info">
+                    <span className="disclaimer">Send this message with the prompt:</span>
+                    {openingInfo && <InfoTip topic={openingInfo} />}
+                  </span>
                   <blockquote className="read-whole-ask">{message}</blockquote>
                   <button type="button" className="button small" onClick={() => void copyMessage()}>
                     {messageCopied ? 'Message copied' : 'Copy message'}
