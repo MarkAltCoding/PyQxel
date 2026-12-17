@@ -784,6 +784,57 @@ test('a list’s performance shows its score-only twin beside it', async ({ page
   await card.screenshot({ path: `test-results/twin-${info.project.name}.png` })
 })
 
+test('a list’s performance that carries its twin is not asked for the twin again', async ({
+  page,
+}) => {
+  const performance = {
+    id: '00000000-0000-0000-0000-000000000001',
+    benchmark: 'SPY',
+    benchmark_name: 'S&P 500 (SPY)',
+    start: '2026-11-16',
+    as_of: '2026-11-18',
+    ends_on: '2026-11-20',
+    ended: false,
+    total_return: 0.03,
+    benchmark_return: 0.01,
+    excess_return: 0.02,
+    picks: [],
+    series: [],
+    notice: null,
+    stats: null,
+    scope: 'portfolio',
+    rebuild: false,
+    through_next_open: false,
+    next_open: null,
+  }
+  await page.route('**/api/v1/picks/*/performance?*', (route) =>
+    route.fulfill({
+      json: {
+        ...performance,
+        twin: {
+          claude_return: 0.03,
+          versus: 0.025,
+          performance: {
+            ...performance,
+            total_return: 0.005,
+            picks: [{ symbol: 'STEADY', name: 'Steady Co.', weight: 1, gain: 0.005 }],
+          },
+        },
+      },
+    }),
+  )
+  const asked: string[] = []
+  await page.route('**/api/v1/picks/*/twin?*', (route) => {
+    asked.push(route.request().url())
+    return route.fulfill({ status: 500, json: { detail: 'Not asked when carried.' } })
+  })
+  await page.goto('/picks#picks-performance')
+  const card = page.locator('#picks-twin')
+  await expect(card.getByText('+2.5%', { exact: true })).toBeVisible()
+  await expect(card.getByRole('cell', { name: 'STEADY' })).toBeVisible()
+  expect(asked).toEqual([])
+})
+
 test('a list’s chart zooms to any stretch and measures a drag between two days', async ({
   page,
 }, info) => {

@@ -15957,6 +15957,17 @@
             ],
             "description": "How much of the portfolio a rebuild planned to trade, as a decimal of its value: half the sum of how far each security's and cash's target is from its weight before the list; null for a list that rebuilt nothing.",
             "title": "Turnover"
+          },
+          "twin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksTwinPerformance"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The list's score-only twin beside it, as ``GET /picks/{id}/twin`` answers for the same benchmark and scope, measured with the list so it is priced once; given only by ``GET /picks/{id}/performance`` without ``include_checks`` or ``through_next_open``, and null elsewhere or when it was not measured with the list (ask ``/twin`` then)."
           }
         },
         "required": [
@@ -31547,7 +31558,7 @@
     },
     "/api/v1/picks/{picks_id}/performance": {
       "get": {
-        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff. With ``include_checks``, the plan is adjusted by\nevery Claude check's advice, read fresh, with each check's buy as its own row and its\nsales and fills in ``check_marks``. Once the period is over and its prices are final,\nthe answer is kept and read back from then on (without ``through_next_open``).\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
+        "description": "Return each pick's gain or loss since the list was made, the list's, and the\nbenchmark's, with a point for each trading day, measured as for ``/performance``\nuntil the holding period ends, or with ``through_next_open`` to the open after it.\nThe answer also says what the buy orders gained or cost against market buys at the\nfirst open, how much money they left in cash and for how long, and how each limit\nwent, for the next list's handoff. With ``include_checks``, the plan is adjusted by\nevery Claude check's advice, read fresh, with each check's buy as its own row and its\nsales and fills in ``check_marks``. Once the period is over and its prices are final,\nthe answer is kept and read back from then on (without ``through_next_open``).\nWithout ``include_checks`` or ``through_next_open``, ``twin`` carries what\n``/{picks_id}/twin`` answers, measured with the list, so the list is loaded and priced\nonce; it is null when a kept list's twin has not been kept yet.\n\nReturns 404 for unknown IDs and other accounts' picks, 403 without a key that prices\nthem, 502 when they cannot be priced, and 503 when the database is unavailable.",
         "operationId": "read_picks_performance_api_v1_picks__picks_id__performance_get",
         "parameters": [
           {

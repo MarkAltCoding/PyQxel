@@ -15,6 +15,7 @@ import { PICKS_BENCHMARKS, PICKS_LIST_KEY, PICKS_SCOPES, scopeOf } from '../lib/
 import { MAX_RECORD_LISTS, idleText, quickChoices, toggled } from '../lib/picksRecord'
 import { ListStats, PicksRecordPanel } from './PicksStats'
 import { InfoTip } from './InfoTip'
+import { PicksTwinCard } from './PicksTwinCard'
 import { ErrorNotice, Notice } from './Notice'
 import { Segmented } from './Segmented'
 import { Stat } from './Stat'
@@ -148,6 +149,7 @@ export function PicksPerformanceCard({
   nextOpen = false,
   onNextOpen,
   onOrderReview,
+  showTwin = false,
 }: {
   id: string
   benchmark: PicksBenchmark
@@ -159,6 +161,8 @@ export function PicksPerformanceCard({
   onNextOpen?: (on: boolean) => void
   /** Told how the list's limit buys went, for the next list's handoff. */
   onOrderReview?: (review: string | null) => void
+  /** Whether to show the list's score-only twin beneath, from this card's answer. */
+  showTwin?: boolean
 }) {
   const theme = useChartTheme()
   const checks = usePicksChecks(id)
@@ -178,228 +182,240 @@ export function PicksPerformanceCard({
   // Kept between renders, so the chart keeps its zoom while the card redraws.
   const series = useMemo(() => (data ? points(data) : []), [data])
   const marks = useMemo(() => (data ? checkMarks(data) : []), [data])
+  // The plain answer carries the twin, measured with the list so it is priced once; with
+  // the checks or the next open, or when a kept list's twin is not kept yet, the twin
+  // card asks for it itself.
+  const plain = !nextOpen && !adjusted
+  const carried = !plain ? undefined : query.isPending ? 'waiting' : (data?.twin ?? undefined)
   return (
-    <ChartCard
-      id="picks-performance"
-      title="How These Picks Have Done"
-      collapsible={false}
-      info="picksPerformance"
-      subtitle={
-        data
-          ? `${data.start ? `Since the close of ${shortDate(data.start)}` : 'Since they were made'} · ${trackingNote(data)}`
-          : undefined
-      }
-      actions={
-        <>
-          {checked && <IncludeChecks checked={withChecks} onChange={setWithChecks} />}
-          {onNextOpen && (
-            <span className="heading-with-info">
-              <label className="checkbox">
-                <input
-                  type="checkbox"
-                  checked={nextOpen}
-                  onChange={(event) => onNextOpen(event.target.checked)}
-                />
-                Include the move to the next open
-              </label>
-              <InfoTip topic="picksNextOpen" />
-            </span>
-          )}
-          {data?.rebuild && (
-            <ScopeChoice
-              label="What this list's performance counts"
-              value={scope}
-              onChange={onScope}
-            />
-          )}
-          <BenchmarkChoice
-            label="Compare these picks with"
-            value={benchmark}
-            onChange={onBenchmark}
-          />
-        </>
-      }
-      loading={query.isLoading}
-      refreshing={query.isFetching && !query.isLoading}
-      error={query.error}
-      empty={
-        data && (data.series ?? []).length === 0 ? 'No prices since the picks were made yet.' : null
-      }
-      legend={
-        <Legend
-          items={[
-            { label: 'Claude’s Picks', color: theme.series1 },
-            { label: data?.benchmark_name ?? short, color: theme.series2 },
-          ]}
-        />
-      }
-      chart={
-        data && series.length > 0 ? (
-          <EquityExplorer
-            points={series}
-            strategyLabel="Claude’s Picks"
-            benchmarkLabel={data.benchmark_name}
-            benchmarkShort={short}
-            lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
-            marks={marks}
-          />
-        ) : undefined
-      }
-      table={
-        data && series.length > 0 ? (
-          <EquityTable
-            points={series}
-            strategyLabel="Claude’s Picks"
-            benchmarkLabel={data.benchmark_name}
-            lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
-          />
-        ) : undefined
-      }
-      footer={
-        data && (
-          <div className="stack" style={{ gap: 12, marginTop: 14 }}>
-            <div className="stats">
-              <Stat
-                label="Picks’ return"
-                info="picksReturn"
-                value={signedPercent(data.total_return)}
-                className={tone(data.total_return)}
-              />
-              <Stat
-                label={`${short}’s return`}
-                info="picksBenchmarkReturn"
-                value={signedPercent(data.benchmark_return)}
-              />
-              <Stat
-                label="Versus the benchmark"
-                info="picksExcess"
-                value={signedPercent(data.excess_return)}
-                className={tone(data.excess_return)}
-              />
-              {data.sales_return != null && (
-                <Stat
-                  label={scope === 'picks' ? 'Sales (left out)' : 'Sales added'}
-                  info="picksSalesReturn"
-                  value={signedPercent(data.sales_return)}
-                  className={tone(data.sales_return)}
-                />
-              )}
-              <Stat
-                label={
-                  data.next_open
-                    ? 'Tracked to the open of'
-                    : data.ended
-                      ? 'Tracked until (ended)'
-                      : 'Tracked until'
-                }
-                info="picksTracking"
-                value={shortDate(data.next_open ?? data.ends_on)}
-              />
-            </div>
-            {(data.order_cost != null || data.idle_money != null || data.turnover != null) && (
-              <div className="stats">
-                {data.turnover != null && (
-                  <Stat
-                    label="Planned turnover"
-                    info="picksTurnover"
-                    value={percent(data.turnover, 1)}
+    <>
+      <ChartCard
+        id="picks-performance"
+        title="How These Picks Have Done"
+        collapsible={false}
+        info="picksPerformance"
+        subtitle={
+          data
+            ? `${data.start ? `Since the close of ${shortDate(data.start)}` : 'Since they were made'} · ${trackingNote(data)}`
+            : undefined
+        }
+        actions={
+          <>
+            {checked && <IncludeChecks checked={withChecks} onChange={setWithChecks} />}
+            {onNextOpen && (
+              <span className="heading-with-info">
+                <label className="checkbox">
+                  <input
+                    type="checkbox"
+                    checked={nextOpen}
+                    onChange={(event) => onNextOpen(event.target.checked)}
                   />
-                )}
-                {data.order_cost != null && (
-                  <Stat
-                    label="Orders vs. market buys"
-                    info="picksOrderCost"
-                    value={signedPercent(data.order_cost)}
-                    className={tone(data.order_cost)}
-                  />
-                )}
-                {data.idle_money != null && (
-                  <Stat
-                    label="Cash left idle"
-                    info="picksIdleCash"
-                    value={
-                      data.idle_money > 0 && data.idle_sessions
-                        ? percent(data.idle_money, 0)
-                        : 'None'
-                    }
-                    detail={
-                      data.idle_money > 0 && data.idle_sessions
-                        ? idleText(data.idle_money, data.idle_sessions).replace(/^\S+ /, '')
-                        : undefined
-                    }
-                  />
-                )}
-              </div>
+                  Include the move to the next open
+                </label>
+                <InfoTip topic="picksNextOpen" />
+              </span>
             )}
-            {data.stats && <ListStats stats={data.stats} short={short} />}
-            {data.notice && <Notice tone="warning">{data.notice}</Notice>}
-            <div className="table-wrap">
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>Pick</th>
-                    <th className="num">Weight</th>
-                    <th className="num">Bought at</th>
-                    <th className="num">Latest</th>
-                    <th className="num">
-                      <span className="heading-with-info">
-                        Gain
-                        <InfoTip topic="pickGain" />
-                      </span>
-                    </th>
-                    <th className="num">Added to the list</th>
-                    <th>
-                      <span className="heading-with-info">
-                        Orders
-                        <InfoTip topic="pickOrderStatus" />
-                      </span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data.picks ?? []).map((pick, index) => (
-                    <tr key={`${pick.source ?? 'pick'}-${pick.symbol}-${index}`}>
-                      <td>
-                        {pick.symbol}
-                        {pick.source === 'check_buy' && (
-                          <div className="pick-order-note">
-                            Check buy
-                            {pick.bought_after ? ` of ${shortDate(pick.bought_after)}` : ''}
-                          </div>
-                        )}
-                        {pick.switched_to && (
-                          <span className="muted">
-                            {pick.added_to_pick
-                              ? ` → added to ${pick.switched_to}`
-                              : ` → bought ${pick.switched_to} instead`}
-                          </span>
-                        )}
-                      </td>
-                      <td className="num">{percent(pick.weight, 0)}</td>
-                      <td className="num">{money(pick.start_price)}</td>
-                      <td className="num">{money(pick.latest_price)}</td>
-                      <td className={`num ${tone(pick.gain) ?? ''}`}>{signedPercent(pick.gain)}</td>
-                      <td className={`num ${tone(pick.contribution) ?? ''}`}>
-                        {signedPercent(pick.contribution)}
-                      </td>
-                      <td>
-                        <span className={`badge ${ORDER_STATUS[pick.status ?? 'held'].tone}`}>
-                          {/* Held with no fill: owned before the list, not bought for it. */}
-                          {(pick.status ?? 'held') === 'held' && !pick.filled_on
-                            ? 'Held'
-                            : ORDER_STATUS[pick.status ?? 'held'].label}
+            {data?.rebuild && (
+              <ScopeChoice
+                label="What this list's performance counts"
+                value={scope}
+                onChange={onScope}
+              />
+            )}
+            <BenchmarkChoice
+              label="Compare these picks with"
+              value={benchmark}
+              onChange={onBenchmark}
+            />
+          </>
+        }
+        loading={query.isLoading}
+        refreshing={query.isFetching && !query.isLoading}
+        error={query.error}
+        empty={
+          data && (data.series ?? []).length === 0
+            ? 'No prices since the picks were made yet.'
+            : null
+        }
+        legend={
+          <Legend
+            items={[
+              { label: 'Claude’s Picks', color: theme.series1 },
+              { label: data?.benchmark_name ?? short, color: theme.series2 },
+            ]}
+          />
+        }
+        chart={
+          data && series.length > 0 ? (
+            <EquityExplorer
+              points={series}
+              strategyLabel="Claude’s Picks"
+              benchmarkLabel={data.benchmark_name}
+              benchmarkShort={short}
+              lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
+              marks={marks}
+            />
+          ) : undefined
+        }
+        table={
+          data && series.length > 0 ? (
+            <EquityTable
+              points={series}
+              strategyLabel="Claude’s Picks"
+              benchmarkLabel={data.benchmark_name}
+              lastLabel={data.next_open ? dayOpen(data.next_open) : undefined}
+            />
+          ) : undefined
+        }
+        footer={
+          data && (
+            <div className="stack" style={{ gap: 12, marginTop: 14 }}>
+              <div className="stats">
+                <Stat
+                  label="Picks’ return"
+                  info="picksReturn"
+                  value={signedPercent(data.total_return)}
+                  className={tone(data.total_return)}
+                />
+                <Stat
+                  label={`${short}’s return`}
+                  info="picksBenchmarkReturn"
+                  value={signedPercent(data.benchmark_return)}
+                />
+                <Stat
+                  label="Versus the benchmark"
+                  info="picksExcess"
+                  value={signedPercent(data.excess_return)}
+                  className={tone(data.excess_return)}
+                />
+                {data.sales_return != null && (
+                  <Stat
+                    label={scope === 'picks' ? 'Sales (left out)' : 'Sales added'}
+                    info="picksSalesReturn"
+                    value={signedPercent(data.sales_return)}
+                    className={tone(data.sales_return)}
+                  />
+                )}
+                <Stat
+                  label={
+                    data.next_open
+                      ? 'Tracked to the open of'
+                      : data.ended
+                        ? 'Tracked until (ended)'
+                        : 'Tracked until'
+                  }
+                  info="picksTracking"
+                  value={shortDate(data.next_open ?? data.ends_on)}
+                />
+              </div>
+              {(data.order_cost != null || data.idle_money != null || data.turnover != null) && (
+                <div className="stats">
+                  {data.turnover != null && (
+                    <Stat
+                      label="Planned turnover"
+                      info="picksTurnover"
+                      value={percent(data.turnover, 1)}
+                    />
+                  )}
+                  {data.order_cost != null && (
+                    <Stat
+                      label="Orders vs. market buys"
+                      info="picksOrderCost"
+                      value={signedPercent(data.order_cost)}
+                      className={tone(data.order_cost)}
+                    />
+                  )}
+                  {data.idle_money != null && (
+                    <Stat
+                      label="Cash left idle"
+                      info="picksIdleCash"
+                      value={
+                        data.idle_money > 0 && data.idle_sessions
+                          ? percent(data.idle_money, 0)
+                          : 'None'
+                      }
+                      detail={
+                        data.idle_money > 0 && data.idle_sessions
+                          ? idleText(data.idle_money, data.idle_sessions).replace(/^\S+ /, '')
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
+              )}
+              {data.stats && <ListStats stats={data.stats} short={short} />}
+              {data.notice && <Notice tone="warning">{data.notice}</Notice>}
+              <div className="table-wrap">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      <th>Pick</th>
+                      <th className="num">Weight</th>
+                      <th className="num">Bought at</th>
+                      <th className="num">Latest</th>
+                      <th className="num">
+                        <span className="heading-with-info">
+                          Gain
+                          <InfoTip topic="pickGain" />
                         </span>
-                        {pick.note && <div className="pick-order-note">{pick.note}</div>}
-                      </td>
+                      </th>
+                      <th className="num">Added to the list</th>
+                      <th>
+                        <span className="heading-with-info">
+                          Orders
+                          <InfoTip topic="pickOrderStatus" />
+                        </span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {(data.picks ?? []).map((pick, index) => (
+                      <tr key={`${pick.source ?? 'pick'}-${pick.symbol}-${index}`}>
+                        <td>
+                          {pick.symbol}
+                          {pick.source === 'check_buy' && (
+                            <div className="pick-order-note">
+                              Check buy
+                              {pick.bought_after ? ` of ${shortDate(pick.bought_after)}` : ''}
+                            </div>
+                          )}
+                          {pick.switched_to && (
+                            <span className="muted">
+                              {pick.added_to_pick
+                                ? ` → added to ${pick.switched_to}`
+                                : ` → bought ${pick.switched_to} instead`}
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">{percent(pick.weight, 0)}</td>
+                        <td className="num">{money(pick.start_price)}</td>
+                        <td className="num">{money(pick.latest_price)}</td>
+                        <td className={`num ${tone(pick.gain) ?? ''}`}>
+                          {signedPercent(pick.gain)}
+                        </td>
+                        <td className={`num ${tone(pick.contribution) ?? ''}`}>
+                          {signedPercent(pick.contribution)}
+                        </td>
+                        <td>
+                          <span className={`badge ${ORDER_STATUS[pick.status ?? 'held'].tone}`}>
+                            {/* Held with no fill: owned before the list, not bought for it. */}
+                            {(pick.status ?? 'held') === 'held' && !pick.filled_on
+                              ? 'Held'
+                              : ORDER_STATUS[pick.status ?? 'held'].label}
+                          </span>
+                          {pick.note && <div className="pick-order-note">{pick.note}</div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )
-      }
-    />
+          )
+        }
+      />
+      {showTwin && <PicksTwinCard id={id} benchmark={benchmark} scope={scope} carried={carried} />}
+    </>
   )
 }
 

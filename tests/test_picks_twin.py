@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import picks as picks_route
 from app.data.panel import ClosePanel
-from app.db.picks import save_picks
+from app.db.picks import get_picks, save_picks
 from app.db.session import get_sessionmaker
 from app.db.users import User
 from app.main import app
@@ -375,3 +375,62 @@ def test_a_lists_trades_come_from_its_plan_even_when_measured_with_checks(
 
     assert body["include_checks"] is True
     assert seen == [False], "the trades were written from the plan alone"
+
+
+def test_a_lists_performance_carries_its_twin_so_the_list_is_loaded_once(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    candidates = [
+        _candidate("BIG", 90.0, "Technology"),
+        _candidate("CHEAP", 80.0, "Finance"),
+        _candidate("STEADY", 70.0, "Consumer Staples"),
+    ]
+    picks = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=2 / 7)
+    picks = picks.model_copy(
+        update={"context": picks.context.model_copy(update={"candidates": candidates})}
+    )
+    priced = CLOSES.assign(VTI=[200.0, 202.0, 204.0, 206.0])
+
+    async def panel(
+        symbols: list[str], period: str, interval: str, tolerate_failures: bool = False
+    ) -> ClosePanel:
+        kept = [s for s in symbols if s in priced.columns]
+        return ClosePanel(closes=priced[kept], timezones={s: "America/New_York" for s in kept})
+
+    async def rates(start: object) -> pd.Series:
+        return pd.Series(0.0001, index=priced.index)
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", panel)
+    monkeypatch.setattr(picks_route, "fetch_bill_returns", rates)
+    monkeypatch.setattr(picks_route, "market_today", lambda: date(2026, 11, 30))
+
+    async def save() -> PicksResponse:
+        async with get_sessionmaker()() as session:
+            return await save_picks(session, user.id, "key", picks, "model", "high")
+
+    saved = asyncio.run(save())
+    loads: list[object] = []
+
+    async def counted(*args: Any) -> Any:
+        loads.append(args)
+        return await get_picks(*args)
+
+    monkeypatch.setattr(picks_route, "get_picks", counted)
+    url = f"{PICKS}/{saved.id}"
+    performance = client.get(f"{url}/performance").json()
+    assert len(loads) == 1, "measured with its twin, the list is loaded once"
+    twin = performance["twin"]
+    assert twin is not None and twin["performance"] is not None
+    assert twin["claude_return"] == pytest.approx(performance["total_return"])
+    assert twin["performance"]["twin"] is None
+    # /twin, kept for released apps, answers the same, read back from what was kept.
+    assert client.get(f"{url}/twin").json() == twin
+    assert len(loads) == 1
+    # Kept, both come back without loading the list.
+    assert client.get(f"{url}/performance").json()["twin"] == twin
+    assert len(loads) == 1
+    # Adjusted by checks or carried to the next open, the twin is left to /twin.
+    assert client.get(f"{url}/performance", params={"include_checks": True}).json()["twin"] is None
+    assert (
+        client.get(f"{url}/performance", params={"through_next_open": True}).json()["twin"] is None
+    )

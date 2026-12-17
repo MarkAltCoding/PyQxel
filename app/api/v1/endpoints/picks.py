@@ -4191,17 +4191,23 @@ async def read_picks_performance(
     every Claude check's advice, read fresh, with each check's buy as its own row and its
     sales and fills in ``check_marks``. Once the period is over and its prices are final,
     the answer is kept and read back from then on (without ``through_next_open``).
+    Without ``include_checks`` or ``through_next_open``, ``twin`` carries what
+    ``/{picks_id}/twin`` answers, measured with the list, so the list is loaded and priced
+    once; it is null when a kept list's twin has not been kept yet.
 
     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
     them, 502 when they cannot be priced, and 503 when the database is unavailable.
     """
+    with_twin = not through_next_open and not include_checks
     try:
         if not through_next_open:
             kept = await _frozen(
                 session, user.id, {picks_id: variant_key(benchmark, scope, include_checks)}
             )
             if picks_id in kept:
-                return kept[picks_id].performance
+                if not with_twin:
+                    return kept[picks_id].performance
+                return await _with_kept_twin(session, user.id, picks_id, benchmark, kept[picks_id])
         picks = await get_picks(session, user.id, picks_id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
@@ -4213,9 +4219,13 @@ async def read_picks_performance(
     try:
         if not through_next_open:
             measured = await _measured(
-                session, user.id, [picks], benchmark, scope, (), include_checks, cash
+                session, user.id, [picks], benchmark, scope, (), include_checks, cash, with_twin
             )
-            return measured.outcomes[picks_id].performance
+            own = measured.outcomes[picks_id]
+            if not with_twin:
+                return own.performance
+            twin = _twin_versus(own, measured.twins.get(picks_id))
+            return own.performance.model_copy(update={"twin": twin})
         checks = await _claude_checks(session, user.id, [picks], include_checks)
         closes, bars = await _closes([picks], benchmark, _check_buys(checks))
     except SQLAlchemyError as exc:
@@ -4274,6 +4284,23 @@ async def read_picks_twin(
     except DataFetchError as exc:
         raise upstream_error(exc) from exc
     return _twin_versus(measured.outcomes[picks_id], measured.twins.get(picks_id))
+
+
+async def _with_kept_twin(
+    session: AsyncSession, user_id: str, picks_id: UUID, benchmark: PicksBenchmark, own: Outcome
+) -> PicksPerformance:
+    """A kept list's performance with its kept twin, as ``/{picks_id}/twin`` reads it,
+    without loading the list; ``twin`` stays null while the twin is not kept yet."""
+    twins = await stored_outcomes(session, user_id, {picks_id: twin_key(benchmark)})
+    if picks_id not in twins:
+        return own.performance
+    if is_absent(twins[picks_id]):
+        twin = PicksTwinPerformance()
+    elif (kept := thawed(twins[picks_id])) is not None:
+        twin = _twin_versus(own, kept)
+    else:
+        return own.performance
+    return own.performance.model_copy(update={"twin": twin})
 
 
 def _twin_versus(own: Outcome, twin: Outcome | None) -> PicksTwinPerformance:

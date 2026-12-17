@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { getPicksTwin } from '../api/endpoints'
-import type { PicksBenchmark, PicksScope } from '../api/types'
+import type { PicksBenchmark, PicksScope, PicksTwinPerformance } from '../api/types'
 import { percent, signedPercent, tone } from '../lib/format'
 import { Card } from './Card'
 import { InfoTip } from './InfoTip'
@@ -15,16 +15,21 @@ export function PicksTwinCard({
   id,
   benchmark,
   scope,
+  carried,
 }: {
   id: string
   benchmark: PicksBenchmark
   scope: PicksScope
+  /** The twin the list's performance answer carried, or 'waiting' while that answer
+   * loads; without one the card asks for the twin itself. */
+  carried?: PicksTwinPerformance | 'waiting'
 }) {
   const query = useQuery({
     queryKey: ['picks', 'twin', id, benchmark, scope],
     queryFn: () => getPicksTwin(id, benchmark, scope),
+    enabled: carried === undefined,
   })
-  const data = query.data
+  const data = typeof carried === 'object' ? carried : query.data
   const twin = data?.performance
   return (
     <Card id="picks-twin" title="Claude Versus Its Score-Only Twin">
@@ -39,8 +44,10 @@ export function PicksTwinCard({
           </div>
         </div>
       </div>
-      {query.isLoading && <p className="muted">Measuring the twin…</p>}
-      {query.error && <ErrorNotice error={query.error} />}
+      {(carried === 'waiting' || (carried === undefined && query.isLoading)) && (
+        <p className="muted">Measuring the twin…</p>
+      )}
+      {carried === undefined && query.error && <ErrorNotice error={query.error} />}
       {data && !twin && (
         <Notice>
           This list has no twin: none of its candidate stocks had a score to rank them by.

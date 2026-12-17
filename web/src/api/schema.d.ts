@@ -2121,6 +2121,9 @@ export interface paths {
      *     every Claude check's advice, read fresh, with each check's buy as its own row and its
      *     sales and fills in ``check_marks``. Once the period is over and its prices are final,
      *     the answer is kept and read back from then on (without ``through_next_open``).
+     *     Without ``include_checks`` or ``through_next_open``, ``twin`` carries what
+     *     ``/{picks_id}/twin`` answers, measured with the list, so the list is loaded and priced
+     *     once; it is null when a kept list's twin has not been kept yet.
      *
      *     Returns 404 for unknown IDs and other accounts' picks, 403 without a key that prices
      *     them, 502 when they cannot be priced, and 503 when the database is unavailable.
@@ -11510,6 +11513,8 @@ export interface components {
        * @description How much of the portfolio a rebuild planned to trade, as a decimal of its value: half the sum of how far each security's and cash's target is from its weight before the list; null for a list that rebuilt nothing.
        */
       turnover?: number | null
+      /** @description The list's score-only twin beside it, as ``GET /picks/{id}/twin`` answers for the same benchmark and scope, measured with the list so it is priced once; given only by ``GET /picks/{id}/performance`` without ``include_checks`` or ``through_next_open``, and null elsewhere or when it was not measured with the list (ask ``/twin`` then). */
+      twin?: components['schemas']['PicksTwinPerformance'] | null
     }
     /**
      * PicksProfile

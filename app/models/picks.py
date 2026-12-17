@@ -1620,6 +1620,14 @@ class PicksPerformance(BaseModel):
         description="The checks' sales and filled buys, oldest first; empty unless "
         "``include_checks``.",
     )
+    twin: "PicksTwinPerformance | None" = Field(
+        default=None,
+        description="The list's score-only twin beside it, as ``GET /picks/{id}/twin`` "
+        "answers for the same benchmark and scope, measured with the list so it is priced "
+        "once; given only by ``GET /picks/{id}/performance`` without ``include_checks`` or "
+        "``through_next_open``, and null elsewhere or when it was not measured with the list "
+        "(ask ``/twin`` then).",
+    )
 
 
 class PicksScorecard(BaseModel):
@@ -1696,6 +1704,9 @@ class PicksTwinPerformance(BaseModel):
         description="The list's return minus the twin's: what Claude's choices added "
         "(positive) or cost, before taxes; null when either is unknown.",
     )
+
+
+PicksPerformance.model_rebuild()
 
 
 class PicksRecordRequest(BaseModel):

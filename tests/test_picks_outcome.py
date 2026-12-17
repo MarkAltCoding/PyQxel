@@ -112,8 +112,13 @@ def test_an_ended_list_is_frozen_and_then_read_from_its_outcome_alone(
     assert first.status_code == 200, first.text
     assert first.json()["ended"] and first.json()["as_of"] == "2026-11-18"
     stored = _outcome(picks_id)
-    assert stored is not None and set(stored) == {variant_key("SPY", "portfolio", False)}
+    # Its twin is measured with it and kept too: this list has none, kept as absent.
+    assert stored is not None and set(stored) == {
+        variant_key("SPY", "portfolio", False),
+        picks_route.twin_key("SPY"),
+    }
     assert stored[variant_key("SPY", "portfolio", False)]["version"] == OUTCOME_VERSION
+    assert first.json()["twin"] == {"performance": None, "claude_return": None, "versus": None}
 
     # The record measures each list's twin too, the first time; this list has none.
     first_record = client.post(f"{PICKS}/record", json={"ids": [str(picks_id)]})
@@ -149,6 +154,8 @@ def test_each_way_of_measuring_is_kept_apart(monkeypatch: pytest.MonkeyPatch, us
     assert set(stored) == {
         variant_key("SPY", "portfolio", False),
         variant_key("VTI", "portfolio", False),
+        picks_route.twin_key("SPY"),
+        picks_route.twin_key("VTI"),
     }
 
 
@@ -172,24 +179,28 @@ def test_an_ended_list_waits_for_final_prices_before_it_is_frozen(
 ) -> None:
     picks_id = _save(user.id, _picks(MADE, weeks=TWO_DAYS))
 
+    def own(picks_id: UUID) -> object:
+        """The list's own outcome; that it has no twin is kept as soon as it has ended."""
+        return (_outcome(picks_id) or {}).get(variant_key("SPY", "portfolio", False))
+
     # The prices stop at the period's last day: its close may not be final yet.
     _market(monkeypatch, closes=PRICED.iloc[:3])
     client.get(f"{PICKS}/{picks_id}/performance")
-    assert _outcome(picks_id) is None
+    assert own(picks_id) is None
 
     # A pick without prices.
     _market(monkeypatch, closes=CLOSES)
     client.get(f"{PICKS}/{picks_id}/performance")
-    assert _outcome(picks_id) is None
+    assert own(picks_id) is None
 
     # No bill rates, so the ratios are not final.
     _market(monkeypatch, bills=False)
     client.get(f"{PICKS}/{picks_id}/performance")
-    assert _outcome(picks_id) is None
+    assert own(picks_id) is None
 
     _market(monkeypatch)
     client.get(f"{PICKS}/{picks_id}/performance")
-    assert _outcome(picks_id) is not None
+    assert own(picks_id) is not None
 
 
 def test_the_record_over_years_reads_every_list_of_its_period(
