@@ -604,3 +604,51 @@ test('the Stock page is split into tabs, and a link to a card opens its tab', as
   // The gate's answer holds for the whole stock, so no tab asks again.
   await expect(load).toHaveCount(0)
 })
+
+test('at 320 pixels the pages fit, checkbox labels keep apart, and the wait choice shows whole', async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== 'phone', 'a phone-width check')
+  await page.setViewportSize({ width: 320, height: 800 })
+  // The Backtest page's tab strip and its "i" once pushed the page, and the tab bar, 4
+  // pixels wide.
+  for (const path of ['/backtest', '/backtest?mode=universe', '/picks/new']) {
+    await page.goto(path)
+    await expect(page.locator('main h1')).toBeVisible()
+    expect(await overflow(page), path).toBeLessThanOrEqual(0)
+    const bar = await page.locator('nav.nav').boundingBox()
+    expect(bar?.width, `the tab bar on ${path}`).toBeLessThanOrEqual(320)
+  }
+
+  // Each checkbox label is as tall as its wrapped text, so the next one starts below it.
+  const labels = page.locator('#picks-form label.checkbox')
+  await expect(labels.first()).toBeVisible()
+  const boxes = await labels.evaluateAll((all) =>
+    all.map((label) => {
+      const box = label.getBoundingClientRect()
+      return { top: box.top, bottom: box.bottom, fits: label.scrollHeight <= label.clientHeight }
+    }),
+  )
+  expect(boxes.length).toBeGreaterThan(1)
+  boxes.forEach((box, i) => {
+    expect(box.fits, `label ${i} holds its text`).toBe(true)
+    if (i > 0) expect(box.top).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 0.5)
+  })
+
+  // The wait choice is as wide as its chosen name, within its card.
+  const wait = page.getByRole('combobox', { name: 'Wait for more data' })
+  await wait.scrollIntoViewIfNeeded()
+  const fit = await wait.evaluate((select) => {
+    const card = select.closest('.card')!.getBoundingClientRect()
+    const probe = select.cloneNode(true) as HTMLSelectElement
+    probe.style.cssText = 'position:absolute;visibility:hidden;max-width:none;width:auto'
+    document.body.append(probe)
+    probe.value = (select as HTMLSelectElement).value
+    const needed = probe.getBoundingClientRect().width
+    probe.remove()
+    const box = select.getBoundingClientRect()
+    return { needed, width: box.width, right: box.right, cardRight: card.right }
+  })
+  expect(fit.width).toBeGreaterThanOrEqual(fit.needed - 0.5)
+  expect(fit.right).toBeLessThanOrEqual(fit.cardRight)
+})

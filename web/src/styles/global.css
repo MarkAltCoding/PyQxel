@@ -457,10 +457,13 @@ main {
 .page-tabs {
   display: flex;
   align-items: center;
+  min-width: 0;
   border-bottom: 1px solid var(--border);
 }
 
 .page-tabs > .subtabs {
+  /* Narrower than its tabs, the strip scrolls rather than pushing its "i" off the screen. */
+  min-width: 0;
   border-bottom: 0;
 }
 
@@ -754,11 +757,13 @@ select:disabled {
   opacity: 0.6;
 }
 
+/* At least a control's height: a label that wraps grows instead of running into the next. */
 .checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
+  min-height: 36px;
+  padding-block: 6px;
   color: var(--text-secondary);
   font-size: 0.9rem;
 }
@@ -1193,10 +1198,34 @@ table.data .muted {
   color: var(--warning);
 }
 
+/* A label beside its control; too narrow for both, the control moves under the label. */
 .field.inline {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.field.inline select {
+  max-width: 100%;
+}
+
+/* How long to gather data: its label and "i", then the choice beside them, or under them
+   at a phone's width, where the choice takes the whole row so its name is not cut. */
+.wait-for-data-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.wait-for-data-option label {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.wait-for-data-option select {
+  max-width: 100%;
 }
 
 /* ── Asking before a page loads ── */
@@ -3355,7 +3384,6 @@ li code {
   select,
   .button,
   .button.small,
-  .checkbox,
   .holdings-table .window-picker select,
   .holdings-table .window-picker input {
     height: 44px;
@@ -3368,6 +3396,7 @@ li code {
   }
 
   .brand,
+  .checkbox,
   label.filter-row {
     min-height: 44px;
   }

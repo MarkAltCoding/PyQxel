@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { WaitPlan, WaitPlans } from '../api/types'
 import {
   ALL_DATA,
@@ -41,44 +42,48 @@ export function WaitForDataOption({
   const planFor = (wait: number) => plans?.choices?.find((plan) => plan.wait_seconds === wait)
   const fullTime = full ? runTime(full, plans, extras) : null
   const whole = runTimeLine(planOf(shown, plans, background), plans, extras)
+  const selectId = useId()
   return (
     <>
-      <span className="heading-with-info wait-for-data-option">
-        <label className="field inline">
-          <span>Time to gather data</span>
-          <select
-            aria-label="Wait for more data"
-            value={shown}
-            disabled={disabled}
-            onChange={(event) => onChange(Number(event.target.value))}
-          >
-            {choices.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {waitLabel(choice, planFor(choice.value))}
-              </option>
-            ))}
-            {(full || !plans?.choices) && (
-              <option value={ALL_DATA}>
-                {allDataLabel(full, (fullTime?.total ?? 0) > IN_APP_SECONDS)}
-              </option>
+      <div className="wait-for-data-option">
+        <span className="heading-with-info">
+          <label htmlFor={selectId}>Time to gather data</label>
+          <InfoTip topic="waitForData">
+            {plans && (
+              <WaitPlanTable
+                plans={plans}
+                rows={[
+                  ...choices.flatMap((choice) => {
+                    const plan = planFor(choice.value)
+                    return plan
+                      ? [{ name: choice.label, plan, chosen: choice.value === shown }]
+                      : []
+                  }),
+                  ...(full ? [{ name: 'All data', plan: full, chosen: shown === ALL_DATA }] : []),
+                ]}
+              />
             )}
-          </select>
-        </label>
-        <InfoTip topic="waitForData">
-          {plans && (
-            <WaitPlanTable
-              plans={plans}
-              rows={[
-                ...choices.flatMap((choice) => {
-                  const plan = planFor(choice.value)
-                  return plan ? [{ name: choice.label, plan, chosen: choice.value === shown }] : []
-                }),
-                ...(full ? [{ name: 'All data', plan: full, chosen: shown === ALL_DATA }] : []),
-              ]}
-            />
+          </InfoTip>
+        </span>
+        <select
+          id={selectId}
+          aria-label="Wait for more data"
+          value={shown}
+          disabled={disabled}
+          onChange={(event) => onChange(Number(event.target.value))}
+        >
+          {choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {waitLabel(choice, planFor(choice.value))}
+            </option>
+          ))}
+          {(full || !plans?.choices) && (
+            <option value={ALL_DATA}>
+              {allDataLabel(full, (fullTime?.total ?? 0) > IN_APP_SECONDS)}
+            </option>
           )}
-        </InfoTip>
-      </span>
+        </select>
+      </div>
       {whole && (
         <p className="muted run-time" aria-live="polite">
           {whole} Outside the app, the model and effort you choose there set Claude’s part.
