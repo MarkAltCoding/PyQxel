@@ -554,184 +554,187 @@ export function ScreenerPage() {
         )}
       </section>
 
-      <Card title="Matches" id="matches">
-        <div className="card-header">
-          <div>
-            <h2>
-              {shown
-                ? `${total.toLocaleString()} ${total === 1 ? 'match' : 'matches'}`
-                : results.error !== null
-                  ? 'Could not screen'
-                  : results.isFetching
-                    ? 'Screening…'
-                    : 'Matches'}
-            </h2>
-            <div className="subtitle">
-              Sorted by {FIELDS[state.sort].label.toLowerCase()},{' '}
-              {state.descending ? 'highest' : 'lowest'} first · click a column to sort
-              {onlyPicks &&
-                picks.data &&
-                ` · the ${picked.length} securities Claude picked on ${shortDate(picks.data.generated_at)} to hold for ${picks.data.context.horizon}${total < picked.length ? `, of which ${total} ${total === 1 ? 'is' : 'are'} in the screener and pass these filters` : ''}`}
-              {state.universe === 'sp500' &&
-                ' · S&P 500 members as of IVV’s latest holdings report, so a recent addition may be missing'}
+      {/* With no universe there is nothing to page through: the notice above says why. */}
+      {!empty && (
+        <Card title="Matches" id="matches">
+          <div className="card-header">
+            <div>
+              <h2>
+                {shown
+                  ? `${total.toLocaleString()} ${total === 1 ? 'match' : 'matches'}`
+                  : results.error !== null
+                    ? 'Could not screen'
+                    : results.isFetching
+                      ? 'Screening…'
+                      : 'Matches'}
+              </h2>
+              <div className="subtitle">
+                Sorted by {FIELDS[state.sort].label.toLowerCase()},{' '}
+                {state.descending ? 'highest' : 'lowest'} first · click a column to sort
+                {onlyPicks &&
+                  picks.data &&
+                  ` · the ${picked.length} securities Claude picked on ${shortDate(picks.data.generated_at)} to hold for ${picks.data.context.horizon}${total < picked.length ? `, of which ${total} ${total === 1 ? 'is' : 'are'} in the screener and pass these filters` : ''}`}
+                {state.universe === 'sp500' &&
+                  ' · S&P 500 members as of IVV’s latest holdings report, so a recent addition may be missing'}
+              </div>
+            </div>
+            <div className="filter-row" style={{ alignItems: 'center' }}>
+              <button
+                type="button"
+                className="button small"
+                disabled={page === 0}
+                onClick={() => setPage(page - 1)}
+              >
+                Previous
+              </button>
+              <span className="muted" style={{ fontSize: '0.85rem' }}>
+                Page {page + 1} of {pages}
+              </span>
+              <button
+                type="button"
+                className="button small"
+                disabled={page + 1 >= pages}
+                onClick={() => setPage(page + 1)}
+              >
+                Next
+              </button>
             </div>
           </div>
-          <div className="filter-row" style={{ alignItems: 'center' }}>
-            <button
-              type="button"
-              className="button small"
-              disabled={page === 0}
-              onClick={() => setPage(page - 1)}
-            >
-              Previous
-            </button>
-            <span className="muted" style={{ fontSize: '0.85rem' }}>
-              Page {page + 1} of {pages}
-            </span>
-            <button
-              type="button"
-              className="button small"
-              disabled={page + 1 >= pages}
-              onClick={() => setPage(page + 1)}
-            >
-              Next
-            </button>
+          {results.error !== null && <ErrorNotice error={results.error} />}
+          {picks.error !== null && onlyPicks && <ErrorNotice error={picks.error} />}
+          {onlyPicks && picks.data === null && (
+            <Notice>
+              Claude has not made any picks for you yet. <Link to="/picks">Get Claude’s Picks</Link>
+              , and they can be screened here.
+            </Notice>
+          )}
+          <div className={`table-wrap${results.isPlaceholderData ? ' card-body refreshing' : ''}`}>
+            <table className="data">
+              <thead>
+                <tr>
+                  <th className="num">#</th>
+                  <th>Symbol</th>
+                  <th>Name</th>
+                  <th>Sector</th>
+                  {columns.map((field) => (
+                    <th
+                      key={field}
+                      className="num"
+                      aria-sort={
+                        field === state.sort
+                          ? state.descending
+                            ? 'descending'
+                            : 'ascending'
+                          : undefined
+                      }
+                    >
+                      <button type="button" className="sort" onClick={() => sortBy(field)}>
+                        {FIELDS[field].label}
+                        {field === state.sort ? (state.descending ? ' ↓' : ' ↑') : ''}
+                      </button>
+                      <InfoTip topic={FIELDS[field].info} />
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {shown?.items.map((stock: RankedStock, index, items) => {
+                  // A company's share classes, such as GOOGL and GOOG, come together with
+                  // one rank: its number, name, and sector are shown once, beside them all.
+                  const first = items[index - 1]?.rank !== stock.rank
+                  const classes = first
+                    ? items.filter((item) => item.rank === stock.rank).length
+                    : 0
+                  const open = () => navigate(`/stocks/${encodeURIComponent(stock.symbol)}`)
+                  return (
+                    <tr
+                      key={stock.symbol}
+                      className={`clickable${first ? '' : ' share-class'}`}
+                      onClick={open}
+                    >
+                      {first && (
+                        <td className="num muted" rowSpan={classes}>
+                          {stock.rank}
+                        </td>
+                      )}
+                      <td className="symbol">
+                        <a
+                          href={`/stocks/${encodeURIComponent(stock.symbol)}`}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            open()
+                          }}
+                        >
+                          {stock.symbol}
+                        </a>
+                      </td>
+                      {first && (
+                        <td
+                          rowSpan={classes}
+                          style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                        >
+                          {stock.name}
+                        </td>
+                      )}
+                      {first && (
+                        <td className="muted" rowSpan={classes}>
+                          {stock.asset_type === 'etf' ? (
+                            <span className="badge">ETF</span>
+                          ) : (
+                            (stock.sector ?? '—')
+                          )}
+                        </td>
+                      )}
+                      {columns.map((field) => (
+                        <td key={field} className="num">
+                          {stock.asset_type === 'etf' && !ETF_FIELDS.has(field) ? (
+                            <span
+                              className="muted"
+                              title="Does not apply to an ETF, which is not a company"
+                            >
+                              n/a
+                            </span>
+                          ) : (
+                            show(field, stock[field])
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
           </div>
-        </div>
-        {results.error !== null && !empty && <ErrorNotice error={results.error} />}
-        {picks.error !== null && onlyPicks && <ErrorNotice error={picks.error} />}
-        {onlyPicks && picks.data === null && (
-          <Notice>
-            Claude has not made any picks for you yet. <Link to="/picks">Get Claude’s Picks</Link>,
-            and they can be screened here.
-          </Notice>
-        )}
-        <div className={`table-wrap${results.isPlaceholderData ? ' card-body refreshing' : ''}`}>
-          <table className="data">
-            <thead>
-              <tr>
-                <th className="num">#</th>
-                <th>Symbol</th>
-                <th>Name</th>
-                <th>Sector</th>
-                {columns.map((field) => (
-                  <th
-                    key={field}
-                    className="num"
-                    aria-sort={
-                      field === state.sort
-                        ? state.descending
-                          ? 'descending'
-                          : 'ascending'
-                        : undefined
-                    }
-                  >
-                    <button type="button" className="sort" onClick={() => sortBy(field)}>
-                      {FIELDS[field].label}
-                      {field === state.sort ? (state.descending ? ' ↓' : ' ↑') : ''}
-                    </button>
-                    <InfoTip topic={FIELDS[field].info} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {shown?.items.map((stock: RankedStock, index, items) => {
-                // A company's share classes, such as GOOGL and GOOG, come together with
-                // one rank: its number, name, and sector are shown once, beside them all.
-                const first = items[index - 1]?.rank !== stock.rank
-                const classes = first ? items.filter((item) => item.rank === stock.rank).length : 0
-                const open = () => navigate(`/stocks/${encodeURIComponent(stock.symbol)}`)
-                return (
-                  <tr
-                    key={stock.symbol}
-                    className={`clickable${first ? '' : ' share-class'}`}
-                    onClick={open}
-                  >
-                    {first && (
-                      <td className="num muted" rowSpan={classes}>
-                        {stock.rank}
-                      </td>
-                    )}
-                    <td className="symbol">
-                      <a
-                        href={`/stocks/${encodeURIComponent(stock.symbol)}`}
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          open()
-                        }}
-                      >
-                        {stock.symbol}
-                      </a>
-                    </td>
-                    {first && (
-                      <td
-                        rowSpan={classes}
-                        style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}
-                      >
-                        {stock.name}
-                      </td>
-                    )}
-                    {first && (
-                      <td className="muted" rowSpan={classes}>
-                        {stock.asset_type === 'etf' ? (
-                          <span className="badge">ETF</span>
-                        ) : (
-                          (stock.sector ?? '—')
-                        )}
-                      </td>
-                    )}
-                    {columns.map((field) => (
-                      <td key={field} className="num">
-                        {stock.asset_type === 'etf' && !ETF_FIELDS.has(field) ? (
-                          <span
-                            className="muted"
-                            title="Does not apply to an ETF, which is not a company"
-                          >
-                            n/a
-                          </span>
-                        ) : (
-                          show(field, stock[field])
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-        {shown?.items.some((stock, index, items) => items[index - 1]?.rank === stock.rank) && (
-          <p className="disclaimer heading-with-info" style={{ marginTop: 12 }}>
-            <span>
-              Symbols that share a number are share classes of one company, such as Alphabet&apos;s
-              GOOGL and GOOG, counted as one match.
-            </span>
-            <InfoTip topic="shareClasses" />
-          </p>
-        )}
-        {shown?.items.some((stock) => stock.asset_type === 'etf') && (
-          <p className="disclaimer heading-with-info" style={{ marginTop: 12 }}>
-            <span>
-              n/a: a company&apos;s figure, such as market cap, P/E, margins, or growth, which an
-              ETF does not have, since it holds many companies. Screening on one of them leaves ETFs
-              out.
-            </span>
-            <InfoTip topic="notForFunds" />
-          </p>
-        )}
-        {shown && shown.items.length === 0 && (
-          <div className="empty">No stocks match these filters.</div>
-        )}
-        {!empty && (
+          {shown?.items.some((stock, index, items) => items[index - 1]?.rank === stock.rank) && (
+            <p className="disclaimer heading-with-info" style={{ marginTop: 12 }}>
+              <span>
+                Symbols that share a number are share classes of one company, such as
+                Alphabet&apos;s GOOGL and GOOG, counted as one match.
+              </span>
+              <InfoTip topic="shareClasses" />
+            </p>
+          )}
+          {shown?.items.some((stock) => stock.asset_type === 'etf') && (
+            <p className="disclaimer heading-with-info" style={{ marginTop: 12 }}>
+              <span>
+                n/a: a company&apos;s figure, such as market cap, P/E, margins, or growth, which an
+                ETF does not have, since it holds many companies. Screening on one of them leaves
+                ETFs out.
+              </span>
+              <InfoTip topic="notForFunds" />
+            </p>
+          )}
+          {shown && shown.items.length === 0 && (
+            <div className="empty">No stocks match these filters.</div>
+          )}
           <p className="disclaimer" style={{ marginTop: 12 }}>
             Figures reported in another currency are converted to US dollars at the European Central
             Bank&apos;s reference rates (source: European Central Bank), or a data provider&apos;s
             rate where the ECB publishes none.
           </p>
-        )}
-      </Card>
+        </Card>
+      )}
     </div>
   )
 }

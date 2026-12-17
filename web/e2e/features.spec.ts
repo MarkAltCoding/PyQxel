@@ -1272,6 +1272,19 @@ test('the screener links to its refresh schedule, a tab of its own', async ({ pa
   await expect(page.locator('#nightly-refresh')).toBeVisible()
 })
 
+test('a screener with no universe shows its notice, not an empty table and pager', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/screener/status', (route) =>
+    route.fulfill({ json: { stocks: 0, own: false, sectors: [] } }),
+  )
+  await page.goto('/screener')
+  await expect(page.locator('main .notice').first()).toBeVisible()
+  await expect(page.locator('#screen')).toBeVisible()
+  await expect(page.locator('#matches')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(0)
+})
+
 test('the portfolio review keeps every review in its saved ones', async ({ page }) => {
   await signIn(page)
   await page.goto('/portfolio')
