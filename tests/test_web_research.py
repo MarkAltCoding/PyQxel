@@ -176,7 +176,9 @@ def _context() -> AnalysisContext:
 async def test_a_failed_search_leaves_the_report_to_be_written_with_a_notice(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def failing(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def failing(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         empty: list[object] = []
         for nothing in empty:
             yield nothing
@@ -194,7 +196,9 @@ async def test_a_failed_search_leaves_the_report_to_be_written_with_a_notice(
 async def test_a_rejected_key_still_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     """The report would fail on a bad key too, so the search does not hide it."""
 
-    async def rejected(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def rejected(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         empty: list[object] = []
         for nothing in empty:
             yield nothing
@@ -210,7 +214,9 @@ async def test_a_rejected_key_still_fails(monkeypatch: pytest.MonkeyPatch) -> No
 async def test_findings_join_the_context_after_the_progress(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def found(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def found(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         yield WebSearchQuery(query="apple earnings")
         yield RESEARCH
 
@@ -240,7 +246,9 @@ def test_the_research_task_names_the_security_and_what_is_missing() -> None:
 
 
 def _fake_web(monkeypatch: pytest.MonkeyPatch, tasks: list[str]) -> None:
-    async def found(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def found(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         tasks.append(task)
         yield AnalysisDelta(channel="thinking", text="Searching.")
         yield WebSearchQuery(query="apple earnings")

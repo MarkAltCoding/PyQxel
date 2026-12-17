@@ -948,7 +948,9 @@ def test_picks_stream_with_each_web_search(
         yield AnalysisDelta(channel="report", text='{"headline"')
         yield Written(output=REPORT, model="claude-opus-5-5")
 
-    async def found(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def found(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         tasks.append(task)
         yield WebSearchQuery(query="market outlook")
         yield RESEARCH
@@ -2210,6 +2212,36 @@ def test_the_stocks_missing_data_reach_the_app_and_the_export_alike(
         '"missing_data"' not in exported["prompt"].split("<candidates>")[0]
     ), "listed once, in its own block, not in the snapshot too"
     assert "Search first for what the tool could not gather" in picks_research_task(in_app)
+
+
+def test_each_new_buy_is_searched_for_the_case_against_it_in_the_app_and_outside(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The research step in the app searches for the case against the likeliest new buys,
+    with a larger budget than a report's; the prompt, in the app and exported alike, asks
+    Claude to look for it before naming a new buy and to note it in the main risk."""
+    from app.ai.picks import PICKS_WEB_SEARCHES
+    from app.ai.prompts import CASE_AGAINST
+    from app.core.config import get_settings
+
+    searched: list[tuple[str, int | None]] = []
+
+    async def research(
+        context: PicksContext, task: str, *, client: Any, searches: int | None = None
+    ) -> PicksContext:
+        searched.append((task, searches))
+        return context
+
+    monkeypatch.setattr(picks_route, "add_web_research", research)
+    assert client.post(PICKS, json={"web_search": True}).status_code == 200
+    exported = client.post(f"{PICKS}/prompt", json={"web_search": True}).json()
+
+    ((task, searches),) = searched
+    assert f"search for the case against each: {CASE_AGAINST}." in task
+    assert searches == PICKS_WEB_SEARCHES > get_settings().web_search_max_uses
+    assert f"case against it: {CASE_AGAINST}." in PICKS_SYSTEM_PROMPT
+    assert f"case against it: {CASE_AGAINST}." in exported["prompt"]
+    assert "Name what you found in that pick's main risk" in exported["prompt"]
 
 
 def test_lists_think_harder_than_reports_reviews_and_checks() -> None:

@@ -903,7 +903,9 @@ def test_a_review_that_searches_the_web_is_written_from_its_findings(
 
     tasks: list[str] = []
 
-    async def found(task: str, *, client: Any) -> AsyncIterator[object]:
+    async def found(
+        task: str, *, client: Any, searches: int | None = None
+    ) -> AsyncIterator[object]:
         tasks.append(task)
         yield WebSearchQuery(query="apple news")
         yield RESEARCH

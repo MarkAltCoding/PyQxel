@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.prompts import (
+    CASE_AGAINST,
     MISSING_DATA_NOTE,
     PICKS_SYSTEM_PROMPT,
     PICKS_TASK,
@@ -351,6 +352,12 @@ def picks_messages(context: PicksContext) -> list[BetaMessageParam]:
     return [{"role": "user", "content": content}]
 
 
+PICKS_WEB_SEARCHES: int = 10
+"""Most web searches before a list of picks is made: more than a report's, since besides
+the backdrop and the candidates' news it searches for the case against the likeliest new
+buys."""
+
+
 def picks_research_task(context: PicksContext) -> str:
     """What the web is searched for before picks are made: the backdrop for the holding
     period, and news on the candidates most likely to be picked."""
@@ -398,6 +405,10 @@ def picks_research_task(context: PicksContext) -> str:
             "Search first for what the tool could not gather on these stocks, the "
             f"likeliest picks and holdings first: {'; '.join(wanted)}."
         )
+    lines.append(
+        "Then, for the candidates likeliest to be new buys (ones the person does not "
+        f"already hold), search for the case against each: {CASE_AGAINST}."
+    )
     if profile.notes:
         lines.append(f"The person added: {profile.notes}")
     lines.append(f"<candidates>\n{candidates_table(context.candidates)}\n</candidates>")

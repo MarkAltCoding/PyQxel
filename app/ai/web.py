@@ -95,11 +95,14 @@ def _searches(response: BetaMessage) -> int:
 
 
 async def stream_web_research(
-    task: str, *, client: AsyncAnthropic
+    task: str, *, client: AsyncAnthropic, searches: int | None = None
 ) -> AsyncIterator[AnalysisDelta | WebSearchQuery | WebResearch]:
     """Have Claude search the web for ``task``, yielding its summarized reasoning as
     ``thinking`` fragments, each search as it is made, and finally the
     :class:`~app.models.web.WebResearch` it found.
+
+    ``searches`` is the most searches Claude may make, in place of the setting
+    ``web_search_max_uses``, for a task that needs more, such as a list of picks.
 
     Raises:
         AnalysisError: As :func:`app.ai.claude.write_structured` does, when the request fails
@@ -110,7 +113,7 @@ async def stream_web_research(
     tool: dict[str, Any] = {
         "type": WEB_SEARCH_TOOL,
         "name": "web_search",
-        "max_uses": settings.web_search_max_uses,
+        "max_uses": searches or settings.web_search_max_uses,
     }
     findings: list[WebFinding] = []
     queries: list[str] = []
@@ -164,7 +167,7 @@ WEB_FAILED_NOTICE: str = (
 
 
 async def web_research_or_none(
-    task: str, *, client: AsyncAnthropic
+    task: str, *, client: AsyncAnthropic, searches: int | None = None
 ) -> AsyncIterator[AnalysisDelta | WebSearchQuery | WebResearch | None]:
     """:func:`stream_web_research`, ending in ``None`` in place of raising when the search
     fails for a reason the report can go on without, such as web search being turned off
@@ -174,7 +177,7 @@ async def web_research_or_none(
     from app.ai.claude import AINotConfiguredError, AIRateLimitError
 
     try:
-        async for item in stream_web_research(task, client=client):
+        async for item in stream_web_research(task, client=client, searches=searches):
             yield item
     except AINotConfiguredError, AIRateLimitError:
         raise
@@ -184,7 +187,7 @@ async def web_research_or_none(
 
 
 async def with_web_research[C: BaseModel](
-    context: C, task: str, *, client: AsyncAnthropic
+    context: C, task: str, *, client: AsyncAnthropic, searches: int | None = None
 ) -> AsyncIterator[AnalysisDelta | WebSearchQuery | C]:
     """Search the web for ``task`` and yield, after the search's progress, ``context`` with
     what was found as its ``web_research``, which the report is then written from.
@@ -193,7 +196,7 @@ async def with_web_research[C: BaseModel](
     back without findings and with :data:`WEB_FAILED_NOTICE` added to its ``notice``.
     ``context`` is any of the report contexts, which all have both fields.
     """
-    async for item in web_research_or_none(task, client=client):
+    async for item in web_research_or_none(task, client=client, searches=searches):
         if isinstance(item, WebResearch):
             yield context.model_copy(update={"web_research": item})
         elif item is None:
@@ -205,9 +208,11 @@ async def with_web_research[C: BaseModel](
             yield item
 
 
-async def add_web_research[C: BaseModel](context: C, task: str, *, client: AsyncAnthropic) -> C:
+async def add_web_research[C: BaseModel](
+    context: C, task: str, *, client: AsyncAnthropic, searches: int | None = None
+) -> C:
     """:func:`with_web_research` without its progress: ``context`` with the findings."""
-    async for item in with_web_research(context, task, client=client):
+    async for item in with_web_research(context, task, client=client, searches=searches):
         if not isinstance(item, (AnalysisDelta, WebSearchQuery)):
             context = item
     return context

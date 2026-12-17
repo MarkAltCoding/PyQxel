@@ -49,6 +49,7 @@ from app.ai.picks import (
     COLUMNS,
     candidates_table,
     picks_messages,
+    PICKS_WEB_SEARCHES,
     picks_research_task,
     stream_picks,
     write_picks,
@@ -3660,7 +3661,10 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
                     if prepared.request.web_search:
                         async with search_timer():
                             context = await add_web_research(
-                                context, picks_research_task(context), client=client
+                                context,
+                                picks_research_task(context),
+                                client=client,
+                                searches=PICKS_WEB_SEARCHES,
                             )
                     async with writing_timer("picks", prepared.request.whole_screener):
                         report, model = await write_picks(context, client=client)
@@ -3705,7 +3709,10 @@ async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEve
                     if prepared.request.web_search:
                         async with search_timer():
                             async for found in with_web_research(
-                                context, picks_research_task(context), client=client
+                                context,
+                                picks_research_task(context),
+                                client=client,
+                                searches=PICKS_WEB_SEARCHES,
                             ):
                                 if isinstance(found, AnalysisDelta):
                                     yield ServerSentEvent(event=found.channel, data=found)
@@ -5084,7 +5091,10 @@ async def make_scheduled_picks(
             if request.web_search:
                 async with search_timer():
                     context = await add_web_research(
-                        context, picks_research_task(context), client=client
+                        context,
+                        picks_research_task(context),
+                        client=client,
+                        searches=PICKS_WEB_SEARCHES,
                     )
             async with writing_timer("picks", request.whole_screener):
                 report, model = await write_picks(context, client=client)

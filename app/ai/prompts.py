@@ -1007,6 +1007,13 @@ earnings report makes it the better moment; plan every other buy and sell for th
 regular session. Under \
 passed_over, name a few candidates a reader might have expected and why you left them out.
 
+Before naming a new buy (a security the person does not already hold), look for the \
+case against it: a planned share sale or offering, a guidance cut, a lawsuit or \
+investigation, a short-seller report, or a question about its accounting. If you can \
+search the web, search for these on each new buy; otherwise use web_research and the \
+news here. Name what you found in that pick's main risk, and weigh it as you would any \
+other risk.
+
 Give each pick an order, the buy order to place at a typical US broker, which the app \
 turns into step-by-step instructions and later replays on daily prices to measure the \
 pick: it counts as bought only if and when its order would have filled, at that price, \
@@ -1141,6 +1148,13 @@ PICKS_TASK: str = (
     "you read the market for that period, how you chose, and for each pick why, how much, "
     "how to buy it, and when to sell."
 )
+
+CASE_AGAINST: str = (
+    "a planned share sale or offering, a guidance cut, a lawsuit or investigation, a "
+    "short-seller report, or a question about its accounting"
+)
+"""What the search for the case against a new buy looks for, in the research step's task
+and in the picks prompt alike."""
 
 MISSING_DATA_SEARCHES: int = 10
 """About how many web searches Claude is asked to spend first on the stocks whose data
