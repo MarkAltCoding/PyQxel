@@ -1238,6 +1238,46 @@ test('the prompt is offered once the wait plans say how much data it needs', asy
   await expect(checking).toBeHidden()
 })
 
+test('a picks prompt comes with a message to send, and a warning when its week has begun', async ({
+  page,
+}, info) => {
+  await page.route('**/api/v1/picks/prompt', (route) =>
+    route.fulfill({
+      json: {
+        prompt: '## Instructions\n\nPick from the table.',
+        filename: 'pyqxel-claudes-picks.md',
+        prompt_tokens: 600_000,
+        context: {
+          today: '2026-12-01',
+          horizon: '1 week',
+          horizon_weeks: 1,
+          holding_until: '2026-12-04T21:00:00Z',
+        },
+      },
+    }),
+  )
+  await page.goto('/picks/new')
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  const outside = page.locator('#outside-claude')
+  const get = outside.getByRole('button', { name: 'Get the prompt', exact: true })
+  await expect(get).toBeEnabled()
+  await get.click()
+  const message = outside.locator('.opening-message blockquote')
+  await expect(message).toHaveText(
+    /^I made this prompt with PyQxel, an investment research app I use\..*Read the whole file/,
+  )
+  await expect(outside.getByRole('button', { name: 'Copy message' })).toBeVisible()
+  await expect(outside.getByText(/the 1 week it plans has already ended/)).toBeVisible()
+  await expect(outside.getByText(/the message above asks it to read the whole file/)).toBeVisible()
+  // The message is the person's own, never part of the prompt.
+  await expect(outside.getByLabel('Prompt for Claude')).toHaveValue(
+    '## Instructions\n\nPick from the table.',
+  )
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await outside.screenshot({ path: info.outputPath('opening.png') })
+})
+
 test('picks offer no choice of brief article summaries, which every list now uses', async ({
   page,
 }) => {

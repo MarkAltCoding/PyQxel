@@ -1581,6 +1581,18 @@ table.data .muted {
   user-select: all;
 }
 
+/* The message to send with a prompt outside the app, with its copy button below it. */
+.opening-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.opening-message .read-whole-ask {
+  margin: 0;
+}
+
 .notice.warning a,
 .notice.error a {
   color: inherit;

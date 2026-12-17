@@ -16,6 +16,8 @@ export interface ExportedPrompt {
   filename: string
   /** The tokens the server counted (or estimated) in the prompt, where it measured them. */
   prompt_tokens?: number | null
+  /** A warning to show with the prompt, such as its data being out of date. */
+  notice?: string | null
 }
 
 /** What to tell Claude with a long prompt, so that it reads the tables rather than
@@ -46,7 +48,11 @@ export function ExternalClaude({
   id,
   beforePrompt,
   promptLabel,
+  opening,
 }: {
+  /** A message for the person to send with the prompt in their own chat, such as who made
+   * it and that the decisions are theirs. It is never part of the prompt itself. */
+  opening?: string
   /** The section's id: a link ending in #id opens it. */
   id?: string
   /** Shown above the prompt's buttons, such as building it in the background first. */
@@ -78,6 +84,7 @@ export function ExternalClaude({
   const [exported, setExported] = useState<ExportedPrompt | null>(null)
   const [loading, setLoading] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [messageCopied, setMessageCopied] = useState(false)
   const [answer, setAnswer] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -97,6 +104,7 @@ export function ExternalClaude({
     setLoading(true)
     setError(null)
     setCopied(false)
+    setMessageCopied(false)
     try {
       setExported(await getPrompt())
     } catch (failure) {
@@ -113,6 +121,20 @@ export function ExternalClaude({
       setCopied(true)
     } catch {
       setError(new Error('Copying was blocked by the browser; download the prompt instead.'))
+    }
+  }
+
+  const long = exported !== null && tokensOf(exported) > LONG_PROMPT_TOKENS
+  // A long prompt's message also asks Claude to read it whole.
+  const message = opening && (long ? `${opening} ${READ_WHOLE_ASK}` : opening)
+
+  const copyMessage = async () => {
+    if (!message) return
+    try {
+      await navigator.clipboard.writeText(message)
+      setMessageCopied(true)
+    } catch {
+      setError(new Error('Copying was blocked by the browser; select the message and copy it.'))
     }
   }
 
@@ -227,20 +249,34 @@ export function ExternalClaude({
                   your Claude plan it costs nothing extra.
                 </p>
               )}
-              {exported && tokensOf(exported) > LONG_PROMPT_TOKENS && (
+              {exported?.notice && <Notice tone="warning">{exported.notice}</Notice>}
+              {exported && message && (
+                <div className="opening-message">
+                  <span className="disclaimer">Send this message with the prompt:</span>
+                  <blockquote className="read-whole-ask">{message}</blockquote>
+                  <button type="button" className="button small" onClick={() => void copyMessage()}>
+                    {messageCopied ? 'Message copied' : 'Copy message'}
+                  </button>
+                </div>
+              )}
+              {exported && long && (
                 <Notice tone="warning">
                   <p>
                     This prompt is long, about {tokensOf(exported).toLocaleString()} tokens, because
-                    it holds all the data the app gives Claude. On claude.ai, Claude may read a file
-                    this long with code instead of whole: it then ranks the tables by one score and
-                    weighs only some of their rows itself. To have it weigh more of them, send this
-                    with the file:
+                    it holds all the data the app gives Claude. Anthropic publishes no size up to
+                    which claude.ai reads a file whole, and PyQxel’s test prompts of 587,000 and
+                    835,000 tokens were both read with code: Claude then ranks the tables by one
+                    score and weighs only some of their rows itself. To have it weigh more of them,{' '}
+                    {message
+                      ? 'the message above asks it to read the whole file.'
+                      : 'send this with the file:'}
                   </p>
-                  <blockquote className="read-whole-ask">{READ_WHOLE_ASK}</blockquote>
+                  {!message && <blockquote className="read-whole-ask">{READ_WHOLE_ASK}</blockquote>}
                   <p>
-                    If Claude says it is too long, attach the downloaded file in a new chat; if that
-                    is refused too, write it in the app on your Anthropic key, which has room for
-                    it.
+                    Pasting the prompt instead of attaching it does not help, since claude.ai keeps
+                    a long paste as an attached file. If Claude says it is too long, try a new chat;
+                    if that is refused too, write it in the app on your Anthropic key, which has
+                    room for it.
                   </p>
                 </Notice>
               )}

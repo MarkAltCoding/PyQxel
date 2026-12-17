@@ -38,8 +38,11 @@ describe('ExternalClaude', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
 
     expect(await screen.findByText(/This prompt is long, about 835,000 tokens/)).toHaveTextContent(
-      'Claude may read a file this long with code instead of whole',
+      'Anthropic publishes no size up to which claude.ai reads a file whole',
     )
+    expect(
+      screen.getByText(/Pasting the prompt instead of attaching it does not help/),
+    ).toBeVisible()
     expect(screen.getByText(READ_WHOLE_ASK)).toBeInTheDocument()
     unmount()
 
@@ -48,6 +51,35 @@ describe('ExternalClaude', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
     await screen.findByRole('button', { name: 'Copy prompt' })
     expect(screen.queryByText(READ_WHOLE_ASK)).toBeNull()
+  })
+
+  it('offers a message to send with the prompt, kept out of the prompt itself', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const opening = 'I made this prompt with PyQxel.'
+    const stale = { ...PROMPT, notice: 'This prompt’s data is from Dec 1.' }
+    const { unmount } = render(
+      <ExternalClaude getPrompt={async () => stale} onPaste={vi.fn()} opening={opening} />,
+    )
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+
+    expect(await screen.findByText(opening)).toBeInTheDocument()
+    expect(screen.getByText(stale.notice)).toBeInTheDocument()
+    expect(screen.queryByText(READ_WHOLE_ASK)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Copy message' }))
+    expect(writeText).toHaveBeenCalledWith(opening)
+    expect(screen.getByRole('button', { name: 'Message copied' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Prompt for Claude')).toHaveValue(PROMPT.prompt)
+    unmount()
+
+    // A long prompt's message also asks Claude to read it whole, and the notice says so.
+    const long = { ...PROMPT, prompt_tokens: 600_000 }
+    render(<ExternalClaude getPrompt={async () => long} onPaste={vi.fn()} opening={opening} />)
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+    expect(await screen.findByText(`${opening} ${READ_WHOLE_ASK}`)).toBeInTheDocument()
+    expect(screen.getByText(/the message above asks it to read the whole file/)).toBeVisible()
   })
 
   it('keeps the main prompt locked in its own step until the first step is done', async () => {

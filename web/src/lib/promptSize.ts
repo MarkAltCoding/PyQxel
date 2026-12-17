@@ -7,9 +7,11 @@
 const CHARACTERS_PER_TOKEN = 2.0
 
 /** Above this many tokens, the prompt is flagged as long: claude.ai may then read it with
- * code instead of whole. Anthropic publishes no such threshold; on December 14, 2026 an
- * 835,000-token prompt was read with code, and a list of picks weighing the whole
- * screener runs near 500,000 since its trim (Session 3b). */
+ * code instead of whole. Anthropic publishes no such threshold (its help pages, read on
+ * December 16, 2026, give none for an attached text file, nor any difference for a paste,
+ * which claude.ai keeps as an attachment); prompts of 835,000 and 587,000 tokens were
+ * both read with code in December 2026, and a list of picks weighing the whole screener
+ * runs near 500,000 since its trim. */
 export const LONG_PROMPT_TOKENS = 500_000
 
 /** Dollars per million input tokens on Claude Opus 5.5, the dearest model the app offers,

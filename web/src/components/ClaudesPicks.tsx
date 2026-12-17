@@ -25,10 +25,11 @@ import type {
   PicksBenchmark,
   PicksScope,
   PicksContext,
+  PicksPromptExport,
   PicksRequest,
   PicksResponse,
 } from '../api/types'
-import type { OutsideEffort } from '../lib/outsideClaude'
+import { PICKS_OPENING, staleWeekNotice, type OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
 import { ExternalClaude } from './ExternalClaude'
 import { FirstPassOutside } from './FirstPassOutside'
@@ -102,6 +103,15 @@ import { useWebSearchChoice } from '../lib/webSearch'
 import { Card } from './Card'
 
 /** The section of a list a link's hash points at: its performance, or its checks. */
+/** An exported picks prompt with a warning when the period it plans has already begun,
+ * as when a prompt built in the background is fetched days later. */
+function withStaleNotice(
+  exported: PicksPromptExport,
+): PicksPromptExport & { notice: string | null } {
+  const { today, horizon, holding_until } = exported.context
+  return { ...exported, notice: staleWeekNotice(today, horizon, holding_until) }
+}
+
 function tabOfHash(hash: string): RunTab {
   if (hash === '#picks-performance') return 'performance'
   if (hash === '#checks' || hash === '#saved-checks') return 'checks'
@@ -407,13 +417,13 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       keepExport(EXPORT_NAME, { request: asked, context: exported.context, built: true })
       // Fetched, so Your Picks need not say it is ready any more.
       endBackgroundNote(builtPrompt)
-      return exported
+      return withStaleNotice(exported)
     }
     const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
     try {
       const exported = await exportPicksPrompt(asked)
       keepExport(EXPORT_NAME, { request: asked, context: exported.context })
-      return exported
+      return withStaleNotice(exported)
     } catch (failure) {
       // The whole screener needs its first pass first, unless the leaders cover it all.
       if (failure instanceof ApiError && failure.status === 409)
@@ -739,6 +749,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         id="outside-claude"
         getPrompt={getPrompt}
         onPaste={pasteAnswer}
+        opening={PICKS_OPENING}
         askEffort
         saveLabel="Save picks"
         disabled={
