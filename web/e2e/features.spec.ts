@@ -1569,8 +1569,8 @@ test('the Markets page explains the trading sessions beside its status', async (
     page.getByText(/^US markets open, overnight session, regular hours open .* at 9:30 AM ET$/),
   ).toBeVisible()
   await page.getByRole('button', { name: 'About US trading sessions' }).click()
-  await expect(page.getByRole('tooltip')).toContainText('overnight 9 p.m.–4 a.m.')
-  await expect(page.getByRole('tooltip')).toContainText('Fidelity has no overnight session yet')
+  await expect(page.getByRole('tooltip')).toContainText('NYSE Arca trades 23 hours a day')
+  await expect(page.getByRole('tooltip')).toContainText('Fidelity’s extended hours take limit orders only')
 })
 
 test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page }, info) => {
