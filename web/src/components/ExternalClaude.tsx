@@ -19,6 +19,11 @@ export interface ExportedPrompt {
   prompt_tokens?: number | null
   /** A warning to show with the prompt, such as its data being out of date. */
   notice?: string | null
+  /** Whether a step must come before the prompt is pasted (`promptStep`), such as writing
+   * up its news articles outside the app: until then the prompt is not offered. */
+  pending?: boolean
+  /** What that step made of the prompt, shown above it once done. */
+  stepNote?: string | null
 }
 
 /** What to tell Claude with a long prompt, so that it reads the tables rather than
@@ -51,7 +56,11 @@ export function ExternalClaude({
   beforePrompt,
   promptLabel,
   opening,
+  promptStep,
 }: {
+  /** The step a `pending` prompt needs, drawn in its place; `finish` puts the prompt it
+   * makes in place of the pending one, and the step can be gone back to. */
+  promptStep?: (exported: ExportedPrompt, finish: (next: ExportedPrompt) => void) => ReactNode
   /** A message for the person to send with the prompt in their own chat, such as who made
    * it and that the decisions are theirs. It is never part of the prompt itself. */
   opening?: string
@@ -86,6 +95,8 @@ export function ExternalClaude({
   openingInfo?: InfoKey
 }) {
   const [exported, setExported] = useState<ExportedPrompt | null>(null)
+  // The pending prompt a step finished, to go back to it.
+  const [stepFrom, setStepFrom] = useState<ExportedPrompt | null>(null)
   const [loading, setLoading] = useState(false)
   const [copied, setCopied] = useState(false)
   const [messageCopied, setMessageCopied] = useState(false)
@@ -110,6 +121,7 @@ export function ExternalClaude({
     setCopied(false)
     setMessageCopied(false)
     try {
+      setStepFrom(null)
       setExported(await getPrompt())
     } catch (failure) {
       setError(failure)
@@ -128,6 +140,13 @@ export function ExternalClaude({
     }
   }
 
+  const finish = (next: ExportedPrompt) => {
+    setStepFrom(exported)
+    setExported(next)
+    setCopied(false)
+    setMessageCopied(false)
+  }
+  const stepping = exported !== null && Boolean(exported.pending) && promptStep !== undefined
   const long = exported !== null && tokensOf(exported) > LONG_PROMPT_TOKENS
   // A long prompt's message also asks Claude to read it whole.
   const message = opening && (long ? `${opening} ${READ_WHOLE_ASK}` : opening)
@@ -227,7 +246,7 @@ export function ExternalClaude({
                       ? 'Get a fresh prompt'
                       : (promptLabel ?? 'Get the prompt')}
                 </button>
-                {exported && (
+                {exported && !stepping && (
                   <>
                     <button
                       type="button"
@@ -246,7 +265,23 @@ export function ExternalClaude({
                   </>
                 )}
               </div>
-              {exported && askEffort && (
+              {stepping && exported && promptStep?.(exported, finish)}
+              {stepFrom && exported?.stepNote && !stepping && (
+                <Notice>
+                  {exported.stepNote}{' '}
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    onClick={() => {
+                      setExported(stepFrom)
+                      setStepFrom(null)
+                    }}
+                  >
+                    Back to the articles
+                  </button>
+                </Notice>
+              )}
+              {exported && !stepping && askEffort && (
                 <p className="disclaimer">
                   On an Anthropic key, sending this prompt once would cost at least{' '}
                   {money(leastApiCost(tokensOf(exported)))} on Opus 5.5, before Claude’s answer; on
@@ -254,7 +289,7 @@ export function ExternalClaude({
                 </p>
               )}
               {exported?.notice && <Notice tone="warning">{exported.notice}</Notice>}
-              {exported && message && (
+              {exported && !stepping && message && (
                 <div className="opening-message">
                   <span className="heading-with-info">
                     <span className="disclaimer">Send this message with the prompt:</span>
@@ -266,7 +301,7 @@ export function ExternalClaude({
                   </button>
                 </div>
               )}
-              {exported && long && (
+              {exported && !stepping && long && (
                 <Notice tone="warning">
                   <p>
                     This prompt is long, about {tokensOf(exported).toLocaleString()} tokens, because
@@ -287,56 +322,62 @@ export function ExternalClaude({
                   </p>
                 </Notice>
               )}
-              {exported && (
+              {exported && !stepping && (
                 <label className="field">
                   <span className="visually-hidden">Prompt for Claude</span>
                   <textarea className="prompt-preview" rows={6} readOnly value={exported.prompt} />
                 </label>
               )}
-              <label className="field">
-                <span>Claude’s answer</span>
-                <textarea
-                  rows={4}
-                  placeholder="Paste Claude’s whole answer here"
-                  value={answer}
-                  onChange={(event) => {
-                    setAnswer(event.target.value)
-                    setSaved(false)
-                  }}
-                />
-              </label>
-              {askEffort && (
-                <div className="field">
-                  <span className="heading-with-info">
-                    <label htmlFor={effortId}>
-                      {firstStep ? 'Main pass’s effort' : 'Effort used'}
-                    </label>
-                    <InfoTip topic="outsideSettings" />
-                  </span>
-                  <select
-                    id={effortId}
-                    value={effort ?? ''}
-                    onChange={(event) => note((event.target.value || null) as OutsideEffort | null)}
-                  >
-                    {OUTSIDE_EFFORTS.map((choice) => (
-                      <option key={choice.value} value={choice.value}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {!stepping && (
+                <>
+                  <label className="field">
+                    <span>Claude’s answer</span>
+                    <textarea
+                      rows={4}
+                      placeholder="Paste Claude’s whole answer here"
+                      value={answer}
+                      onChange={(event) => {
+                        setAnswer(event.target.value)
+                        setSaved(false)
+                      }}
+                    />
+                  </label>
+                  {askEffort && (
+                    <div className="field">
+                      <span className="heading-with-info">
+                        <label htmlFor={effortId}>
+                          {firstStep ? 'Main pass’s effort' : 'Effort used'}
+                        </label>
+                        <InfoTip topic="outsideSettings" />
+                      </span>
+                      <select
+                        id={effortId}
+                        value={effort ?? ''}
+                        onChange={(event) =>
+                          note((event.target.value || null) as OutsideEffort | null)
+                        }
+                      >
+                        {OUTSIDE_EFFORTS.map((choice) => (
+                          <option key={choice.value} value={choice.value}>
+                            {choice.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div className="filter-row">
+                    <button
+                      type="button"
+                      className="button primary small"
+                      disabled={!answer.trim() || saving}
+                      onClick={() => void save()}
+                    >
+                      {saving ? 'Checking…' : saveLabel}
+                    </button>
+                  </div>
+                  {saved && <Notice>Saved.</Notice>}
+                </>
               )}
-              <div className="filter-row">
-                <button
-                  type="button"
-                  className="button primary small"
-                  disabled={!answer.trim() || saving}
-                  onClick={() => void save()}
-                >
-                  {saving ? 'Checking…' : saveLabel}
-                </button>
-              </div>
-              {saved && <Notice>Saved.</Notice>}
             </>
           )}
         </MainStep>

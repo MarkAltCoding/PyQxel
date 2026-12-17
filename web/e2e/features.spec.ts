@@ -1216,6 +1216,105 @@ test('a recurring list sizes its stocks by risk by default, and the choice is se
   await expect(claudes).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('the news articles can be written up in Claude outside the app, batch by batch', async ({
+  page,
+}, info) => {
+  // The test server reaches no news provider, so the prompt's article batches are added
+  // to its real answer here; counting and completing them go to the real API. Two stocks
+  // of 60 articles each take two chats of up to 100.
+  const link = (n: number) => `https://news.example.com/story/${n}`
+  const group = (name: string, start: number) => ({
+    name,
+    count: 60,
+    links: Array.from({ length: 62 }, (_, i) => i).map((i) => ({
+      link: link(start + i),
+      publisher: 'Wire',
+      sentiment: i % 2 ? 'negative' : 'positive',
+      headline: `${name} story ${i}`,
+      published_at: '2026-12-16T14:00:00Z',
+      rank: i,
+      first: i < 60,
+    })),
+  })
+  const groups = [group('BRAVO', 0), group('CHARL', 10)]
+  const jobs = [
+    { kind: 'company', each: 2, first_groups: 0, first_each: 0, max_chars: 1000, groups },
+  ]
+  const batches = groups.map((g, index) => ({
+    number: index + 1,
+    of: 2,
+    asked: 60,
+    groups: [{ name: g.name, count: 60, links: g.links.map((l) => l.link) }],
+    prompt: `# News articles to write up: batch ${index + 1} of 2`,
+    filename: `pyqxel-articles-batch-${index + 1}-of-2-prompt.md`,
+  }))
+  let asked: unknown = null
+  await page.route('**/api/v1/picks/prompt', async (route) => {
+    asked = route.request().postDataJSON()
+    const response = await route.fetch()
+    const json = await response.json()
+    const outside_articles = { jobs, batches, asked: 120, pending: true }
+    return route.fulfill({ response, json: { ...json, outside_articles } })
+  })
+  let completed: unknown = null
+  await page.route('**/api/v1/picks/articles/import', async (route) => {
+    completed = route.request().postDataJSON()
+    await route.continue()
+  })
+  await page.goto('/picks/new')
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  const outside = page.locator('#outside-claude')
+  const choice = outside.getByRole('group', { name: 'Write up the news articles' })
+  const there = choice.getByRole('button', { name: 'In Claude outside the app' })
+  // With no Anthropic key, outside the app is offered first, and the key says why not.
+  await expect(there).toHaveAttribute('aria-pressed', 'true')
+  await choice.getByRole('button', { name: 'On my Anthropic key' }).click()
+  await expect(outside.getByText(/the prompt would have headlines only/)).toBeVisible()
+  await there.click()
+  await expect(
+    outside.getByRole('button', { name: 'About Who writes up the articles' }),
+  ).toBeVisible()
+
+  await outside.getByRole('button', { name: 'Get the prompt', exact: true }).click()
+  await expect(outside.getByText('First, the news articles: 2 chats in Sonnet')).toBeVisible()
+  expect(asked).toMatchObject({ outside_articles: true })
+  // The main prompt waits for the articles.
+  await expect(outside.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0)
+  await expect(outside.getByRole('button', { name: 'Save picks' })).toHaveCount(0)
+  await expect(outside.getByText(/60 articles for BRAVO; about/)).toBeVisible()
+  await expect(outside.getByRole('button', { name: 'Copy batch 2' })).toBeVisible()
+
+  const answer = outside.getByLabel('Claude’s answer to batch 1')
+  await answer.fill(`=== ${link(0)}\nBRAVO beat.\n=== ${link(1)}\nUNREADABLE\n=== END`)
+  await expect(
+    outside.getByText('Found 1 of 60 write-ups. Fewer than asked for BRAVO.'),
+  ).toBeVisible()
+  // Pasted again, whole: a backup takes the place of the page that could not be read.
+  const whole = [0, ...Array.from({ length: 59 }, (_, i) => i + 2)]
+    .map((n) => `=== ${link(n)}\nWrite-up ${n}.`)
+    .join('\n')
+  await answer.fill(`${whole}\n=== ${link(1)}\nUNREADABLE\n=== END\nWrote 60 of 60.`)
+  await expect(outside.getByText('Found 60 of 60 write-ups.')).toBeVisible()
+  await expect(
+    outside.getByText('Batch 2 has no answer: those stocks will have headlines only.'),
+  ).toBeVisible()
+  await outside.locator('.outside-articles').screenshot({ path: info.outputPath('articles.png') })
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(wide).toBeLessThanOrEqual(info.project.name === 'phone' ? 412 : 1280)
+
+  await outside.getByRole('button', { name: 'Build the main prompt' }).click()
+  await expect(outside.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
+  expect(completed).toMatchObject({ jobs, answers: [{ number: 1 }] })
+  // The seeded prompt holds none of these headlines, so none of the write-ups is in it.
+  await expect(
+    outside.getByText(
+      'The main prompt holds 0 of the 120 article write-ups asked for. Batch 2 was skipped: those stocks have headlines only.',
+    ),
+  ).toBeVisible()
+  await outside.getByRole('button', { name: 'Back to the articles' }).click()
+  await expect(outside.getByLabel('Claude’s answer to batch 1')).toHaveValue(/Wrote 60 of 60/)
+})
+
 test('the prompt is offered once the wait plans say how much data it needs', async ({
   page,
 }, info) => {

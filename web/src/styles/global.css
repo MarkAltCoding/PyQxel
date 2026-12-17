@@ -872,6 +872,13 @@ select:disabled {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+/* Who writes up a picks prompt's articles: two long choices wrap on a narrow phone rather
+   than scroll, so both stay in view. */
+.article-writer .segmented {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
 /* With every choice on, only "All" is marked, rather than a row of marked buttons. */
 .segmented.multi.every button[aria-pressed='true']:not(:first-child) {
   background: transparent;

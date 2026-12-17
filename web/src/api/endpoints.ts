@@ -43,7 +43,10 @@ import type {
   NightlySharingCheck,
   RefreshTickerList,
   FirstPassEstimate,
+  ArticleBatch,
+  ArticleBatchCount,
   FirstPassImport,
+  PicksArticlesImport,
   ReviewFirstPassImport,
   FirstPassPromptExport,
   FirstPassResult,
@@ -590,6 +593,15 @@ export const exportFirstPassPrompts = (body: PicksRequest) =>
 /** The shortlist the pasted first-pass answers make; nothing is stored. */
 export const importFirstPass = (body: FirstPassImport) =>
   api<FirstPassResult>(`${V1}/picks/first-pass/import`, { method: 'POST', body })
+/** What Claude's pasted answer to one article batch gave; nothing is stored. */
+export const checkArticleBatch = (groups: ArticleBatch['groups'], response: string) =>
+  api<ArticleBatchCount>(`${V1}/picks/articles/check`, {
+    method: 'POST',
+    body: { groups, response },
+  })
+/** The picks prompt completed with the articles Claude wrote up outside the app. */
+export const importArticleWriteUps = (body: PicksArticlesImport) =>
+  api<PicksPromptExport>(`${V1}/picks/articles/import`, { method: 'POST', body })
 /** What weighing the whole screener would read and cost for a review's candidates. */
 export const estimateReviewFirstPass = (body: PortfolioAnalysisRequest) =>
   api<FirstPassEstimate>(`${V1}/portfolio/analysis/first-pass/estimate`, { method: 'POST', body })

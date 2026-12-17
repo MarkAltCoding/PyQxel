@@ -1380,6 +1380,13 @@ const entries = {
     what: 'The whole screener is too big for one prompt, so the first pass comes in parts: paste each into its own chat and its answer back. Then the main prompt holds the shortlist.',
     note: 'Use Sonnet for the parts and your best model for the main prompt. Note each step’s effort.',
   },
+  picksOutsideArticles: {
+    title: 'Who writes up the articles',
+    what: 'Claude reads the news articles that matter most and writes up each one briefly for the prompt. Choose where: on your Anthropic key, or in Claude outside the app.',
+    good: 'On your key: about 2 cents an article, up to about $8 for “All data.” Outside: nothing on your key, only a share of your Claude plan’s usage.',
+    note: 'Outside takes one chat per 100 articles (5 for “All data”). A page a publisher refuses keeps its headline and summary.',
+    more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the main prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
+  },
   picksAdded: {
     title: 'Also weigh these tickers',
     what: 'Tickers you want Claude to consider beside the screener’s leaders. Each is weighed like every other candidate, and picked only if it is among the best.',

@@ -16,11 +16,13 @@ import {
   getPicks,
   getPortfolios,
   getUniverseStatus,
+  importArticleWriteUps,
   importFirstPass,
   importPicks,
   streamPicks,
 } from '../api/endpoints'
 import type {
+  ArticleAnswer,
   FirstPassResult,
   PicksBenchmark,
   PicksScope,
@@ -32,8 +34,15 @@ import type {
 } from '../api/types'
 import { PICKS_OPENING, staleWeekNotice, type OutsideEffort } from '../lib/outsideClaude'
 import { contextForRequest, useAdditionalContext } from '../lib/additionalContext'
-import { ExternalClaude } from './ExternalClaude'
+import { ExternalClaude, type ExportedPrompt } from './ExternalClaude'
 import { FirstPassOutside } from './FirstPassOutside'
+import { ArticleWriterChoice, OutsideArticles } from './OutsideArticles'
+import {
+  completedNote,
+  storeArticleWriter,
+  storedArticleWriter,
+  type ArticleWriter,
+} from '../lib/outsideArticles'
 import { NoAnthropicKey } from './NoAnthropicKey'
 import { SavedPicksCard } from './PicksPerformance'
 import { ErrorNotice, Notice } from './Notice'
@@ -349,7 +358,11 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
 
   const buildPromptInBackground = async () => {
     setError(null)
-    const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
+    const asked: PicksRequest = {
+      ...request(false),
+      first_pass: keptFirstPass,
+      outside_articles: articleWriter === 'outside',
+    }
     try {
       queryClient.setQueryData(
         BACKGROUND_PICKS_KEY,
@@ -409,6 +422,60 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     setFirstPass(result)
   }
 
+  // Outside the app, the news articles may be written up there too, in chats of their own
+  // before the main prompt; the choice is remembered.
+  const hasAnthropicKey = Boolean(providerKeys().anthropic)
+  const [articleWriter, setArticleWriter] = useState<ArticleWriter>(() =>
+    storedArticleWriter(hasAnthropicKey),
+  )
+  const chooseArticleWriter = (writer: ArticleWriter) => {
+    setArticleWriter(writer)
+    storeArticleWriter(writer)
+  }
+  // A prompt whose articles are still to be written up, and the answers pasted for them.
+  const [articleStep, setArticleStep] = useState<{
+    exported: PicksPromptExport
+    request: PicksRequest
+    built: boolean
+  } | null>(null)
+  const [articleAnswers, setArticleAnswers] = useState<Record<number, string>>({})
+  const stepped = (exported: PicksPromptExport, asked: PicksRequest, built: boolean) => {
+    const pending = Boolean(exported.outside_articles?.pending)
+    setArticleStep(pending ? { exported, request: asked, built } : null)
+    setArticleAnswers({})
+    return {
+      ...withStaleNotice(exported),
+      pending,
+      stepNote: completedNote(exported.outside_articles),
+    }
+  }
+  const buildWithArticles = async (
+    answers: ArticleAnswer[],
+    effort: OutsideEffort | null,
+    finish: (next: ExportedPrompt) => void,
+  ) => {
+    if (!articleStep) return
+    setArticleAnswers(Object.fromEntries(answers.map((a) => [a.number, a.response])))
+    const { exported, request: asked, built } = articleStep
+    const made = await importArticleWriteUps(
+      built
+        ? { background: true, answers, effort_used: effort }
+        : {
+            request: asked,
+            context: exported.context,
+            jobs: exported.outside_articles?.jobs ?? [],
+            answers,
+            effort_used: effort,
+          },
+    )
+    keepExport(EXPORT_NAME, { request: asked, context: made.context, usage: made.usage, built })
+    finish({
+      ...withStaleNotice(made),
+      pending: false,
+      stepNote: completedNote(made.outside_articles),
+    })
+  }
+
   // Outside the app: the prompt's data is kept so the pasted answer is saved with it.
   const getPrompt = async () => {
     if (useBuilt) {
@@ -423,13 +490,17 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       })
       // Fetched, so Your Picks need not say it is ready any more.
       endBackgroundNote(builtPrompt)
-      return withStaleNotice(exported)
+      return stepped(exported, asked, true)
     }
-    const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
+    const asked: PicksRequest = {
+      ...request(false),
+      first_pass: keptFirstPass,
+      outside_articles: articleWriter === 'outside',
+    }
     try {
       const exported = await exportPicksPrompt(asked)
       keepExport(EXPORT_NAME, { request: asked, context: exported.context, usage: exported.usage })
-      return withStaleNotice(exported)
+      return stepped(exported, asked, false)
     } catch (failure) {
       // The whole screener needs its first pass first, unless the leaders cover it all.
       if (failure instanceof ApiError && failure.status === 409)
@@ -767,61 +838,79 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
           writing || problem !== null || (promptInBackground && !promptReady) || checkingPlans
         }
         promptLabel={useBuilt ? 'Get the prompt built in the background' : undefined}
-        beforePrompt={
-          (promptInBackground || (builtPrompt && !builtUsed) || checkingPlans) && (
-            <div className="stack" style={{ gap: 8 }}>
-              {checkingPlans && (
-                <p className="disclaimer" role="status" style={{ margin: 0 }}>
-                  Checking how much data this needs…
-                </p>
-              )}
-              {promptInBackground && (
-                <>
-                  <ol className="outside-order" aria-label="The steps outside the app">
-                    {form.wholeScreener && <li>Make the first pass in step 1.</li>}
-                    <li>
-                      Tick the box below and build the prompt in the background: PyQxel gathers all
-                      the data on its server, which takes hours.
-                    </li>
-                    <li>
-                      When it is ready, get it here, copy it into a new chat, and paste Claude’s
-                      answer below.
-                    </li>
-                  </ol>
-                  <BackgroundConsent
-                    prompt
-                    checked={promptConsent}
-                    onChange={setPromptConsent}
-                    going={backgroundGoing(background.data)}
-                    shortfall={creditShortfall(billing.data, 'picks') !== null}
-                  />
-                  <div className="filter-row" style={{ alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="button primary small"
-                      disabled={
-                        !promptConsent ||
-                        backgroundGoing(background.data) ||
-                        problem !== null ||
-                        (form.wholeScreener && keptFirstPass === null)
-                      }
-                      onClick={() => void buildPromptInBackground()}
-                    >
-                      Build the prompt in the background
-                    </button>
-                  </div>
-                </>
-              )}
-              {builtPrompt && !builtUsed && (
-                <BuiltPromptNote
-                  status={builtPrompt}
-                  ready={promptReady}
-                  chosen={useBuilt}
-                  onChoose={promptInBackground ? undefined : (built) => setSkipBuilt(!built)}
-                />
-              )}
-            </div>
+        promptStep={(_, finish) =>
+          articleStep?.exported.outside_articles && (
+            <OutsideArticles
+              plan={articleStep.exported.outside_articles}
+              initial={articleAnswers}
+              onBuild={(answers, effort) => buildWithArticles(answers, effort, finish)}
+            />
           )
+        }
+        beforePrompt={
+          <div className="stack" style={{ gap: 8 }}>
+            {(!useBuilt || promptInBackground) && (
+              <ArticleWriterChoice
+                value={articleWriter}
+                onChange={chooseArticleWriter}
+                hasKey={hasAnthropicKey}
+              />
+            )}
+            {(promptInBackground || (builtPrompt && !builtUsed) || checkingPlans) && (
+              <div className="stack" style={{ gap: 8 }}>
+                {checkingPlans && (
+                  <p className="disclaimer" role="status" style={{ margin: 0 }}>
+                    Checking how much data this needs…
+                  </p>
+                )}
+                {promptInBackground && (
+                  <>
+                    <ol className="outside-order" aria-label="The steps outside the app">
+                      {form.wholeScreener && <li>Make the first pass in step 1.</li>}
+                      <li>
+                        Tick the box below and build the prompt in the background: PyQxel gathers
+                        all the data on its server, which takes hours.
+                      </li>
+                      <li>
+                        When it is ready, get it here, copy it into a new chat, and paste Claude’s
+                        answer below.
+                      </li>
+                    </ol>
+                    <BackgroundConsent
+                      prompt
+                      checked={promptConsent}
+                      onChange={setPromptConsent}
+                      going={backgroundGoing(background.data)}
+                      shortfall={creditShortfall(billing.data, 'picks') !== null}
+                    />
+                    <div className="filter-row" style={{ alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className="button primary small"
+                        disabled={
+                          !promptConsent ||
+                          backgroundGoing(background.data) ||
+                          problem !== null ||
+                          (form.wholeScreener && keptFirstPass === null)
+                        }
+                        onClick={() => void buildPromptInBackground()}
+                      >
+                        Build the prompt in the background
+                      </button>
+                    </div>
+                  </>
+                )}
+                {builtPrompt && !builtUsed && (
+                  <BuiltPromptNote
+                    status={builtPrompt}
+                    ready={promptReady}
+                    chosen={useBuilt}
+                    onChoose={promptInBackground ? undefined : (built) => setSkipBuilt(!built)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
         }
         webSearch={webSearch}
         waitingForFirstStep={

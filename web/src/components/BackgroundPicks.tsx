@@ -106,7 +106,12 @@ function BackgroundLine({ status }: { status: BackgroundPicksStatus }) {
     }
     case 'done':
       return prompt ? (
-        <>Your prompt with all the data is ready ({dateTime(status.finished_at)}).</>
+        <>
+          Your prompt with all the data is ready ({dateTime(status.finished_at)})
+          {status.articles_pending
+            ? '. Its news articles are still to be written up in Claude outside the app.'
+            : '.'}
+        </>
       ) : (
         <>Your picks made in the background are ready ({dateTime(status.finished_at)}).</>
       )
@@ -209,6 +214,8 @@ export function BuiltPromptNote({
           : `Gathering all the data for your prompt in the background${status.started_at ? ` since ${clockTime(status.started_at)}` : ''}`}
         {done ? `; expected by ${dateTime(done.toISOString())}` : ''}. It appears here when it is
         ready; you may close PyQxel meanwhile.
+        {status.outside_articles &&
+          ' Then its news articles are written up in Claude outside the app, before the prompt.'}
       </Notice>
     )
   }
@@ -224,6 +231,8 @@ export function BuiltPromptNote({
     <Notice>
       Your prompt built in the background is ready ({dateTime(status.finished_at)}). It holds what
       you asked when you built it, whatever the form says now.
+      {status.articles_pending &&
+        ' Its news articles are still to be written up: get it, then paste each batch into its own chat.'}
       {onChoose && (
         <>
           {' '}
