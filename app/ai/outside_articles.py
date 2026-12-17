@@ -275,8 +275,12 @@ def articles_from_jobs(jobs: Sequence[ArticleJob]) -> OutsideArticles:
     """The article step for ``jobs``, its batches made from them: the same batches each
     time, so an import need send back only the jobs."""
     batches = article_batches(jobs)
+    # With no article to write up (no news was fetched), there is no step to take.
     return OutsideArticles(
-        jobs=list(jobs), batches=batches, asked=sum(batch.asked for batch in batches)
+        jobs=list(jobs),
+        batches=batches,
+        asked=sum(batch.asked for batch in batches),
+        pending=bool(batches),
     )
 
 
@@ -356,12 +360,15 @@ def _filled(
     headlines: list[NewsHeadline],
     texts: Mapping[tuple[str, str], str],
     cleared: set[tuple[str, str]],
+    applied: set[tuple[str, str]],
 ) -> list[NewsHeadline]:
-    """``headlines`` with each listed article's write-up, or none when it has none."""
+    """``headlines`` with each listed article's write-up, or none when it has none; the
+    write-ups given a headline are added to ``applied``."""
     out = []
     for headline in headlines:
         key = _key(headline)
         if key in texts:
+            applied.add(key)
             out.append(headline.model_copy(update={"text": texts[key]}))
         elif key in cleared and headline.text is not None:
             out.append(headline.model_copy(update={"text": None}))
@@ -403,7 +410,7 @@ def with_write_ups(
         "market": set(),
         "deals": set(),
     }
-    used: set[str] = set()
+    links: dict[tuple[ArticleKind, tuple[str, str]], str] = {}
     for job in articles.jobs:
         ranked = [[_headline(link) for link in group.links] for group in job.groups]
         kept = set(
@@ -416,19 +423,26 @@ def with_write_ups(
                 if listed.link in kept and key not in filled[job.kind]:
                     written = write_up(found[listed.link], job.max_chars)
                     filled[job.kind][key] = inert(written, *INERT_TAGS)
-                    used.add(listed.link)
+                    links[(job.kind, key)] = listed.link
+    applied: dict[ArticleKind, set[tuple[str, str]]] = {
+        "company": set(),
+        "market": set(),
+        "deals": set(),
+    }
+
+    def fill(headlines: list[NewsHeadline], kind: ArticleKind) -> list[NewsHeadline]:
+        return _filled(headlines, filled[kind], cleared[kind], applied[kind])
+
     events = [
-        event.model_copy(
-            update={"headlines": _filled(event.headlines, filled["company"], cleared["company"])}
-        )
+        event.model_copy(update={"headlines": fill(event.headlines, "company")})
         for event in context.candidate_events
     ]
     market = context.market
     if market is not None:
-        market = market.model_copy(
-            update={"headlines": _filled(market.headlines, filled["market"], cleared["market"])}
-        )
-    deals = _filled(context.deal_headlines, filled["deals"], cleared["deals"])
+        market = market.model_copy(update={"headlines": fill(market.headlines, "market")})
+    deals = fill(context.deal_headlines, "deals")
+    # Only write-ups given a headline the prompt still holds count as found.
+    used = {links[(kind, key)] for kind, keys in applied.items() for key in keys}
     completed = context.model_copy(
         update={"candidate_events": events, "market": market, "deal_headlines": deals}
     )
@@ -448,7 +462,7 @@ def with_write_ups(
         update={
             "batches": batches,
             "pending": False,
-            "found": sum(len(kind) for kind in filled.values()),
+            "found": sum(len(keys) for keys in applied.values()),
             "skipped": sorted(set(by_number) - answered),
             "effort": effort,
         }

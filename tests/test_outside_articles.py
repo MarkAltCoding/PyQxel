@@ -539,3 +539,22 @@ def test_the_market_and_deal_articles_are_left_for_outside_too(
         same = asyncio.run(markets_route._with_market_articles(market))
     assert same == market
     assert [(w.kind, w.names) for w in wanted] == [("market", ["market"])]
+
+
+def test_a_write_up_for_a_headline_the_prompt_no_longer_holds_is_not_counted() -> None:
+    plan = outside.articles_from_jobs([_job("company", [1, 1])])
+    answer = "\n".join(f"=== https://news.example/S{n}/0\nA write-up." for n in range(2))
+    held = NewsHeadline(published_at=MOMENT, source="Wire", headline="S0 story 0")
+    # A context holding S0's event alone: S1's was trimmed to fit.
+    context = PicksContext.model_construct(  # type: ignore[call-arg]
+        candidate_events=[CandidateEvents(symbol="S0", headlines=[held])],
+        market=None,
+        deal_headlines=[],
+    )
+
+    completed, done = outside.with_write_ups(
+        context, plan, [ArticleAnswer(number=1, response=answer)]
+    )
+
+    assert completed.candidate_events[0].headlines[0].text == "A write-up."
+    assert done.found == 1 and done.batches[0].found == 1, "S1's event was trimmed away"
