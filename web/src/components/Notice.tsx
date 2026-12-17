@@ -21,8 +21,21 @@ export function ErrorNotice({ error }: { error: unknown }) {
     const message = error instanceof Error ? error.message : String(error)
     return <Notice tone="error">Could not reach PyQxel: {message}</Notice>
   }
+  const keys = error.status === 403 || error.status === 402
+  // A message that already says where to add a key links its own "Settings" rather than
+  // saying so twice.
+  const [before, ...after] = error.message.split(SETTINGS)
+  if (keys && after.length > 0) {
+    return (
+      <Notice tone="error">
+        {before}
+        <Link to="/settings">Settings</Link>
+        {after.join(SETTINGS)}
+      </Notice>
+    )
+  }
   let hint: ReactNode = null
-  if (error.status === 403 || error.status === 402) {
+  if (keys) {
     hint = (
       <>
         {' '}
@@ -39,6 +52,8 @@ export function ErrorNotice({ error }: { error: unknown }) {
     </Notice>
   )
 }
+
+const SETTINGS = 'Settings'
 
 function formatWait(seconds: number): string {
   if (seconds < 90) return `${Math.ceil(seconds)} seconds`
