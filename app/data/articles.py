@@ -474,6 +474,10 @@ def outside_choice(
     ]
 
 
+MAX_KEPT_ROUNDS: int = 64
+"""Most rounds :func:`kept_among` makes its choice again, well past a company's headlines."""
+
+
 def kept_among(
     ranked: list[list[NewsHeadline]],
     each: int,
@@ -488,13 +492,17 @@ def kept_among(
     among as the app chooses among the pages it read."""
     tried: set[str] = set()
     failed: set[str] = set()
-    while True:
+    chosen: list[str] = []
+    # Each round tries every group's next choice together, so a company's few dozen
+    # headlines settle in as many rounds; the cap only bounds what a crafted list can cost.
+    for _ in range(MAX_KEPT_ROUNDS):
         chosen = _chosen(ranked, each, total, failed, first_groups, first_each)
         new = [link for link in chosen if link not in tried]
         if not new:
-            return [link for link in dict.fromkeys(chosen) if link in readable]
+            break
         tried.update(new)
         failed.update(link for link in new if link not in readable)
+    return [link for link in dict.fromkeys(chosen) if link in readable]
 
 
 async def with_article_texts(

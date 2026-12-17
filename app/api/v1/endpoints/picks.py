@@ -4871,8 +4871,9 @@ async def import_article_write_ups(
             detail="This prompt's articles were not left for Claude outside the app: get the "
             "prompt again with that choice.",
         )
-    completed, articles = with_write_ups(
-        context, articles_from_jobs(jobs), body.answers, body.effort_used
+    # Choosing among hundreds of write-ups is pure computation, kept off the event loop.
+    completed, articles = await asyncio.to_thread(
+        with_write_ups, context, articles_from_jobs(jobs), body.answers, body.effort_used
     )
     made = await _picks_export(completed, request, outside_usage(body.effort_used), articles)
     if body.background:
