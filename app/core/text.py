@@ -12,6 +12,14 @@ def listed(items: Sequence[str], conjunction: str = "and") -> str:
     return f"{', '.join(items[:-1])}, {conjunction} {items[-1]}"
 
 
+def inert(text: str, *tags: str) -> str:
+    """``text`` made unable to close any of ``tags`` when it is placed inside them: each
+    closing tag's ``</`` becomes ``&lt;/``, in any case and with any space before the
+    name, so a page quoting ``</article>`` cannot blur where one article ends."""
+    names = "|".join(re.escape(tag) for tag in tags)
+    return re.sub(rf"</(?=\s*(?:{names})\b)", "&lt;/", text, flags=re.IGNORECASE)
+
+
 SMALL_WORDS: frozenset[str] = frozenset(
     {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to"}
 )

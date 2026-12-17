@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors, anthropic_client
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
+from app.core.text import inert
 from app.stats.evidence import BRIEF_ARTICLE_CHARS, READING_AT_ONCE
 
 if TYPE_CHECKING:
@@ -197,7 +198,7 @@ async def read_with_web_fetch(urls: list[str], max_chars: int) -> dict[str, str]
 
 def _inert(text: str) -> str:
     """An article's text, unable to close the tag it is given in."""
-    return text.replace("</article", "&lt;/article")
+    return inert(text, "article")
 
 
 async def _condense(

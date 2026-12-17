@@ -18,7 +18,7 @@ from app.ai.prompts import (
     RECURRING_TASK,
 )
 from app.core.config import get_settings
-from app.core.text import listed
+from app.core.text import inert, listed
 from app.models.first_pass import FirstPassResult
 from app.models.picks import (
     MissingData,
@@ -264,14 +264,19 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[object]]) -> str:
     return out.getvalue().strip()
 
 
+ARTICLE_TAGS = ("article", "candidate_articles")
+"""The tags an article's text sits inside, which it is never allowed to close."""
+
+
 def news_sections(events: Sequence[CandidateEvents]) -> str:
     """The news of the stocks likeliest to be picked and of the largest holdings, in their
     order, as sections of the request: ``news_counts`` (articles about each in the window),
     ``candidate_news`` (the headlines without an article, a table, with each publisher's
     summary cut short, :func:`~app.stats.evidence.short_summary`),
     ``candidate_articles`` (each article read, in a tag naming its stock, time,
-    publisher, and sentiment, its headline first), and ``candidate_filings``; empty without
-    news. A tenth of the characters the same news took as JSON, with nothing left out."""
+    publisher, and sentiment, its headline first, unable to close its tag: :func:`inert`),
+    and ``candidate_filings``; empty without news. A tenth of the characters the same news
+    took as JSON, with nothing left out."""
     counts = [
         (item.symbol, item.news_articles) for item in events if item.news_articles is not None
     ]
@@ -291,7 +296,7 @@ def news_sections(events: Sequence[CandidateEvents]) -> str:
     articles = [
         f'<article symbol="{escape(item.symbol)}" published="{_moment(h.published_at)}" '
         f'source="{escape(h.source)}" sentiment="{h.sentiment or ""}">\n'
-        f"{h.headline}\n\n{h.text.strip()}\n</article>"
+        f"{inert(h.headline, *ARTICLE_TAGS)}\n\n{inert(h.text.strip(), *ARTICLE_TAGS)}\n</article>"
         for item in events
         for h in item.headlines
         if h.text
