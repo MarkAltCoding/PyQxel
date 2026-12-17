@@ -213,13 +213,10 @@ export function PicksRecordPanel({
     <div className="stack" style={{ gap: 12 }} aria-busy={record.isFetching}>
       {record.error !== null && <ErrorNotice error={record.error} />}
       {history && data && (
-        <p className="muted heading-with-info" style={{ margin: 0 }}>
-          <span>
-            {data.first_made
-              ? `Every recurring list held ${history.horizon}, ${data.lists} ${data.lists === 1 ? 'list' : 'lists'} since ${shortDate(data.first_made)}.`
-              : `No recurring list held ${history.horizon} yet.`}
-          </span>
-          <InfoTip topic="picksWholeHistory" />
+        <p className="muted" style={{ margin: 0 }}>
+          {data.first_made
+            ? `Every recurring list held ${history.horizon}, ${data.lists} ${data.lists === 1 ? 'list' : 'lists'} since ${shortDate(data.first_made)}.`
+            : `No recurring list held ${history.horizon} yet.`}
         </p>
       )}
       {record.isLoading && <div className="spinner" />}

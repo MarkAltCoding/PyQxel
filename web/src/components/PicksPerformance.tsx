@@ -707,14 +707,17 @@ export function SavedPicksCard({
               </button>
             ))}
             {routine && (
-              <button
-                type="button"
-                className="choice-chip"
-                aria-pressed={history !== null}
-                onClick={() => setWholeHistory(true)}
-              >
-                {`Whole history, held ${routine.horizon}`}
-              </button>
+              <span className="heading-with-info">
+                <button
+                  type="button"
+                  className="choice-chip"
+                  aria-pressed={history !== null}
+                  onClick={() => setWholeHistory(true)}
+                >
+                  {`Whole history, held ${routine.horizon}`}
+                </button>
+                <InfoTip topic="picksWholeHistory" />
+              </span>
             )}
           </div>
           <PicksRecordPanel

@@ -500,6 +500,12 @@ test('saved picks are listed, and outside Claude is told it may search the web',
     })
   })
   const whole = record.getByRole('button', { name: /^Whole history, held/ })
+  // Its "i" sits beside it, outside the button, before it is chosen.
+  const about = record.getByRole('button', { name: 'About Whole history (your routine)' })
+  await expect(about).toBeVisible()
+  await about.click()
+  await expect(page.getByText(/the same holding period as your newest one/)).toBeVisible()
+  await page.keyboard.press('Escape')
   await whole.click()
   await expect(whole).toHaveAttribute('aria-pressed', 'true')
   await expect(record.getByText(/3 lists since Jun 14, 2026/)).toBeVisible()

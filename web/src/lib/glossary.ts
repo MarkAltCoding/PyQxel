@@ -1599,13 +1599,14 @@ const entries = {
   picksRecord: {
     title: 'Track record',
     what: 'The lists you choose, run side by side as one record: each an equal share on the days it is held.',
-    note: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Does not count spreads, taxes, or what each list cost in Claude usage.',
+    note: 'Counts when orders would have filled; cash left waiting earns nothing. Spreads, taxes, and Claude’s cost are estimated apart, below the return.',
     more: 'Weekly lists, one after another, chain into one record. Lists that overlap, such as a yearly list beside weekly ones, are averaged on the days they share. Days no chosen list is held are left out, so cash between lists does not count.',
   },
   picksWholeHistory: {
-    title: 'Whole history',
-    what: 'Every recurring list held for the same period, from the first one on, run as one record, however many there are.',
-    note: 'A list whose period has ended is measured once and kept, so the record reads quickly. Every list counts what the switch above says it counts.',
+    title: 'Whole history (your routine)',
+    what: 'Your routine: every list made on a repeating schedule with the same holding period as your newest one, from the first on. The chip names that period, such as “held 1 month”.',
+    note: 'Unlike “All”, it reaches every list of the routine since the first, not only the lists in the table.',
+    more: 'Holding periods are kept apart: 1-week and 1-month lists are two strategies, and blended into one record their figures would describe neither. Each list counts what the switch above says it counts.',
   },
   picksRecordAiCost: {
     title: 'AI cost',
