@@ -1209,7 +1209,7 @@ const entries = {
     title: 'Stock sizes',
     what: 'Who sets how much money each stock gets. By risk, PyQxel sizes the stocks: steadier ones get more, and Claude’s conviction tilts each one (high counts 1.5 times, low 0.6). Funds keep Claude’s weights.',
     good: 'Studies find weights set by risk hold up better over time than hand-set ones; it is the default for recurring lists.',
-    note: 'Either way, a recurring list is then held within the limits for your risk tolerance, and Claude’s own weights are shown beside the final ones.',
+    note: 'Either way, a recurring list is held within the limits for your risk tolerance. Sized by risk, Claude’s own weights show beside the final ones.',
   },
   pickClaudeWeight: {
     title: 'Claude’s weight',
@@ -1231,12 +1231,12 @@ const entries = {
   },
   picksScheduleFirstPass: {
     title: 'No first pass on scheduled picks',
-    what: 'A scheduled list does not pay Sonnet to read the whole screener first. Instead the table gets the 80 stocks with the best PyQxel score in the whole screener, beside the usual leaders.',
+    what: 'A scheduled list does not pay Sonnet to read the whole screener first. Its table still has the 80 best-scored stocks in the screener, as every list does.',
     note: 'Lists you make here, in the background, or outside the app still run the first pass when you ask for it.',
   },
   picksScheduleHandoff: {
     title: 'Handoff on scheduled picks',
-    what: 'Each scheduled list starts from the last list for the same period: its note for the next list, what its checks found, and, when recurring, how its limit buys went.',
+    what: 'Each scheduled list starts from the last one for the same period: its note, what its checks found, and, when recurring, how its limit buys went and a scorecard of the routine’s last 13 lists.',
     note: 'Added only once that list’s period is over. It replaces any older handoff in the additional context, and leaves the rest as you saved it.',
   },
   reviewWithPicks: {
@@ -1334,7 +1334,7 @@ const entries = {
     title: 'Weigh the whole screener',
     what: 'A cheaper model reads every security that could be picked and shortlists the best. Claude weighs that shortlist with full data, added to the usual leaders and your tickers, none dropped.',
     note: 'Costs more and takes longer; outside the app it costs nothing extra on your plan.',
-    more: 'Without it, Claude weighs the screener’s leaders on single measures (momentum, value, quality, and so on), up to 640. The first pass reads the rest by sector and also flags wildcards: securities whose odd figures news could explain, such as a deep drawdown with healthy cash flow. Their news and articles are always gathered, so an unconventional case reaches Claude with its evidence.',
+    more: 'Without it, Claude weighs the screener’s leaders on single measures (momentum, value, quality, and so on) and the 80 best-scored stocks, up to 720. The first pass reads the rest by sector and also flags wildcards: securities whose odd figures news could explain, such as a deep drawdown with healthy cash flow. Their news and articles are always gathered, so an unconventional case reaches Claude with its evidence.',
   },
   picksShortlist: {
     title: 'First pass’s shortlist',
@@ -1470,7 +1470,7 @@ const entries = {
   },
   picksPerformance: {
     title: 'How the picks have done',
-    what: '$10,000 put into the picks in Claude’s weights and never rebalanced, beside the same money in the benchmark fund. Dividends count.',
+    what: '$10,000 put into the picks in the list’s weights and never rebalanced, beside the same money in the benchmark fund. Dividends count.',
     formula: 'V_t = 10,000 × Σ_i w_i × P_{i,t} ÷ P_{i,fill}   (unfilled picks stay cash)',
     good: 'Above the benchmark by more than trading costs and taxes.',
     bad: 'Below the benchmark: owning the index would have done better.',
@@ -1479,10 +1479,10 @@ const entries = {
   },
   picksReturn: {
     title: 'Picks’ return',
-    what: 'The list’s gain or loss since it was made, bought in Claude’s weights when each order would have filled.',
+    what: 'The list’s gain or loss since it was made, bought in the list’s weights when each order would have filled.',
     formula: 'Return = Σ_i w_i × (P_{i,now} ÷ P_{i,fill} − 1)',
     note: 'Unfilled or sold-early money counts as cash earning nothing. A pick that cannot be priced is left out, and the others are scaled up.',
-    more: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Does not count spreads, taxes, or what each list cost in Claude usage. In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
+    more: 'Counts when orders would have filled and cash left waiting, which earns nothing here. Spreads, taxes, and Claude’s cost are left out here; the track record estimates them. In a rebuild, holdings you already owned count from the last close before the list, and those sold add their move up to the sale.',
   },
   picksScope: {
     title: 'What a rebuild counts',
@@ -1563,7 +1563,7 @@ const entries = {
     formula: 'Excess = picks’ return − benchmark’s return',
     good: 'Above zero: the picks beat the index.',
     bad: 'Below zero: the index did better.',
-    note: 'Trading costs and taxes are not counted.',
+    note: 'Trading costs and taxes are left out here; the track record estimates them.',
   },
   picksHitRate: {
     title: 'Picks that beat the benchmark',
@@ -1653,7 +1653,7 @@ const entries = {
   picksSpreadCost: {
     title: 'After estimated spreads',
     what: 'The lead per list less the trades’ estimated cost in bid-ask spreads, from how much each security trades a day.',
-    note: 'Rough: about 0.02% a trade for the most traded stocks, up to 0.4% for thinly traded ones. Taxes are not counted.',
+    note: 'Rough: about 0.02% a trade for the most traded stocks, up to 0.4% for thinly traded ones. Taxes are estimated apart, in the after-tax return.',
   },
   picksTwin: {
     title: 'Score-only twin',
@@ -1737,11 +1737,11 @@ const entries = {
   },
   claudesPicks: {
     title: 'Claude’s Picks',
-    what: 'What Claude expects to give the highest return for the risk over your period: five to ten from the screener’s leaders, ranked, with how much of each, why, and when to sell.',
+    what: 'What Claude expects to do best for the risk over your period: five to ten from the screener’s leaders (eight to fifteen if recurring), ranked, with how much of each, why, and when to sell.',
     good: 'Use them as a shortlist: open each one’s page and read its report before buying.',
     bad: 'Buying a list unread, or expecting a short-term pick to work: over weeks, any stock is near a coin toss.',
     note: 'An AI’s reading of past figures, not advice or a forecast. Picks can be concentrated and volatile.',
-    more: 'Candidates are the screener’s leaders on size, momentum, recent returns, free cash flow yield, P/E, growth, return on equity, margins, value and small-company tilts, and low volatility, plus the most traded ETFs, each trading at least $5 million a day. Claude is asked to take a view rather than default to index funds, to avoid all-or-nothing bets (a stock that could double or go to zero), and to size each pick by how far it could fall, since a 50% loss needs a 100% gain to recover.',
+    more: 'Candidates are the screener’s leaders on size, momentum, recent returns, free cash flow yield, P/E, growth, return on equity, margins, value and small-company tilts, and low volatility, PyQxel’s 80 best-scored stocks, plus the most traded ETFs, each trading at least $5 million a day. Claude is asked to take a view rather than default to index funds, to avoid all-or-nothing bets (a stock that could double or go to zero), and to size each pick by how far it could fall, since a 50% loss needs a 100% gain to recover.',
   },
   picksHorizon: {
     title: 'Holding period',
@@ -1822,7 +1822,7 @@ const entries = {
   },
   pickWeight: {
     title: 'Share of the money',
-    what: 'How much of the money for these picks Claude would put in this one; the shares add up to 100%.',
+    what: 'How much of the money for these picks goes to this one; the shares add up to 100%.',
     formula: 'Dollars_i = w_i × amount to invest',
     good: 'Larger shares for higher conviction and steadier securities.',
     bad: 'Most of the money in one or two volatile stocks: one bad result can undo the rest.',
@@ -1830,7 +1830,7 @@ const entries = {
   },
   pickCandidates: {
     title: 'Candidates',
-    what: 'The securities Claude chose from: the screener’s leaders on about a dozen measures. Each trades at least $5 million a day and, for a company, is worth at least $300 million.',
+    what: 'The securities Claude chose from: the screener’s leaders on about 30 measures and by PyQxel’s score. Each trades at least $5 million a day and, for a company, is worth at least $300 million.',
     note: 'Picks are only as current as the screener; company figures can be months old.',
   },
   pickOutsideScreener: {
@@ -1961,13 +1961,13 @@ const entries = {
     title: 'Nightly screener refresh',
     what: 'Rebuilds your own copy of the screener on your own keys, so its numbers come from data you are licensed to see.',
     note: 'While it runs it uses most of your Finnhub allowance, so pick an hour you are not using PyQxel.',
-    more: 'Finnhub’s free plan allows about 60 requests a minute and the refresh makes one per stock and ETF: about three hours for everything, minutes for the S&P 500. The server sends each minute’s requests in seconds and is paid only for those, not for the waiting. Paid plans (150 to 900 a minute) finish in a fraction of the time, which also costs less. Free price-history plans cover only some stocks a night: your added tickers first, then your holdings and likely picks, then the largest. Once a week it checks for new ETFs. ETFs have no company figures, so a screen on those leaves them out. Sectors come from SEC industry codes.',
+    more: 'Finnhub’s free plan allows about 60 requests a minute and the refresh makes one per stock and ETF: about three to four hours for everything, minutes for the S&P 500. The server sends each minute’s requests in seconds and is paid only for those, not for the waiting. Paid plans (150 to 900 a minute) finish in a fraction of the time, which also costs less. Free price-history plans cover only some stocks a night: your added tickers first, then your holdings and likely picks, then the largest. Once a week it checks for new ETFs. ETFs have no company figures, so a screen on those leaves them out. Sectors come from SEC industry codes.',
   },
   nightlySharing: {
     title: 'Sharing the server',
     what: 'Refreshes running at the same time split the server’s and the database’s cost, so each pays less: with 3 running, each pays a third.',
     formula: 'Your cost per second = server and database price ÷ refreshes running',
-    good: 'The busiest hour is usually cheapest; the default, 7:00 PM Eastern, is the likeliest to be shared.',
+    good: 'The busiest hour is usually cheapest; the default, 8:30 PM Eastern, is the likeliest to be shared.',
     note: 'Not guaranteed: others can change their times or turn theirs off.',
     more: 'The server checks hourly and starts every due refresh. Each minute it sends their requests together, and a job finishes them, splitting its time the same way. The count covers your runs over the next two weeks, with each other user’s paid refresh counted only on the days it runs. A long refresh beside short ones still pays most of its own time.',
   },
@@ -1985,7 +1985,7 @@ const entries = {
   nightlyUniverse: {
     title: 'What to refresh',
     what: 'Which securities your screener is rebuilt from: every US stock, every US ETF, Nasdaq, the S&P 500, the Nasdaq-100, or international stocks. A security in several sets is fetched once.',
-    good: 'The fewest sets that hold what you look for: the S&P 500 takes about 10 minutes, everything about four hours.',
+    good: 'The fewest sets that hold what you look for: the S&P 500 takes about 10 minutes, everything three to four hours.',
     more: 'International stocks are foreign companies whose shares or ADRs trade in the US, such as Toyota (TM). Listings abroad need a paid plan. Index members come from index funds’ quarterly SEC reports (IVV, QQQM), published about two months after the quarter, so changes show up a few months late.',
   },
   nightlyCustom: {
@@ -2009,7 +2009,7 @@ const entries = {
     what: 'How many of those stocks also have the columns that need a year of prices: 1-month return, momentum, volatility, drawdown, and factor betas.',
     good: 'Close to the number of stocks, which takes a paid price plan.',
     note: 'Low on free plans, which allow a few dozen a night: your holdings first, then the stocks Claude’s Picks would most likely weigh.',
-    more: 'For the rest, Finnhub’s 52-week return stands in for 12–1 momentum, its three-month volatility for the year’s, and its beta for the market beta. Drawdown and the size, value, and momentum betas stay empty.',
+    more: 'For the rest, Finnhub’s 52-week return stands in for 12–1 momentum, its three-month volatility for the year’s, its beta for the market beta, and its 52-week high and later low for drawdown. The size, value, and momentum betas stay empty.',
   },
   nightlyNextRefresh: {
     title: 'Next refresh',
@@ -2071,7 +2071,7 @@ const entries = {
     title: 'Price histories each key fetches a night',
     what: 'How many stocks each price key fetches a night, one request each, largest first. Each next key takes the stocks the ones before skipped.',
     formula:
-      'Stocks with price columns = Σ each key’s nightly limit\n50 on Tiingo + 20 on EODHD = 70',
+      'Stocks with price columns = Σ each key’s nightly limit\n44 on Tiingo + 18 on EODHD = 62',
     good: 'Each free plan’s allowance, unless you pay for more.',
     note: '“All the plan allows” uses up a free key for the day. Finnhub needs a paid plan, and its prices leave out dividends.',
   },
