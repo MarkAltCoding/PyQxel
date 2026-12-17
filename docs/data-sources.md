@@ -566,9 +566,12 @@ person sees keeps them.
 
 ### Written up in Claude outside the app
 
-For a Claude's Picks prompt taken outside the app, the person may have the articles
-written up there too ("Write up the news articles: In Claude outside the app"), so
-nothing is spent on the Anthropic key, and no key is needed at all. The same articles are
+For a prompt taken outside the app, the articles may be read there too (the default), so
+nothing is spent on the Anthropic key, and no key is needed at all. A stock report reads
+few (25 to 40, and five market stories), so its prompt lists their links, first choices
+and backups, for Claude to read in the same chat (`reading_section`); the rest of this
+section is the batch step that a list of picks and a portfolio review take instead
+("Write up the news articles: In Claude outside the app"). The same articles are
 chosen by the same budget (`ARTICLES_BY_WAIT`, the priority stocks' shares, the balance
 of good and bad news, and the five market and three deal stories), but none is read
 (`app/data/articles.py: articles_left_unread`). Instead `app/ai/outside_articles.py`
@@ -588,7 +591,8 @@ about 2,000 tokens of story and 4,200 of whole-page text (90% under 6,400). With
 fetches, the tool's overhead, a write-up of about 400 tokens, and thinking, an article
 takes about 5,400 tokens (8,000 to be cautious), so 110 to 165 fit in some 900,000,
 kept under the window so claude.ai never compacts away write-ups. An "All data" list
-(about 408 articles) takes 5 chats.
+(about 408 articles) takes 5 chats. A stock report's 30 to 45 articles fit beside its own
+prompt in one chat.
 
 ## Web search for Claude's reports
 
