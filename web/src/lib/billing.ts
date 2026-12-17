@@ -14,7 +14,7 @@ export const TOP_UP_PRESETS: readonly { value: number; label: string }[] = [
   { value: 5000, label: '$50' },
 ]
 
-/** $20: Stripe's fee takes 4.4% of it, against 5.7% of $10 and 9% of $5. */
+/** $20 of credit: Stripe's fee is $0.91 (4.6%), against $0.61 (6.1%) on $10 and $0.46 (9.2%) on $5. */
 export const DEFAULT_TOP_UP_CENTS = 2000
 
 export const INTERVAL_NAMES: Record<BillingInterval, string> = {

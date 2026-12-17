@@ -386,7 +386,7 @@ const entries = {
     what: 'A regression explaining the stock’s returns by a few broad forces: the market, small vs. large companies, cheap vs. expensive (value), and recent winners vs. losers (momentum).',
     formula: 'r − r_f = α + β_{mkt}·MKT + β_{smb}·SMB + β_{hml}·HML + β_{mom}·MOM + ε',
     note: 'Each whisker is a 95% range; one that crosses zero means that exposure could be nothing.',
-    more: '3 factors is Fama–French’s (market, size, value), 4 adds momentum (Carhart’s), and 5 adds profitability and investment instead (Fama–French five).',
+    more: '3 factors is Fama–French’s (market, size, value), 4 adds momentum (Carhart’s), and 5 adds profitability and investment instead (Fama–French five). Titled “Market Exposure”, the card fits the market alone, estimated from SPY, and a notice says why. A notice also says when factors are estimated from ETFs: their betas point the same way as the academic ones but differ in size.',
   },
   marketBeta: {
     title: 'Market beta',
@@ -444,7 +444,7 @@ const entries = {
   },
   factorRSquared: {
     title: 'Factor R²',
-    what: 'The share of the stock’s return swings explained by the market, size, value, and momentum factors.',
+    what: 'The share of the stock’s return swings explained by the factors: the market, size, value, and momentum, or the market alone where the Stock page says so.',
     formula: 'R^2 = 1 − var(ε) ÷ var(r)',
     typical: 'About 20–50% for one stock; above 90% for a broad index fund.',
     note: 'Low values mean company news dominates, which diversifies better in a portfolio.',
@@ -1161,9 +1161,9 @@ const entries = {
   },
   marketSessions: {
     title: 'US trading sessions',
-    what: 'From Dec 6, 2026, Nasdaq and NYSE Arca trade Sunday 9 p.m. to Friday 8 p.m. Eastern: overnight 9 p.m.–4 a.m., pre-market 4–9:30 a.m., regular 9:30–4, and after-hours 4–8 p.m.',
-    note: 'Prices here use the 4 p.m. official close. Fidelity has no overnight session yet; its extended hours take limit orders on whole shares only.',
-    more: 'Outside regular hours fewer people trade, so prices jump more and the gap between buy and sell prices is wider. Fidelity’s pre-market runs 7 to 9:28 a.m.',
+    what: 'Regular hours are 9:30 a.m.–4 p.m. Eastern, with pre-market and after-hours sessions around them. Since Dec 6, 2026, NYSE Arca trades 23 hours a day, five days a week.',
+    note: 'Prices here use the 4 p.m. official close. Fidelity’s extended hours take limit orders only, and fractions trade only in regular hours.',
+    more: 'Outside regular hours fewer people trade, so prices jump more and the gap between buy and sell prices is wider. Fidelity’s pre-market runs 7 to 9:28 a.m. and its after-hours 4 to 8 p.m. Eastern.',
   },
   refreshSchedule: {
     title: 'How often it refreshes',
@@ -1662,7 +1662,7 @@ const entries = {
   },
   picksFactorAlpha: {
     title: 'Factor-adjusted alpha',
-    what: 'The yearly return beyond what the record’s exposure to the market, small companies, cheap stocks, and recent winners explains.',
+    what: 'The yearly return beyond what the record’s factor exposures explain: the market, small companies, cheap stocks, and recent winners, or the market alone where the note below says so.',
     good: 'The whole range above 0: an edge beyond known styles.',
     note: 'Needs about six months of trading days.',
   },
@@ -1783,7 +1783,7 @@ const entries = {
     what: 'The orders to enter at your broker, in order. Market buys at the next price; limit buys only at its price or lower; a stop-loss sells if the price falls to it.',
     good: 'A buy limit within a day’s usual move usually fills within a few sessions; a stop-loss beyond normal swings avoids being triggered by noise.',
     note: 'Performance follows these orders: a pick counts as bought only when its order would have filled.',
-    more: 'A stop-limit waits for the price to rise to its stop, then buys at its limit or lower. Good ’til canceled (GTC) stays open across sessions, up to 180 days at Fidelity; a day order cancels at the 4 p.m. Eastern close. Fractional shares are bought in dollars, with a market or day limit order filled 9:30 a.m. to 4 p.m. Eastern, so a fractional limit is re-entered each morning; they take no stop or conditional orders, so a price alert guards them. A stop-loss can sell below its price when a stock opens lower.',
+    more: 'A stop-limit waits for the price to rise to its stop, then buys at its limit or lower. Good ’til canceled (GTC) stays open across sessions, up to 180 calendar days at Fidelity; a day order cancels at the 4 p.m. Eastern close. Fractional shares are bought in dollars or in shares to three decimals, with a market or day limit order filled 9:30 a.m. to 4 p.m. Eastern, so a fractional limit is re-entered each morning; they take no stop or conditional orders, so a price alert guards them. A stop-loss can sell below its price when a stock opens lower.',
   },
   pickOrderStatus: {
     title: 'Orders',
@@ -1874,7 +1874,7 @@ const entries = {
   fractionalShares: {
     title: 'Fractional order',
     what: 'An order for part of a share, used when your broker trades fractions, or where whole shares would round a trade away.',
-    note: 'Fidelity takes fractions in dollars, as market or day limit orders filled 9:30 a.m.–4 p.m. Eastern, with no stops or conditional orders.',
+    note: 'Fidelity takes fractions in dollars or shares, as market or day limit orders filled 9:30 a.m.–4 p.m. Eastern, with no stops or conditional orders.',
     more: 'If your broker refuses a fractional order, trade at market or round to whole shares.',
   },
   stance: {
@@ -2024,7 +2024,7 @@ const entries = {
     title: 'With price history',
     what: 'How many of those stocks also have the columns that need a year of prices: 1-month return, momentum, volatility, drawdown, and factor betas.',
     good: 'Close to the number of stocks, which takes a paid price plan.',
-    note: 'Low on free plans, which allow a few dozen a night: your holdings first, then the stocks Claude’s Picks would most likely weigh.',
+    note: 'Low on free plans: about 50 a night with Tiingo, 20 to 25 with EODHD or Alpha Vantage, and FMP only for its sample. Your holdings and likeliest picks go first.',
     more: 'For the rest, Finnhub’s 52-week return stands in for 12–1 momentum, its three-month volatility for the year’s, its beta for the market beta, and its 52-week high and later low for drawdown. The size, value, and momentum betas stay empty.',
   },
   nightlyNextRefresh: {
@@ -2055,7 +2055,7 @@ const entries = {
     title: 'Add credit',
     what: 'Buy $5 to $500 of credit on Stripe’s secure checkout; it appears within seconds. Stripe’s fee is added on top.',
     formula: 'You pay = (credit + $0.30) ÷ (1 − 2.9%)\n$10 of credit costs $10.61',
-    good: '$20 or more: Stripe’s fee is 4.4% of $20, against 9% of $5.',
+    good: '$20 or more: Stripe’s fee is $0.91 on $20 of credit (4.6%), against $0.46 on $5 (9.2%).',
     more: 'A card from outside the US costs Stripe 1.5% more, taken from the credit. Sales tax or VAT is added where PyQxel collects it; Stripe’s fees on it come out of the credit. Unused credit is refunded if you delete your account. Payments from the EU or UK are released uncharged.',
   },
   billingAutoTopUp: {
