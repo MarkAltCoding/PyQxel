@@ -107,3 +107,82 @@ def test_no_key_condenses_nothing() -> None:
 
     use_provider_keys(ProviderKeys())
     assert asyncio.run(condense_with_claude({"https://news.example/a": "x" * 9000}, 1000)) == {}
+
+
+def test_reading_and_condensing_articles_count_on_the_lists_meter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sonnet's article reading is part of what a list costs: each request, a paused one's
+    resumption too, is counted on the meter that is on."""
+    from types import SimpleNamespace
+
+    from pydantic import SecretStr
+
+    from app.ai import articles as ai_articles
+    from app.ai.metering import UsageMeter, metered
+
+    replies = [
+        SimpleNamespace(
+            model="claude-sonnet-5-5",
+            stop_reason="pause_turn",
+            content=[SimpleNamespace(type="text", text="=== https://news.example/a\n")],
+            usage=SimpleNamespace(input_tokens=1000, output_tokens=100, server_tool_use=None),
+        ),
+        SimpleNamespace(
+            model="claude-sonnet-5-5",
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text="Acme raised its outlook.")],
+            usage=SimpleNamespace(input_tokens=2000, output_tokens=200, server_tool_use=None),
+        ),
+        SimpleNamespace(
+            model="claude-sonnet-5-5",
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text="=== https://news.example/b\nShort.")],
+            usage=SimpleNamespace(input_tokens=500, output_tokens=50, server_tool_use=None),
+        ),
+    ]
+
+    class Stream:
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        async def get_final_message(self) -> Any:
+            return replies.pop(0)
+
+    class Client:
+        beta = SimpleNamespace(messages=SimpleNamespace(stream=lambda **_: Stream()))
+
+        async def __aenter__(self) -> "Client":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+    monkeypatch.setattr(ai_articles, "anthropic_client", lambda key: Client())
+
+    async def run(meter: UsageMeter) -> tuple[dict[str, str], dict[str, str]]:
+        with metered(meter):
+            read = await ai_articles.read_with_web_fetch(["https://news.example/a"], 1000)
+            condensed = await ai_articles.condense_with_claude(
+                {"https://news.example/b": "x" * 9000}, 1000
+            )
+        return read, condensed
+
+    use_provider_keys(ProviderKeys(anthropic=SecretStr("test-key")))
+    try:
+        meter = UsageMeter()
+        read, condensed = asyncio.run(run(meter))
+    finally:
+        use_provider_keys(ProviderKeys())
+
+    assert read == {"https://news.example/a": "Acme raised its outlook."}
+    assert condensed == {"https://news.example/b": "Short."}
+    usage = meter.summary()
+    assert usage is not None
+    (sonnet,) = usage.models
+    assert (sonnet.model, sonnet.requests) == ("claude-sonnet-5-5", 3)
+    assert (sonnet.input_tokens, sonnet.output_tokens) == (3500, 350)
+    assert usage.dollars > 0

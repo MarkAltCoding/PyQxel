@@ -2628,3 +2628,56 @@ def test_the_one_month_winners_lens_is_now_stocks_near_their_52_week_high() -> N
     assert (request.sort.field, request.sort.descending) == ("high_52w_ratio", True)
     assert any(f.field == "momentum_12_1" and f.min == 0.0 for f in request.filters)
     assert "1-month pullback in an uptrend" in names, "kept"
+
+
+def test_article_reading_counts_in_a_lists_cost_made_in_the_app_or_outside_it(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sonnet's article reading happens while the data is gathered, on the shared path:
+    a list made in the app keeps it with the rest of its usage, and a prompt for Claude
+    outside the app returns it, kept by the list imported with it (the record counts it:
+    ``test_picks_record_stats.py``)."""
+    from types import SimpleNamespace
+
+    from app.ai.metering import note_usage
+
+    unpriced(monkeypatch)
+    gather = picks_route.picks_context
+
+    async def reading(*args: Any, **kwargs: Any) -> PicksContext:
+        note_usage(
+            SimpleNamespace(
+                model="claude-sonnet-5-5",
+                usage=SimpleNamespace(
+                    input_tokens=100_000, output_tokens=10_000, server_tool_use=None
+                ),
+            )
+        )
+        return await gather(*args, **kwargs)
+
+    monkeypatch.setattr(picks_route, "picks_context", reading)
+    request = {"profile": {"horizon": {"weeks": 1}}}
+
+    in_app = client.post(PICKS, json={**request, "refresh": True})
+    exported = client.post(f"{PICKS}/prompt", json=request)
+    assert in_app.status_code == 200 and exported.status_code == 200, exported.text
+    read = {m["model"]: m for m in in_app.json()["usage"]["models"]}["claude-sonnet-5-5"]
+    assert (read["input_tokens"], read["output_tokens"]) == (100_000, 10_000)
+    assert exported.json()["usage"]["models"] == [read], "the same reading, outside the app"
+
+    imported = client.post(
+        f"{PICKS}/import",
+        json={
+            "request": request,
+            "context": exported.json()["context"],
+            "usage": exported.json()["usage"],
+            "response": REPORT.model_dump_json(),
+        },
+    )
+    older = client.post(
+        f"{PICKS}/import",
+        json={"context": exported.json()["context"], "response": REPORT.model_dump_json()},
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["usage"] == exported.json()["usage"]
+    assert older.json()["usage"] is None, "an app that sends none keeps none"

@@ -272,3 +272,48 @@ def test_the_record_adds_only_the_cost_of_lists_made_in_the_app(
     # A two-day list, 182 a year: $455 a year against $10,000.
     assert cost["yearly_dollars"] == pytest.approx(2.5 * 52 / TWO_DAYS, abs=0.01)
     assert cost["yearly_share"] == pytest.approx(2.5 * 52 / TWO_DAYS / 10_000, abs=1e-5)
+
+
+def test_the_record_adds_the_article_reading_of_lists_made_outside_the_app(
+    monkeypatch: pytest.MonkeyPatch, user: User
+) -> None:
+    """An imported list that kept what its prompt's articles cost on the key counts that
+    much, and the notice says it is only the articles; one saved before keeps nothing."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.models.picks import ModelUsage, PicksUsage
+    from tests.test_picks import PICKS
+    from tests.test_picks_outcome import TWO_DAYS, _market, _save
+
+    made = _picks(datetime(2026, 11, 16, 22, tzinfo=timezone.utc), weeks=TWO_DAYS)
+    made = made.model_copy(
+        update={
+            "context": made.context.model_copy(
+                update={"profile": made.context.profile.model_copy(update={"amount": 10_000.0})}
+            )
+        }
+    )
+    reading = PicksUsage(
+        models=[
+            ModelUsage(
+                model="claude-sonnet-5-5",
+                requests=4,
+                input_tokens=100_000,
+                output_tokens=10_000,
+                dollars=0.45,
+            )
+        ],
+        dollars=0.45,
+    )
+    outside = "Claude Opus 5.5 (outside the app)"
+    first = _save(user.id, made.model_copy(update={"model": outside, "usage": reading}))
+    second = _save(user.id, made.model_copy(update={"model": outside}))
+    _market(monkeypatch)
+
+    body = TestClient(app).post(f"{PICKS}/record", json={"ids": [str(first), str(second)]}).json()
+
+    cost = body["ai_cost"]
+    assert (cost["dollars"], cost["lists"], cost["uncounted"]) == (0.45, 1, 1)
+    assert cost["yearly_share"] == pytest.approx(0.45 * 52 / TWO_DAYS / 10_000, abs=1e-6)
+    assert "only the news articles" in cost["notice"] and "before version 0.5.2" in cost["notice"]

@@ -4560,9 +4560,10 @@ def _record_of(
 async def _with_ai_cost(
     session: AsyncSession, user_id: str, found: PicksRecord, lists: _RecordLists
 ) -> PicksRecord:
-    """``found`` with what Claude cost for its lists made in the app (an imported list's
-    usage was paid on a Claude plan, so it adds nothing, and the answer says so), read from
-    each list's stored usage alone."""
+    """``found`` with what Claude cost on the Anthropic key for its lists: all of it for a
+    list made in the app; for one made outside it, only the articles read while its prompt
+    was gathered (Claude's own work there is paid by a Claude plan, and the answer says
+    so); read from each list's stored usage alone."""
     ids = [outcome.performance.id for outcome in lists.outcomes]
     rows = await list_costs(session, user_id, ids)
     costs = []
@@ -4573,9 +4574,10 @@ async def _with_ai_cost(
         outside = model == PASTED_MODEL or model.endswith(OUTSIDE_SUFFIX)
         costs.append(
             ListCost(
-                dollars=None if outside else dollars,
+                dollars=dollars,
                 money=value if rebuild and value else amount,
                 horizon_weeks=weeks,
+                outside=outside,
             )
         )
     return found.model_copy(update={"ai_cost": ai_cost(costs)})
@@ -4735,8 +4737,11 @@ async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptE
     and a run made in the background both make it here (:func:`picks_prompt` is the
     prompt's text alone). It holds no database session while it gathers, so hours of
     waiting in the background cannot outlast one."""
+    # What reading the articles costs on the key is kept with the list once it is
+    # imported, as a list made in the app keeps it.
     try:
-        context = await picks_context(user_id, request)
+        with metered(UsageMeter()) as usage:
+            context = await picks_context(user_id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     fitted = await fit_picks(context, request, current_provider_keys().anthropic, outside=True)
@@ -4750,6 +4755,7 @@ async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptE
         filename=f"pyqxel-claudes-picks-{context.horizon.replace(', ', '-').replace(' ', '-')}"
         "-prompt.md",
         context=context,
+        usage=usage.summary(),
     )
 
 
@@ -4773,7 +4779,9 @@ async def import_picks(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
         ) from exc
-    response = await _response(user.id, body.context, report, pasted_model(report.written_by))
+    response = await _response(
+        user.id, body.context, report, pasted_model(report.written_by), body.usage
+    )
     try:
         held = await holdings_fingerprint(
             session, user.id, body.request.holdings_portfolios, body.request.untaxed_portfolios

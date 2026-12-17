@@ -15635,6 +15635,17 @@
             "minLength": 1,
             "title": "Response",
             "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The ``usage`` the export returned: what gathering the prompt cost on the Anthropic key, kept as the list's usage."
           }
         },
         "required": [
@@ -16170,6 +16181,17 @@
             "description": "Whether ``prompt_tokens`` was counted by Anthropic, not estimated.",
             "title": "Tokens Counted",
             "type": "boolean"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PicksUsage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What gathering the prompt cost on the Anthropic key: the news articles read and written up by ``ARTICLE_MODEL``; null when nothing was asked of Claude. Send it back with the answer, so the saved list keeps it."
           }
         },
         "required": [

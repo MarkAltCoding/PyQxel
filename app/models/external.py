@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.ai.external import MAX_RESPONSE_LENGTH
 from app.models.first_pass import MAX_FIRST_PASS_PARTS
-from app.models.picks import PicksContext, PicksRequest
+from app.models.picks import PicksContext, PicksRequest, PicksUsage
 from app.models.portfolio_analysis import PortfolioAnalysisRequest, PortfolioContext
 from app.models.research import AnalysisContext, AnalysisRequest
 
@@ -48,6 +48,12 @@ class PicksPromptExport(PromptExport):
     """A Claude's Picks prompt and the data it holds; send ``context`` back with the answer."""
 
     context: PicksContext
+    usage: PicksUsage | None = Field(
+        default=None,
+        description="What gathering the prompt cost on the Anthropic key: the news articles "
+        "read and written up by ``ARTICLE_MODEL``; null when nothing was asked of Claude. "
+        "Send it back with the answer, so the saved list keeps it.",
+    )
 
 
 class OutsideSettings(BaseModel):
@@ -90,6 +96,11 @@ class PicksImport(OutsideSettings):
     )
     context: PicksContext = Field(description="The context the export returned.")
     response: str = Field(min_length=1, max_length=MAX_RESPONSE_LENGTH)
+    usage: PicksUsage | None = Field(
+        default=None,
+        description="The ``usage`` the export returned: what gathering the prompt cost on "
+        "the Anthropic key, kept as the list's usage.",
+    )
 
 
 class AssistantImport(BaseModel):

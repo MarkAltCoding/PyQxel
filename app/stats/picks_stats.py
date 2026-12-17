@@ -344,11 +344,13 @@ class ListCost:
     """What one list cost in Claude usage, and the money it invested."""
 
     dollars: float | None
-    """Its cost on the Anthropic key; ``None`` when unknown (made outside the app, or
-    before costs were kept)."""
+    """Its cost on the Anthropic key; ``None`` when unknown (made before costs were kept,
+    as lists made outside the app were until version 0.5.2)."""
     money: float | None
     """The money it invested: a rebuild's portfolio value, else the amount asked."""
     horizon_weeks: float | None
+    outside: bool = False
+    """Made outside the app, where only the articles read for its prompt were on the key."""
 
 
 def ai_cost(lists: Sequence[ListCost]) -> RecordAiCost | None:
@@ -367,13 +369,19 @@ def ai_cost(lists: Sequence[ListCost]) -> RecordAiCost | None:
     yearly_dollars = sum(yearly) / len(yearly) if yearly else None
     money = [found.money for found in known if found.money is not None and found.money > 0]
     average_money = sum(money) / len(money) if money else None
-    notice = None
+    notes = []
     if uncounted:
-        notice = (
+        notes.append(
             f"{uncounted} of the {len(lists)} lists "
-            f"{'adds' if uncounted == 1 else 'add'} nothing: made outside the app, where "
-            "Claude is paid for by your Claude plan, or made before costs were kept."
+            f"{'adds' if uncounted == 1 else 'add'} nothing: made before costs were kept "
+            "(lists made outside the app kept none before version 0.5.2)."
         )
+    if any(found.outside for found in known):
+        notes.append(
+            "Lists made outside the app count only the news articles read on your key for "
+            "their prompts: Claude's own work there is paid for by your Claude plan."
+        )
+    notice = " ".join(notes) or None
     return RecordAiCost(
         dollars=round(sum(found.dollars or 0.0 for found in known), 4),
         lists=len(known),

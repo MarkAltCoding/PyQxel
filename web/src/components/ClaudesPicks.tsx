@@ -27,6 +27,7 @@ import type {
   PicksContext,
   PicksPromptExport,
   PicksRequest,
+  PicksUsage,
   PicksResponse,
 } from '../api/types'
 import { PICKS_OPENING, staleWeekNotice, type OutsideEffort } from '../lib/outsideClaude'
@@ -414,7 +415,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       // The prompt PyQxel's server built with all the data, in place of one made now.
       const exported = await getBackgroundPrompt()
       const asked = keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ?? request(false)
-      keepExport(EXPORT_NAME, { request: asked, context: exported.context, built: true })
+      keepExport(EXPORT_NAME, {
+        request: asked,
+        context: exported.context,
+        usage: exported.usage,
+        built: true,
+      })
       // Fetched, so Your Picks need not say it is ready any more.
       endBackgroundNote(builtPrompt)
       return withStaleNotice(exported)
@@ -422,7 +428,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     const asked: PicksRequest = { ...request(false), first_pass: keptFirstPass }
     try {
       const exported = await exportPicksPrompt(asked)
-      keepExport(EXPORT_NAME, { request: asked, context: exported.context })
+      keepExport(EXPORT_NAME, { request: asked, context: exported.context, usage: exported.usage })
       return withStaleNotice(exported)
     } catch (failure) {
       // The whole screener needs its first pass first, unless the leaders cover it all.
@@ -432,14 +438,18 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     }
   }
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
-    const kept = keptExport<{ request: PicksRequest; context: PicksContext; built?: boolean }>(
-      EXPORT_NAME,
-    )
+    const kept = keptExport<{
+      request: PicksRequest
+      context: PicksContext
+      usage?: PicksUsage | null
+      built?: boolean
+    }>(EXPORT_NAME)
     if (!kept) throw new Error('Get the prompt first: the answer is saved with its data.')
     keepLatest(
       await importPicks({
         request: kept.request,
         context: kept.context,
+        usage: kept.usage ?? null,
         effort_used: effort,
         response,
       }),

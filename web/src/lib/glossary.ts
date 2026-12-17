@@ -1365,8 +1365,8 @@ const entries = {
   },
   picksUsage: {
     title: 'Cost on your Anthropic key',
-    what: 'About what Anthropic charged your key for this list: the first pass, the web search, and the writing, at list prices.',
-    note: 'An estimate: your Anthropic console has the exact bill. Lists made outside the app show none.',
+    what: 'About what Anthropic charged your key for this list: the news articles read, the first pass, the web search, and the writing, at list prices.',
+    note: 'An estimate; your Anthropic console has the bill. Outside the app, only the articles count. Lists saved before version 0.5.2 leave the articles out.',
     more: 'Most of the cost is the prompt Claude reads, so more data, a first pass, and web searches cost more.',
   },
   picksFirstPassOutside: {
@@ -1626,10 +1626,10 @@ const entries = {
   },
   picksRecordAiCost: {
     title: 'AI cost',
-    what: 'What Claude cost on your Anthropic key for the lists made in the app, added up, and over a year at their pace as a share of the money they invest.',
+    what: 'What Claude cost on your Anthropic key for your lists, added up, and over a year at their pace as a share of the money they invest.',
     good: 'Under 0.5% of the money a year: small beside what a good list could add.',
     bad: 'Over 2% a year: the cost eats much of any lead over the benchmark.',
-    note: 'Lists made outside the app are paid for by your Claude plan, so they add nothing here.',
+    note: 'Lists made outside the app add only their articles’ reading; your Claude plan pays for the rest. Lists saved before version 0.5.2 leave the articles out.',
   },
   picksSkill: {
     title: 'Skill or luck',

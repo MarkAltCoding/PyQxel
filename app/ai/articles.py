@@ -21,6 +21,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from app.ai.claude import FALLBACK_BETA, AnalysisError, translated_errors, anthropic_client
+from app.ai.metering import note_usage
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
 from app.core.text import inert
@@ -161,6 +162,7 @@ async def _read(client: AsyncAnthropic, urls: list[str], max_chars: int) -> dict
                 betas=[FALLBACK_BETA],
             ) as stream:
                 response = await stream.get_final_message()
+        note_usage(response)
         if response.stop_reason == "refusal":
             return {}
         text += "".join(block.text for block in response.content if block.type == "text")
@@ -221,6 +223,7 @@ async def _condense(
             betas=[FALLBACK_BETA],
         ) as stream:
             response = await stream.get_final_message()
+    note_usage(response)
     if response.stop_reason == "refusal":
         return {}
     text = "".join(block.text for block in response.content if block.type == "text")

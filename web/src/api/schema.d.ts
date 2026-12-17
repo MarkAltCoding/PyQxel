@@ -11358,6 +11358,8 @@ export interface components {
       request?: components['schemas']['PicksRequest']
       /** Response */
       response: string
+      /** @description The ``usage`` the export returned: what gathering the prompt cost on the Anthropic key, kept as the list's usage. */
+      usage?: components['schemas']['PicksUsage'] | null
     }
     /**
      * PicksList
@@ -11614,6 +11616,8 @@ export interface components {
        * @default false
        */
       tokens_counted?: boolean
+      /** @description What gathering the prompt cost on the Anthropic key: the news articles read and written up by ``ARTICLE_MODEL``; null when nothing was asked of Claude. Send it back with the answer, so the saved list keeps it. */
+      usage?: components['schemas']['PicksUsage'] | null
     }
     /**
      * PicksRecord
