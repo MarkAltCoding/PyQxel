@@ -1102,6 +1102,12 @@
       "AnalysisPromptExport": {
         "description": "A stock analysis prompt and the data it holds; send ``context`` back with the answer.",
         "properties": {
+          "articles_to_read": {
+            "default": 0,
+            "description": "With ``outside_articles`` asked: how many news articles the prompt asks Claude outside the app to read itself, in the same chat, from the links it lists.",
+            "title": "Articles To Read",
+            "type": "integer"
+          },
           "context": {
             "$ref": "#/components/schemas/AnalysisContext"
           },
@@ -1173,6 +1179,12 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "outside_articles": {
+            "default": false,
+            "description": "For a prompt for Claude outside the app (``/analysis/prompt``): read no news article on the Anthropic key, and list the articles' links in the prompt instead, for Claude outside the app to read in the same chat. Ignored for an analysis made in the app.",
+            "title": "Outside Articles",
+            "type": "boolean"
           },
           "period": {
             "default": "1y",
@@ -18338,6 +18350,12 @@
             "title": "Include Picks",
             "type": "boolean"
           },
+          "outside_articles": {
+            "default": false,
+            "description": "For a prompt for Claude outside the app (``/analysis/prompt``): read no news article on the Anthropic key, and return the article prompts instead, one per batch, for Claude outside the app to write up (``outside_articles`` in the export), completed by ``/analysis/articles/import``. Ignored for a review made in the app.",
+            "title": "Outside Articles",
+            "type": "boolean"
+          },
           "period": {
             "default": "1y",
             "description": "Window of daily returns the statistics are computed on.",
@@ -19161,6 +19179,17 @@
             "description": "A name to save the prompt under.",
             "title": "Filename",
             "type": "string"
+          },
+          "outside_articles": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutsideArticles"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With ``outside_articles`` asked: the article prompts, one per batch, to paste into Claude outside the app, and once completed, what their answers gave. While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers to ``/portfolio/analysis/articles/import`` for the prompt with the write-ups."
           },
           "prompt": {
             "description": "Markdown to paste into one message to Claude.",
@@ -21434,6 +21463,63 @@
           "key"
         ],
         "title": "RenewedKey",
+        "type": "object"
+      },
+      "ReviewArticlesImport": {
+        "description": "Claude's answers to a review prompt's article batches, written outside the app, to\ncomplete the prompt with; ``effort_used`` is the effort the article chats were written\nat. Send the export's ``context`` and ``outside_articles.jobs``: the batches are made\nagain from them, so their prompts need not be sent back.",
+        "properties": {
+          "answers": {
+            "description": "One answer per batch pasted, in any order; a batch left out keeps its stocks' headlines only.",
+            "items": {
+              "$ref": "#/components/schemas/ArticleAnswer"
+            },
+            "maxItems": 20,
+            "title": "Answers",
+            "type": "array"
+          },
+          "context": {
+            "$ref": "#/components/schemas/PortfolioContext",
+            "description": "The context the export returned."
+          },
+          "effort_used": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
+            "title": "Effort Used"
+          },
+          "jobs": {
+            "description": "The export's ``outside_articles.jobs``.",
+            "items": {
+              "$ref": "#/components/schemas/ArticleJob"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Jobs",
+            "type": "array"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PortfolioAnalysisRequest",
+            "description": "The options the prompt was exported with."
+          }
+        },
+        "required": [
+          "context",
+          "jobs"
+        ],
+        "title": "ReviewArticlesImport",
         "type": "object"
       },
       "ReviewCandidates": {
@@ -32877,6 +32963,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -32921,6 +33008,48 @@
         ]
       }
     },
+    "/api/v1/portfolio/analysis/articles/import": {
+      "post": {
+        "description": "Fill a prompt exported with ``outside_articles`` with the write-ups Claude made\noutside the app, and return it ready to paste, as ``/analysis/prompt`` returns one.\n\nSend the answers, one per batch in any order, with the export's ``context`` and\n``outside_articles.jobs``; count one answer first with ``/picks/articles/check``. Only\nlinks a batch listed are kept, each write-up is cut to the length the app keeps and\nmade unable to close its tag, and an article with none keeps its headline and\nsummary: a batch left out keeps its stocks' headlines only. Nothing is fetched or\nstored. Returns 422 when the jobs are missing.",
+        "operationId": "import_review_article_write_ups_api_v1_portfolio_analysis_articles_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewArticlesImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioPromptExport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete a review prompt with the articles Claude wrote up outside the app",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
     "/api/v1/portfolio/analysis/first-pass/estimate": {
       "post": {
         "description": "Say what ``candidates.whole_screener`` would do for this review before it is\nstarted: the screener's securities that fit the candidates' filters and are not held,\nthe parts the first pass reads them in, about how many tokens it reads and what that\ncosts on your Anthropic key, about how long it takes, and what its shortlist adds to\nthe review. Built from the stored screener, so it costs nothing.\n\nReturns 422 without ``candidates``, and 503 when you have no screener yet or the\ndatabase is unavailable.",
@@ -32935,6 +33064,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -33035,6 +33165,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -33123,7 +33254,7 @@
     },
     "/api/v1/portfolio/analysis/prompt": {
       "post": {
-        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here. A prompt longer than\nClaude reads at once is trimmed to fit, least likely first, and says what it left out;\n``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the\nrequest carries an Anthropic key, else estimated.\n\nReturns 409 when the candidates are to weigh the whole screener and its first pass\nis needed but not given: make it with ``/analysis/first-pass/prompt`` and\n``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.",
+        "description": "Return exactly what a review of your saved portfolio would send Claude.\n\nNo Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here. A prompt longer than\nClaude reads at once is trimmed to fit, least likely first, and says what it left out;\n``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the\nrequest carries an Anthropic key, else estimated.\n\nWith ``outside_articles``, no news article is read on the Anthropic key: the export\ncarries their prompts, one per batch, for Claude outside the app (``outside_articles``),\nand its prompt holds headlines and summaries until ``/analysis/articles/import``\ncompletes it.\n\nReturns 409 when the candidates are to weigh the whole screener and its first pass\nis needed but not given: make it with ``/analysis/first-pass/prompt`` and\n``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.",
         "operationId": "export_portfolio_prompt_api_v1_portfolio_analysis_prompt_post",
         "requestBody": {
           "content": {
@@ -33135,6 +33266,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -33193,6 +33325,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -33266,6 +33399,7 @@
                   "brief_articles": false,
                   "group_mode": "combined",
                   "include_picks": true,
+                  "outside_articles": false,
                   "period": "1y",
                   "portfolio": 1,
                   "portfolios": [],
@@ -34147,6 +34281,7 @@
                 "default": {
                   "include_filings": true,
                   "kind": "thesis",
+                  "outside_articles": false,
                   "period": "1y",
                   "refresh": false,
                   "wait_seconds": 0,
@@ -34242,7 +34377,7 @@
     },
     "/api/v1/stocks/{symbol}/analysis/prompt": {
       "post": {
-        "description": "Return exactly what an analysis would send Claude, as one Markdown document.\n\nThe same data is gathered as for ``/analysis``, filings included, but nothing is sent\nto Claude: no Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here. Fails as\n``/analysis`` does when the data cannot be had.",
+        "description": "Return exactly what an analysis would send Claude, as one Markdown document.\n\nThe same data is gathered as for ``/analysis``, filings included, but nothing is sent\nto Claude: no Anthropic key is needed and nothing counts against your AI limits. With\n``web_search``, the prompt tells Claude to search the web itself and name its sources;\nwithout it, to keep to the data given. Paste ``prompt`` into Claude, then send its\nanswer to ``/analysis/import`` with the ``context`` returned here. Fails as\n``/analysis`` does when the data cannot be had.\n\nWith ``outside_articles``, no news article is read on the Anthropic key: the prompt\ngives the news as headlines and summaries and lists the articles the app would have\nread, with backups, for Claude outside the app to read in the same chat\n(``articles_to_read`` counts them). Nothing is fetched but a news provider's\nredirecting links, followed to the publisher's address.",
         "operationId": "export_analysis_prompt_api_v1_stocks__symbol__analysis_prompt_post",
         "parameters": [
           {
@@ -34266,6 +34401,7 @@
                 "default": {
                   "include_filings": true,
                   "kind": "thesis",
+                  "outside_articles": false,
                   "period": "1y",
                   "refresh": false,
                   "wait_seconds": 0,
@@ -34329,6 +34465,7 @@
                 "default": {
                   "include_filings": true,
                   "kind": "thesis",
+                  "outside_articles": false,
                   "period": "1y",
                   "refresh": false,
                   "wait_seconds": 0,

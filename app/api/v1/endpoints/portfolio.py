@@ -34,6 +34,7 @@ from app.ai.external import (
     pasted_model,
     render_prompt,
 )
+from app.ai.outside_articles import articles_from_jobs, outside_articles, with_write_ups
 from app.ai.portfolio import (
     review_messages,
     review_research_task,
@@ -89,6 +90,7 @@ from app.data.panel import MAX_CONCURRENT_DOWNLOADS, fetch_close_panel
 from app.db.picks import latest_picks
 from app.db.screener import shared_universe, universe_stocks, user_universe
 from app.data.contribution_limits import contribution_limits
+from app.data.articles import articles_left_unread
 from app.db.follow import stop_following
 from app.db.holdings import (
     account_settings,
@@ -151,8 +153,10 @@ from app.models.backtest import (
 from app.models.external import (
     PortfolioPromptExport,
     PortfolioReviewImport,
+    ReviewArticlesImport,
     ReviewFirstPassImport,
 )
+from app.models.outside_articles import OutsideArticles
 from app.models.first_pass import FirstPassEstimate, FirstPassPromptExport, FirstPassResult
 from app.models.factors import RISK_FREE
 from app.models.picks import (
@@ -2819,6 +2823,11 @@ async def export_portfolio_prompt(
     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
     request carries an Anthropic key, else estimated.
 
+    With ``outside_articles``, no news article is read on the Anthropic key: the export
+    carries their prompts, one per batch, for Claude outside the app (``outside_articles``),
+    and its prompt holds headlines and summaries until ``/analysis/articles/import``
+    completes it.
+
     Returns 409 when the candidates are to weigh the whole screener and its first pass
     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
     ``/analysis/first-pass/import``, and send it as ``candidates.first_pass``.
@@ -2852,9 +2861,22 @@ async def export_portfolio_prompt(
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
-    context = await with_holding_facts(
-        user.id, context, wait, asked.candidates, request.brief_articles
-    )
+    outside = request.outside_articles
+    with articles_left_unread(outside) as wanted:
+        context = await with_holding_facts(
+            user.id, context, wait, asked.candidates, request.brief_articles
+        )
+    articles = await outside_articles(wanted) if outside else None
+    return await _review_export(context, request, articles)
+
+
+async def _review_export(
+    context: PortfolioContext,
+    request: PortfolioAnalysisRequest,
+    articles: OutsideArticles | None = None,
+) -> PortfolioPromptExport:
+    """``context`` fitted to what Claude outside the app reads at once, as the prompt to
+    paste, with the data it holds."""
     fitted = await fit_review(context, request, current_provider_keys().anthropic, outside=True)
     context = fitted.context
     return PortfolioPromptExport(
@@ -2868,7 +2890,37 @@ async def export_portfolio_prompt(
         tokens_counted=fitted.counted,
         filename=f"pyqxel-portfolio-review-{_window_label(request)}-prompt.md",
         context=context,
+        outside_articles=articles,
     )
+
+
+@router.post(
+    "/analysis/articles/import",
+    response_model=PortfolioPromptExport,
+    summary="Complete a review prompt with the articles Claude wrote up outside the app",
+)
+async def import_review_article_write_ups(
+    user: CurrentUser, body: Annotated[ReviewArticlesImport, Body()]
+) -> PortfolioPromptExport:
+    """Fill a prompt exported with ``outside_articles`` with the write-ups Claude made
+    outside the app, and return it ready to paste, as ``/analysis/prompt`` returns one.
+
+    Send the answers, one per batch in any order, with the export's ``context`` and
+    ``outside_articles.jobs``; count one answer first with ``/picks/articles/check``. Only
+    links a batch listed are kept, each write-up is cut to the length the app keeps and
+    made unable to close its tag, and an article with none keeps its headline and
+    summary: a batch left out keeps its stocks' headlines only. Nothing is fetched or
+    stored. Returns 422 when the jobs are missing.
+    """
+    # Choosing among hundreds of write-ups is pure computation, kept off the event loop.
+    completed, articles = await asyncio.to_thread(
+        with_write_ups,
+        body.context,
+        articles_from_jobs(body.jobs),
+        body.answers,
+        body.effort_used,
+    )
+    return await _review_export(completed, body.request, articles)
 
 
 @router.post(

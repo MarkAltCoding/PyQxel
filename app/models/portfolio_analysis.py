@@ -239,6 +239,13 @@ class PortfolioAnalysisRequest(BaseModel):
         "same number of articles takes about a quarter of the room and none need be left "
         "out to keep the prompt within what Claude reads at once.",
     )
+    outside_articles: bool = Field(
+        default=False,
+        description="For a prompt for Claude outside the app (``/analysis/prompt``): read no "
+        "news article on the Anthropic key, and return the article prompts instead, one per "
+        "batch, for Claude outside the app to write up (``outside_articles`` in the export), "
+        "completed by ``/analysis/articles/import``. Ignored for a review made in the app.",
+    )
     wait_seconds: int = Field(default=0, ge=0, le=MAX_WAIT_SECONDS, description=WAIT_DESCRIPTION)
     extra_context: str | None = Field(
         default=None, max_length=MAX_EXTRA_CONTEXT, description=EXTRA_CONTEXT_DESCRIPTION

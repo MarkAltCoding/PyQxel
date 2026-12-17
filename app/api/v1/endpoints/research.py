@@ -81,7 +81,8 @@ from app.data.news import (
 from app.api.v1.endpoints.markets import REPORT_CALENDAR_DAYS
 from app.data.alternative import fetch_alternative
 from app.data.markets import uncached_earnings_weeks
-from app.data.articles import with_article_texts
+from app.ai.outside_articles import articles_to_read, outside_articles, reading_section
+from app.data.articles import articles_left_unread, with_article_texts
 from app.stats.evidence import (
     REPORT_ARTICLE_CHARS,
     focus_note,
@@ -774,7 +775,10 @@ async def _gathered_analysis_data(
     news, news_notice = _news_context(symbol, news_result, name)
     if news is not None:
         [read] = await with_article_texts(
-            [news.articles], report_articles(request.wait_seconds), REPORT_ARTICLE_CHARS
+            [news.articles],
+            report_articles(request.wait_seconds),
+            REPORT_ARTICLE_CHARS,
+            names=[symbol],
         )
         news = news.model_copy(update={"articles": read})
     signals, signals_notice = _signals_context(signals_result)
@@ -1229,16 +1233,33 @@ async def export_analysis_prompt(
     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
     answer to ``/analysis/import`` with the ``context`` returned here. Fails as
     ``/analysis`` does when the data cannot be had.
+
+    With ``outside_articles``, no news article is read on the Anthropic key: the prompt
+    gives the news as headlines and summaries and lists the articles the app would have
+    read, with backups, for Claude outside the app to read in the same chat
+    (``articles_to_read`` counts them). Nothing is fetched but a news provider's
+    redirecting links, followed to the publisher's address.
     """
-    symbol, context, filings = await gather_analysis_data(symbol, request)
-    messages: list[Any] = [
-        {"role": "user", "content": analysis_content(context, request.kind, filings)}
-    ]
+    outside = request.outside_articles
+    with articles_left_unread(outside) as wanted:
+        symbol, context, filings = await gather_analysis_data(symbol, request)
+    content = analysis_content(context, request.kind, filings)
+    reading, asked = "", 0
+    if outside:
+        jobs = (await outside_articles(wanted)).jobs
+        reading, asked = reading_section(jobs), articles_to_read(jobs)
+    if reading:
+        if isinstance(content, str):
+            content = f"{content}\n\n{reading}"
+        else:
+            content = [*content, {"type": "text", "text": reading}]
+    messages: list[Any] = [{"role": "user", "content": content}]
     schema = InvestmentThesis if request.kind == "thesis" else RiskSummary
     return AnalysisPromptExport(
         prompt=render_prompt(SYSTEM_PROMPT, messages, schema, request.web_search),
         filename=f"pyqxel-{symbol}-{request.kind}-{request.period}-prompt.md",
         context=context,
+        articles_to_read=asked,
     )
 
 

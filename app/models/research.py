@@ -110,6 +110,13 @@ class AnalysisRequest(BaseModel):
         "to your key, on top of the tokens, and a report that searches the web is always "
         "written anew.",
     )
+    outside_articles: bool = Field(
+        default=False,
+        description="For a prompt for Claude outside the app (``/analysis/prompt``): read no "
+        "news article on the Anthropic key, and list the articles' links in the prompt "
+        "instead, for Claude outside the app to read in the same chat. Ignored for an "
+        "analysis made in the app.",
+    )
     wait_seconds: int = Field(default=0, ge=0, le=MAX_WAIT_SECONDS, description=WAIT_DESCRIPTION)
     extra_context: str | None = Field(
         default=None, max_length=MAX_EXTRA_CONTEXT, description=EXTRA_CONTEXT_DESCRIPTION

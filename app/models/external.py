@@ -42,12 +42,24 @@ class AnalysisPromptExport(PromptExport):
     """A stock analysis prompt and the data it holds; send ``context`` back with the answer."""
 
     context: AnalysisContext
+    articles_to_read: int = Field(
+        default=0,
+        description="With ``outside_articles`` asked: how many news articles the prompt asks "
+        "Claude outside the app to read itself, in the same chat, from the links it lists.",
+    )
 
 
 class PortfolioPromptExport(PromptExport):
     """A portfolio review prompt and the data it holds; send ``context`` back with the answer."""
 
     context: PortfolioContext
+    outside_articles: OutsideArticles | None = Field(
+        default=None,
+        description="With ``outside_articles`` asked: the article prompts, one per batch, to "
+        "paste into Claude outside the app, and once completed, what their answers gave. "
+        "While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers "
+        "to ``/portfolio/analysis/articles/import`` for the prompt with the write-ups.",
+    )
 
 
 class PicksPromptExport(PromptExport):
@@ -136,6 +148,28 @@ class PicksArticlesImport(OutsideSettings):
     )
     jobs: list[ArticleJob] = Field(
         default_factory=list, max_length=10, description="The export's ``outside_articles.jobs``."
+    )
+    answers: list[ArticleAnswer] = Field(
+        default_factory=list,
+        max_length=MAX_OUTSIDE_BATCHES,
+        description="One answer per batch pasted, in any order; a batch left out keeps its "
+        "stocks' headlines only.",
+    )
+
+
+class ReviewArticlesImport(OutsideSettings):
+    """Claude's answers to a review prompt's article batches, written outside the app, to
+    complete the prompt with; ``effort_used`` is the effort the article chats were written
+    at. Send the export's ``context`` and ``outside_articles.jobs``: the batches are made
+    again from them, so their prompts need not be sent back."""
+
+    request: PortfolioAnalysisRequest = Field(
+        default_factory=PortfolioAnalysisRequest,
+        description="The options the prompt was exported with.",
+    )
+    context: PortfolioContext = Field(description="The context the export returned.")
+    jobs: list[ArticleJob] = Field(
+        min_length=1, max_length=10, description="The export's ``outside_articles.jobs``."
     )
     answers: list[ArticleAnswer] = Field(
         default_factory=list,

@@ -2366,6 +2366,34 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/portfolio/analysis/articles/import': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Complete a review prompt with the articles Claude wrote up outside the app
+     * @description Fill a prompt exported with ``outside_articles`` with the write-ups Claude made
+     *     outside the app, and return it ready to paste, as ``/analysis/prompt`` returns one.
+     *
+     *     Send the answers, one per batch in any order, with the export's ``context`` and
+     *     ``outside_articles.jobs``; count one answer first with ``/picks/articles/check``. Only
+     *     links a batch listed are kept, each write-up is cut to the length the app keeps and
+     *     made unable to close its tag, and an article with none keeps its headline and
+     *     summary: a batch left out keeps its stocks' headlines only. Nothing is fetched or
+     *     stored. Returns 422 when the jobs are missing.
+     */
+    post: operations['import_review_article_write_ups_api_v1_portfolio_analysis_articles_import_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/portfolio/analysis/first-pass/estimate': {
     parameters: {
       query?: never
@@ -2489,6 +2517,11 @@ export interface paths {
      *     Claude reads at once is trimmed to fit, least likely first, and says what it left out;
      *     ``prompt_tokens`` gives its size, counted free with Anthropic's token counting when the
      *     request carries an Anthropic key, else estimated.
+     *
+     *     With ``outside_articles``, no news article is read on the Anthropic key: the export
+     *     carries their prompts, one per batch, for Claude outside the app (``outside_articles``),
+     *     and its prompt holds headlines and summaries until ``/analysis/articles/import``
+     *     completes it.
      *
      *     Returns 409 when the candidates are to weigh the whole screener and its first pass
      *     is needed but not given: make it with ``/analysis/first-pass/prompt`` and
@@ -3088,6 +3121,12 @@ export interface paths {
      *     without it, to keep to the data given. Paste ``prompt`` into Claude, then send its
      *     answer to ``/analysis/import`` with the ``context`` returned here. Fails as
      *     ``/analysis`` does when the data cannot be had.
+     *
+     *     With ``outside_articles``, no news article is read on the Anthropic key: the prompt
+     *     gives the news as headlines and summaries and lists the articles the app would have
+     *     read, with backups, for Claude outside the app to read in the same chat
+     *     (``articles_to_read`` counts them). Nothing is fetched but a news provider's
+     *     redirecting links, followed to the publisher's address.
      */
     post: operations['export_analysis_prompt_api_v1_stocks__symbol__analysis_prompt_post']
     delete?: never
@@ -4185,6 +4224,12 @@ export interface components {
      * @description A stock analysis prompt and the data it holds; send ``context`` back with the answer.
      */
     AnalysisPromptExport: {
+      /**
+       * Articles To Read
+       * @description With ``outside_articles`` asked: how many news articles the prompt asks Claude outside the app to read itself, in the same chat, from the links it lists.
+       * @default 0
+       */
+      articles_to_read?: number
       context: components['schemas']['AnalysisContext']
       /**
        * Filename
@@ -4231,6 +4276,12 @@ export interface components {
        * @enum {string}
        */
       kind?: 'thesis' | 'risk'
+      /**
+       * Outside Articles
+       * @description For a prompt for Claude outside the app (``/analysis/prompt``): read no news article on the Anthropic key, and list the articles' links in the prompt instead, for Claude outside the app to read in the same chat. Ignored for an analysis made in the app.
+       * @default false
+       */
+      outside_articles?: boolean
       /**
        * Period
        * @description Lookback window of daily bars.
@@ -12825,6 +12876,12 @@ export interface components {
        */
       include_picks?: boolean
       /**
+       * Outside Articles
+       * @description For a prompt for Claude outside the app (``/analysis/prompt``): read no news article on the Anthropic key, and return the article prompts instead, one per batch, for Claude outside the app to write up (``outside_articles`` in the export), completed by ``/analysis/articles/import``. Ignored for a review made in the app.
+       * @default false
+       */
+      outside_articles?: boolean
+      /**
        * Period
        * @description Window of daily returns the statistics are computed on.
        * @default 1y
@@ -13194,6 +13251,8 @@ export interface components {
        * @description A name to save the prompt under.
        */
       filename: string
+      /** @description With ``outside_articles`` asked: the article prompts, one per batch, to paste into Claude outside the app, and once completed, what their answers gave. While ``pending``, ``prompt`` holds headlines and summaries alone; send the answers to ``/portfolio/analysis/articles/import`` for the prompt with the write-ups. */
+      outside_articles?: components['schemas']['OutsideArticles'] | null
       /**
        * Prompt
        * @description Markdown to paste into one message to Claude.
@@ -14339,6 +14398,34 @@ export interface components {
        * @description The new API key, to use in place of the old one from now on, or null when the key is less than a day old, or was not issued by signing in.
        */
       key: string | null
+    }
+    /**
+     * ReviewArticlesImport
+     * @description Claude's answers to a review prompt's article batches, written outside the app, to
+     *     complete the prompt with; ``effort_used`` is the effort the article chats were written
+     *     at. Send the export's ``context`` and ``outside_articles.jobs``: the batches are made
+     *     again from them, so their prompts need not be sent back.
+     */
+    ReviewArticlesImport: {
+      /**
+       * Answers
+       * @description One answer per batch pasted, in any order; a batch left out keeps its stocks' headlines only.
+       */
+      answers?: components['schemas']['ArticleAnswer'][]
+      /** @description The context the export returned. */
+      context: components['schemas']['PortfolioContext']
+      /**
+       * Effort Used
+       * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
+       */
+      effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Jobs
+       * @description The export's ``outside_articles.jobs``.
+       */
+      jobs: components['schemas']['ArticleJob'][]
+      /** @description The options the prompt was exported with. */
+      request?: components['schemas']['PortfolioAnalysisRequest']
     }
     /**
      * ReviewCandidates
@@ -20674,6 +20761,39 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PortfolioAnalysisResponse']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  import_review_article_write_ups_api_v1_portfolio_analysis_articles_import_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReviewArticlesImport']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PortfolioPromptExport']
         }
       }
       /** @description Validation Error */
