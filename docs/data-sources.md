@@ -564,6 +564,32 @@ page, and Seeking Alpha mostly a paywall. The first four are never tried
 that can be read; their headlines and summaries are still given, and every news list a
 person sees keeps them.
 
+### Written up in Claude outside the app
+
+For a Claude's Picks prompt taken outside the app, the person may have the articles
+written up there too ("Write up the news articles: In Claude outside the app"), so
+nothing is spent on the Anthropic key, and no key is needed at all. The same articles are
+chosen by the same budget (`ARTICLES_BY_WAIT`, the priority stocks' shares, the balance
+of good and bad news, and the five market and three deal stories), but none is read
+(`app/data/articles.py: articles_left_unread`). Instead `app/ai/outside_articles.py`
+lists, per stock, the app's first choices and every backup its `MAX_READ_ROUNDS` would
+try were each page unreadable (`outside_choice`), never a `WEB_FETCH_UNREADABLE`
+publisher, and splits them into prompts of `ARTICLES_PER_OUTSIDE_CHAT` (100) write-ups,
+each stock whole in one, for claude.ai's web fetch tool, which reads only links in the
+chat. Finnhub's redirecting links are first followed by asking Finnhub alone, as the
+app's reader does; no publisher's page is fetched by the server, and nothing is fetched
+when the answers come back. The answers are read as the app reads its own (`sections`),
+only for links their batch listed, chosen among as the app chooses among pages it read
+(`kept_among`), cut to the same length, and escaped so they cannot close their tags.
+
+Why 100 a chat (measured December 17, 2026): claude.ai gives Opus 5.5 and Sonnet 5.5 a
+1M-token context and 128K tokens of output; 50 readable Finnhub article pages averaged
+about 2,000 tokens of story and 4,200 of whole-page text (90% under 6,400). With failed
+fetches, the tool's overhead, a write-up of about 400 tokens, and thinking, an article
+takes about 5,400 tokens (8,000 to be cautious), so 110 to 165 fit in some 900,000,
+kept under the window so claude.ai never compacts away write-ups. An "All data" list
+(about 408 articles) takes 5 chats.
+
 ## Web search for Claude's reports
 
 Stock reports, portfolio reviews, and Claude's Picks can let Claude search the web
