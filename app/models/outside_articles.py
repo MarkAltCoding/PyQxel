@@ -25,8 +25,11 @@ OutsideEffort = Literal["low", "medium", "high", "xhigh", "max"]
 MAX_OUTSIDE_BATCHES: int = 20
 """Most article batches one prompt is split into: an "All data" list takes about five."""
 
-MAX_GROUPS: int = 600
-"""Most groups (stocks, the market, the deals) one plan or one batch may list."""
+MAX_GROUPS: int = 3_000
+"""Most groups (stocks, the market, the deals) one plan or one batch may list. A list that
+weighs the whole screener with all its data gathers news for the leaders (up to 720), the
+first pass's shortlist, the holdings, and the tickers added, so it can name well over 600
+stocks (650 on December 21, 2026); this is only a bound against a runaway request."""
 
 MAX_GROUP_LINKS: int = 200
 """Most links one group may list, first choices and backups together."""

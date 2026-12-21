@@ -211,7 +211,7 @@ test('each signed-in device is named by the kind of device it came from', async 
     created_at: '2026-11-20T15:00:00Z',
     last_used_at: null,
     revoked_at: null,
-    expires_at: '2026-12-20T15:00:00Z',
+    expires_at: '2099-12-20T15:00:00Z',
     device: null,
     ...fields,
   })

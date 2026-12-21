@@ -208,6 +208,17 @@ def test_batches_keep_each_stock_whole_most_important_first_with_the_market_ahea
     assert [b.asked for b in huge] == [3, 120, 3], "a stock asking more has a chat of its own"
 
 
+def test_a_whole_screener_list_with_all_its_data_may_name_hundreds_of_stocks() -> None:
+    """On December 21, 2026, a list weighing the whole screener named 650 stocks, and its
+    prompt failed while the plan allowed only 600."""
+    companies = _job("company", [1] * 650)
+
+    batches = outside.article_batches([companies])
+
+    assert sum(b.asked for b in batches) == 650
+    assert all(b.asked <= outside.ARTICLES_PER_OUTSIDE_CHAT for b in batches)
+
+
 def test_an_answer_keeps_only_its_batchs_links_and_ends_at_the_end_line() -> None:
     groups = [
         BatchGroup(

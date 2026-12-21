@@ -1663,7 +1663,7 @@
             "items": {
               "$ref": "#/components/schemas/BatchGroup"
             },
-            "maxItems": 600,
+            "maxItems": 3000,
             "title": "Groups",
             "type": "array"
           },
@@ -1704,7 +1704,7 @@
             "items": {
               "$ref": "#/components/schemas/BatchGroup"
             },
-            "maxItems": 600,
+            "maxItems": 3000,
             "title": "Groups",
             "type": "array"
           },
@@ -1820,7 +1820,7 @@
             "items": {
               "$ref": "#/components/schemas/ArticleGroup"
             },
-            "maxItems": 600,
+            "maxItems": 3000,
             "title": "Groups",
             "type": "array"
           },
