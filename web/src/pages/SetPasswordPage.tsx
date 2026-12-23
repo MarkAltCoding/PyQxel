@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { SignInAgreement } from '../components/LegalSection'
 import { useQuery } from '@tanstack/react-query'
@@ -36,10 +36,6 @@ export function SetPasswordPage() {
     retry: false,
     staleTime: Infinity,
   })
-
-  useEffect(() => {
-    document.title = 'Choose a password · PyQxel'
-  }, [])
 
   const mismatch = again.length > 0 && again !== password
   const submit = async (event: FormEvent) => {

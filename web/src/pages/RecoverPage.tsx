@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { cancelTwoFactorRecoveryByLink, finishTwoFactorRecovery } from '../api/endpoints'
 import { ErrorNotice, Notice } from '../components/Notice'
@@ -26,10 +26,6 @@ export function RecoverPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [done, setDone] = useState<string | null>(null)
-
-  useEffect(() => {
-    document.title = 'Two-factor recovery · PyQxel'
-  }, [])
 
   const run = async () => {
     if (!link) return

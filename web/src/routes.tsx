@@ -2,6 +2,7 @@ import { NativeSignInLinks } from './auth/NativeSignInLinks'
 import { RequireKey } from './components/RequireKey'
 import { Layout } from './components/Layout'
 import { MovedTo } from './components/MovedTo'
+import { PageTitle } from './components/PageTitle'
 import { PublicLayout } from './components/PublicLayout'
 import { RouteError } from './components/RouteError'
 import { HomePage } from './pages/HomePage'
@@ -21,8 +22,14 @@ function page<M extends Record<string, unknown>>(load: () => Promise<M>, name: k
 
 export const routes = [
   {
-    // Every page sits under it, so a sign-in link that opens the app reaches it anywhere.
-    element: <NativeSignInLinks />,
+    // Every page sits under it, so a sign-in link that opens the app reaches it anywhere,
+    // and every page's tab is titled.
+    element: (
+      <>
+        <PageTitle />
+        <NativeSignInLinks />
+      </>
+    ),
     // A page that fails, or whose code cannot load, says so instead of going blank.
     errorElement: <RouteError />,
     children: [
