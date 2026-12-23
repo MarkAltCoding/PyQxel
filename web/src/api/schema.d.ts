@@ -4512,6 +4512,11 @@ export interface components {
      */
     ArticleAnswer: {
       /**
+       * Groups
+       * @description The batch's ``groups``, as the export gave them: the answer is read against these, links the plan's jobs hold alone, rather than the batch made again from the jobs, so an answer to a batch made at an earlier batch size keeps its write-ups. Left out, the batch numbered ``number`` is made again.
+       */
+      groups?: components['schemas']['BatchGroup'][] | null
+      /**
        * Number
        * @description The batch it answers.
        */

@@ -57,17 +57,20 @@ from app.models.picks import MissingData, PicksContext
 from app.models.portfolio_analysis import PortfolioContext
 from app.stats.evidence import BRIEF_ARTICLE_CHARS
 
-ARTICLES_PER_OUTSIDE_CHAT: int = 100
+ARTICLES_PER_OUTSIDE_CHAT: int = 50
 """Write-ups one article chat on claude.ai is asked for, each stock's links and backups
 kept in one chat, the most important stocks first.
 
 Measured December 17, 2026: claude.ai gives Opus 5.5 and Sonnet 5.5 a 1M-token context and
-128K tokens of output. Fifty readable article pages from Finnhub's feed averaged about
-2,000 tokens of story and 4,200 of whole-page text (90% under 6,400). With the fetches that
-fail, the tool's overhead, a write-up of about 400 tokens, and thinking, an article takes
-about 5,400 tokens (8,000 to be cautious), so about 110 to 165 fit in some 900,000 tokens,
-kept under the 1M window so that claude.ai never compacts away write-ups already made. An
-"All data" list's 400 company articles and 8 market and deal stories take 5 chats."""
+128K tokens of output, and fifty readable article pages from Finnhub's feed averaged about
+2,000 tokens of story and 4,200 of whole-page text (90% under 6,400); with failed fetches,
+the tool's overhead, a write-up of about 400 tokens, and thinking, an article was put at
+about 5,400 tokens, so 110 to 165 seemed to fit. The first real run, on December 21, 2026,
+said otherwise: a batch of about 100 filled Sonnet's chat on claude.ai, which was compacted
+partway, and Sonnet read some 70 articles again, while the batch of 44 ran cleanly and
+fastest. Fifty leave room for the retries and refused fetches that use the window too. An
+"All data" list's 400 company articles and 8 market and deal stories take 9 or 10 chats,
+run one or two at a time, since the chats share claude.ai's fetch rate limit."""
 
 GROUP_NAMES: dict[ArticleKind, str] = {"market": "Market news", "deals": "Deal news"}
 """What the market's and the deals' groups are called in a batch."""
@@ -431,6 +434,20 @@ def _filled(
     return out
 
 
+def _answered_groups(
+    answer: ArticleAnswer, batch: ArticleBatch | None, planned: set[str]
+) -> list[BatchGroup]:
+    """What ``answer`` is read against: the groups it was sent with, as the batch it was
+    pasted for listed them, keeping only links the plan's jobs hold (``planned``), so an
+    answer to a batch made at an earlier size keeps every write-up; else ``batch``'s."""
+    if answer.groups is None:
+        return list(batch.groups) if batch is not None else []
+    return [
+        group.model_copy(update={"links": [link for link in group.links if link in planned]})
+        for group in answer.groups
+    ]
+
+
 Completed = TypeVar("Completed", PicksContext, PortfolioContext)
 """A context whose articles a batch step fills: a list of picks' or a portfolio review's."""
 
@@ -449,14 +466,15 @@ def with_write_ups(
     listed article with no write-up keeps its headline and summary; a batch with no answer
     is listed in ``skipped``."""
     by_number = {batch.number: batch for batch in articles.batches}
+    planned = {link.link for job in articles.jobs for group in job.groups for link in group.links}
     found: dict[str, str] = {}
     answered: set[int] = set()
     for answer in answers:
         batch = by_number.get(answer.number)
-        if batch is None:
+        if batch is None and answer.groups is None:
             continue
         answered.add(answer.number)
-        texts, _ = batch_write_ups(batch.groups, answer.response)
+        texts, _ = batch_write_ups(_answered_groups(answer, batch, planned), answer.response)
         for address, text in texts.items():
             found.setdefault(address, text)
     filled: dict[ArticleKind, dict[tuple[str, str], str]] = {

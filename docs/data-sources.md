@@ -577,7 +577,7 @@ of good and bad news, and the five market and three deal stories), but none is r
 (`app/data/articles.py: articles_left_unread`). Instead `app/ai/outside_articles.py`
 lists, per stock, the app's first choices and every backup its `MAX_READ_ROUNDS` would
 try were each page unreadable (`outside_choice`), never a `WEB_FETCH_UNREADABLE`
-publisher, and splits them into prompts of `ARTICLES_PER_OUTSIDE_CHAT` (100) write-ups,
+publisher, and splits them into prompts of `ARTICLES_PER_OUTSIDE_CHAT` (50) write-ups,
 each stock whole in one, for claude.ai's web fetch tool, which reads only links in the
 chat. Finnhub's redirecting links are first followed by asking Finnhub alone, as the
 app's reader does; no publisher's page is fetched by the server, and nothing is fetched
@@ -616,13 +616,17 @@ own short address (`app/ai/outside_articles.py: shortened`). Their headlines and
 the market's or the deals' news ends up with no article written up, the main prompt's
 `missing_data.backdrop` says so, and Claude is told to spend its backdrop searches there.
 
-Why 100 a chat (measured December 17, 2026): claude.ai gives Opus 5.5 and Sonnet 5.5 a
+Why 50 a chat: the December 17, 2026 measure (claude.ai gives Opus 5.5 and Sonnet 5.5 a
 1M-token context and 128K tokens of output; 50 readable Finnhub article pages averaged
-about 2,000 tokens of story and 4,200 of whole-page text (90% under 6,400). With failed
+about 2,000 tokens of story and 4,200 of whole-page text, 90% under 6,400; with failed
 fetches, the tool's overhead, a write-up of about 400 tokens, and thinking, an article
-takes about 5,400 tokens (8,000 to be cautious), so 110 to 165 fit in some 900,000,
-kept under the window so claude.ai never compacts away write-ups. An "All data" list
-(about 408 articles) takes 5 chats. A stock report's 30 to 45 articles fit beside its own
+takes about 5,400 tokens, 8,000 to be cautious) suggested 110 to 165 would fit. On
+December 21, 2026 a batch of about 100 did not: claude.ai compacted the chat partway and
+Sonnet read some 70 articles again, while the batch of 44 ran cleanly and fastest. Fifty
+leave room for the retries and failed fetches that use the window too. An "All data"
+list (about 408 articles) now takes 9 or 10 chats. The batches share one claude.ai fetch
+rate limit: run all six at once on December 21, one stopped at 38 of 100, so the page
+asks for one or two at a time. A stock report's 30 to 45 articles fit beside its own
 prompt in one chat.
 
 ## Web search for Claude's reports

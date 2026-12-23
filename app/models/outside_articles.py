@@ -23,7 +23,7 @@ OutsideEffort = Literal["low", "medium", "high", "xhigh", "max"]
 """An effort a chat outside the app was written at, as the person notes it."""
 
 MAX_OUTSIDE_BATCHES: int = 20
-"""Most article batches one prompt is split into: an "All data" list takes about five."""
+"""Most article batches one prompt is split into: an "All data" list takes 9 or 10."""
 
 MAX_GROUPS: int = 3_000
 """Most groups (stocks, the market, the deals) one plan or one batch may list. A list that
@@ -144,6 +144,14 @@ class ArticleAnswer(BaseModel):
 
     number: int = Field(ge=1, le=MAX_OUTSIDE_BATCHES, description="The batch it answers.")
     response: str = Field(min_length=1, max_length=MAX_ARTICLE_ANSWER_CHARS)
+    groups: list[BatchGroup] | None = Field(
+        default=None,
+        max_length=MAX_GROUPS,
+        description="The batch's ``groups``, as the export gave them: the answer is read "
+        "against these, links the plan's jobs hold alone, rather than the batch made again "
+        "from the jobs, so an answer to a batch made at an earlier batch size keeps its "
+        "write-ups. Left out, the batch numbered ``number`` is made again.",
+    )
 
 
 class ArticleBatchCheck(BaseModel):

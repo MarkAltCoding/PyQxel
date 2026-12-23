@@ -1384,7 +1384,7 @@ const entries = {
     title: 'Who writes up the articles',
     what: 'Claude reads the news articles that matter most and writes up each one briefly for the prompt. Choose where: on your Anthropic key, or in Claude outside the app.',
     good: 'On your key: about 2 cents an article, up to about $8 for “All data.” Outside: nothing on your key, only a share of your Claude plan’s usage.',
-    note: 'Outside takes one chat per 100 articles (5 for “All data”). A page a publisher refuses keeps its headline and summary.',
+    note: 'Outside takes one chat per 50 articles (9 or 10 for “All data”). A page a publisher refuses keeps its headline and summary.',
     more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the main prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
   },
   reportOutsideArticles: {
@@ -1397,7 +1397,7 @@ const entries = {
     title: 'Who writes up the articles',
     what: 'Claude reads the news articles that matter most to the review and writes up each one for the prompt. Choose where: on your Anthropic key, or in Claude outside the app.',
     good: 'On your key: about 2 cents an article, up to about $8 for “All data.” Outside: nothing on your key, only a share of your Claude plan’s usage.',
-    note: 'Outside takes one chat per 100 articles, before the review’s own chat. A page a publisher refuses keeps its headline and summary.',
+    note: 'Outside takes one chat per 50 articles, before the review’s own chat. A page a publisher refuses keeps its headline and summary.',
     more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the review’s prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
   },
   picksAdded: {

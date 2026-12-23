@@ -76,7 +76,11 @@ export function OutsideArticles({
       await onBuild(
         batches
           .filter((batch) => (answers[batch.number] ?? '').trim())
-          .map((batch) => ({ number: batch.number, response: answers[batch.number] ?? '' })),
+          .map((batch) => ({
+            number: batch.number,
+            response: answers[batch.number] ?? '',
+            groups: batch.groups,
+          })),
         effort,
       )
       if (keepAs) dropBatchAnswers(keepAs)
@@ -98,8 +102,9 @@ export function OutsideArticles({
       </div>
       <p className="disclaimer">
         Paste each batch into a new chat on claude.ai with web search on, so Claude can open the
-        links. Sonnet 5.5 is enough and uses less of your plan. Then paste Claude’s whole answer
-        back here.
+        links. Sonnet 5.5 is enough and uses less of your plan. Run one or two batches at a time,
+        not all at once: the chats share claude.ai’s limit on opening pages. Then paste Claude’s
+        whole answer back here.
       </p>
       {batches.map((batch) => (
         <BatchStep

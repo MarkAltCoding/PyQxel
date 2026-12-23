@@ -4851,6 +4851,7 @@ async def import_article_write_ups(
     context or the jobs are missing, and 503 when the database is unavailable.
     """
     request, context, jobs = body.request, body.context, body.jobs
+    stored_plan: OutsideArticles | None = None
     if body.background:
         try:
             stored = await background_export(session, user.id)
@@ -4864,16 +4865,20 @@ async def import_article_write_ups(
         request, prompt = stored
         exported = PicksPromptExport.model_validate(prompt)
         context = exported.context
-        jobs = [] if exported.outside_articles is None else exported.outside_articles.jobs
+        stored_plan = exported.outside_articles
+        jobs = [] if stored_plan is None else stored_plan.jobs
     if context is None or not jobs:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="This prompt's articles were not left for Claude outside the app: get the "
             "prompt again with that choice.",
         )
-    # Choosing among hundreds of write-ups is pure computation, kept off the event loop.
+    # A stored prompt keeps the batches it was shown with, so answers pasted for them still
+    # match after a change to how batches are made. Choosing among hundreds of write-ups is
+    # pure computation, kept off the event loop.
+    plan = stored_plan if stored_plan is not None else articles_from_jobs(jobs)
     completed, articles = await asyncio.to_thread(
-        with_write_ups, context, articles_from_jobs(jobs), body.answers, body.effort_used
+        with_write_ups, context, plan, body.answers, body.effort_used
     )
     made = await _picks_export(completed, request, outside_usage(body.effort_used), articles)
     if body.background:

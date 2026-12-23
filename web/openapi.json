@@ -1612,6 +1612,22 @@
       "ArticleAnswer": {
         "description": "Claude's answer to one batch, pasted back.",
         "properties": {
+          "groups": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BatchGroup"
+                },
+                "maxItems": 3000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The batch's ``groups``, as the export gave them: the answer is read against these, links the plan's jobs hold alone, rather than the batch made again from the jobs, so an answer to a batch made at an earlier batch size keeps its write-ups. Left out, the batch numbered ``number`` is made again.",
+            "title": "Groups"
+          },
           "number": {
             "description": "The batch it answers.",
             "maximum": 20.0,

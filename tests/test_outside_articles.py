@@ -311,12 +311,12 @@ def test_batches_keep_each_stock_whole_most_important_first_with_the_market_ahea
 
     batches = outside.article_batches(jobs)
 
-    assert len(batches) == 5, "an All data list takes five chats"
+    assert len(batches) == 9, "an All data list takes nine chats"
     assert all(b.asked <= outside.ARTICLES_PER_OUTSIDE_CHAT for b in batches)
     assert [g.name for g in batches[0].groups[:2]] == ["M0", "D0"], "the market's, then the deals'"
     names = [g.name for b in batches for g in b.groups][2:]
     assert names == [f"S{index}" for index in range(100)], "every stock once, in its order"
-    assert all(b.of == 5 for b in batches) and [b.number for b in batches] == [1, 2, 3, 4, 5]
+    assert all(b.of == 9 for b in batches) and [b.number for b in batches] == list(range(1, 10))
 
     huge = outside.article_batches([_job("company", [3, 120, 3])])
     assert [b.asked for b in huge] == [3, 120, 3], "a stock asking more has a chat of its own"
@@ -507,6 +507,19 @@ def test_write_ups_are_cut_made_inert_and_a_skipped_batch_keeps_its_headlines(
 
     message = cast(str, picks_messages(completed)[0]["content"])
     assert message.lower().count("</article") == message.count('<article symbol="')
+
+    # An answer to a batch made at an earlier, larger batch size is read against the groups
+    # it was pasted for, which the web sends with it, so OTHER's write-up is kept too.
+    earlier = outside.article_batches(plan.jobs, per_chat=100)[0]
+    others = "=== https://news.example/other\nOTHER signed a supply deal worth $40 million.\n"
+    stranger = earlier.groups[-1].model_copy(update={"links": ["https://elsewhere.example/x"]})
+    sent = ArticleAnswer(number=1, response=first + others, groups=[*earlier.groups, stranger])
+
+    completed, done = outside.with_write_ups(context, plan, [sent])
+
+    events = {e.symbol: e for e in completed.candidate_events}
+    assert events["OTHER"].headlines[0].text == "OTHER signed a supply deal worth $40 million."
+    assert done.found == 5, "a link the plan's jobs do not hold is never taken"
 
 
 async def _news(symbol: str, days: int = 14) -> CompanyNews:
@@ -706,6 +719,11 @@ def test_a_background_prompt_leaves_its_articles_and_only_its_owner_completes_it
     )
     assert refused.status_code == 404, "no one completes another's prompt"
 
+    def remade(jobs: object) -> None:
+        raise AssertionError("a stored prompt's batches are never made again")
+
+    # Answers pasted for the stored batches match them even after batch sizes change.
+    monkeypatch.setattr(picks_route, "articles_from_jobs", remade)
     done = client.post(
         f"{PICKS}/articles/import",
         headers=_headers(key),
