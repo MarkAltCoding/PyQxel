@@ -9,6 +9,7 @@ from uuid import UUID
 
 import httpx2
 import pytest
+from sqlalchemy import select
 from fastapi.testclient import TestClient
 
 from app.ai import articles as articles_ai
@@ -22,6 +23,7 @@ from app.data import articles
 from app.data.pacing import shared_pacer
 from app.db.picks import list_costs
 from app.db.session import get_sessionmaker
+from app.db.tables import PublisherOutcomeRecord
 from app.db.users import User
 from app.jobs import nightly as job
 from app.main import app
@@ -826,6 +828,17 @@ def test_the_prompt_is_gathered_without_reading_and_completed_in_the_apps_layout
     made = done.json()
     assert not made["outside_articles"]["pending"]
     assert made["outside_articles"]["found"] == batch["asked"]
+
+    async def outcomes() -> list[Any]:
+        async with get_sessionmaker()() as session:
+            found = await session.execute(
+                select(PublisherOutcomeRecord.host, PublisherOutcomeRecord.read)
+            )
+            return list(found.all())
+
+    assert [tuple(row) for row in asyncio.run(outcomes())] == [
+        ("news.example", len(first))
+    ], "each site's write-ups are counted, with nothing of the account"
     assert made["usage"]["articles_outside"] and made["usage"]["articles_effort"] == "low"
 
     # The same prompt the app writes from the same articles, read in the app.

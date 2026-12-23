@@ -34,7 +34,12 @@ from app.ai.external import (
     pasted_model,
     render_prompt,
 )
-from app.ai.outside_articles import articles_from_jobs, outside_articles, with_write_ups
+from app.ai.outside_articles import (
+    articles_from_jobs,
+    new_outcomes,
+    outside_articles,
+    with_write_ups,
+)
 from app.ai.portfolio import (
     review_messages,
     review_research_task,
@@ -92,6 +97,7 @@ from app.db.picks import latest_picks
 from app.db.screener import shared_universe, universe_stocks, user_universe
 from app.data.contribution_limits import contribution_limits
 from app.data.articles import articles_left_unread
+from app.db.publisher_outcomes import record_outcomes
 from app.db.follow import stop_following
 from app.db.holdings import (
     account_settings,
@@ -2911,17 +2917,21 @@ async def import_review_article_write_ups(
     ``outside_articles.jobs``; count one answer first with ``/picks/articles/check``. Only
     links a batch listed are kept, each write-up is cut to the length the app keeps and
     made unable to close its tag, and an article with none keeps its headline and
-    summary: a batch left out keeps its stocks' headlines only. Nothing is fetched or
-    stored. Returns 422 when the jobs are missing.
+    summary: a batch left out keeps its stocks' headlines only. Nothing is fetched, and
+    nothing of yours is stored: only how many articles each publisher's site gave and
+    refused, with no account, so sites that nearly always refuse are left out of later
+    batches. Returns 422 when the jobs are missing.
     """
+    plan = articles_from_jobs(body.jobs)
     # Choosing among hundreds of write-ups is pure computation, kept off the event loop.
     completed, articles = await asyncio.to_thread(
         with_write_ups,
         body.context,
-        articles_from_jobs(body.jobs),
+        plan,
         body.answers,
         body.effort_used,
     )
+    await record_outcomes(await new_outcomes(plan, body.answers))
     return await _review_export(completed, body.request, articles)
 
 

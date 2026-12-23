@@ -108,6 +108,12 @@ export function PrivacyPage() {
             </li>
           </ul>
           <p>
+            When you paste back Claude’s write-ups of news articles, PyQxel counts, for each news
+            site, how many of its articles were read and how many it refused, with nothing about you
+            or which articles they were, so sites that nearly always refuse can be left out of
+            everyone’s next articles.
+          </p>
+          <p>
             Keys you add for Anthropic, Tiingo, Financial Modeling Prep, EODHD, Alpha Vantage, or
             Finnhub stay in your browser, and PyQxel does not store them unless you turn on the
             nightly screener refresh. Each of your requests carries them over an encrypted

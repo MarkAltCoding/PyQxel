@@ -47,6 +47,7 @@ from app.ai.metering import UsageMeter, metered
 from app.ai.outside_articles import (
     articles_from_jobs,
     batch_count,
+    new_outcomes,
     outside_articles,
     with_write_ups,
 )
@@ -119,6 +120,7 @@ from app.db.background_picks import (
 )
 from app.db.billing import PICKS_RUN_SECONDS, refresh_paid_for, run_cost_micros
 from app.db.checks import checks_of, claude_checks_of, start_for_new_list
+from app.db.publisher_outcomes import record_outcomes
 from app.db.follow import start_following, stop_following
 from app.db.scheduled_picks import MissingAnthropicKeyError
 from app.db.picks import (
@@ -4849,7 +4851,9 @@ async def import_article_write_ups(
     run made is completed, and kept so. Only links a batch listed are kept, each write-up
     is cut to the length the app keeps and made unable to close its tag, and an article
     with none keeps its headline and summary: a batch left out keeps its stocks' headlines
-    only. Nothing is fetched. The prompt's ``usage`` counts nothing on the Anthropic key.
+    only. Nothing is fetched. Only how many articles each publisher's site gave and refused
+    is kept, with no account, so sites that nearly always refuse are left out of later
+    batches. The prompt's ``usage`` counts nothing on the Anthropic key.
 
     Returns 404 with ``background`` when no background run made a prompt, 422 when the
     context or the jobs are missing, and 503 when the database is unavailable.
@@ -4884,6 +4888,7 @@ async def import_article_write_ups(
     completed, articles = await asyncio.to_thread(
         with_write_ups, context, plan, body.answers, body.effort_used
     )
+    await record_outcomes(await new_outcomes(plan, body.answers))
     made = await _picks_export(completed, request, outside_usage(body.effort_used), articles)
     if body.background:
         try:

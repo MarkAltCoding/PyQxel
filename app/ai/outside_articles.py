@@ -20,8 +20,10 @@ report reads far fewer articles, so its prompt lists their links instead
 """
 
 import asyncio
+import hashlib
+import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -34,12 +36,15 @@ from app.ai.articles import (
     sections,
     unread_sections,
 )
+from app.core.cache import cache_get, cache_set
 from app.core.text import inert
+from app.data.article_links import failing_publishers
 from app.data.articles import (
     WantedArticles,
     kept_among,
     outside_choice,
     placed_links,
+    publisher_host,
     unlistable,
     without_links,
     write_up,
@@ -56,6 +61,7 @@ from app.models.outside_articles import (
     OutsideArticles,
     OutsideEffort,
     OutsideLink,
+    SITE_REASONS,
     UnreadableCounts,
     UnreadableReason,
 )
@@ -223,15 +229,20 @@ def _link(headline: NewsHeadline, resolved: Mapping[str, str], first: bool) -> O
     )
 
 
-def article_jobs(wanted: Sequence[WantedArticles], resolved: Mapping[str, str]) -> list[ArticleJob]:
+def article_jobs(
+    wanted: Sequence[WantedArticles],
+    resolved: Mapping[str, str],
+    failing: Collection[str] = (),
+) -> list[ArticleJob]:
     """What the gathering would have read (``wanted``), as jobs for Claude outside the app:
     each group's first choices and backups (:func:`~app.data.articles.outside_choice`), in
     order of importance, listed at the addresses in ``resolved`` (a provider's redirecting
     link placed at the publisher's page). A link that would still be a provider's redirect
-    is left out (:func:`~app.data.articles.unlistable`), the stock's next backup of the
-    same side taking its place, so no batch ever hands Claude one."""
+    is left out (:func:`~app.data.articles.unlistable`), as is one on a site in
+    ``failing``, the stock's next backup of the same side taking its place, so no batch
+    ever hands Claude one."""
     jobs = []
-    for job in (without_links(found, unlistable(found, resolved)) for found in wanted):
+    for job in (without_links(found, unlistable(found, resolved, failing)) for found in wanted):
         groups = []
         for name, (first, backups) in zip(job.names, outside_choice(job), strict=True):
             chosen = {id(h) for h in first}
@@ -390,7 +401,8 @@ async def outside_articles(
     resolved: dict[str, str] = {}
     for found in await asyncio.gather(*(placed_links(job, unattended) for job in wanted)):
         resolved.update(found)
-    return articles_from_jobs(article_jobs(wanted, resolved))
+    failing = await failing_publishers() if wanted else frozenset()
+    return articles_from_jobs(article_jobs(wanted, resolved, failing))
 
 
 _MARK = re.compile(r"^===[ \t]+[<`(]?(\S+?)[>`)]?[ \t]*$", re.MULTILINE)
@@ -443,6 +455,55 @@ def batch_count(groups: Sequence[BatchGroup], response: str) -> ArticleBatchCoun
         ignored=ignored,
         unreadable=unread,
     )
+
+
+OUTCOME_KEEP_SECONDS: float = 120 * 24 * 60 * 60
+"""How long an answer already counted toward publishers' outcomes is remembered, so the
+same answer pasted again (the main prompt built a second time) is not counted twice."""
+
+
+def answer_outcomes(
+    articles: OutsideArticles, answers: Sequence[ArticleAnswer]
+) -> list[tuple[str, dict[str, tuple[int, int]]]]:
+    """For each of ``answers``, a fingerprint of it and what it says of each publisher's
+    site (host -> articles written up, articles not read for the site's doing,
+    :data:`~app.models.outside_articles.SITE_REASONS`), read against the groups it was
+    pasted for as :func:`with_write_ups` reads it. Nothing of who pasted it is kept."""
+    by_number = {batch.number: batch for batch in articles.batches}
+    planned = {link.link for job in articles.jobs for group in job.groups for link in group.links}
+    out = []
+    for answer in answers:
+        groups = _answered_groups(answer, by_number.get(answer.number), planned)
+        if not groups:
+            continue
+        written, _ = batch_write_ups(groups, answer.response)
+        counts: dict[str, list[int]] = {}
+        for link in written:
+            counts.setdefault(publisher_host(link), [0, 0])[0] += 1
+        for link, reason in batch_reasons(groups, answer.response).items():
+            if reason in SITE_REASONS:
+                counts.setdefault(publisher_host(link), [0, 0])[1] += 1
+        listed = sorted({link for group in groups for link in group.links})
+        digest = hashlib.sha256(json.dumps([listed, answer.response]).encode()).hexdigest()[:32]
+        out.append((digest, {host: (read, failed) for host, (read, failed) in counts.items()}))
+    return out
+
+
+async def new_outcomes(
+    articles: OutsideArticles, answers: Sequence[ArticleAnswer]
+) -> dict[str, tuple[int, int]]:
+    """What ``answers`` say of each publisher's site (:func:`answer_outcomes`), leaving out
+    an answer counted before (:data:`OUTCOME_KEEP_SECONDS`), summed by host."""
+    total: dict[str, tuple[int, int]] = {}
+    for digest, counts in await asyncio.to_thread(answer_outcomes, articles, answers):
+        key = f"publisher-answer:{digest}"
+        if await cache_get(key) is not None:
+            continue
+        await cache_set(key, "1", OUTCOME_KEEP_SECONDS)
+        for host, (read, failed) in counts.items():
+            was = total.get(host, (0, 0))
+            total[host] = (was[0] + read, was[1] + failed)
+    return total
 
 
 def _headline(link: OutsideLink) -> NewsHeadline:

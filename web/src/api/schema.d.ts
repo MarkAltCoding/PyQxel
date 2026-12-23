@@ -1444,7 +1444,9 @@ export interface paths {
      *     run made is completed, and kept so. Only links a batch listed are kept, each write-up
      *     is cut to the length the app keeps and made unable to close its tag, and an article
      *     with none keeps its headline and summary: a batch left out keeps its stocks' headlines
-     *     only. Nothing is fetched. The prompt's ``usage`` counts nothing on the Anthropic key.
+     *     only. Nothing is fetched. Only how many articles each publisher's site gave and refused
+     *     is kept, with no account, so sites that nearly always refuse are left out of later
+     *     batches. The prompt's ``usage`` counts nothing on the Anthropic key.
      *
      *     Returns 404 with ``background`` when no background run made a prompt, 422 when the
      *     context or the jobs are missing, and 503 when the database is unavailable.
@@ -2384,8 +2386,10 @@ export interface paths {
      *     ``outside_articles.jobs``; count one answer first with ``/picks/articles/check``. Only
      *     links a batch listed are kept, each write-up is cut to the length the app keeps and
      *     made unable to close its tag, and an article with none keeps its headline and
-     *     summary: a batch left out keeps its stocks' headlines only. Nothing is fetched or
-     *     stored. Returns 422 when the jobs are missing.
+     *     summary: a batch left out keeps its stocks' headlines only. Nothing is fetched, and
+     *     nothing of yours is stored: only how many articles each publisher's site gave and
+     *     refused, with no account, so sites that nearly always refuse are left out of later
+     *     batches. Returns 422 when the jobs are missing.
      */
     post: operations['import_review_article_write_ups_api_v1_portfolio_analysis_articles_import_post']
     delete?: never

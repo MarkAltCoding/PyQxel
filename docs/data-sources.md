@@ -594,6 +594,10 @@ fetched", or under 40 characters) counts as unreadable (`not_a_write_up`). Since
 (`app/ai/articles.py: unread_reason`); a note written another way is read by its words,
 and a bare `UNREADABLE`, as answers before then gave, counts as `other`.
 `/picks/articles/check` counts an answer's unread links by reason (`unreadable`).
+A site that the answers pasted back, by everyone, show to be nearly always unreadable for
+its own reasons (blocked, a paywall, or missing pages; never a refusal for too many
+requests) is left out of new batches too, its stocks' backups taking its places; it is
+tried again once those answers are a few months old (`app/db/publisher_outcomes.py`).
 
 **Finnhub's redirecting links are paced.** Every article link in Finnhub's company feed
 is `https://finnhub.io/api/news?id=…`, a 302 to the publisher's page that needs no key.

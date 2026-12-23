@@ -228,14 +228,23 @@ async def publisher_links(wanted: WantedArticles, unattended: bool = False) -> d
     and the new links placed in turn, until every link the choice lists is placed. Every
     other link is listed as it is."""
     found: dict[str, str] = {}
-    current = wanted
+    failing = await failing_publishers()
+    current = without_links(wanted, unlistable(wanted, found, failing, judged_only=True))
     for _ in range(MAX_PLACING_ROUNDS):
         new = [link for link in outside_links(current) if link not in found]
         if not new:
             break
         found.update(await _placed(current, set(new), unattended))
-        current = without_links(wanted, unlistable(wanted, found))
+        current = without_links(wanted, unlistable(wanted, found, failing, judged_only=True))
     return found
+
+
+async def failing_publishers() -> frozenset[str]:
+    """The publishers' sites claude.ai has nearly always failed to read, whose links are
+    never listed (:func:`app.db.publisher_outcomes.failing_hosts`)."""
+    from app.db.publisher_outcomes import failing_hosts  # Imports the database.
+
+    return await failing_hosts()
 
 
 async def _placed(wanted: WantedArticles, links: set[str], unattended: bool) -> dict[str, str]:

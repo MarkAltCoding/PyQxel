@@ -1045,6 +1045,24 @@ class ForwardEpsSnapshotRecord(Base):
     forward_eps: Mapped[float] = mapped_column(Float)
 
 
+class PublisherOutcomeRecord(Base):
+    """How often Claude outside the app could read one publisher's articles in a month,
+    from the answers pasted back, across every account: the site's host name and two
+    counts, nothing about who pasted them or what they read. A host that nearly always
+    fails is left out of new batches (:mod:`app.db.publisher_outcomes`)."""
+
+    __tablename__ = "publisher_outcomes"
+
+    host: Mapped[str] = mapped_column(String(253), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)
+    read: Mapped[int] = mapped_column(Integer)
+    """Articles written up."""
+    failed: Mapped[int] = mapped_column(Integer)
+    """Articles not read because the site blocked the fetch, a paywall stood in the way, or
+    the page was missing; never one refused for too many requests, which says nothing of
+    the site."""
+
+
 class ProviderSymbolRecord(Base):
     """A symbol requested on one provider key in a month, for plans that limit the number
     of different symbols a month, such as Tiingo's free plan."""

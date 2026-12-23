@@ -28,6 +28,10 @@ UnreadableReason = Literal[
 refused for too many requests; the site refused it or its robots rules barred it; a
 paywall or sign-in; an error page, a missing page, or no article; never fetched, as when
 the list was left unfinished; or anything else, an answer that gives no reason included."""
+
+SITE_REASONS: frozenset[UnreadableReason] = frozenset({"blocked", "paywall", "not_found"})
+"""The reasons a link was not read that are its site's doing, which count against the site
+(:mod:`app.db.publisher_outcomes`); a refusal for too many requests never does."""
 """An effort a chat outside the app was written at, as the person notes it."""
 
 MAX_OUTSIDE_BATCHES: int = 20

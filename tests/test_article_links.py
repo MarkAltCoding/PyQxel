@@ -257,3 +257,23 @@ def test_no_batch_ever_lists_a_providers_redirecting_link(
     assert not any(
         host in batch.prompt for batch in plan.batches for host in articles.REDIRECT_HOSTS
     )
+
+
+def test_backups_past_the_first_rounds_are_placed_when_finnhub_refuses_the_first(
+    asked: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def resolved(client: object, url: str, patient: bool = False) -> str:
+        asked["finnhub"].append(url)
+        number = int(url.rsplit("=", 1)[1])
+        return url if number < 6 else f"https://publisher.example/{number}"
+
+    monkeypatch.setattr(articles, "_resolved", resolved)
+    group = [_labeled(n, "negative", True) for n in range(10)]
+
+    async def listed() -> list[str]:
+        with articles.articles_left_unread() as wanted:
+            await articles.with_article_texts([group], 1, PICKS_ARTICLE_CHARS, names=["ACME"])
+        plan = await outside.outside_articles(wanted)
+        return [link.link for link in plan.jobs[0].groups[0].links if link.first]
+
+    assert asyncio.run(listed()) == ["https://publisher.example/6"]

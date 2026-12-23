@@ -671,17 +671,34 @@ def without_links(wanted: WantedArticles, dropped: Collection[str]) -> WantedArt
     )
 
 
-def unlistable(wanted: WantedArticles, placed: Mapping[str, str]) -> set[str]:
-    """``wanted``'s links that would still be handed to Claude outside the app as a
-    provider's redirect (:data:`REDIRECT_HOSTS`) at the address ``placed`` gives them (or
-    their own, when it gives none): never listed, since claude.ai's fetch tool would ask
-    the provider in turn, whose limit then refuses it."""
-    return {
-        h.link
-        for group in wanted.ranked
-        for h in group
-        if h.link and redirecting(placed.get(h.link, h.link))
-    }
+def publisher_host(link: str | None) -> str:
+    """The site of ``link`` as publishers' outcomes are counted by: its host name in lower
+    case, without a leading ``www.``."""
+    host = (urlsplit(link or "").hostname or "").lower()
+    return host.removeprefix("www.")
+
+
+def unlistable(
+    wanted: WantedArticles,
+    placed: Mapping[str, str],
+    failing: Collection[str] = (),
+    judged_only: bool = False,
+) -> set[str]:
+    """``wanted``'s links never to be listed for Claude outside the app, at the address
+    ``placed`` gives them (or their own, when it gives none): a provider's redirect
+    (:data:`REDIRECT_HOSTS`), since claude.ai's fetch tool would ask the provider in turn,
+    whose limit then refuses it, and a page on a site in ``failing``, one whose pages
+    claude.ai has nearly always failed to read (:mod:`app.db.publisher_outcomes`). With
+    ``judged_only``, a redirect not yet in ``placed`` is left to be placed first."""
+    unlisted = set()
+    for group in wanted.ranked:
+        for h in group:
+            if judged_only and h.link not in placed and redirecting(h.link):
+                continue
+            address = placed.get(h.link or "", h.link)
+            if h.link and (redirecting(address) or publisher_host(address) in failing):
+                unlisted.add(h.link)
+    return unlisted
 
 
 def outside_links(wanted: WantedArticles) -> list[str]:
