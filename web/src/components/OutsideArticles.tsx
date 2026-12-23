@@ -14,6 +14,7 @@ import {
   dropBatchAnswers,
   keepBatchAnswers,
   keptBatchAnswers,
+  rateLimitedNote,
   type ArticleWriter,
 } from '../lib/outsideArticles'
 import {
@@ -102,9 +103,8 @@ export function OutsideArticles({
       </div>
       <p className="disclaimer">
         Paste each batch into a new chat on claude.ai with web search on, so Claude can open the
-        links. Sonnet 5.5 is enough and uses less of your plan. Run one or two batches at a time,
-        not all at once: the chats share claude.ai’s limit on opening pages. Then paste Claude’s
-        whole answer back here.
+        links. Sonnet 5.5 is enough and uses less of your plan. You can run every batch at once.
+        Then paste Claude’s whole answer back here.
       </p>
       {batches.map((batch) => (
         <BatchStep
@@ -249,18 +249,30 @@ function BatchStep({
   )
 }
 
-/** What one pasted answer gave, against what its batch asked. */
+/** What one pasted answer gave, against what its batch asked, and the links claude.ai
+ * refused for too many requests, which running fewer chats at once can recover. */
 function BatchCount({ count }: { count: ArticleBatchCount }) {
   const short = count.short ?? []
   const none = count.found === 0
+  const limited = count.unreadable?.rate_limited ?? 0
   return (
-    <Notice tone={none ? 'warning' : undefined}>
-      Found {count.found.toLocaleString()} of {count.asked.toLocaleString()} write-ups
-      {none ? ': is this the answer to this batch?' : '.'}
-      {!none && short.length > 0 && ` Fewer than asked for ${batchNames(short)}.`}
-      {(count.ignored ?? 0) > 0 &&
-        ` ${count.ignored} ${count.ignored === 1 ? 'link was' : 'links were'} not in this batch and ${count.ignored === 1 ? 'is' : 'are'} left out.`}
-    </Notice>
+    <>
+      <Notice tone={none ? 'warning' : undefined}>
+        Found {count.found.toLocaleString()} of {count.asked.toLocaleString()} write-ups
+        {none ? ': is this the answer to this batch?' : '.'}
+        {!none && short.length > 0 && ` Fewer than asked for ${batchNames(short)}.`}
+        {(count.ignored ?? 0) > 0 &&
+          ` ${count.ignored} ${count.ignored === 1 ? 'link was' : 'links were'} not in this batch and ${count.ignored === 1 ? 'is' : 'are'} left out.`}
+      </Notice>
+      {limited > 0 && (
+        <Notice tone="warning">
+          <span className="heading-with-info">
+            <span>{rateLimitedNote(limited)}</span>
+            <InfoTip topic="outsideRateLimited" />
+          </span>
+        </Notice>
+      )}
+    </>
   )
 }
 

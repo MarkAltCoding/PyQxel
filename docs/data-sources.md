@@ -664,10 +664,14 @@ takes about 5,400 tokens, 8,000 to be cautious) suggested 110 to 165 would fit. 
 December 21, 2026 a batch of about 100 did not: claude.ai compacted the chat partway and
 Sonnet read some 70 articles again, while the batch of 44 ran cleanly and fastest. Fifty
 leave room for the retries and failed fetches that use the window too. An "All data"
-list (about 408 articles) now takes 9 or 10 chats. The batches share one claude.ai fetch
-rate limit: run all six at once on December 21, one stopped at 38 of 100, so the page
-asks for one or two at a time. A stock report's 30 to 45 articles fit beside its own
-prompt in one chat.
+list (about 408 articles) now takes 9 or 10 chats. Run all six at once on December 21,
+one stopped at 38 of 100 ("NOT FETCHED (fetch service rate limit)"), but most of its
+links were Finnhub's own, refused by Finnhub's limit on its redirects, which no batch
+lists any more. Whether claude.ai's fetch tool also has a limit shared across chats is not
+known, so the page says every batch can run at once, and when a pasted answer reports
+links it could not open for too many requests (`UNREADABLE: rate limited`), it says how
+many and that running fewer chats at once, or pasting the batch again later, can recover
+them. A stock report's 30 to 45 articles fit beside its own prompt in one chat.
 
 ## Web search for Claude's reports
 

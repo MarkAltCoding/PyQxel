@@ -1284,19 +1284,30 @@ test('the news articles can be written up in Claude outside the app, batch by ba
   await expect(outside.getByText(/60 articles for BRAVO; about/)).toBeVisible()
   await expect(outside.getByRole('button', { name: 'Copy batch 2' })).toBeVisible()
 
+  await expect(outside.getByText(/You can run every batch at once/)).toBeVisible()
   const answer = outside.getByLabel('Claude’s answer to batch 1')
   await answer.fill(
-    `=== ${link(0)}\nBRAVO beat estimates and raised its outlook for 2027.\n=== ${link(1)}\nUNREADABLE\n=== END`,
+    `=== ${link(0)}\nBRAVO beat estimates and raised its outlook for 2027.\n=== ${link(1)}\nUNREADABLE\n=== ${link(2)}\nUNREADABLE: rate limited\n=== ${link(3)}\nUNREADABLE: rate limited\n=== END`,
   )
   await expect(
     outside.getByText('Found 1 of 60 write-ups. Fewer than asked for BRAVO.'),
   ).toBeVisible()
+  // Links claude.ai refused for too many requests are counted, with how to get them back.
+  const limited = outside.getByText(
+    /^2 links were not opened because claude\.ai was asked for too many pages at once\./,
+  )
+  await expect(limited).toBeVisible()
+  await expect(
+    outside.getByRole('button', { name: 'About Links not opened: too many at once' }),
+  ).toBeVisible()
+  await outside.locator('.outside-articles').screenshot({ path: info.outputPath('limited.png') })
   // Pasted again, whole: a backup takes the place of the page that could not be read.
   const whole = [0, ...Array.from({ length: 59 }, (_, i) => i + 2)]
     .map((n) => `=== ${link(n)}\nWrite-up ${n} of the story, with its figures.`)
     .join('\n')
   await answer.fill(`${whole}\n=== ${link(1)}\nUNREADABLE\n=== END\nWrote 60 of 60.`)
   await expect(outside.getByText('Found 60 of 60 write-ups.')).toBeVisible()
+  await expect(limited).toHaveCount(0)
   await expect(
     outside.getByText('Batch 2 has no answer: those stocks will have headlines only.'),
   ).toBeVisible()

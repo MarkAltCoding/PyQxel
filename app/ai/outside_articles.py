@@ -76,7 +76,8 @@ said otherwise: a batch of about 100 filled Sonnet's chat on claude.ai, which wa
 partway, and Sonnet read some 70 articles again, while the batch of 44 ran cleanly and
 fastest. Fifty leave room for the retries and refused fetches that use the window too. An
 "All data" list's 400 company articles and 8 market and deal stories take 9 or 10 chats,
-run one or two at a time, since the chats share claude.ai's fetch rate limit."""
+which can all run at once: the rate limit six chats met on December 21 was most likely
+Finnhub's, on its own links, which no batch lists any more."""
 
 GROUP_NAMES: dict[ArticleKind, str] = {"market": "Market news", "deals": "Deal news"}
 """What the market's and the deals' groups are called in a batch."""

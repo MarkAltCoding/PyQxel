@@ -1384,8 +1384,14 @@ const entries = {
     title: 'Who writes up the articles',
     what: 'Claude reads the news articles that matter most and writes up each one briefly for the prompt. Choose where: on your Anthropic key, or in Claude outside the app.',
     good: 'On your key: about 2 cents an article, up to about $8 for “All data.” Outside: nothing on your key, only a share of your Claude plan’s usage.',
-    note: 'Outside takes one chat per 50 articles (9 or 10 for “All data”). A page a publisher refuses keeps its headline and summary.',
+    note: 'Outside takes one chat per 50 articles (9 or 10 for “All data”), all of which can run at once. A page a publisher refuses keeps its headline and summary.',
     more: 'Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the main prompt holds the write-ups, laid out as in the app. Sonnet does this well and uses less of your plan than Opus.',
+  },
+  outsideRateLimited: {
+    title: 'Links not opened: too many at once',
+    what: 'Links Claude could not open because claude.ai refused to fetch more pages for a while, as when many chats run at the same time.',
+    good: 'None is best. A few are fine: each keeps its headline and summary.',
+    note: 'Run fewer chats at once, or paste the batch into a new chat later, to get them back.',
   },
   reportOutsideArticles: {
     title: 'Who reads the articles',

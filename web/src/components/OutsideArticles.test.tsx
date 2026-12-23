@@ -57,6 +57,28 @@ describe('OutsideArticles', () => {
     expect(keptBatchAnswers('picks', PLAN)).toEqual({})
   })
 
+  it('says every batch can run at once, and how many links were rate limited', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(
+        JSON.stringify({ found: 1, asked: 2, unreadable: { rate_limited: 3, paywall: 1 } }),
+        { status: 200 },
+      ),
+    )
+    render(<OutsideArticles plan={PLAN} onBuild={vi.fn()} />)
+    expect(screen.getByText(/You can run every batch at once/)).toBeInTheDocument()
+    expect(screen.queryByText(/one or two/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Claude’s answer to batch 1'))
+    await userEvent.paste('=== https://news.example.com/a\nUNREADABLE: rate limited')
+    expect(
+      await screen.findByText(
+        /^3 links were not opened because claude\.ai was asked for too many pages at once\. Running fewer chats at the same time/,
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'About Links not opened: too many at once' }),
+    ).toBeInTheDocument()
+  })
+
   it('keeps nothing without a name to keep it under', async () => {
     const { unmount } = render(<OutsideArticles plan={PLAN} onBuild={vi.fn()} />)
     await userEvent.click(screen.getByLabelText('Claude’s answer to batch 2'))

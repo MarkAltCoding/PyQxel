@@ -43,6 +43,12 @@ export function batchNames(names: string[], shown = 4): string {
   return listed([...names.slice(0, shown), `${names.length - shown} more`])
 }
 
+/** What an answer's rate-limited links mean, and how to get them back, for a beginner. */
+export function rateLimitedNote(count: number): string {
+  const links = count === 1 ? '1 link was' : `${count.toLocaleString()} links were`
+  return `${links} not opened because claude.ai was asked for too many pages at once. Running fewer chats at the same time, or pasting this batch into a new chat later, can get them back.`
+}
+
 /** What the article step gave the main prompt, in a sentence or two. */
 export function completedNote(plan: OutsideArticles | null | undefined): string | null {
   if (!plan || plan.pending || plan.asked === 0) return null
