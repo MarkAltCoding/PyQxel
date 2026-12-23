@@ -805,9 +805,7 @@ async def _settle_auto_top_up(
     )
     await billing.auto_top_up_tried(session, account)
     if added:
-        logger.info(
-            "User %s's credit was topped up automatically: $%.2f.", user_id, paid / 100
-        )
+        logger.info("User %s's credit was topped up automatically: $%.2f.", user_id, paid / 100)
     # Each fee is charged once, by its own reference, so the same payment seen again
     # charges any fee a failure partway through left out, and none twice.
     charge = intent.get("latest_charge")
