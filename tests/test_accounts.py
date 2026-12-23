@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from anthropic import AsyncAnthropic
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from starlette.websockets import WebSocketDisconnect
 
 from app.api import auth
@@ -56,7 +56,7 @@ from app.db.tables import (
     RefreshProgressRecord,
     StagedMetricRecord,
 )
-from app.db.users import User, create_api_key
+from app.db.users import User, create_api_key, delete_user
 from app.jobs import users as users_cli
 from app.main import app
 from app.models.news import CompanyNews
@@ -1049,3 +1049,32 @@ def test_the_admin_can_turn_the_etf_estimates_of_style_factors_off_for_everyone(
         "/api/v1/me/admin", headers=_headers(alice_key), json={"own_restricted_sources": True}
     ).json()
     assert mine["style_factors"] is True
+
+
+def test_deleting_an_account_reaches_every_table_that_holds_its_rows(
+    isolated_storage: None,
+) -> None:
+    """Every table with a ``user_id`` column is cleared when its account is deleted, so a
+    table added later cannot keep a deleted account's data."""
+    holding = {table.name for table in Base.metadata.tables.values() if "user_id" in table.c}
+    deleted: set[str] = set()
+
+    def seen(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
+        words = statement.split()
+        if words[:2] == ["DELETE", "FROM"]:
+            deleted.add(words[2].strip('"'))
+
+    async def delete() -> None:
+        account = await make_user("leaving@example.com")
+        sessionmaker = get_sessionmaker()
+        engine = sessionmaker.kw["bind"].sync_engine
+        event.listen(engine, "before_cursor_execute", seen)
+        try:
+            async with sessionmaker() as session:
+                assert await delete_user(session, account.id)
+        finally:
+            event.remove(engine, "before_cursor_execute", seen)
+
+    asyncio.run(delete())
+    assert holding - deleted == set()
+    assert "users" in deleted
