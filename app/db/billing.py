@@ -247,6 +247,23 @@ async def get_account(session: AsyncSession, user_id: str) -> BillingAccountReco
     return await session.get(BillingAccountRecord, user_id)
 
 
+async def locked_account(session: AsyncSession, user_id: str) -> BillingAccountRecord | None:
+    """``user_id``'s billing account as the database holds it now, locked until the
+    session commits, for a change to its credit.
+
+    A webhook's top-up and the nightly job's charge can change one account at once,
+    each from its own session. Reading the balance again under a lock, rather than
+    trusting the copy a session read earlier, makes each change start from the other's
+    result instead of overwriting it. SQLite has no row locks; its tests run one at a time.
+    """
+    return await session.scalar(
+        select(BillingAccountRecord)
+        .where(BillingAccountRecord.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
 async def account_for_customer(
     session: AsyncSession, customer_id: str
 ) -> BillingAccountRecord | None:
@@ -307,6 +324,7 @@ async def add_credit(
 ) -> bool:
     """Add a paid top-up of ``micros`` to ``account``'s credit, once per ``stripe_ref``
     (the Checkout Session); return whether it was added now."""
+    account = await locked_account(session, account.user_id) or account
     account.credit_micros += micros
     account.updated_at = datetime.now(timezone.utc)
     return await _add_entry(
@@ -341,7 +359,7 @@ async def take_back_credit(
     )
     if top_up is None:
         return False
-    account = await get_account(session, top_up.user_id)
+    account = await locked_account(session, top_up.user_id)
     if account is None:
         return False
     earlier = await session.scalars(
@@ -377,7 +395,7 @@ async def reverse_dispute(session: AsyncSession, dispute_id: str) -> bool:
     )
     if taken is None:
         return False
-    account = await get_account(session, taken.user_id)
+    account = await locked_account(session, taken.user_id)
     if account is None:
         return False
     micros = -taken.credit_micros + taken.subscription_micros
@@ -442,8 +460,10 @@ async def charge_usage(
     user has no billing account, as the owner's and every user's on a server without
     billing do not,
     or when it was charged already."""
-    account = await get_account(session, user_id)
-    if account is None or micros <= 0:
+    if micros <= 0:
+        return None
+    account = await locked_account(session, user_id)
+    if account is None:
         return None
     from_credit = min(max(account.credit_micros, 0), micros)
     rest = micros - from_credit

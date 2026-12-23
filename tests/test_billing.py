@@ -190,6 +190,31 @@ def test_a_user_who_never_paid_is_charged_nothing(user: User) -> None:
     assert _charge(user, 100_000) is None
 
 
+def test_credit_changes_start_from_the_balance_stored_not_one_read_earlier(user: User) -> None:
+    """A top-up and a charge made at once, as a webhook and the nightly job can, both
+    count: each change starts from the balance the database holds, not the one its
+    session read before the other changed it."""
+    _make_account(user, credit=5 * MICROS)
+
+    async def at_once() -> None:
+        sessionmaker = get_sessionmaker()
+        async with sessionmaker() as paying, sessionmaker() as charging:
+            account = await billing.get_account(paying, user.id)
+            assert account is not None and account.credit_micros == 5 * MICROS
+            stale = await billing.get_account(charging, user.id)
+            assert stale is not None and stale.credit_micros == 5 * MICROS
+            added = await billing.add_credit(
+                paying, account, 2 * MICROS, stripe_ref="cs_race", payment_intent="pi_race"
+            )
+            assert added
+            charge = await billing.charge_usage(charging, user.id, MICROS, "run-race")
+            assert charge == billing.Charge(from_credit=MICROS, to_subscription=0)
+
+    _run(at_once())
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == 6 * MICROS
+
+
 def test_a_run_costs_its_share_of_the_jobs_time() -> None:
     # One vCPU and 1 GiB for an hour: 3,600 x ($0.000018 + $0.000002) = 7.2 cents.
     assert billing.run_cost_micros(3600) == 72_000
