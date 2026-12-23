@@ -41,7 +41,13 @@ from app.db import two_factor
 from app.db.session import get_session
 from app.db.two_factor import NoSetupError, TooManyCodesError, TwoFactorAlreadyOnError
 from app.db.passwords import set_password_hash
-from app.db.users import create_api_key, get_user, hold_app_sign_in, signed_in_recently
+from app.db.users import (
+    create_api_key,
+    get_user,
+    hold_app_sign_in,
+    link_identity,
+    signed_in_recently,
+)
 from app.api.mail import MailUnavailableError, deliver, deliver_later
 from app.api.v1.endpoints.password_signin import mail_refused
 from app.models.two_factor import (
@@ -404,6 +410,11 @@ async def finish_two_factor_sign_in(
         if challenge.pending_password_hash is not None:
             # The password an emailed link chose takes effect only now, with the code.
             await set_password_hash(session, user.id, challenge.pending_password_hash)
+        if challenge.pending_identity is not None:
+            # So is a GitHub or Google identity new to the account.
+            await link_identity(
+                session, user.id, challenge.signed_in_with, challenge.pending_identity, user.email
+            )
         left = None
         fresh: list[str] | None = None
         if kind == "recovery":
@@ -522,7 +533,9 @@ async def ask_recovery(body: RecoveryAsk, request: Request, session: Session) ->
     link that turns two-factor sign-in off a day from now, and a link that cancels it.
     Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
 
-    Returns 400 for a token that is unknown or expired, 404 when this server cannot send
+    Returns 400 for a token that is unknown or expired, or that came from an emailed link
+    or a GitHub or Google identity new to the account (each proves only the mailbox, the
+    same proof the recovery email asks for), 404 when this server cannot send
     email, 429 beyond five requests an hour from one client or three emails a day to one
     account, and 503 when accounts are unavailable or the email could not be sent.
     """
@@ -539,7 +552,10 @@ async def ask_recovery(body: RecoveryAsk, request: Request, session: Session) ->
         if user is None or not await two_factor.is_on(session, user.id):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This sign-in expired. Please sign in again, then ask again.",
+                detail=(
+                    "This sign-in expired, or cannot ask for this: sign in again with your "
+                    "password, or with GitHub or Google as you have before, then ask again."
+                ),
             )
         try:
             await check_rate_limit(

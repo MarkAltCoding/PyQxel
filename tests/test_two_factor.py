@@ -31,6 +31,7 @@ from app.db.session import get_sessionmaker
 from app.db import users as user_storage
 from app.db.tables import (
     ApiKeyRecord,
+    IdentityRecord,
     TwoFactorRecoveryCodeRecord,
     TwoFactorRecoveryRecord,
     UserRecord,
@@ -911,3 +912,67 @@ def test_a_recovery_code_still_works_while_wrong_codes_have_paused_the_account(
     token = _password_sign_in(client).json()["two_factor_token"]
     signed_in = _finish(client, token, recovery[0], **{"X-Forwarded-For": "10.0.5.3"})
     assert signed_in.status_code == 200 and signed_in.json()["key"]
+
+
+def _stranger_github(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A GitHub account new to PyQxel whose verified email is the test account's: anyone
+    who can read that mailbox can make one."""
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if url.endswith("/login/oauth/access_token"):
+            return httpx2.Response(200, json={"access_token": "provider-token"})
+        if url == "https://api.github.com/user":
+            return httpx2.Response(200, json={"id": 999999, "login": "stranger"})
+        if url == "https://api.github.com/user/emails":
+            return httpx2.Response(
+                200, json=[{"email": "tester@example.com", "primary": True, "verified": True}]
+            )
+        return httpx2.Response(404)
+
+    transport = httpx2.MockTransport(answer)
+    real_client = httpx2.AsyncClient
+    monkeypatch.setattr(
+        "app.core.oauth.httpx2.AsyncClient", lambda **kwargs: real_client(transport=transport)
+    )
+
+
+async def _linked_subjects() -> list[str]:
+    async with get_sessionmaker()() as session:
+        return list(await session.scalars(select(IdentityRecord.subject)))
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_a_new_identity_proving_only_the_mailbox_cannot_turn_two_factor_off(
+    client: TestClient,
+    clock: Clock,
+    mailbox: Mailbox,
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A GitHub account made on the mailbox reaches the code step, but is not linked and
+    cannot ask for recovery by email, however often it tries; once a code is accepted it
+    is linked like any other."""
+
+    async def key() -> str:
+        async with get_sessionmaker()() as session:
+            return (await create_api_key(session, user.id, "phone", signed_in_with="email")).key
+
+    secret, _ = _turn_on(client, clock, Authorization=f"Bearer {asyncio.run(key())}")
+    _stranger_github(monkeypatch)
+    emailed = len(mailbox.sent)
+
+    for _ in range(2):
+        fragment = _github_callback(client)
+        assert "key" not in fragment and "two_factor" in fragment
+        asked = client.post(
+            "/api/v1/auth/two-factor/recovery", json={"token": fragment["two_factor"]}
+        )
+        assert asked.status_code == 400
+        assert "999999" not in asyncio.run(_linked_subjects())
+    assert len(mailbox.sent) == emailed, "no recovery email went out"
+
+    done = _finish(client, fragment["two_factor"], _code(secret, clock))
+    assert done.status_code == 200
+    assert asyncio.run(_email_for(done.json()["key"])) == "tester@example.com"
+    assert "999999" in asyncio.run(_linked_subjects())

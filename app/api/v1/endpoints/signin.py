@@ -52,6 +52,8 @@ from app.db.users import (
     authenticate,
     collect_app_sign_in,
     create_api_key,
+    find_user_by_email,
+    has_identity,
     hold_app_sign_in,
     renew_signed_in_key,
     revoke_signed_in_key,
@@ -449,7 +451,14 @@ async def _finish(
         return _back(request, challenge, error=str(exc))
     next_page = _destination(_decode(destination))
     try:
-        user = await user_for_identity(session, provider, identity.subject, identity.email)
+        # An identity new to an account with two-factor sign-in on proves only the
+        # mailbox its provider verified, so it is linked only once a code is accepted.
+        owner = None
+        if not await has_identity(session, provider, identity.subject):
+            owner = await find_user_by_email(session, identity.email)
+            if owner is not None and not await two_factor.is_on(session, owner.id):
+                owner = None
+        user = owner or await user_for_identity(session, provider, identity.subject, identity.email)
         if await two_factor.is_on(session, user.id):
             token = await two_factor.new_challenge(
                 session,
@@ -458,6 +467,7 @@ async def _finish(
                 f"{oauth.label} sign-in",
                 next_page,
                 app_challenge=challenge or None,
+                pending_identity=identity.subject if owner is not None else None,
             )
             return _back_to_sign_in(request, two_factor=token, next=next_page)
         if challenge:

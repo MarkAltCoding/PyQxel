@@ -28934,7 +28934,7 @@
     },
     "/api/v1/auth/two-factor/recovery": {
       "post": {
-        "description": "For someone who lost both the phone and the recovery codes: email the account a\nlink that turns two-factor sign-in off a day from now, and a link that cancels it.\nNeeds the token of a sign-in that passed its first step. Any accepted code cancels it.\n\nReturns 400 for a token that is unknown or expired, 404 when this server cannot send\nemail, 429 beyond five requests an hour from one client or three emails a day to one\naccount, and 503 when accounts are unavailable or the email could not be sent.",
+        "description": "For someone who lost both the phone and the recovery codes: email the account a\nlink that turns two-factor sign-in off a day from now, and a link that cancels it.\nNeeds the token of a sign-in that passed its first step. Any accepted code cancels it.\n\nReturns 400 for a token that is unknown or expired, or that came from an emailed link\nor a GitHub or Google identity new to the account (each proves only the mailbox, the\nsame proof the recovery email asks for), 404 when this server cannot send\nemail, 429 beyond five requests an hour from one client or three emails a day to one\naccount, and 503 when accounts are unavailable or the email could not be sent.",
         "operationId": "ask_recovery_api_v1_auth_two_factor_recovery_post",
         "requestBody": {
           "content": {

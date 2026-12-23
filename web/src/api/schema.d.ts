@@ -317,7 +317,9 @@ export interface paths {
      *     link that turns two-factor sign-in off a day from now, and a link that cancels it.
      *     Needs the token of a sign-in that passed its first step. Any accepted code cancels it.
      *
-     *     Returns 400 for a token that is unknown or expired, 404 when this server cannot send
+     *     Returns 400 for a token that is unknown or expired, or that came from an emailed link
+     *     or a GitHub or Google identity new to the account (each proves only the mailbox, the
+     *     same proof the recovery email asks for), 404 when this server cannot send
      *     email, 429 beyond five requests an hour from one client or three emails a day to one
      *     account, and 503 when accounts are unavailable or the email could not be sent.
      */

@@ -475,12 +475,13 @@ async def cancel_recovery(
 
 async def peek_challenge(session: AsyncSession, token: str) -> str | None:
     """The account a waiting sign-in belongs to, without counting a try; ``None`` when
-    it is unknown or expired, or when it came from an emailed password link, since the
-    mailbox alone must never be enough to turn two-factor sign-in off."""
+    it is unknown or expired, or when it came from an emailed password link or from a
+    GitHub or Google identity not yet linked to the account, since the mailbox alone
+    (which such a provider verified) must never be enough to turn two-factor sign-in off."""
     record = await session.get(TwoFactorChallengeRecord, hash_api_key(token))
     if record is None or as_utc(record.expires_at) <= datetime.now(timezone.utc):
         return None
-    if record.from_email_link:
+    if record.from_email_link or record.pending_identity_subject is not None:
         return None
     return record.user_id
 
@@ -493,12 +494,14 @@ async def new_challenge(
     destination: str,
     app_challenge: str | None = None,
     pending_password_hash: str | None = None,
+    pending_identity: str | None = None,
 ) -> str:
     """Keep a sign-in that passed its first step until its code comes, and return the
     token it is finished with. Expired ones, anyone's, are deleted on the way.
 
-    ``pending_password_hash`` is a new password from an emailed link, set only once the
-    code is accepted."""
+    ``pending_password_hash`` is a new password from an emailed link, and
+    ``pending_identity`` the provider's ID of an identity new to the account, each set
+    only once the code is accepted."""
     now = datetime.now(timezone.utc)
     await session.execute(
         delete(TwoFactorChallengeRecord).where(TwoFactorChallengeRecord.expires_at <= now)
@@ -514,6 +517,7 @@ async def new_challenge(
             destination=destination,
             from_email_link=pending_password_hash is not None or None,
             pending_password_hash=pending_password_hash,
+            pending_identity_subject=pending_identity,
             attempts=0,
             created_at=now,
             expires_at=now + timedelta(minutes=CHALLENGE_MINUTES),
@@ -534,6 +538,7 @@ class Challenge:
     app_challenge: str | None
     destination: str
     pending_password_hash: str | None = None
+    pending_identity: str | None = None
 
 
 async def open_challenge(session: AsyncSession, token: str) -> Challenge | None:
@@ -568,6 +573,7 @@ async def open_challenge(session: AsyncSession, token: str) -> Challenge | None:
         app_challenge=record.app_challenge,
         destination=record.destination,
         pending_password_hash=record.pending_password_hash,
+        pending_identity=record.pending_identity_subject,
     )
 
 

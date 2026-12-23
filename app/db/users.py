@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -208,18 +209,39 @@ async def user_for_identity(session: AsyncSession, provider: str, subject: str, 
         assert user is not None, "an identity's account is deleted with it"
         return user
     user = await find_user_by_email(session, email) or await create_user(session, email)
+    await link_identity(session, user.id, provider, subject, email)
+    return user
+
+
+async def has_identity(session: AsyncSession, provider: str, subject: str) -> bool:
+    """Whether a GitHub or Google identity is already linked to an account."""
+    found = await session.scalar(
+        select(IdentityRecord.id).where(
+            IdentityRecord.provider == provider, IdentityRecord.subject == subject
+        )
+    )
+    return found is not None
+
+
+async def link_identity(
+    session: AsyncSession, user_id: str, provider: str, subject: str, email: str
+) -> None:
+    """Let a GitHub or Google identity sign in to ``user_id``'s account from now on. One
+    linked already, as by another sign-in finished at the same moment, stays as it is."""
     session.add(
         IdentityRecord(
             id=str(uuid4()),
-            user_id=user.id,
+            user_id=user_id,
             provider=provider,
             subject=subject,
-            email=email,
+            email=normalize_email(email),
             created_at=datetime.now(timezone.utc),
         )
     )
-    await session.commit()
-    return user
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
 
 
 APP_SIGN_IN_SECONDS: int = 5 * 60

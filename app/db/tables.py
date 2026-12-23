@@ -199,6 +199,10 @@ class TwoFactorChallengeRecord(Base):
     pending_password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     """A password chosen from an emailed link, hashed, applied only once the code is
     accepted, so the mailbox alone can neither change it nor sign devices out."""
+    pending_identity_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    """The provider's ID of a GitHub or Google identity new to this account, linked only
+    once the code is accepted. Until then it proves only the mailbox the provider
+    verified, so, like an emailed link, it cannot ask for recovery by email."""
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
