@@ -103,8 +103,6 @@ PORTAL_TAG: str = "pyqxel"
 
 TOP_UP_FLOW: str = "pyqxel-top-up-kqmvxtrw"
 """The label Stripe's Dashboard groups top-up Checkout Sessions under."""
-SUBSCRIBE_FLOW: str = "pyqxel-subscribe-hzpdnclg"
-"""The label Stripe's Dashboard groups subscription Checkout Sessions under."""
 
 DOLLARS_ONLY: Any = {"enabled": False}
 """Checkout charges in dollars, never converting to the card's currency, which would add
@@ -286,23 +284,6 @@ def _cached() -> dict[str, str]:
     return {}
 
 
-async def _price(interval: BillingInterval) -> str:
-    """The metered price of ``interval``.
-
-    Raises:
-        BillingCatalogError: If the catalog has not been made.
-    """
-    key = PRICE_KEYS[interval]
-    if key not in _cached():
-        prices = await client().v1.prices.list_async(
-            {"lookup_keys": [key], "active": True, "limit": 1}
-        )
-        if not prices.data:
-            raise BillingCatalogError(f"No price {key}: run python -m app.jobs.billing setup.")
-        _cached()[key] = prices.data[0].id
-    return _cached()[key]
-
-
 async def _portal_configuration() -> str | None:
     """PyQxel's customer portal configuration, or ``None`` for the account's default."""
     if PORTAL_TAG not in _cached():
@@ -471,35 +452,6 @@ async def top_up_link(
             "runs low; turn that off in Settings at any time."
         )
         params["custom_text"]["submit"]["message"] = message
-    checkout = await client().v1.checkout.sessions.create_async(params)
-    return _url(checkout.url)
-
-
-async def subscribe_link(
-    account: BillingAccountRecord, interval: BillingInterval, return_url: str
-) -> str:
-    """A Checkout page that starts a usage subscription billed each ``interval``, with
-    tax on each bill once Stripe Tax is on."""
-    tax = await _tax_params()
-    submit = (
-        "Each bill is what your refreshes cost, plus Stripe's processing fees on that bill, "
-        "at cost. Payments from the EU and the UK are not accepted."
-    )
-    if tax:
-        submit += " Sales tax or VAT, where PyQxel collects it, is added for your billing address."
-    params: Any = {
-        "mode": "subscription",
-        "customer": account.stripe_customer_id,
-        "line_items": [{"price": await _price(interval)}],
-        "custom_text": {"submit": {"message": submit}},
-        "excluded_payment_method_types": EXCLUDED,
-        "adaptive_pricing": DOLLARS_ONLY,
-        "success_url": f"{return_url}?billing=subscribed#billing",
-        "cancel_url": f"{return_url}#billing",
-        "integration_identifier": SUBSCRIBE_FLOW,
-        "managed_payments": NOT_MANAGED,
-        **tax,
-    }
     checkout = await client().v1.checkout.sessions.create_async(params)
     return _url(checkout.url)
 

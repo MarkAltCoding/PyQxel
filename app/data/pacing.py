@@ -81,14 +81,6 @@ def patience(seconds: float) -> Iterator[None]:
         _deadline.reset(token)
 
 
-def patience_left() -> float:
-    """Seconds the current run may still wait; zero when it does not wait."""
-    deadline = _deadline.get()
-    if deadline is None:
-        return 0.0
-    return max(0.0, deadline - asyncio.get_running_loop().time())
-
-
 async def wait_for(seconds: float) -> bool:
     """Wait ``seconds`` if the current run's patience allows it; whether it did."""
     deadline = _deadline.get()

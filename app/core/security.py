@@ -9,7 +9,6 @@ HMAC) under ``CREDENTIALS_ENCRYPTION_KEY``, which lives outside the database.
 """
 
 import hashlib
-import hmac
 import secrets
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -36,11 +35,6 @@ def generate_api_key() -> str:
 def hash_api_key(key: str) -> str:
     """The SHA-256 hex digest an API key is stored and looked up by."""
     return hashlib.sha256(key.encode()).hexdigest()
-
-
-def same_hash(first: str, second: str) -> bool:
-    """Compare two digests in constant time."""
-    return hmac.compare_digest(first, second)
 
 
 def key_hint(secret: str) -> str:
