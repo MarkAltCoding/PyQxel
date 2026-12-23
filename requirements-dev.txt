@@ -12,3 +12,7 @@ Flake8-pyproject>=1.2.4
 mypy>=2.4.0
 pandas-stubs>=3.0.5
 scipy-stubs>=1.18.1
+# scipy-stubs' numpy-typing-compat 20261209.2.6 needs numpy 2.6, so pip took numpy's
+# 2.6.0rc1 prerelease for the type checks (December 23, 2026), whose types differ from the
+# numpy 2.5 the server runs. Drop this line once numpy 2.6 itself is released.
+numpy-typing-compat<20261209.2.6

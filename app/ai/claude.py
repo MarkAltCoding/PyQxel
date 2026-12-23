@@ -145,7 +145,8 @@ def translated_errors() -> Iterator[None]:
 def _check_stop_reason(response: BetaMessage) -> None:
     """Raise if ``response`` was declined or cut off before the report was complete."""
     if response.stop_reason == "refusal":
-        category = response.stop_details.category if response.stop_details else None
+        # Newer SDKs type stop_details as one of many kinds, only a refusal's with a category.
+        category = getattr(response.stop_details, "category", None)
         raise AIRefusalError(
             f"The AI model declined to write this report (category: {category or 'unspecified'})."
         )

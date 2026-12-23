@@ -13,7 +13,8 @@ delete the account (see :mod:`app.db.nightly`).
 
 from datetime import datetime, timezone
 import logging
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import (
@@ -31,6 +32,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 
 import stripe
@@ -624,12 +626,13 @@ async def _close_billing(session: AsyncSession, user_id: str) -> None:
         logger.info("Refunded $%.2f of unused credit to account %s.", refunded / 100, user_id)
 
 
-def _as_if_missing(request: Request) -> HTTPException:
+async def _as_if_missing(request: Request) -> HTTPException:
     """The error the app gives ``request`` when the admin route is not there.
 
     Routing tries the other routes as Starlette would: a full match is the web frontend's
     catch-all, which answers API paths with 404; a path match with the wrong method is
-    405, naming that route's methods; anything else is 404.
+    405, naming that route's methods as the route itself names them (Starlette's order has
+    changed between versions, so it is never copied here); anything else is 404.
     """
     for route in request.app.router.routes:
         if getattr(route, "endpoint", None) is store_admin_settings:
@@ -638,13 +641,28 @@ def _as_if_missing(request: Request) -> HTTPException:
         if match is Match.FULL:
             break
         if match is Match.PARTIAL:
-            methods = getattr(route, "methods", None) or ()
-            return HTTPException(
-                status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
-                detail="Method Not Allowed",
-                headers={"Allow": ", ".join(methods)},
-            )
+            return await _wrong_method(route, request)
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+async def _wrong_method(route: Any, request: Request) -> HTTPException:
+    """The 405 ``route`` gives ``request``, whose method it does not take: a route raises
+    it before reading or sending anything, given a scope with the app in it."""
+
+    async def never_sends(message: Any) -> None:
+        raise RuntimeError("A route sent a response for a method it does not take.")
+
+    headers: Mapping[str, str] | None = None
+    try:
+        await route.handle(request.scope, request.receive, never_sends)
+    except StarletteHTTPException as exc:
+        headers = exc.headers
+    methods = getattr(route, "methods", None) or ()
+    return HTTPException(
+        status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+        detail="Method Not Allowed",
+        headers=dict(headers) if headers else {"Allow": ", ".join(sorted(methods))},
+    )
 
 
 async def store_admin_settings(request: Request, session: Session) -> Account:
@@ -663,9 +681,9 @@ async def store_admin_settings(request: Request, session: Session) -> Account:
     try:
         user = await authenticate(request)
     except HTTPException:
-        raise _as_if_missing(request) from None
+        raise await _as_if_missing(request) from None
     if request.method != "PUT" or not user.is_admin:
-        raise _as_if_missing(request)
+        raise await _as_if_missing(request)
     try:
         changes = AdminSettingsUpdate.model_validate_json(await request.body())
     except ValidationError as exc:
