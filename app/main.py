@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.ai.articles import condense_with_claude, read_with_web_fetch
-from app.api import docs, health, internal, webhooks
+from app.api import docs, health, internal, site, webhooks
 from app.api.auth import authenticate
 from app.api.v1.api import api_router
 from app.api.v1.endpoints import account, password_signin, signin, two_factor
@@ -159,6 +159,8 @@ def create_app() -> FastAPI:
     # Every API route needs a PyQxel API key; the health checks and the docs stay open.
     application.include_router(health.router)
     application.include_router(docs.router)
+    # What search engines read: which pages to index, and where they are.
+    application.include_router(site.router)
     # Called by Cloud Scheduler, which proves who it is with an identity token instead.
     application.include_router(internal.router)
     # Called by Stripe, which signs each event instead.
