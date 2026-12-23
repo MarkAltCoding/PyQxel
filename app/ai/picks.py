@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from app.ai.claude import Written, stream_structured, write_structured
 from app.ai.prompts import (
+    BACKDROP_NOTE,
     CASE_AGAINST,
     MISSING_DATA_NOTE,
     PICKS_SYSTEM_PROMPT,
@@ -188,19 +189,36 @@ MISSING_LABELS: dict[str, str] = {
 }
 """The kinds of data in :class:`MissingData`, as the prompt names them."""
 
+BACKDROP_KINDS: dict[str, str] = {
+    "market news": "the market's news (market.headlines)",
+    "deal news": "the deal news (deal_headlines)",
+}
+"""The backdrop news :attr:`MissingData.backdrop` may name, as the prompt names it."""
+
 
 def missing_section(missing: MissingData | None) -> str:
     """The stocks whose data could not be gathered, one line a kind, and what Claude is
-    to do about them; empty when nothing is missing."""
-    if missing is None or not missing.symbols():
+    to do about them, then the backdrop news with no article read
+    (:attr:`MissingData.backdrop`) and where its searches go; empty when nothing is
+    missing."""
+    if missing is None:
         return ""
-    lines = [
-        f"{label}: {', '.join(symbols)}"
-        for field, label in MISSING_LABELS.items()
-        if (symbols := getattr(missing, field))
-    ]
-    block = "\n".join(lines)
-    return f"\n\n<missing_data>\n{block}\n</missing_data>\n\n{MISSING_DATA_NOTE}"
+    section = ""
+    if missing.symbols():
+        lines = [
+            f"{label}: {', '.join(symbols)}"
+            for field, label in MISSING_LABELS.items()
+            if (symbols := getattr(missing, field))
+        ]
+        block = "\n".join(lines)
+        section = f"\n\n<missing_data>\n{block}\n</missing_data>\n\n{MISSING_DATA_NOTE}"
+    kinds = [kind for kind in missing.backdrop if kind in BACKDROP_KINDS]
+    if kinds:
+        named = listed([BACKDROP_KINDS[kind] for kind in kinds])
+        section += "\n\n" + BACKDROP_NOTE.format(
+            kinds=named, them="it" if len(kinds) == 1 else "them"
+        )
+    return section
 
 
 def lined_json(data: Mapping[str, object]) -> str:

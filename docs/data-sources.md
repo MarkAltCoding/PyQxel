@@ -600,6 +600,22 @@ a refused one waits and is asked again, up to `REDIRECT_ATTEMPTS` times, rather 
 being left unfollowed: a few minutes for the thousand-odd links, first choices and
 backups, of an "All data" list.
 
+**Market and deal news outside the app.** Finnhub's market feed (`/news?category=general`)
+links Reuters through Google News (`news.google.com/rss/articles/…`, 85 of 100 stories on
+December 23, 2026), and CNBC and Bloomberg; its deal feed (`category=merger`) is almost
+all Seeking Alpha (32 of 33), with tracking tags, and some BusinessWire links of nearly
+400 characters. claude.ai read none of them on December 21: Google News's links were too
+long or refused by its robots rules, Bloomberg was blocked, and Seeking Alpha answered
+every batch with a client error. A Google News link cannot be followed on the server:
+it redirects only to another Google address, and finding the publisher's page needs
+Google's undocumented in-page decoding, which PyQxel does not use. So for Claude outside
+the app (`app/data/articles.py: OUTSIDE_UNREADABLE_HOSTS`), links to Google News,
+Bloomberg, and Seeking Alpha are never listed, their places going to backups; tracking
+tags (`utm_*` and the like) are taken off, and a BusinessWire link is cut to its story's
+own short address (`app/ai/outside_articles.py: shortened`). Their headlines and summaries stay in the prompt. When
+the market's or the deals' news ends up with no article written up, the main prompt's
+`missing_data.backdrop` says so, and Claude is told to spend its backdrop searches there.
+
 Why 100 a chat (measured December 17, 2026): claude.ai gives Opus 5.5 and Sonnet 5.5 a
 1M-token context and 128K tokens of output; 50 readable Finnhub article pages averaged
 about 2,000 tokens of story and 4,200 of whole-page text (90% under 6,400). With failed

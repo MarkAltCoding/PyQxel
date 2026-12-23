@@ -94,6 +94,25 @@ refused every page of Benzinga, CNBC, and ChartMill (``url_not_accessible``), an
 only Fintel's menus. Their headlines are still given; only reading them is skipped."""
 
 
+OUTSIDE_UNREADABLE_HOSTS: frozenset[str] = frozenset(
+    {"news.google.com", "bloomberg.com", "seekingalpha.com"}
+)
+"""Sites whose links claude.ai's web fetch tool never read in the batches of December 21,
+2026, never listed for Claude outside the app: Google News's redirecting links (Reuters's
+stories in Finnhub's market feed), too long or refused by its robots rules, and which the
+server cannot follow (they lead to another Google address, and the publisher's needs
+Google's undocumented decoding); Bloomberg's, blocked; and Seeking Alpha's (nearly all of
+Finnhub's deal feed), refused with a client error in every batch. Their headlines and
+summaries are still given."""
+
+
+def outside_unreadable(link: str | None) -> bool:
+    """Whether ``link`` is on a site in :data:`OUTSIDE_UNREADABLE_HOSTS`, or one of its
+    subdomains."""
+    host = (urlsplit(link or "").hostname or "").lower()
+    return any(host == site or host.endswith(f".{site}") for site in OUTSIDE_UNREADABLE_HOSTS)
+
+
 def publisher(source: str) -> str:
     """A news source's name compared without case, spaces, or punctuation:
     ``"Seeking Alpha"`` and ``"SeekingAlpha"`` are both ``"seekingalpha"``."""
@@ -572,7 +591,8 @@ async def with_article_texts(
 
     Within :func:`articles_left_unread`, nothing is read: what would have been is
     recorded under ``kind`` and ``names`` (each group's name), for Claude outside the app,
-    whose web fetch tool never reads :data:`WEB_FETCH_UNREADABLE`'s publishers either."""
+    whose web fetch tool never reads :data:`WEB_FETCH_UNREADABLE`'s publishers or the sites
+    in :data:`OUTSIDE_UNREADABLE_HOSTS` either."""
     left = _left_unread.get()
     skipped = WEB_FETCH_UNREADABLE if left is not None else await unreadable_publishers()
     ranked = [
@@ -580,7 +600,10 @@ async def with_article_texts(
             (
                 h
                 for h in group
-                if h.rank is not None and h.link and publisher(h.source) not in skipped
+                if h.rank is not None
+                and h.link
+                and publisher(h.source) not in skipped
+                and not (left is not None and outside_unreadable(h.link))
             ),
             key=lambda h: h.rank or 0,
         )

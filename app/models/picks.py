@@ -713,6 +713,12 @@ class MissingData(BaseModel):
     filings: list[str] = Field(
         default_factory=list, description="Stocks whose SEC filings could not be read."
     )
+    backdrop: list[str] = Field(
+        default_factory=list,
+        description='The market\'s news ("market news") and the deals\' ("deal news") when '
+        "not one of their articles could be written up, so the snapshot gives them as "
+        "headlines and summaries alone; empty when some were, or none was asked for.",
+    )
 
     def symbols(self) -> list[str]:
         """Every stock missing something, each once, in the order first named."""

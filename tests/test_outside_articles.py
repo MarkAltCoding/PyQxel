@@ -206,6 +206,78 @@ def test_redirects_are_paced_across_the_server() -> None:
     assert min(gaps) >= 1 / articles.REDIRECTS_PER_SECOND - 0.01
 
 
+@pytest.mark.parametrize(
+    ("link", "listed"),
+    [
+        (
+            "https://seekingalpha.com/news/4685951-masco-buys?utm_source=feed_news_m_a"
+            "&utm_medium=referral&feed_item_type=news",
+            "https://seekingalpha.com/news/4685951-masco-buys",
+        ),
+        (
+            "http://www.businesswire.com/news/home/20261222355750/en/Destination-XL-NASDAQ-DXLG-"
+            "Shareholders-to-Have-Greater-Access-to-0.85-Per-Share-Tender-Offer",
+            "https://www.businesswire.com/news/home/20261222355750/en/",
+        ),
+        ("https://news.example/story?id=7&utm_campaign=x", "https://news.example/story?id=7"),
+        ("https://news.example/story?id=7&page=2", "https://news.example/story?id=7&page=2"),
+        ("https://news.example/story", "https://news.example/story"),
+    ],
+)
+def test_a_link_for_claude_outside_loses_its_tracking_and_its_length(
+    link: str, listed: str
+) -> None:
+    assert outside.shortened(link) == listed
+
+
+def test_sites_claude_outside_cannot_read_give_their_places_to_backups(no_reading: None) -> None:
+    """On December 21, 2026, the market's and the deals' groups came back 0 of 5 and 0 of 3:
+    Google News, Bloomberg, and Seeking Alpha links were refused every time."""
+    google = NewsHeadline(published_at=MOMENT, source="Reuters", headline="Fed holds").linked(
+        "https://news.google.com/rss/articles/CBMiugFBVV95cUxO?oc=5", 0
+    )
+    bloomberg = NewsHeadline(published_at=MOMENT, source="Bloomberg", headline="Oil").linked(
+        "https://www.bloomberg.com/news/articles/2026-12-22/oil", 1
+    )
+    readable = _labeled("stocks-rally", 2, None, "MarketWatch")
+    wanted = _wanted([[google, bloomberg, readable]], 1, kind="market")
+
+    assert [h.headline for h in wanted.ranked[0]] == ["stocks-rally"]
+    assert articles.outside_unreadable("https://seekingalpha.com/news/1")
+    assert not articles.outside_unreadable("https://news.example/seekingalpha.com")
+
+
+def test_market_news_with_no_write_up_sends_the_backdrop_searches_there(
+    screener: list[PicksContext], no_reading: None  # noqa: F811
+) -> None:
+    assert client.post(PICKS, json={}).status_code == 200
+    base = _event_context(screener[0], [_labeled("big-good", 0, "positive")])
+    assert base.market is not None
+
+    def story(name: str) -> NewsHeadline:
+        return NewsHeadline(published_at=MOMENT, source="Wire", headline=f"{name}0 story 0")
+
+    context = base.model_copy(
+        update={
+            "market": base.market.model_copy(update={"headlines": [story("M")]}),
+            "deal_headlines": [story("D")],
+        }
+    )
+    plan = outside.articles_from_jobs([_job("market", [1], "M"), _job("deals", [1], "D")])
+    answer = (
+        "=== https://news.example/M0/0\nUNREADABLE\n"
+        "=== https://news.example/D0/0\nA $2 billion deal for a chip maker closed today.\n"
+    )
+
+    completed, _ = outside.with_write_ups(context, plan, [ArticleAnswer(number=1, response=answer)])
+
+    assert completed.missing_data is not None
+    assert completed.missing_data.backdrop == ["market news"], "the deals have their write-up"
+    message = cast(str, picks_messages(completed)[0]["content"])
+    assert "No article behind the market's news (market.headlines) could be read" in message
+    assert "spend your 2 to 3 searches on the holding period's backdrop there first" in message
+
+
 def _job(kind: str, counts: list[int], name: str = "S") -> ArticleJob:
     return ArticleJob(
         kind=kind,  # type: ignore[arg-type]

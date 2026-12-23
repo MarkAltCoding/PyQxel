@@ -10916,6 +10916,14 @@
       "MissingData": {
         "description": "The stocks whose data PyQxel wanted for a list but could not gather, by kind, each\nlist likeliest pick or holding first: a provider refused or failed, a daily limit ran\nout, or the person's wait was too short to reach them. Claude is told to search for\nthem first, within a budget of searches.",
         "properties": {
+          "backdrop": {
+            "description": "The market's news (\"market news\") and the deals' (\"deal news\") when not one of their articles could be written up, so the snapshot gives them as headlines and summaries alone; empty when some were, or none was asked for.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Backdrop",
+            "type": "array"
+          },
           "filings": {
             "description": "Stocks whose SEC filings could not be read.",
             "items": {

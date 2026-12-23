@@ -23,6 +23,7 @@ import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from typing import TypeVar
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.ai.articles import (
     BRIEF_SCOPE,
@@ -52,7 +53,7 @@ from app.models.outside_articles import (
     OutsideEffort,
     OutsideLink,
 )
-from app.models.picks import PicksContext
+from app.models.picks import MissingData, PicksContext
 from app.models.portfolio_analysis import PortfolioContext
 from app.stats.evidence import BRIEF_ARTICLE_CHARS
 
@@ -147,10 +148,54 @@ def _scope(max_chars: int) -> str:
     return BRIEF_SCOPE if max_chars <= BRIEF_ARTICLE_CHARS else FULL_SCOPE
 
 
+TRACKING_PARAMETERS: frozenset[str] = frozenset(
+    {
+        "cmpid",
+        "fbclid",
+        "feed_item_type",
+        "gclid",
+        "guccounter",
+        "guce_referrer",
+        "guce_referrer_sig",
+        "mc_cid",
+        "mc_eid",
+        "mod",
+        "ncid",
+        "soc_src",
+        "soc_trk",
+        "taid",
+        "yptr",
+    }
+)
+"""Query parameters that only say where a reader came from (with every ``utm_`` one),
+taken off a link meant for Claude outside the app: Seeking Alpha's feed links carry four."""
+
+BUSINESS_WIRE = re.compile(r"^https?://(?:www\.)?businesswire\.com/news/home/(\d+)/([a-z]{2})/")
+"""A BusinessWire story's address, whose story number and language are all it needs: the
+headline after them made some links nearly 400 characters, too long for claude.ai."""
+
+
+def shortened(link: str) -> str:
+    """``link`` as Claude outside the app is given it: a BusinessWire story at its short
+    address, and any other without its tracking parameters (:data:`TRACKING_PARAMETERS`)."""
+    story = BUSINESS_WIRE.match(link)
+    if story:
+        return f"https://www.businesswire.com/news/home/{story[1]}/{story[2]}/"
+    parts = urlsplit(link)
+    if not parts.query:
+        return link
+    kept = [
+        (name, value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        if not name.lower().startswith("utm_") and name.lower() not in TRACKING_PARAMETERS
+    ]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
 def _link(headline: NewsHeadline, resolved: Mapping[str, str], first: bool) -> OutsideLink:
     link = headline.link or ""
     return OutsideLink(
-        link=resolved.get(link, link),
+        link=shortened(resolved.get(link, link)),
         publisher=headline.source[:200],
         sentiment=headline.sentiment,
         headline=headline.headline[:2_000],
@@ -462,6 +507,8 @@ def with_write_ups(
     completed = context.model_copy(
         update={field: events, "market": market, "deal_headlines": deals}
     )
+    if isinstance(completed, PicksContext):
+        completed = with_backdrop_gaps(completed)
     batches = [
         batch.model_copy(
             update={
@@ -482,6 +529,24 @@ def with_write_ups(
             "skipped": sorted(set(by_number) - answered),
             "effort": effort,
         }
+    )
+
+
+def with_backdrop_gaps(context: PicksContext) -> PicksContext:
+    """``context`` with :attr:`~app.models.picks.MissingData.backdrop` naming the market's
+    news and the deals' when they have headlines but not one article written up, so the
+    prompt sends Claude's backdrop searches there (:data:`~app.ai.prompts.BACKDROP_NOTE`)."""
+    market = context.market.headlines if context.market is not None else []
+    gaps = [
+        name
+        for name, headlines in (("market news", market), ("deal news", context.deal_headlines))
+        if headlines and all(headline.text is None for headline in headlines)
+    ]
+    missing = context.missing_data or MissingData()
+    if gaps == missing.backdrop:
+        return context
+    return context.model_copy(
+        update={"missing_data": missing.model_copy(update={"backdrop": gaps})}
     )
 
 

@@ -1202,6 +1202,15 @@ MISSING_DATA_NOTE: str = (
 )
 """What Claude is told about the stocks whose data could not be gathered."""
 
+BACKDROP_NOTE: str = (
+    "No article behind {kinds} could be read for this snapshot: it gives {them} as headlines "
+    "and summaries alone. If you can search the web, spend your 2 to 3 searches on the "
+    "holding period's backdrop there first: read the most market-moving of those stories, "
+    "and what has moved markets since the snapshot's date."
+)
+"""What Claude is told when the market's or the deals' news has no article written up, as
+when every link of theirs was one Claude outside the app could not read."""
+
 REBUILD_TASK: str = (
     "Rebuild this person's portfolio from its holdings and cash into the picks you expect "
     "to give the highest return for the risk taken over the stated period, replacing any "

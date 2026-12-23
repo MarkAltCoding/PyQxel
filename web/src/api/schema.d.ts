@@ -9217,6 +9217,11 @@ export interface components {
      */
     MissingData: {
       /**
+       * Backdrop
+       * @description The market's news ("market news") and the deals' ("deal news") when not one of their articles could be written up, so the snapshot gives them as headlines and summaries alone; empty when some were, or none was asked for.
+       */
+      backdrop?: string[]
+      /**
        * Filings
        * @description Stocks whose SEC filings could not be read.
        */
