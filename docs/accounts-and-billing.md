@@ -47,7 +47,9 @@ the app offers it once, with "Not now" and "Don't ask again".
   every key, script keys too. Someone with the password alone must also have the mailbox and
   wait a day while the owner is warned; any sign-in with a code, Settings (with a code), or
   any cancel link emailed for the request cancels it. A sign-in that began with an emailed
-  password link cannot ask for a recovery, so the mailbox alone is never enough. Asking is
+  password link, or with a GitHub or Google account not yet used with this PyQxel account,
+  cannot ask for a recovery, so the mailbox alone is never enough: such a GitHub or Google
+  account is added to the PyQxel account only once its sign-in is finished with a code. Asking is
   limited to three times a day an account and five an hour a client, and asking again does
   not restart the wait.
 * **Notices:** the account's address is emailed when it is turned on or off, when a recovery
