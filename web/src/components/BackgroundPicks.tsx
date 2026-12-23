@@ -90,7 +90,7 @@ function BackgroundLine({ status }: { status: BackgroundPicksStatus }) {
       return (
         <>
           {what} waiting to start in the background, usually within a few minutes
-          {time ? `, and take ${time}` : ''}. You may close PyQxel meanwhile.
+          {time ? `, and should take ${time}` : ''}. You may close PyQxel meanwhile.
         </>
       )
     case 'running': {
