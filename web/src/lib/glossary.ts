@@ -1378,7 +1378,7 @@ const entries = {
   picksFirstPassOutside: {
     title: 'Two steps outside the app',
     what: 'The whole screener is too big for one prompt, so the first pass comes in parts: paste each into its own chat and its answer back. Then the main prompt holds the shortlist.',
-    note: 'Use Sonnet for the parts and your best model for the main prompt. Note each step’s effort.',
+    note: 'Use Sonnet at High effort for the parts (Max uses far more of your limits), each sent with its message, and your best model for the main prompt.',
   },
   picksOutsideArticles: {
     title: 'Who writes up the articles',

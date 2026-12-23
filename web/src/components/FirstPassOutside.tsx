@@ -4,11 +4,12 @@ import { listed } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import {
   OUTSIDE_EFFORTS,
+  firstPassOpening,
   storeOutsideEffort,
   storedOutsideEffort,
   type OutsideEffort,
 } from '../lib/outsideClaude'
-import { promptTokens } from '../lib/promptSize'
+import { LONG_PROMPT_TOKENS, promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice, Notice } from './Notice'
 
@@ -37,6 +38,8 @@ export function FirstPassOutside({
   const [exported, setExported] = useState<FirstPassPromptExport | null>(null)
   const [answers, setAnswers] = useState<string[]>([])
   const [copied, setCopied] = useState<number | null>(null)
+  // The part whose opening message was copied last.
+  const [messageCopied, setMessageCopied] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [effort, setEffort] = useState(storedOutsideEffort)
@@ -49,6 +52,8 @@ export function FirstPassOutside({
       const found = await exportPrompts()
       setExported(found)
       setAnswers(found.parts.map(() => ''))
+      setCopied(null)
+      setMessageCopied(null)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -62,6 +67,15 @@ export function FirstPassOutside({
       setCopied(index)
     } catch {
       setError(new Error('Copying was blocked by the browser; download the prompt instead.'))
+    }
+  }
+
+  const copyMessage = async (index: number, message: string) => {
+    try {
+      await navigator.clipboard.writeText(message)
+      setMessageCopied(index)
+    } catch {
+      setError(new Error('Copying was blocked by the browser; select the message and copy it.'))
     }
   }
 
@@ -108,8 +122,9 @@ export function FirstPassOutside({
       ) : (
         <>
           <p className="disclaimer">
-            Paste each part’s prompt into a new chat (Sonnet is enough here, and cheaper on your
-            limits), then paste each answer back below.
+            Paste each part’s prompt into a new chat with its message, then paste each answer back
+            below. Sonnet at High effort is enough here: Max used about 40% of a five-hour limit on
+            the whole screener.
           </p>
           <div className="filter-row">
             <button
@@ -127,44 +142,59 @@ export function FirstPassOutside({
               get the main prompt in step 2.
             </Notice>
           )}
-          {exported?.parts.map((part, index) => (
-            <div key={part.number} className="stack" style={{ gap: 6 }}>
-              <span>
-                <strong>
-                  Part {part.number} of {part.of}
-                </strong>
-                : {part.securities.toLocaleString()} securities ({listed(part.sectors)}), naming{' '}
-                {part.quota}; about {promptTokens(part.prompt).toLocaleString()} tokens
-              </span>
-              <div className="filter-row">
-                <button
-                  type="button"
-                  className="button primary small"
-                  onClick={() => void copy(index, part.prompt)}
-                >
-                  {copied === index ? 'Copied' : `Copy part ${part.number}`}
-                </button>
-                <button
-                  type="button"
-                  className="button ghost small"
-                  onClick={() => download(part.prompt, part.filename)}
-                >
-                  Download {part.filename}
-                </button>
+          {exported?.parts.map((part, index) => {
+            const tokens = promptTokens(part.prompt)
+            const message = firstPassOpening(part.number, part.of, tokens > LONG_PROMPT_TOKENS)
+            return (
+              <div key={part.number} className="stack" style={{ gap: 6 }}>
+                <span>
+                  <strong>
+                    Part {part.number} of {part.of}
+                  </strong>
+                  : {part.securities.toLocaleString()} securities ({listed(part.sectors)}), naming{' '}
+                  {part.quota}; about {tokens.toLocaleString()} tokens
+                </span>
+                <div className="filter-row">
+                  <button
+                    type="button"
+                    className="button primary small"
+                    onClick={() => void copy(index, part.prompt)}
+                  >
+                    {copied === index ? 'Copied' : `Copy part ${part.number}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost small"
+                    onClick={() => download(part.prompt, part.filename)}
+                  >
+                    Download part {part.number}
+                  </button>
+                </div>
+                <div className="opening-message">
+                  <span className="disclaimer">Send this message with part {part.number}:</span>
+                  <blockquote className="read-whole-ask">{message}</blockquote>
+                  <button
+                    type="button"
+                    className="button small"
+                    onClick={() => void copyMessage(index, message)}
+                  >
+                    {messageCopied === index ? 'Message copied' : `Copy message ${part.number}`}
+                  </button>
+                </div>
+                <label className="field">
+                  <span>Claude’s answer to part {part.number}</span>
+                  <textarea
+                    rows={3}
+                    placeholder="Paste Claude’s whole answer here"
+                    value={answers[index] ?? ''}
+                    onChange={(event) =>
+                      setAnswers(answers.map((a, i) => (i === index ? event.target.value : a)))
+                    }
+                  />
+                </label>
               </div>
-              <label className="field">
-                <span>Claude’s answer to part {part.number}</span>
-                <textarea
-                  rows={3}
-                  placeholder="Paste Claude’s whole answer here"
-                  value={answers[index] ?? ''}
-                  onChange={(event) =>
-                    setAnswers(answers.map((a, i) => (i === index ? event.target.value : a)))
-                  }
-                />
-              </label>
-            </div>
-          ))}
+            )
+          })}
           {exported?.needed && (
             <>
               <div className="field">

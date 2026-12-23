@@ -37,6 +37,24 @@ export function storeOutsideEffort(effort: OutsideEffort | null): void {
 export const PICKS_OPENING =
   'I made this prompt with PyQxel, an investment research app I use. I know the picks aren’t financial advice and the decisions are mine. Please follow the file’s instructions.'
 
+/** What to tell Claude with a long prompt, so that it reads the tables rather than
+ * screening them by code alone, as it did with an 835,000-token list of picks. */
+export const READ_WHOLE_ASK =
+  'Read the whole file before you answer, every row of each table included. Do not narrow the candidates by one combined score with code: weigh the leading candidates yourself, one by one, on all their figures and news.'
+
+/** The message a person sends with each part of the whole screener's first pass on
+ * claude.ai. Sent bare, a part was declined there in December 2026 as personalized
+ * investment advice, so it says what the part is: one piece of a shortlist for a second
+ * pass, not a list of trades. Like `PICKS_OPENING`, it is never put in the file. A long
+ * part (`long`) also asks Claude to read it whole. */
+export function firstPassOpening(part: number, of: number, long = false): string {
+  const which = of > 1 ? `It is part ${part} of ${of} of the first pass` : 'It is the first pass'
+  const message =
+    `I made this prompt with PyQxel, an investment research app I use. ${which}, the first of two steps: it only shortlists candidates for a second pass to weigh, and it is not a list of trades. ` +
+    'I know this isn’t financial advice and the decisions are mine. Please follow the file’s instructions.'
+  return long ? `${message} ${READ_WHOLE_ASK}` : message
+}
+
 /** A calendar day ("2026-12-07") moved by `days`. */
 function addDays(day: string, days: number): string {
   const date = new Date(`${day}T12:00:00Z`)

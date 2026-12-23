@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PICKS_OPENING, staleWeekNotice } from './outsideClaude'
+import { PICKS_OPENING, READ_WHOLE_ASK, firstPassOpening, staleWeekNotice } from './outsideClaude'
 
 // A prompt made from Friday, December 4, 2026's data plans a week from Monday the 7th's
 // open (9:30 a.m. ET, 14:30 UTC) to Friday the 11th's close.
@@ -42,5 +42,23 @@ describe('PICKS_OPENING', () => {
   it('says who made the prompt and that the decisions are the person’s', () => {
     expect(PICKS_OPENING).toMatch(/^I made this prompt with PyQxel, an investment research app/)
     expect(PICKS_OPENING).toMatch(/aren’t financial advice and the decisions are mine/)
+  })
+})
+
+describe('firstPassOpening', () => {
+  it('says the part only shortlists for a second pass, and names the part', () => {
+    const message = firstPassOpening(2, 4)
+    expect(message).toMatch(/^I made this prompt with PyQxel, an investment research app I use\./)
+    expect(message).toMatch(/part 2 of 4 of the first pass, the first of two steps/)
+    expect(message).toMatch(/only shortlists candidates for a second pass/)
+    expect(message).toMatch(/not a list of trades/)
+    expect(message).toMatch(/isn’t financial advice and the decisions are mine/)
+    expect(message).toMatch(/Please follow the file’s instructions\.$/)
+  })
+
+  it('names no part when there is one, and asks a long one to be read whole', () => {
+    expect(firstPassOpening(1, 1)).toMatch(/It is the first pass, the first of two steps/)
+    expect(firstPassOpening(1, 1, true).endsWith(READ_WHOLE_ASK)).toBe(true)
+    expect(firstPassOpening(1, 1)).not.toContain(READ_WHOLE_ASK)
   })
 })

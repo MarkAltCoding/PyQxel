@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { ApiError } from '../api/client'
 import {
   OUTSIDE_EFFORTS,
+  READ_WHOLE_ASK,
   storeOutsideEffort,
   storedOutsideEffort,
   type OutsideEffort,
@@ -27,11 +28,6 @@ export interface ExportedPrompt {
   /** Something to do with this prompt outside the app, shown beside it. */
   note?: string | null
 }
-
-/** What to tell Claude with a long prompt, so that it reads the tables rather than
- * screening them by code alone, as it did with an 835,000-token list of picks. */
-export const READ_WHOLE_ASK =
-  'Read the whole file before you answer, every row of each table included. Do not narrow the candidates by one combined score with code: weigh the leading candidates yourself, one by one, on all their figures and news.'
 
 /** The prompt's tokens: the server's measure where it gave one, else an estimate. */
 const tokensOf = (exported: ExportedPrompt): number =>

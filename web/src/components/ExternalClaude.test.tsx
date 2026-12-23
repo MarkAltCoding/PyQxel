@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '../api/client'
-import { ExternalClaude, READ_WHOLE_ASK } from './ExternalClaude'
+import { READ_WHOLE_ASK } from '../lib/outsideClaude'
+import { ExternalClaude } from './ExternalClaude'
 
 const PROMPT = { prompt: '## Instructions\n\nReview this.', filename: 'pyqxel-prompt.md' }
 

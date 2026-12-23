@@ -1636,6 +1636,22 @@ test('the whole screener is weighed in two passes, outside the app too', async (
   await expect(page.getByRole('button', { name: 'Get the prompt' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Get the first-pass prompts' }).click()
   await expect(page.getByRole('button', { name: 'Copy part 2' })).toBeVisible()
+  // Each part has its own message to send with it, saying it only shortlists, never in the
+  // file itself; Sonnet at High effort is suggested.
+  const step1 = page.locator('.first-pass-outside')
+  await expect(step1.getByText(/Sonnet at High effort is enough here/)).toBeVisible()
+  await expect(step1.getByText('Send this message with part 2:')).toBeVisible()
+  await expect(
+    step1.getByText(
+      /It is part 2 of 2 of the first pass, the first of two steps: it only shortlists/,
+    ),
+  ).toBeVisible()
+  await expect(step1.getByRole('button', { name: 'Copy message 1' })).toBeVisible()
+  await step1.screenshot({ path: info.outputPath('first-pass-messages.png') })
+  await page.setViewportSize({ width: 375, height: 800 })
+  await step1.screenshot({ path: info.outputPath('first-pass-messages-phone.png') })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  await page.setViewportSize({ width: 1280, height: 800 })
   const use = page.getByRole('button', { name: 'Use these answers' })
   await expect(use).toBeDisabled()
   await page.getByLabel('Claude’s answer to part 1').fill('{"shortlist": []}')
