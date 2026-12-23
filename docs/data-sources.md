@@ -605,10 +605,31 @@ asked again, up to `REDIRECT_ATTEMPTS` times while a person waits, or for
 background run. Where a link leads is kept for `REDIRECT_KEEP_SECONDS` (half a year), in
 memory and in Redis when it is set, so each story is asked of Finnhub once across runs,
 users, and instances. The lookups begin as soon as the gathering chooses a stock's
-articles (`follow_early`, from `with_article_texts`), so an "All data" list's
+articles (`place_early`, from `with_article_texts`), so an "All data" list's
 thousand-odd links, first choices and backups, are mostly followed while the rest of it
 is gathered; making the batches waits only for those still under way, and a link asked
 twice at once goes to Finnhub once.
+
+**The publisher's own link from another key.** Before a story is followed through
+Finnhub, it is looked for in the news of the user's other keys, the same headline within
+36 hours or nearly the same one within 12 (`app/data/article_links.py: same_story`), and
+listed at that key's link, which is the publisher's own page:
+
+| Provider | News with the publisher's link | Plan | Cost here |
+| --- | --- | --- | --- |
+| Alpha Vantage | `NEWS_SENTIMENT`, each article's `url` | paid (free: "premium endpoint") | one request, kept 15 minutes, for every stock |
+| Tiingo | News API, each article's `url` | paid (free: no permission) | one request a stock; a free key's refusal remembered a day |
+| FMP | `news/stock` and `news/general-latest`, each article's `url` | paid (free: "Restricted Endpoint") | one request a stock; a free key's refusal remembered a day |
+| EODHD | `news`, each article's `link` | free (5 of its 20 calls a day) and paid | one request a stock, only for a story Finnhub would not lead to |
+| Finnhub | company news: every `url` is its own redirect; market news: Google News, CNBC, Bloomberg | free | the redirect, paced and kept half a year |
+
+They are asked cheapest first, each only for the stories the ones before it lacked
+(`FIRST_SOURCES`); Finnhub's redirect is followed only for a story none of them has, and
+EODHD (`LAST_SOURCES`), whose free calls are few, only for a company's story Finnhub would
+not lead to. A link on a site Claude outside the app cannot read is never used in place
+of Finnhub's. None of this reads a publisher's page: only the providers are asked. The
+developer's keys are on free plans, so the paid answers are tested against the providers'
+documented forms, not live keys.
 
 **Market and deal news outside the app.** Finnhub's market feed (`/news?category=general`)
 links Reuters through Google News (`news.google.com/rss/articles/…`, 85 of 100 stories on

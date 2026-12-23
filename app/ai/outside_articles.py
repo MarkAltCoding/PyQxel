@@ -19,6 +19,7 @@ report reads far fewer articles, so its prompt lists their links instead
 (:func:`reading_section`), for Claude to read in the same chat as it writes.
 """
 
+import asyncio
 import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
@@ -37,8 +38,7 @@ from app.data.articles import (
     WantedArticles,
     kept_among,
     outside_choice,
-    outside_links,
-    resolved_links,
+    placed_links,
     write_up,
 )
 from app.models.news import NewsHeadline, Sentiment
@@ -367,11 +367,14 @@ async def outside_articles(
     wanted: Sequence[WantedArticles], unattended: bool = False
 ) -> OutsideArticles:
     """The article step for a prompt gathered without reading its articles (``wanted``),
-    each link to list followed first where a provider's link only redirects
-    (:func:`~app.data.articles.resolved_links`, which asks the provider alone, patiently
-    when ``unattended``, and waits for the lookups the gathering began)."""
-    listed = [link for job in wanted for link in outside_links(job)]
-    return articles_from_jobs(article_jobs(wanted, await resolved_links(listed, unattended)))
+    each link listed at the publisher's own address where a provider's link only
+    redirects: from another key's news, else where the provider says it leads
+    (:func:`~app.data.articles.placed_links`, begun while the prompt was gathered, and
+    asked patiently when ``unattended``)."""
+    resolved: dict[str, str] = {}
+    for found in await asyncio.gather(*(placed_links(job, unattended) for job in wanted)):
+        resolved.update(found)
+    return articles_from_jobs(article_jobs(wanted, resolved))
 
 
 _MARK = re.compile(r"^===[ \t]+[<`(]?(\S+?)[>`)]?[ \t]*$", re.MULTILINE)

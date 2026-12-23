@@ -30,7 +30,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 from weakref import WeakKeyDictionary
 
@@ -414,7 +414,7 @@ _following: "WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Futu
 (the gathering's early start and the batches' making) goes to the provider once."""
 
 _early: set[asyncio.Task[dict[str, str]]] = set()
-"""Lookups started while a prompt is still gathered, kept until they end."""
+"""Placings started while a prompt is still gathered, kept until they end."""
 
 
 async def resolved_links(urls: Sequence[str], patient: bool = False) -> dict[str, str]:
@@ -475,15 +475,34 @@ def _settle(
         flight.set_result(target)
 
 
-def follow_early(urls: Sequence[str], patient: bool = False) -> None:
-    """Begin following ``urls`` now, in the background, so a prompt's links are mostly
-    followed while the rest of it is gathered rather than all at once when its batches are
-    made; :func:`resolved_links` later waits for those still under way."""
-    if not any(redirecting(url) for url in urls):
+def place_early(record: "WantedArticles", unattended: bool = False) -> None:
+    """Begin finding where each of ``record``'s links is to be listed now, in the
+    background (:func:`app.data.article_links.publisher_links`), so a prompt's links are
+    mostly placed while the rest of it is gathered rather than all at once when its
+    batches are made, which then take the result (:func:`placed_links`)."""
+    if not any(redirecting(link) for link in outside_links(record)):
         return
-    task = asyncio.get_running_loop().create_task(resolved_links(list(urls), patient))
+    from app.data.article_links import publisher_links  # Imports the keys' news modules.
+
+    task = asyncio.get_running_loop().create_task(publisher_links(record, unattended))
+    record.placing.append(task)
     _early.add(task)
     task.add_done_callback(_early.discard)
+
+
+async def placed_links(record: "WantedArticles", unattended: bool = False) -> dict[str, str]:
+    """Where each of ``record``'s links is to be listed: what :func:`place_early` found,
+    or found now when it began on another event loop or did not finish."""
+    from app.data.article_links import publisher_links  # Imports the keys' news modules.
+
+    loop = asyncio.get_running_loop()
+    for task in record.placing:
+        if task.get_loop() is loop and not task.cancelled():
+            try:
+                return await asyncio.shield(task)
+            except Exception as exc:  # Placing links again is better than none.
+                logger.warning("Finding publishers' links early failed: %s", exc)
+    return await publisher_links(record, unattended)
 
 
 async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
@@ -577,6 +596,11 @@ class WantedArticles:
     total: int | None
     first_groups: int
     first_each: int
+    placing: list[asyncio.Task[dict[str, str]]] = field(
+        default_factory=list, compare=False, repr=False
+    )
+    """Where its links are to be listed, being found since it was recorded
+    (:func:`place_early`)."""
 
 
 _left_unread: ContextVar[list[WantedArticles] | None] = ContextVar(
@@ -595,7 +619,7 @@ def articles_left_unread(
     """Within it (when ``on``), :func:`with_article_texts` reads nothing: each call records
     what it would have read in the list yielded and gives its headlines back as they were,
     for Claude outside the app to write up, and begins following the providers'
-    redirecting links it would list (:func:`follow_early`), patiently when ``unattended``.
+    redirecting links it would list (:func:`place_early`), patiently when ``unattended``.
     Tasks started inside share the list."""
     wanted: list[WantedArticles] = []
     if not on:
@@ -739,7 +763,7 @@ async def with_article_texts(
             first_each=first_each,
         )
         left.append(record)
-        follow_early(outside_links(record), _unattended.get())
+        place_early(record, _unattended.get())
         return groups
     texts: dict[str, str] = {}
     failed: set[str] = set()
