@@ -252,6 +252,26 @@ def _ordered(jobs: Sequence[ArticleJob]) -> list[tuple[ArticleJob, ArticleGroup]
     ]
 
 
+def _listed_once(
+    members: Sequence[tuple[ArticleJob, ArticleGroup]],
+) -> list[tuple[ArticleJob, ArticleGroup]]:
+    """``members`` with each article listed as a first choice once: a later group leaves
+    out a link an earlier one (in any batch) chose first, and asks for one write-up fewer
+    for each first choice so left out, since :func:`with_write_ups` credits a write-up to
+    every stock whose job holds its link. No page is then fetched twice, and a batch asks
+    for as many write-ups as it can be credited with. A group left with none is dropped."""
+    chosen: set[str] = set()
+    listed = []
+    for job, group in members:
+        shared = sum(1 for link in group.links if link.first and link.link in chosen)
+        links = [link for link in group.links if link.link not in chosen]
+        chosen.update(link.link for link in links if link.first)
+        count = min(group.count - shared, len(links))
+        if count > 0:
+            listed.append((job, group.model_copy(update={"count": count, "links": links})))
+    return listed
+
+
 def _section(job: ArticleJob, group: ArticleGroup) -> str:
     """One group's part of a batch: its count, then its first choices and its backups,
     each with its label and publisher."""
@@ -299,10 +319,11 @@ def article_batches(
 ) -> list[ArticleBatch]:
     """``jobs``' groups split into batches of at most ``per_chat`` write-ups, each group
     whole in one batch, the most important first; a group asking more than ``per_chat``
-    has a batch of its own."""
+    has a batch of its own. An article is listed under the first stock that chose it
+    (:func:`_listed_once`)."""
     chunks: list[list[tuple[ArticleJob, ArticleGroup]]] = []
     count = 0
-    for job, group in _ordered(jobs):
+    for job, group in _listed_once(_ordered(jobs)):
         if not chunks or (count + group.count > per_chat and chunks[-1]):
             chunks.append([])
             count = 0

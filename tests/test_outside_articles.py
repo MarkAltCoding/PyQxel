@@ -322,6 +322,64 @@ def test_batches_keep_each_stock_whole_most_important_first_with_the_market_ahea
     assert [b.asked for b in huge] == [3, 120, 3], "a stock asking more has a chat of its own"
 
 
+def test_an_article_two_stocks_chose_is_listed_once_and_credited_to_both(
+    screener: list[PicksContext], no_reading: None  # noqa: F811
+) -> None:
+    """On December 21, 2026, seven links were listed under two stocks each in one batch,
+    and one under META in batch 1 and NFLX in batch 2: each was fetched again, and the
+    counts said a stock was short of a write-up it had."""
+    assert client.post(PICKS, json={}).status_code == 200
+    job = _job("company", [2, 2, 2])
+    groups = [group.model_copy(deep=True) for group in job.groups]
+    groups[1].links[0] = groups[0].links[0]  # in the same batch
+    groups[2].links[0] = groups[0].links[1]  # in a later batch
+    job = job.model_copy(update={"groups": groups, "each": 2})
+
+    batches = outside.article_batches([job], per_chat=3)
+
+    assert [[(g.name, g.count) for g in b.groups] for b in batches] == [
+        [("S0", 2), ("S1", 1)],
+        [("S2", 1)],
+    ]
+    listed = [link for b in batches for g in b.groups for link in g.links]
+    assert len(listed) == len(set(listed)), "no page is listed twice"
+    assert [b.asked for b in batches] == [3, 1]
+
+    def write(*links: str) -> str:
+        return "".join(f"=== {link}\nA write-up of {link}, with its figures.\n" for link in links)
+
+    first = write(
+        "https://news.example/S0/0", "https://news.example/S0/1", *batches[0].groups[1].links[:1]
+    )
+    second = write(batches[1].groups[0].links[0])
+    assert outside.batch_count(batches[0].groups, first).found == 3
+    assert outside.batch_count(batches[1].groups, second).found == 1
+
+    def events(group: ArticleGroup) -> CandidateEvents:
+        return CandidateEvents(
+            symbol=group.name,
+            headlines=[
+                NewsHeadline(published_at=MOMENT, source="Wire", headline=link.headline).linked(
+                    link.link, link.rank
+                )
+                for link in group.links
+            ],
+        )
+
+    context = screener[0].model_copy(update={"candidate_events": [events(g) for g in groups]})
+    plan = outside.articles_from_jobs([job]).model_copy(update={"batches": batches})
+    answers = [ArticleAnswer(number=1, response=first), ArticleAnswer(number=2, response=second)]
+
+    completed, done = outside.with_write_ups(context, plan, answers)
+
+    written = {
+        e.symbol: sum(h.text is not None for h in e.headlines) for e in completed.candidate_events
+    }
+    assert written == {"S0": 2, "S1": 2, "S2": 2}, "the shared write-up counts for both stocks"
+    assert [b.found for b in done.batches] == [b.asked for b in batches], "the counts agree"
+    assert done.found == done.asked == 4
+
+
 def test_a_whole_screener_list_with_all_its_data_may_name_hundreds_of_stocks() -> None:
     """On December 21, 2026, a list weighing the whole screener named 650 stocks, and its
     prompt failed while the plan allowed only 600."""

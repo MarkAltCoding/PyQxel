@@ -579,7 +579,10 @@ lists, per stock, the app's first choices and every backup its `MAX_READ_ROUNDS`
 try were each page unreadable (`outside_choice`), never a `WEB_FETCH_UNREADABLE`
 publisher, and splits them into prompts of `ARTICLES_PER_OUTSIDE_CHAT` (50) write-ups,
 each stock whole in one, for claude.ai's web fetch tool, which reads only links in the
-chat. Finnhub's redirecting links are first followed by asking Finnhub alone, as the
+chat. An article an earlier stock chose first, in this batch or an earlier one, is left out
+of a later stock's list, which asks for one write-up fewer: the write-up is credited to
+every stock that chose it, so no page is fetched twice and each batch's count agrees with
+what it can be credited with. Finnhub's redirecting links are first followed by asking Finnhub alone, as the
 app's reader does; no publisher's page is fetched by the server, and nothing is fetched
 when the answers come back. The answers are read as the app reads its own (`sections`),
 only for links their batch listed, chosen among as the app chooses among pages it read
