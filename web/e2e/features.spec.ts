@@ -1221,7 +1221,7 @@ test('the news articles can be written up in Claude outside the app, batch by ba
 }, info) => {
   // The test server reaches no news provider, so the prompt's article batches are added
   // to its real answer here; counting and completing them go to the real API. Two stocks
-  // of 60 articles each take two chats of up to 100.
+  // of 60 articles each take two chats, each stock whole in one.
   const link = (n: number) => `https://news.example.com/story/${n}`
   const group = (name: string, start: number) => ({
     name,
@@ -1236,7 +1236,7 @@ test('the news articles can be written up in Claude outside the app, batch by ba
       first: i < 60,
     })),
   })
-  const groups = [group('BRAVO', 0), group('CHARL', 10)]
+  const groups = [group('BRAVO', 0), group('CHARL', 100)]
   const jobs = [
     { kind: 'company', each: 2, first_groups: 0, first_each: 0, max_chars: 1000, groups },
   ]
@@ -1312,7 +1312,8 @@ test('the news articles can be written up in Claude outside the app, batch by ba
 
   await outside.getByRole('button', { name: 'Build the main prompt' }).click()
   await expect(outside.getByRole('button', { name: 'Copy prompt' })).toBeVisible()
-  expect(completed).toMatchObject({ jobs, answers: [{ number: 1 }] })
+  // Each answer goes with the groups its batch listed, so it is read against them.
+  expect(completed).toMatchObject({ jobs, answers: [{ number: 1, groups: batches[0].groups }] })
   // The seeded prompt holds none of these headlines, so none of the write-ups is in it.
   await expect(
     outside.getByText(
