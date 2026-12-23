@@ -27,10 +27,10 @@ import ipaddress
 import logging
 import socket
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import urljoin, urlsplit
 from weakref import WeakKeyDictionary
 
@@ -657,6 +657,31 @@ def outside_choice(
         )
         for group in wanted.ranked
     ]
+
+
+def without_links(wanted: WantedArticles, dropped: Collection[str]) -> WantedArticles:
+    """``wanted`` with the headlines linked to any of ``dropped`` left out, so the stock's
+    next backup of the same side takes each one's place, as an unreadable page's would."""
+    if not dropped:
+        return wanted
+    return replace(
+        wanted,
+        ranked=[[h for h in group if h.link not in dropped] for group in wanted.ranked],
+        placing=[],
+    )
+
+
+def unlistable(wanted: WantedArticles, placed: Mapping[str, str]) -> set[str]:
+    """``wanted``'s links that would still be handed to Claude outside the app as a
+    provider's redirect (:data:`REDIRECT_HOSTS`) at the address ``placed`` gives them (or
+    their own, when it gives none): never listed, since claude.ai's fetch tool would ask
+    the provider in turn, whose limit then refuses it."""
+    return {
+        h.link
+        for group in wanted.ranked
+        for h in group
+        if h.link and redirecting(placed.get(h.link, h.link))
+    }
 
 
 def outside_links(wanted: WantedArticles) -> list[str]:

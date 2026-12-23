@@ -183,3 +183,77 @@ def test_a_failing_key_leaves_finnhubs_redirect_to_try(
 
     monkeypatch.setattr(keyed_news, "fetch_fmp_company_news", broken)
     assert _listed([[_finnhub(1, "Acme deal")]], ["ACME"]) == ["https://via-finnhub.example/1"]
+
+
+def _labeled(number: int, side: str, finnhub: bool) -> NewsHeadline:
+    link = (
+        f"https://finnhub.io/api/news?id={number}" if finnhub else f"https://news.example/{number}"
+    )
+    return NewsHeadline(
+        published_at=MOMENT - timedelta(hours=number),
+        source="Wire",
+        headline=f"story {number}",
+        sentiment=side,  # type: ignore[arg-type]
+    ).linked(link, number)
+
+
+def test_a_link_finnhub_would_not_lead_to_gives_its_place_to_the_next_of_its_side(
+    asked: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused(client: object, url: str, patient: bool = False) -> str:
+        asked["finnhub"].append(url)
+        number = url.rsplit("=", 1)[1]
+        return url if number in ("0", "3") else f"https://publisher.example/{number}"
+
+    monkeypatch.setattr(articles, "_resolved", refused)
+    group = [
+        _labeled(0, "negative", True),
+        _labeled(1, "positive", False),
+        _labeled(2, "positive", False),
+        _labeled(3, "negative", True),
+        _labeled(4, "negative", True),
+    ]
+    plan = asyncio.run(outside.outside_articles([_wanted([group], ["ACME"])]))
+    [listed] = plan.jobs[0].groups
+    first = [link.link for link in listed.links if link.first]
+
+    assert "https://publisher.example/4" in first, "the next bad news in its place"
+    assert listed.count == 2 and "https://news.example/1" in first
+    assert "https://finnhub.io/api/news?id=4" in asked["finnhub"], "the new backup was followed"
+
+
+@pytest.mark.parametrize("placed", ["none", "some", "all"])
+def test_no_batch_ever_lists_a_providers_redirecting_link(
+    asked: dict[str, list[str]], monkeypatch: pytest.MonkeyPatch, placed: str
+) -> None:
+    async def resolved(client: object, url: str, patient: bool = False) -> str:
+        number = int(url.rsplit("=", 1)[1])
+        follows = placed == "all" or (placed == "some" and number % 2 == 0)
+        return f"https://publisher.example/{number}" if follows else url
+
+    monkeypatch.setattr(articles, "_resolved", resolved)
+    groups = [
+        [
+            _labeled(10 * g + n, ("positive", "negative", "neutral")[n % 3], n % 4 != 3)
+            for n in range(9)
+        ]
+        for g in range(6)
+    ]
+    wanted = _wanted(groups, [f"S{g}" for g in range(6)])
+    plan = asyncio.run(outside.outside_articles([wanted]))
+    # Even handed no places at all, the jobs list no redirect.
+    bare = outside.article_jobs([wanted], {})
+
+    links = [
+        link.link
+        for jobs in (plan.jobs, bare)
+        for job in jobs
+        for group in job.groups
+        for link in group.links
+    ]
+    links += [link for batch in plan.batches for group in batch.groups for link in group.links]
+    assert links, "every case still lists articles"
+    assert not any(articles.redirecting(link) for link in links)
+    assert not any(
+        host in batch.prompt for batch in plan.batches for host in articles.REDIRECT_HOSTS
+    )

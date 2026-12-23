@@ -39,6 +39,8 @@ from app.data.articles import (
     kept_among,
     outside_choice,
     placed_links,
+    unlistable,
+    without_links,
     write_up,
 )
 from app.models.news import NewsHeadline, Sentiment
@@ -213,9 +215,11 @@ def article_jobs(wanted: Sequence[WantedArticles], resolved: Mapping[str, str]) 
     """What the gathering would have read (``wanted``), as jobs for Claude outside the app:
     each group's first choices and backups (:func:`~app.data.articles.outside_choice`), in
     order of importance, listed at the addresses in ``resolved`` (a provider's redirecting
-    link followed to the publisher's page)."""
+    link placed at the publisher's page). A link that would still be a provider's redirect
+    is left out (:func:`~app.data.articles.unlistable`), the stock's next backup of the
+    same side taking its place, so no batch ever hands Claude one."""
     jobs = []
-    for job in wanted:
+    for job in (without_links(found, unlistable(found, resolved)) for found in wanted):
         groups = []
         for name, (first, backups) in zip(job.names, outside_choice(job), strict=True):
             chosen = {id(h) for h in first}

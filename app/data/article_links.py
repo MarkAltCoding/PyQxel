@@ -35,6 +35,8 @@ from app.data.articles import (
     outside_unreadable,
     redirecting,
     resolved_links,
+    unlistable,
+    without_links,
 )
 from app.data.fetcher import DataFetchError
 from app.models.news import NewsArticle, NewsHeadline
@@ -211,16 +213,37 @@ async def _direct(
     return found
 
 
+MAX_PLACING_ROUNDS: int = 8
+"""Most rounds :func:`publisher_links` makes: each places the links the choice made again
+without the ones still unplaced lists in their stead, which a few rounds exhaust."""
+
+
 async def publisher_links(wanted: WantedArticles, unattended: bool = False) -> dict[str, str]:
-    """Where each link :func:`~app.data.articles.outside_links` lists for ``wanted`` is to
-    be given to Claude outside the app, by link: a redirecting provider link at the
-    publisher's own address from another key's news, else where the provider's redirect
-    leads (asked patiently when ``unattended``), else, for a company, from EODHD's news;
-    a link no step could place stays as it is. Every other link is listed as it is."""
-    listed = set(outside_links(wanted))
-    found = {link: link for link in listed}
+    """Where each link Claude outside the app may be given for ``wanted`` is to be listed,
+    by link: a redirecting provider link at the publisher's own address from another key's
+    news, else where the provider's redirect leads (asked patiently when ``unattended``),
+    else, for a company, from EODHD's news; a link no step could place keeps its own
+    address, and is then never listed (:func:`~app.data.articles.unlistable`). Since such
+    a link gives its place to the stock's next backup, the choice is made again without it
+    and the new links placed in turn, until every link the choice lists is placed. Every
+    other link is listed as it is."""
+    found: dict[str, str] = {}
+    current = wanted
+    for _ in range(MAX_PLACING_ROUNDS):
+        new = [link for link in outside_links(current) if link not in found]
+        if not new:
+            break
+        found.update(await _placed(current, set(new), unattended))
+        current = without_links(wanted, unlistable(wanted, found))
+    return found
+
+
+async def _placed(wanted: WantedArticles, links: set[str], unattended: bool) -> dict[str, str]:
+    """Where each of ``links`` (among ``wanted``'s) is to be listed, as
+    :func:`publisher_links` places them, in one round."""
+    found = {link: link for link in links}
     by_group = [
-        [h for h in group if h.link in listed and redirecting(h.link)] for group in wanted.ranked
+        [h for h in group if h.link in links and redirecting(h.link)] for group in wanted.ranked
     ]
     if not any(by_group):
         return found

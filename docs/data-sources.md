@@ -608,7 +608,11 @@ users, and instances. The lookups begin as soon as the gathering chooses a stock
 articles (`place_early`, from `with_article_texts`), so an "All data" list's
 thousand-odd links, first choices and backups, are mostly followed while the rest of it
 is gathered; making the batches waits only for those still under way, and a link asked
-twice at once goes to Finnhub once.
+twice at once goes to Finnhub once. A link that still leads nowhere but Finnhub after all
+this is never handed to Claude (`unlistable`): it is left out of the batch, and the
+stock's next backup of the same side takes its place, as an unreadable page's would; the
+choice is made again until every link it lists is placed (`MAX_PLACING_ROUNDS`). The
+story keeps its headline and summary.
 
 **The publisher's own link from another key.** Before a story is followed through
 Finnhub, it is looked for in the news of the user's other keys, the same headline within
