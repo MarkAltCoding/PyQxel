@@ -200,6 +200,10 @@ export function SignInPage() {
       <section className="card signin stack" style={{ gap: 18 }}>
         <div>
           <h1>Sign in to PyQxel</h1>
+          <p className="subtitle" style={{ marginTop: 6, color: 'var(--text-secondary)' }}>
+            Research stocks with price charts, risk models, backtests, and reports Claude writes, on
+            data keys of your own. Free plans work.
+          </p>
           {selfServe && (
             <p className="subtitle" style={{ marginTop: 6, color: 'var(--text-secondary)' }}>
               {passwordInfo === null

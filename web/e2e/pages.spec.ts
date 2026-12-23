@@ -25,6 +25,9 @@ const PAGES = [
 test('signs in with an API key and opens the home page', async ({ page }) => {
   await page.goto('/')
   await expect(page).toHaveURL(/\/signin/)
+  // Someone who followed a shared link learns what PyQxel is before signing in.
+  await expect(page.getByText(/Research stocks with price charts/)).toBeVisible()
+  await expect(page).toHaveTitle('Sign in · PyQxel')
 
   await page.getByRole('textbox', { name: 'API key' }).fill(apiKey())
   await page.getByRole('button', { name: 'Sign in with key' }).click()
@@ -32,6 +35,12 @@ test('signs in with an API key and opens the home page', async ({ page }) => {
   await understood.click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Research a Security' })).toBeVisible()
+  // With no data keys yet, the first step is named, with the way to Settings.
+  await expect(page.getByText('Start with a free key.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Add keys in Settings' })).toHaveAttribute(
+    'href',
+    '/settings',
+  )
   // The home page's own search is the only one; other pages keep the top bar's.
   await expect(page.locator('.topbar-search input')).toHaveCount(0)
   await page
@@ -39,6 +48,7 @@ test('signs in with an API key and opens the home page', async ({ page }) => {
     .getByRole('link', { name: /Markets/ })
     .click()
   await expect(page.locator('.topbar-search input')).toHaveCount(1)
+  await expect(page).toHaveTitle('Markets · PyQxel')
 })
 
 test('a wrong key is refused and stays on the sign-in page', async ({ page }) => {

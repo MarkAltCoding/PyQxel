@@ -1,6 +1,11 @@
 import { Link, useNavigate } from 'react-router'
+import { Notice } from '../components/Notice'
 import { PageIcon, type IconPage } from '../components/PageIcon'
 import { SearchBox } from '../components/SearchBox'
+import { providerKeys, type ProviderName } from '../lib/providerKeys'
+
+/** The keys that fetch market data; the Anthropic key only writes. */
+const DATA_KEYS: ProviderName[] = ['tiingo', 'fmp', 'eodhd', 'alpha_vantage', 'finnhub']
 
 const SHORTCUTS: { to: string; page: IconPage; title: string; text: string }[] = [
   {
@@ -48,6 +53,16 @@ export function HomePage() {
           onSelect={(symbol) => navigate(`/stocks/${encodeURIComponent(symbol)}`)}
         />
       </section>
+      {!DATA_KEYS.some((name) => providerKeys()[name]) && (
+        <div style={{ maxWidth: 720, margin: '0 auto 24px' }}>
+          <Notice>
+            <strong>Start with a free key.</strong> PyQxel fetches market data with your own keys
+            from data providers. A free Tiingo key turns on price charts and backtests, and a free
+            Finnhub key adds news and company figures.{' '}
+            <Link to="/settings">Add keys in Settings</Link>.
+          </Notice>
+        </div>
+      )}
       <div className="shortcut-grid">
         {SHORTCUTS.map((shortcut) => (
           <Link key={shortcut.to} to={shortcut.to} className="card">
