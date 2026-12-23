@@ -22,6 +22,7 @@ refused unless every address it names is a public one.
 """
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import socket
@@ -31,10 +32,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
+from weakref import WeakKeyDictionary
 
 import httpx2
 from bs4 import BeautifulSoup
 
+from app.core.cache import cache_get, cache_set
 from app.data.markdown import html_to_markdown
 from app.data.pacing import shared_pacer
 from app.models.news import NewsHeadline
@@ -278,9 +281,22 @@ began after about a dozen at 25 a second, while 300 in a row at 10 a second were
 answered (measured December 23, 2026)."""
 
 REDIRECT_ATTEMPTS: int = 5
-"""Times one redirecting link is asked before it is listed as it is: a refusal waits
-(``Retry-After``, else 1, 2, 4, then 8 seconds) and asks again, rather than hand Claude
-outside the app the provider's own link, which its fetch tool is refused in turn."""
+"""Times one redirecting link is asked, while a person waits, before it is given up: a
+refusal holds every lookup on the server for its wait (``Retry-After``, else 1, 2, 4, then 8
+seconds) and asks again."""
+
+UNATTENDED_REDIRECT_SECONDS: float = 30 * 60
+"""How long a run no one waits on (a scheduled or background list) keeps asking one refused
+redirecting link, its waits growing to :data:`MAX_RETRY_SECONDS`: such a run has hours, and a
+link given up is an article lost."""
+
+MAX_RETRY_SECONDS: float = 60.0
+"""Longest wait before a refused link is asked again."""
+
+REDIRECT_KEEP_SECONDS: float = 180 * 24 * 60 * 60
+"""How long where a redirecting link leads is kept, in memory and in Redis when it is set: a
+story's link always leads to the same page, so each is asked of the provider once across
+runs, users, and instances. Half a year is far past the news any prompt reads."""
 
 
 def use_remote_reader(reader: RemoteReader | None) -> None:
@@ -313,23 +329,43 @@ async def _condensed(texts: dict[str, str], max_chars: int) -> dict[str, str]:
 
 def _retry_seconds(response: httpx2.Response, attempt: int) -> float:
     """How long to wait before asking a refused link again: the provider's ``Retry-After``
-    where it gives one in seconds (at most a minute), else 1, 2, 4, then 8 seconds."""
+    where it gives one in seconds, else 1, 2, 4, 8 seconds and on, at most
+    :data:`MAX_RETRY_SECONDS` either way."""
     try:
-        return min(float(response.headers.get("retry-after", "")), 60.0)
+        return min(float(response.headers.get("retry-after", "")), MAX_RETRY_SECONDS)
     except ValueError:
-        return float(2**attempt)
+        return min(float(2**attempt), MAX_RETRY_SECONDS)
 
 
-async def _resolved(client: httpx2.AsyncClient, url: str) -> str:
-    """Where a provider's redirecting news link leads; ``url`` itself otherwise. Only the
-    provider is asked, never the publisher, no faster than :data:`REDIRECTS_PER_SECOND`
-    across the server, and a refusal (429) is waited out and asked again, up to
-    :data:`REDIRECT_ATTEMPTS` times."""
-    if urlsplit(url).hostname not in REDIRECT_HOSTS:
+def redirecting(link: str | None) -> bool:
+    """Whether ``link`` is a provider's link that only redirects (:data:`REDIRECT_HOSTS`)."""
+    return (urlsplit(link or "").hostname or "").lower() in REDIRECT_HOSTS
+
+
+def _followed_key(url: str) -> str:
+    """Where the page a redirecting link leads to is kept: a hash of the public link."""
+    return "newslink:" + hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+async def _resolved(client: httpx2.AsyncClient, url: str, patient: bool = False) -> str:
+    """Where a provider's redirecting news link leads; ``url`` itself otherwise, or when it
+    cannot be learned. A link followed before is answered from the cache
+    (:data:`REDIRECT_KEEP_SECONDS`). Otherwise only the provider is asked, never the
+    publisher, no faster than :data:`REDIRECTS_PER_SECOND` across the server; a refusal
+    (429) holds every lookup for its wait, then the link is asked again, up to
+    :data:`REDIRECT_ATTEMPTS` times, or for :data:`UNATTENDED_REDIRECT_SECONDS` when
+    ``patient`` (no one waits on the run)."""
+    if not redirecting(url):
         return url
+    key = _followed_key(url)
+    kept = await cache_get(key)
+    if kept:
+        return kept
     pacer = shared_pacer("redirects", REDIRECTS_PER_SECOND)
-    response: httpx2.Response | None = None
-    for attempt in range(REDIRECT_ATTEMPTS):
+    loop = asyncio.get_running_loop()
+    give_up = loop.time() + UNATTENDED_REDIRECT_SECONDS
+    attempt = 0
+    while True:
         await pacer.wait()
         try:
             response = await client.get(url)
@@ -337,14 +373,20 @@ async def _resolved(client: httpx2.AsyncClient, url: str) -> str:
             return url
         if response.status_code != 429:
             break
-        if attempt < REDIRECT_ATTEMPTS - 1:
-            await asyncio.sleep(_retry_seconds(response, attempt))
-    if response is None or response.status_code == 429:
-        logger.warning("A redirecting news link was refused %d times", REDIRECT_ATTEMPTS)
-        return url
+        wait = _retry_seconds(response, attempt)
+        attempt += 1
+        if (loop.time() + wait > give_up) if patient else attempt >= REDIRECT_ATTEMPTS:
+            logger.warning("A redirecting news link was refused %d times", attempt)
+            return url
+        pacer.hold(wait)
+        await asyncio.sleep(wait)
     location = response.headers.get("location") if response.is_redirect else None
     target = urljoin(url, location) if location else url
-    return target if urlsplit(target).scheme in ("http", "https") else url
+    if urlsplit(target).scheme not in ("http", "https"):
+        return url
+    if not redirecting(target):
+        await cache_set(key, target, REDIRECT_KEEP_SECONDS)
+    return target
 
 
 async def _read_remotely(urls: list[str], max_chars: int) -> dict[str, str]:
@@ -363,29 +405,85 @@ async def _read_remotely(urls: list[str], max_chars: int) -> dict[str, str]:
 
 
 RESOLVING_AT_ONCE: int = 16
-"""Providers' redirecting links asked at once where they lead, for Claude outside the app."""
+"""Providers' redirecting links waiting on the pacer together, for Claude outside the app."""
+
+_following: "WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Future[str]]]" = (
+    WeakKeyDictionary()
+)
+"""Each event loop's redirecting links being followed now, so a link asked twice at once
+(the gathering's early start and the batches' making) goes to the provider once."""
+
+_early: set[asyncio.Task[dict[str, str]]] = set()
+"""Lookups started while a prompt is still gathered, kept until they end."""
 
 
-async def resolved_links(urls: Sequence[str]) -> dict[str, str]:
+async def resolved_links(urls: Sequence[str], patient: bool = False) -> dict[str, str]:
     """Where each of ``urls`` leads, by link: a provider's redirecting link
     (:data:`REDIRECT_HOSTS`) asked of the provider alone, never the publisher, as the app
-    does before its own reader; any other link as it is. For the article prompts pasted
-    into Claude outside the app, whose web fetch tool is then handed the publisher's page."""
+    does before its own reader (:func:`_resolved`, patiently when ``patient``); any other
+    link as it is. A link already being followed is waited for, not asked again. For the
+    article prompts pasted into Claude outside the app, whose web fetch tool is then handed
+    the publisher's page."""
     wanted = list(dict.fromkeys(urls))
-    redirecting = [url for url in wanted if urlsplit(url).hostname in REDIRECT_HOSTS]
     found = {url: url for url in wanted}
-    if not redirecting:
+    links = [url for url in wanted if redirecting(url)]
+    if not links:
         return found
+    loop = asyncio.get_running_loop()
+    flights = _following.setdefault(loop, {})
+    mine: dict[str, asyncio.Future[str]] = {}
+    theirs: dict[str, asyncio.Future[str]] = {}
+    for url in links:
+        if url in flights:
+            theirs[url] = flights[url]
+        else:
+            mine[url] = flights[url] = loop.create_future()
     slots = asyncio.Semaphore(RESOLVING_AT_ONCE)
-    async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
 
-        async def one(url: str) -> str:
+    async def lead(client: httpx2.AsyncClient, url: str) -> str:
+        target = url
+        try:
             async with slots:
-                return await _resolved(client, url)
+                target = await _resolved(client, url, patient)
+        finally:
+            _settle(flights, url, mine[url], target)
+        return target
 
-        targets = await asyncio.gather(*(one(url) for url in redirecting))
-    found.update(zip(redirecting, targets, strict=True))
+    async def one(client: httpx2.AsyncClient, url: str) -> str:
+        if url in mine:
+            return await lead(client, url)
+        return await asyncio.shield(theirs[url])
+
+    try:
+        async with httpx2.AsyncClient(timeout=TIMEOUT_SECONDS, follow_redirects=False) as client:
+            targets = await asyncio.gather(*(one(client, url) for url in links))
+    finally:
+        # A lookup cancelled before it began still answers whoever waits on it.
+        for url, flight in mine.items():
+            _settle(flights, url, flight, url)
+    found.update(zip(links, targets, strict=True))
     return found
+
+
+def _settle(
+    flights: dict[str, asyncio.Future[str]], url: str, flight: asyncio.Future[str], target: str
+) -> None:
+    """End one link's lookup with ``target``, for whoever waits on it."""
+    if flights.get(url) is flight:
+        del flights[url]
+    if not flight.done():
+        flight.set_result(target)
+
+
+def follow_early(urls: Sequence[str], patient: bool = False) -> None:
+    """Begin following ``urls`` now, in the background, so a prompt's links are mostly
+    followed while the rest of it is gathered rather than all at once when its batches are
+    made; :func:`resolved_links` later waits for those still under way."""
+    if not any(redirecting(url) for url in urls):
+        return
+    task = asyncio.get_running_loop().create_task(resolved_links(list(urls), patient))
+    _early.add(task)
+    task.add_done_callback(_early.discard)
 
 
 async def read_articles(urls: list[str], max_chars: int) -> dict[str, str]:
@@ -485,20 +583,30 @@ _left_unread: ContextVar[list[WantedArticles] | None] = ContextVar(
     "articles_left_unread", default=None
 )
 
+_unattended: ContextVar[bool] = ContextVar("articles_left_unattended", default=False)
+"""Whether no one waits on the prompt whose articles are left unread, so its links are
+followed patiently (:data:`UNATTENDED_REDIRECT_SECONDS`)."""
+
 
 @contextmanager
-def articles_left_unread(on: bool = True) -> Iterator[list[WantedArticles]]:
+def articles_left_unread(
+    on: bool = True, unattended: bool = False
+) -> Iterator[list[WantedArticles]]:
     """Within it (when ``on``), :func:`with_article_texts` reads nothing: each call records
     what it would have read in the list yielded and gives its headlines back as they were,
-    for Claude outside the app to write up. Tasks started inside share the list."""
+    for Claude outside the app to write up, and begins following the providers'
+    redirecting links it would list (:func:`follow_early`), patiently when ``unattended``.
+    Tasks started inside share the list."""
     wanted: list[WantedArticles] = []
     if not on:
         yield wanted
         return
     token = _left_unread.set(wanted)
+    patience = _unattended.set(unattended)
     try:
         yield wanted
     finally:
+        _unattended.reset(patience)
         _left_unread.reset(token)
 
 
@@ -524,6 +632,16 @@ def outside_choice(
             [h for h in group if h.link in tried and h.link not in first],
         )
         for group in wanted.ranked
+    ]
+
+
+def outside_links(wanted: WantedArticles) -> list[str]:
+    """Every link :func:`outside_choice` would list for ``wanted``, first choices and backups."""
+    return [
+        headline.link
+        for first, backups in outside_choice(wanted)
+        for headline in (*first, *backups)
+        if headline.link
     ]
 
 
@@ -610,18 +728,18 @@ async def with_article_texts(
         for group in groups
     ]
     if left is not None:
-        left.append(
-            WantedArticles(
-                kind=kind,
-                names=list(names) if names is not None else [kind] * len(groups),
-                ranked=ranked,
-                each=each,
-                max_chars=max_chars,
-                total=total,
-                first_groups=first_groups,
-                first_each=first_each,
-            )
+        record = WantedArticles(
+            kind=kind,
+            names=list(names) if names is not None else [kind] * len(groups),
+            ranked=ranked,
+            each=each,
+            max_chars=max_chars,
+            total=total,
+            first_groups=first_groups,
+            first_each=first_each,
         )
+        left.append(record)
+        follow_early(outside_links(record), _unattended.get())
         return groups
     texts: dict[str, str] = {}
     failed: set[str] = set()

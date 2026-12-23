@@ -37,6 +37,7 @@ from app.data.articles import (
     WantedArticles,
     kept_among,
     outside_choice,
+    outside_links,
     resolved_links,
     write_up,
 )
@@ -362,18 +363,15 @@ def articles_from_jobs(jobs: Sequence[ArticleJob]) -> OutsideArticles:
     )
 
 
-async def outside_articles(wanted: Sequence[WantedArticles]) -> OutsideArticles:
+async def outside_articles(
+    wanted: Sequence[WantedArticles], unattended: bool = False
+) -> OutsideArticles:
     """The article step for a prompt gathered without reading its articles (``wanted``),
     each link to list followed first where a provider's link only redirects
-    (:func:`~app.data.articles.resolved_links`, which asks the provider alone)."""
-    listed = [
-        headline.link
-        for job in wanted
-        for first, backups in outside_choice(job)
-        for headline in (*first, *backups)
-        if headline.link
-    ]
-    return articles_from_jobs(article_jobs(wanted, await resolved_links(listed)))
+    (:func:`~app.data.articles.resolved_links`, which asks the provider alone, patiently
+    when ``unattended``, and waits for the lookups the gathering began)."""
+    listed = [link for job in wanted for link in outside_links(job)]
+    return articles_from_jobs(article_jobs(wanted, await resolved_links(listed, unattended)))
 
 
 _MARK = re.compile(r"^===[ \t]+[<`(]?(\S+?)[>`)]?[ \t]*$", re.MULTILINE)

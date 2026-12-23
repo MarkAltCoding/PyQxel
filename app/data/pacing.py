@@ -31,6 +31,12 @@ class RequestPacer:
         """Allow ``per_minute`` requests a minute from the next slot on."""
         self._interval = 60.0 / per_minute
 
+    def hold(self, seconds: float) -> None:
+        """Start nothing for ``seconds`` from now: a refusal says the provider's limit is
+        reached, so every request waiting on this pacer waits it out, not only the one
+        refused."""
+        self._next = max(self._next, time.monotonic() + seconds)
+
     async def wait(self) -> None:
         """Wait for the next free slot."""
         async with self._lock:

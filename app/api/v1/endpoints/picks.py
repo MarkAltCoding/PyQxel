@@ -4765,12 +4765,16 @@ async def make_picks_prompt(user_id: str, request: PicksRequest) -> PicksPromptE
     # What reading the articles costs on the key is kept with the list once it is
     # imported, as a list made in the app keeps it.
     outside = request.outside_articles
+    unattended = UNATTENDED.get()
     try:
-        with metered(UsageMeter()) as usage, articles_left_unread(outside) as wanted:
+        with (
+            metered(UsageMeter()) as usage,
+            articles_left_unread(outside, unattended) as wanted,
+        ):
             context = await picks_context(user_id, request)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
-    articles = await outside_articles(wanted) if outside else None
+    articles = await outside_articles(wanted, unattended) if outside else None
     return await _picks_export(
         context,
         request,

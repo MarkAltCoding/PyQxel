@@ -47,6 +47,7 @@ from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
 from app.api.v1.endpoints.picks import (
+    UNATTENDED,
     first_pass_earnings,
     COMPETITOR_STOCKS,
     NO_FIRST_PASS,
@@ -2862,11 +2863,12 @@ async def export_portfolio_prompt(
         raise _database_error(exc) from exc
     wait = await fitting_wait(request.wait_seconds, started, "review", False, False, writes=False)
     outside = request.outside_articles
-    with articles_left_unread(outside) as wanted:
+    unattended = UNATTENDED.get()
+    with articles_left_unread(outside, unattended) as wanted:
         context = await with_holding_facts(
             user.id, context, wait, asked.candidates, request.brief_articles
         )
-    articles = await outside_articles(wanted) if outside else None
+    articles = await outside_articles(wanted, unattended) if outside else None
     return await _review_export(context, request, articles)
 
 

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.ai import outside_articles as outside
 from app.ai.articles import BRIEF_SCOPE
 from app.ai.picks import picks_messages
+from app.core.cache import configure_cache
 from app.api.v1.endpoints import markets as markets_route
 from app.api.v1.endpoints import picks as picks_route
 from app.data import articles
@@ -155,7 +156,7 @@ def test_a_redirecting_link_is_listed_where_it_leads(
     )
     asked: list[str] = []
 
-    async def resolved(client: object, url: str) -> str:
+    async def resolved(client: object, url: str, patient: bool = False) -> str:
         asked.append(url)
         return "https://publisher.example/story"
 
@@ -187,8 +188,112 @@ def test_a_refused_redirect_is_waited_out_and_followed(monkeypatch: pytest.Monke
             return await articles._resolved(client_, "https://finnhub.io/api/news?id=1")
 
     assert asyncio.run(follow()) == "https://publisher.example/story"
-    backoff = [seconds for seconds in waited if seconds >= 1]
+    # The pacer's own waits (held for the refusal, the clock unmoved) are not whole seconds.
+    backoff = [seconds for seconds in waited if seconds >= 1 and seconds == int(seconds)]
     assert backoff == [1.0, 2.0], "each refusal waits longer before asking again"
+
+
+def _finnhub_answers(statuses: list[int], asked: list[str]) -> httpx2.MockTransport:
+    """Finnhub's news links, answering each request with the next of ``statuses`` (a 302
+    to the publisher's page, or a refusal), and recording what was asked."""
+    answers = iter(statuses)
+
+    def finnhub(request: httpx2.Request) -> httpx2.Response:
+        asked.append(str(request.url))
+        status = next(answers)
+        headers = {"location": f"https://publisher.example/{request.url.params['id']}"}
+        return httpx2.Response(status, headers=headers if status == 302 else {})
+
+    return httpx2.MockTransport(finnhub)
+
+
+def test_a_followed_link_is_asked_of_finnhub_once_ever(monkeypatch: pytest.MonkeyPatch) -> None:
+    configure_cache(None, memory=True)
+    asked: list[str] = []
+    transport = _finnhub_answers([302], asked)
+    real = httpx2.AsyncClient
+    monkeypatch.setattr(httpx2, "AsyncClient", lambda **kw: real(transport=transport, **kw))
+    link = "https://finnhub.io/api/news?id=9"
+
+    first = asyncio.run(articles.resolved_links([link]))
+    again = asyncio.run(articles.resolved_links([link]))
+
+    assert first == again == {link: "https://publisher.example/9"}
+    assert asked == [link], "the second run reads where it leads from the cache"
+
+
+def test_an_unattended_run_waits_out_refusals_far_longer(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+    refusals = articles.REDIRECT_ATTEMPTS * 3
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    async def follow(patient: bool) -> str:
+        transport = _finnhub_answers([429] * refusals + [302], asked)
+        async with httpx2.AsyncClient(transport=transport) as client_:
+            return await articles._resolved(client_, "https://finnhub.io/api/news?id=3", patient)
+
+    assert asyncio.run(follow(False)) == "https://finnhub.io/api/news?id=3", "given up"
+    assert len(asked) == articles.REDIRECT_ATTEMPTS
+    asked.clear()
+    assert asyncio.run(follow(True)) == "https://publisher.example/3"
+    assert len(asked) == refusals + 1
+    backoff = [seconds for seconds in waited if seconds >= 1 and seconds == int(seconds)]
+    assert max(backoff) == articles.MAX_RETRY_SECONDS, "the waits grow, to a minute at most"
+
+
+def test_a_refusal_holds_every_lookup_on_the_server() -> None:
+    async def gap() -> float:
+        pacer = shared_pacer("redirects", articles.REDIRECTS_PER_SECOND)
+        loop = asyncio.get_running_loop()
+        await pacer.wait()
+        pacer.hold(0.3)
+        before = loop.time()
+        await pacer.wait()
+        return loop.time() - before
+
+    assert asyncio.run(gap()) >= 0.29
+
+
+def test_a_prompts_links_are_followed_as_soon_as_its_articles_are_chosen(
+    no_reading: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    began = asyncio.Event()
+    release = asyncio.Event()
+
+    async def resolved(client: object, url: str, patient: bool = False) -> str:
+        asked.append(url)
+        began.set()
+        await release.wait()
+        return url.replace("finnhub.io/api/news?id=", "publisher.example/")
+
+    monkeypatch.setattr(articles, "_resolved", resolved)
+    feed = [
+        NewsHeadline(published_at=MOMENT, source="Wire", headline=f"story {n}").linked(
+            f"https://finnhub.io/api/news?id={n}", n
+        )
+        for n in range(3)
+    ]
+
+    async def run() -> list[str]:
+        with articles.articles_left_unread(unattended=True) as wanted:
+            await articles.with_article_texts([feed], 1, PICKS_ARTICLE_CHARS, names=["AAA"])
+            await asyncio.wait_for(began.wait(), 1)
+        assert asked, "the lookups began while the prompt was still gathered"
+        making = asyncio.create_task(outside.outside_articles(wanted, unattended=True))
+        await asyncio.sleep(0)
+        release.set()
+        plan = await making
+        return [link.link for link in plan.jobs[0].groups[0].links]
+
+    listed = asyncio.run(run())
+    assert sorted(asked) == sorted(set(asked)), "each link asked once, not again for the batches"
+    assert listed[0] == "https://publisher.example/0"
 
 
 def test_redirects_are_paced_across_the_server() -> None:

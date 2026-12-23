@@ -598,10 +598,17 @@ time, refusals began after about a dozen at 25 a second. At 10 a second, 300 in 
 were all answered. Until version 0.5.7 a refused link was listed as it was, so most links
 of the December 21, 2026 batches were Finnhub's own, which claude.ai's fetch tool was
 then rate-limited on in turn. Now every lookup waits on one pacer of
-`REDIRECTS_PER_SECOND` (8) for the whole server (`app/data/articles.py: _resolved`), and
-a refused one waits and is asked again, up to `REDIRECT_ATTEMPTS` times, rather than
-being left unfollowed: a few minutes for the thousand-odd links, first choices and
-backups, of an "All data" list.
+`REDIRECTS_PER_SECOND` (8) for the whole server (`app/data/articles.py: _resolved`); a
+refusal holds every lookup for its wait (`RequestPacer.hold`), and the refused link is
+asked again, up to `REDIRECT_ATTEMPTS` times while a person waits, or for
+`UNATTENDED_REDIRECT_SECONDS` (30 minutes, waits growing to a minute) in a scheduled or
+background run. Where a link leads is kept for `REDIRECT_KEEP_SECONDS` (half a year), in
+memory and in Redis when it is set, so each story is asked of Finnhub once across runs,
+users, and instances. The lookups begin as soon as the gathering chooses a stock's
+articles (`follow_early`, from `with_article_texts`), so an "All data" list's
+thousand-odd links, first choices and backups, are mostly followed while the rest of it
+is gathered; making the batches waits only for those still under way, and a link asked
+twice at once goes to Finnhub once.
 
 **Market and deal news outside the app.** Finnhub's market feed (`/news?category=general`)
 links Reuters through Google News (`news.google.com/rss/articles/…`, 85 of 100 stories on
