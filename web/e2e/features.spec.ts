@@ -1298,6 +1298,12 @@ test('the news articles can be written up in Claude outside the app, batch by ba
   await expect(
     outside.getByText('Batch 2 has no answer: those stocks will have headlines only.'),
   ).toBeVisible()
+  // A reload keeps what was pasted for the same batches until the main prompt is built.
+  await page.reload()
+  await page.getByText('Use Claude outside the app, without API costs').click()
+  await outside.getByRole('button', { name: 'Get the prompt', exact: true }).click()
+  await expect(answer).toHaveValue(/Wrote 60 of 60/)
+  await expect(outside.getByText('Found 60 of 60 write-ups.')).toBeVisible()
   await outside.locator('.outside-articles').screenshot({ path: info.outputPath('articles.png') })
   const wide = await page.evaluate(() => document.documentElement.scrollWidth)
   expect(wide).toBeLessThanOrEqual(info.project.name === 'phone' ? 412 : 1280)
@@ -1661,6 +1667,16 @@ test('the whole screener is weighed in two passes, outside the app too', async (
   expect(imported).toMatchObject({ request: { whole_screener: true, shortlist_size: 300 } })
   await expect(page.getByText(/Finish step 1 first/)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Get the prompt' })).toBeEnabled()
+
+  // Editing the notes keeps the first pass, and says the main prompt takes the new ones.
+  const notes = page.locator('#picks-form').getByLabel('Anything else')
+  const before = await notes.inputValue()
+  await notes.fill(`${before} prefer dividends`)
+  await expect(page.getByText(/Your notes changed after this first pass/)).toBeVisible()
+  await expect(page.getByText(/Finish step 1 first/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Get the prompt' })).toBeEnabled()
+  await notes.fill(before)
+  await expect(page.getByText(/Your notes changed after this first pass/)).toHaveCount(0)
 
   // Left as the other tests expect it: the choice follows the account.
   await whole.uncheck()

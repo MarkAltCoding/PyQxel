@@ -480,19 +480,29 @@ export function PortfolioReviewCard({
     candidates,
     extra_context: contextForRequest(extra),
   })
-  const firstPassKey = JSON.stringify({
-    scope: scopeRequest(),
-    risk: profile().risk_tolerance,
-    horizon: profile().horizon_years,
-    notes: profile().notes,
-    candidates,
-    extra: contextForRequest(extra),
-  })
+  // The notes are left out, as for the picks: the review's prompt carries them as they are
+  // now, and an edit to them should not undo a shortlist made in several chats. Keys kept
+  // before version 0.5.7 held them, and are still taken.
+  const firstPassFingerprint = (withNotes: boolean) =>
+    JSON.stringify({
+      scope: scopeRequest(),
+      risk: profile().risk_tolerance,
+      horizon: profile().horizon_years,
+      notes: withNotes ? profile().notes : undefined,
+      candidates,
+      extra: contextForRequest(extra),
+    })
+  const firstPassKey = firstPassFingerprint(false)
   const [firstPass, setFirstPass] = useState<FirstPassResult | null>(
     () => keptExport<{ key: string; result: FirstPassResult }>(firstPassName)?.result ?? null,
   )
+  const firstPassKept = keptExport<{ key: string }>(firstPassName)?.key
   const keptFirstPass =
-    firstPass && keptExport<{ key: string }>(firstPassName)?.key === firstPassKey ? firstPass : null
+    firstPass &&
+    firstPassKept !== undefined &&
+    [firstPassKey, firstPassFingerprint(true)].includes(firstPassKept)
+      ? firstPass
+      : null
   const keepFirstPass = (result: FirstPassResult | null) => {
     keepExport(firstPassName, result ? { key: firstPassKey, result } : null)
     setFirstPass(result)
@@ -952,6 +962,7 @@ export function PortfolioReviewCard({
             <OutsideArticles
               plan={articleStep.exported.outside_articles}
               initial={articleAnswers}
+              keepAs="review"
               onBuild={(answers, effort) => buildWithArticles(answers, effort, finish)}
             />
           )

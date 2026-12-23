@@ -8,7 +8,14 @@ import type {
   OutsideArticles as OutsideArticlesPlan,
 } from '../api/types'
 import { listed } from '../lib/format'
-import { ARTICLE_WRITERS, batchNames, type ArticleWriter } from '../lib/outsideArticles'
+import {
+  ARTICLE_WRITERS,
+  batchNames,
+  dropBatchAnswers,
+  keepBatchAnswers,
+  keptBatchAnswers,
+  type ArticleWriter,
+} from '../lib/outsideArticles'
 import {
   OUTSIDE_EFFORTS,
   storeOutsideEffort,
@@ -28,20 +35,33 @@ const COUNT_AFTER_MS = 600
  * The news articles of a picks prompt, written up in Claude outside the app before the main
  * prompt: one prompt per batch, each pasted into its own chat (Sonnet does it well), and
  * each answer pasted back and counted. `onBuild` completes the main prompt with them; a
- * batch left empty keeps its stocks' headlines only.
+ * batch left empty keeps its stocks' headlines only. With `keepAs`, the answers are kept in
+ * this browser for the same batches until the main prompt is built, so they outlast the
+ * step being hidden or the page being reloaded.
  */
 export function OutsideArticles({
   plan,
   onBuild,
   initial,
+  keepAs,
 }: {
   plan: OutsideArticlesPlan
   /** Completes the main prompt with the answers pasted, by batch, and the effort noted. */
   onBuild: (answers: ArticleAnswer[], effort: OutsideEffort | null) => Promise<void>
   /** Answers pasted before, by batch number, as when coming back to this step. */
   initial?: Record<number, string>
+  /** The name the answers are kept under in this browser, one per kind of prompt. */
+  keepAs?: string
 }) {
-  const [answers, setAnswers] = useState<Record<number, string>>(initial ?? {})
+  const [answers, setAnswers] = useState<Record<number, string>>(() => {
+    const kept = keepAs ? keptBatchAnswers(keepAs, plan) : {}
+    return initial && Object.keys(initial).length > 0 ? initial : kept
+  })
+  const answer = (number: number, text: string) => {
+    const next = { ...answers, [number]: text }
+    setAnswers(next)
+    if (keepAs) keepBatchAnswers(keepAs, plan, next)
+  }
   const [effort, setEffort] = useState(storedOutsideEffort)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -59,6 +79,7 @@ export function OutsideArticles({
           .map((batch) => ({ number: batch.number, response: answers[batch.number] ?? '' })),
         effort,
       )
+      if (keepAs) dropBatchAnswers(keepAs)
     } catch (failure) {
       setError(failure)
     } finally {
@@ -85,7 +106,7 @@ export function OutsideArticles({
           key={batch.number}
           batch={batch}
           answer={answers[batch.number] ?? ''}
-          onAnswer={(text) => setAnswers((kept) => ({ ...kept, [batch.number]: text }))}
+          onAnswer={(text) => answer(batch.number, text)}
         />
       ))}
       <div className="field">

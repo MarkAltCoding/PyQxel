@@ -107,7 +107,11 @@ export function ExternalClaude({
   // A link to this section (…#id) means the person wants it open. Read from the window,
   // since the section is also drawn outside a router.
   const linked = id !== undefined && window.location.hash === `#${id}`
-  const locked = Boolean(firstStep) && waitingForFirstStep
+  // Step 1 holds back a prompt not yet had. One already on screen stays, with the steps
+  // it is in (its article batches), since it holds what was asked when it was made; only a
+  // fresh one waits for step 1.
+  const waiting = Boolean(firstStep) && waitingForFirstStep
+  const locked = waiting && exported === null
   const note = (next: OutsideEffort | null) => {
     setEffort(next)
     storeOutsideEffort(next)
@@ -231,11 +235,17 @@ export function ExternalClaude({
                 <InfoTip topic="outsideClaude" />
               </p>
               {beforePrompt}
+              {waiting && (
+                <Notice>
+                  Step 1 changed since this prompt was made, which holds the shortlist it had.
+                  Finish step 1 again before getting a fresh prompt.
+                </Notice>
+              )}
               <div className="filter-row" style={{ alignItems: 'center' }}>
                 <button
                   type="button"
                   className="button small"
-                  disabled={disabled || loading}
+                  disabled={disabled || loading || waiting}
                   onClick={() => void prepare()}
                 >
                   {loading

@@ -135,10 +135,14 @@ const BACKGROUND_PROMPT_NAME = 'picksBackgroundPrompt'
 const PROMPT_MARGIN_SECONDS = 240
 const FIRST_PASS_NAME = 'picks-first-pass'
 
-/** What a first pass made outside the app was made for: another profile, kinds of
- * security, holdings, added tickers, or shortlist size needs a new one. */
-const firstPassFingerprint = (asked: PicksRequest) => ({
-  profile: asked.profile,
+/** What a first pass made outside the app was made for: another holding period, risk,
+ * kinds of security, holdings, added tickers, additional context, or shortlist size needs
+ * a new one. The notes do not (unless `withNotes`, as keys kept before version 0.5.7
+ * were): the main prompt carries the notes as they are now, a shortlist of hundreds is
+ * seldom changed by an edit to them, and such an edit once hid a step 2 whose article
+ * batches were half pasted. */
+const firstPassFingerprint = (asked: PicksRequest, withNotes = false) => ({
+  profile: withNotes ? asked.profile : { ...asked.profile, notes: undefined },
   holdings: asked.holdings_portfolios,
   added: asked.added_symbols,
   shortlist: asked.shortlist_size,
@@ -297,6 +301,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // needs a prompt built in the background, which it remains.
   const builtUsed = usePromptUsed(builtPrompt)
   const useBuilt = promptInBackground || (promptReady && !skipBuilt && !builtUsed)
+  // A prompt being built in the background, or built and chosen, holds its own first pass,
+  // so no edit to the form locks its step 2 behind step 1.
+  const builtHolds =
+    builtPrompt !== null &&
+    !builtUsed &&
+    (backgroundGoing(builtPrompt) || (promptReady && !skipBuilt))
   // Until the wait plans answer, whether the prompt must be built in the background is not
   // known, so no prompt is offered that might be the thinner one made in the app.
   const checkingPlans = waitPlans.isPending && problem === null && !useBuilt
@@ -413,12 +423,21 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     return kept?.result ?? null
   })
   const firstPassKey = JSON.stringify(firstPassFingerprint(request(false)))
+  const firstPassKept = keptExport<{ key: string; notes?: string | null }>(FIRST_PASS_NAME)
   const keptFirstPass =
-    firstPass && keptExport<{ key: string }>(FIRST_PASS_NAME)?.key === firstPassKey
+    firstPass &&
+    firstPassKept &&
+    [firstPassKey, JSON.stringify(firstPassFingerprint(request(false), true))].includes(
+      firstPassKept.key,
+    )
       ? firstPass
       : null
+  // Notes edited since the first pass are carried by the main prompt; the shortlist stays.
+  const notesNow = request(false).profile?.notes ?? null
+  const notesChanged =
+    keptFirstPass !== null && firstPassKept?.notes !== undefined && firstPassKept.notes !== notesNow
   const keepFirstPass = (result: FirstPassResult | null) => {
-    keepExport(FIRST_PASS_NAME, result ? { key: firstPassKey, result } : null)
+    keepExport(FIRST_PASS_NAME, result ? { key: firstPassKey, result, notes: notesNow } : null)
     setFirstPass(result)
   }
 
@@ -841,6 +860,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
             <OutsideArticles
               plan={articleStep.exported.outside_articles}
               initial={articleAnswers}
+              keepAs="picks"
               onBuild={(answers, effort) => buildWithArticles(answers, effort, finish)}
             />
           )
@@ -912,7 +932,10 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         }
         webSearch={webSearch}
         waitingForFirstStep={
-          form.wholeScreener && keptFirstPass === null && firstPassEstimate.data?.needed !== false
+          form.wholeScreener &&
+          keptFirstPass === null &&
+          firstPassEstimate.data?.needed !== false &&
+          !builtHolds
         }
         firstStep={
           form.wholeScreener ? (
@@ -923,6 +946,11 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
               }
               made={keptFirstPass}
               onMade={keepFirstPass}
+              madeNote={
+                notesChanged
+                  ? 'Your notes changed after this first pass: the main prompt uses the new ones. Make it again only if they should change the shortlist.'
+                  : undefined
+              }
               disabled={writing || problem !== null}
             />
           ) : undefined

@@ -24,6 +24,7 @@ export function FirstPassOutside({
   importAnswers,
   made,
   onMade,
+  madeNote,
   disabled = false,
 }: {
   /** The first pass's prompts, one per part, for the options chosen now. */
@@ -33,6 +34,8 @@ export function FirstPassOutside({
   /** The shortlist made from pasted answers, if one is kept. */
   made: FirstPassResult | null
   onMade: (result: FirstPassResult | null) => void
+  /** Something to say about the kept shortlist, such as the notes having changed since. */
+  madeNote?: string
   disabled?: boolean
 }) {
   const [exported, setExported] = useState<FirstPassPromptExport | null>(null)
@@ -118,6 +121,7 @@ export function FirstPassOutside({
           <button type="button" className="button ghost small" onClick={() => onMade(null)}>
             Make it again
           </button>
+          {madeNote && <> {madeNote}</>}
         </Notice>
       ) : (
         <>

@@ -105,6 +105,28 @@ describe('ExternalClaude', () => {
     expect(getPrompt).toHaveBeenCalled()
   })
 
+  it('keeps a prompt already had, and its step, when step 1 turns undone', async () => {
+    const pending = { ...PROMPT, pending: true }
+    const step = <strong>Step 1 of 2: the first pass</strong>
+    const props = {
+      getPrompt: async () => pending,
+      onPaste: vi.fn(),
+      firstStep: step,
+      promptStep: () => <p>Paste each batch</p>,
+    }
+    const { rerender } = render(<ExternalClaude {...props} />)
+    await open()
+    await userEvent.click(screen.getByRole('button', { name: 'Get the prompt' }))
+    expect(await screen.findByText('Paste each batch')).toBeInTheDocument()
+
+    // An edit to the form undoes step 1: the batches stay, and only a fresh prompt waits.
+    rerender(<ExternalClaude {...props} waitingForFirstStep />)
+    expect(screen.getByText('Paste each batch')).toBeInTheDocument()
+    expect(screen.queryByText(/Finish step 1 first/)).toBeNull()
+    expect(screen.getByText(/Step 1 changed since this prompt was made/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Get a fresh prompt' })).toBeDisabled()
+  })
+
   it('asks an analysis for the effort used, and remembers it', async () => {
     const onPaste = vi.fn(async () => undefined)
     const { unmount } = render(

@@ -6,6 +6,7 @@
 // remembered; outside the app is the default, so getting a prompt costs nothing.
 
 import type { OutsideArticles } from '../api/types'
+import { keepExport, keptExport } from './exportedPrompts'
 import { listed } from './format'
 import { readStored, writeStored } from './storage'
 
@@ -55,4 +56,53 @@ export function completedNote(plan: OutsideArticles | null | undefined): string 
       `${skipped.length === 1 ? 'Batch' : 'Batches'} ${listed(skipped.map(String))} ${skipped.length === 1 ? 'was' : 'were'} skipped: those stocks have headlines only.`,
     )
   return parts.join(' ')
+}
+
+/** A short fingerprint of a batch plan: each batch's stocks and links, which say what its
+ * answer is for. Two plans with the same links take the same answers. */
+export function batchPlanKey(plan: OutsideArticles): string {
+  const text = JSON.stringify(
+    plan.batches.map((batch) => [
+      batch.number,
+      batch.groups.map((group) => [group.name, group.links]),
+    ]),
+  )
+  // Two 32-bit FNV-1a hashes with different seeds, enough to tell plans apart.
+  let first = 0x811c9dc5
+  let second = 0x01000193 ^ text.length
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index)
+    first = Math.imul(first ^ code, 0x01000193)
+    second = Math.imul(second ^ code, 0x5bd1e995)
+  }
+  return `${(first >>> 0).toString(36)}-${(second >>> 0).toString(36)}-${plan.batches.length}`
+}
+
+/** Where the answers pasted for one kind of prompt's batches are kept in this browser. */
+const answersName = (name: string) => `${name}-article-answers`
+
+/**
+ * The answers pasted for `plan`'s batches, by batch number, kept so that they outlast the
+ * step being hidden, the page being left, or a reload until the main prompt is built;
+ * none when the kept ones were pasted for another plan. They stay in this browser alone
+ * (`pyqxel.exportedPrompt.*` is local), as the prompt they belong to does.
+ */
+export function keptBatchAnswers(name: string, plan: OutsideArticles): Record<number, string> {
+  const kept = keptExport<{ key: string; answers: Record<number, string> }>(answersName(name))
+  return kept?.key === batchPlanKey(plan) ? kept.answers : {}
+}
+
+/** Keeps the answers pasted for `plan`'s batches; none pasted forgets them. */
+export function keepBatchAnswers(
+  name: string,
+  plan: OutsideArticles,
+  answers: Record<number, string>,
+): void {
+  const pasted = Object.values(answers).some((answer) => answer.trim())
+  keepExport(answersName(name), pasted ? { key: batchPlanKey(plan), answers } : null)
+}
+
+/** Forgets the kept answers, once the main prompt is built from them. */
+export function dropBatchAnswers(name: string): void {
+  keepExport(answersName(name), null)
 }
