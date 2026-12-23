@@ -111,10 +111,60 @@ length (measured December 7, 2026)."""
 
 SECTION = re.compile(r"^===\s+(\S+)\s*$", re.MULTILINE)
 
+MIN_WRITE_UP_CHARS: int = 40
+"""Fewest characters a write-up holds: a sentence of fact. Anything shorter ("N/A", "See
+above.", "Skipped") is a note about the page, not its story."""
+
+NOT_READ_MARKS = re.compile(
+    r"^\W*(unreadable|not\s+(fetched|read|reached|retrieved|accessible|attempted)|skipped"
+    r"|n/a|no\s+(article|content|story|text)\s+(found|available|fetched))\b",
+    re.IGNORECASE,
+)
+"""How a section that is not a write-up begins, whatever its length: :data:`UNREADABLE`,
+or another mark of a page never read, such as "NOT FETCHED (fetch service rate limit)",
+which a batch answer on claude.ai once gave about 60 links its fetch tool's rate limit
+stopped."""
+
+NOTE_MARKS = re.compile(
+    r"^\W*(could\s*n[o’']?t|unable\s+to|cannot|can[’']t|failed|error|blocked|paywall(ed)?"
+    r"|unavailable|not\s+available|access\s+denied|forbidden|timed\s+out|rate[- ]limit(ed)?"
+    r"|robots)\b",
+    re.IGNORECASE,
+)
+"""How a short note on a page that was not read begins ("Failed to fetch: 403", "Error:
+429"): words a story may also open with, so only a short section is judged by them."""
+
+FAILED_FETCH = re.compile(
+    r"\b((could\s*n[o’']?t|unable\s+to|cannot|can[’']t|failed\s+to|did\s*n[o’']?t)"
+    r"\s+(be\s+)?(fetch|read|reach|access|open|load|retriev)\w*"
+    r"|not\s+(fetched|reached|retrieved)|robots\.txt|access\s+denied)",
+    re.IGNORECASE,
+)
+"""What a short section says when it explains why a page was not read rather than give its
+story, as "The page could not be fetched (HTTP 403)." does."""
+
+SHORT_NOTE_CHARS: int = 300
+"""Longest section judged by :data:`NOTE_MARKS` and :data:`FAILED_FETCH`: a longer one is
+a write-up, whatever it mentions, since even a brief write-up runs several sentences."""
+
+
+def not_a_write_up(body: str) -> bool:
+    """Whether a section's ``body`` is something other than an article's write-up: empty,
+    marked :data:`UNREADABLE` or the like (:data:`NOT_READ_MARKS`), a short note on why
+    the page was not read (:data:`NOTE_MARKS`, :data:`FAILED_FETCH`), or too short to hold a story
+    (:data:`MIN_WRITE_UP_CHARS`). Such a link counts as unread, so its stock keeps its
+    headline and summary, and its place may go to a backup."""
+    text = body.strip()
+    if len(text) < MIN_WRITE_UP_CHARS or NOT_READ_MARKS.match(text):
+        return True
+    short = len(text) <= SHORT_NOTE_CHARS
+    return short and (NOTE_MARKS.match(text) is not None or FAILED_FETCH.search(text) is not None)
+
 
 def sections(text: str, urls: list[str]) -> dict[str, str]:
-    """The article written under each of ``urls`` in ``text``, leaving out the ones marked
-    :data:`UNREADABLE` and any link the request did not ask for."""
+    """The article written under each of ``urls`` in ``text``, leaving out the ones that are
+    no write-up (:func:`not_a_write_up`, such as those marked :data:`UNREADABLE`) and any
+    link the request did not ask for."""
     wanted = set(urls)
     found: dict[str, str] = {}
     marks = list(SECTION.finditer(text))
@@ -122,7 +172,7 @@ def sections(text: str, urls: list[str]) -> dict[str, str]:
         url = mark.group(1)
         end = marks[index + 1].start() if index + 1 < len(marks) else len(text)
         body = text[mark.end() : end].strip()
-        if url in wanted and body and not body.startswith(UNREADABLE):
+        if url in wanted and not not_a_write_up(body):
             found[url] = body
     return found
 

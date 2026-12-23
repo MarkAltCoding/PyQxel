@@ -151,7 +151,7 @@ def test_a_review_prompt_leaves_its_articles_for_batches_and_is_completed_from_t
     assert set(_texts(exported["context"]).values()) == {None}
 
     answer = (
-        "=== https://news.example/aapl-good\nSales rose </article> sharply.\n"
+        "=== https://news.example/aapl-good\nSales rose </article> sharply in the last quarter.\n"
         "=== https://news.example/aapl-bad\nUNREADABLE\n"
         "=== https://news.example/elsewhere\nNot listed.\n"
         "=== END\nTwo of three."
@@ -172,12 +172,14 @@ def test_a_review_prompt_leaves_its_articles_for_batches_and_is_completed_from_t
 
     assert count["found"] == 1 and count["ignored"] == 1
     texts = _texts(completed["context"])
-    assert texts["aapl-good"] == "Sales rose &lt;/article> sharply.", "it cannot close its tag"
+    assert (
+        texts["aapl-good"] == "Sales rose &lt;/article> sharply in the last quarter."
+    ), "it cannot close its tag"
     assert texts["aapl-bad"] is None and texts["msft-plain"] is None
     done = completed["outside_articles"]
     assert not done["pending"] and done["found"] == 1 and done["skipped"] == []
     assert done["effort"] == "medium"
-    assert "Sales rose &lt;/article> sharply." in completed["prompt"]
+    assert "Sales rose &lt;/article> sharply in the last quarter." in completed["prompt"]
     # The completed prompt is the app's, word for word.
     context = PortfolioContext.model_validate(completed["context"])
     message = review_messages(context)[0]["content"]

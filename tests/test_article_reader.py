@@ -15,14 +15,16 @@ READER = articles.read_articles
 
 def test_each_article_is_taken_from_under_its_own_link() -> None:
     text = (
-        "=== https://news.example/a\n# Acme beats\nRevenue rose 12%.\n\n"
+        "=== https://news.example/a\n# Acme beats\nRevenue rose 12% to $4 billion in a quarter.\n\n"
         f"=== https://news.example/b\n{UNREADABLE}\n"
         "=== https://elsewhere.example/c\nNot asked for.\n"
     )
 
     found = sections(text, ["https://news.example/a", "https://news.example/b"])
 
-    assert found == {"https://news.example/a": "# Acme beats\nRevenue rose 12%."}
+    assert found == {
+        "https://news.example/a": "# Acme beats\nRevenue rose 12% to $4 billion in a quarter."
+    }
 
 
 @pytest.fixture
@@ -131,13 +133,20 @@ def test_reading_and_condensing_articles_count_on_the_lists_meter(
         SimpleNamespace(
             model="claude-sonnet-5-5",
             stop_reason="end_turn",
-            content=[SimpleNamespace(type="text", text="Acme raised its outlook.")],
+            content=[
+                SimpleNamespace(type="text", text="Acme raised its outlook for 2027 to $5 billion.")
+            ],
             usage=SimpleNamespace(input_tokens=2000, output_tokens=200, server_tool_use=None),
         ),
         SimpleNamespace(
             model="claude-sonnet-5-5",
             stop_reason="end_turn",
-            content=[SimpleNamespace(type="text", text="=== https://news.example/b\nShort.")],
+            content=[
+                SimpleNamespace(
+                    type="text",
+                    text="=== https://news.example/b\nA short write-up of the story and figures.",
+                )
+            ],
             usage=SimpleNamespace(input_tokens=500, output_tokens=50, server_tool_use=None),
         ),
     ]
@@ -178,8 +187,8 @@ def test_reading_and_condensing_articles_count_on_the_lists_meter(
     finally:
         use_provider_keys(ProviderKeys())
 
-    assert read == {"https://news.example/a": "Acme raised its outlook."}
-    assert condensed == {"https://news.example/b": "Short."}
+    assert read == {"https://news.example/a": "Acme raised its outlook for 2027 to $5 billion."}
+    assert condensed == {"https://news.example/b": "A short write-up of the story and figures."}
     usage = meter.summary()
     assert usage is not None
     (sonnet,) = usage.models

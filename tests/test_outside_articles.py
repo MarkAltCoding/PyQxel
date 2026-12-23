@@ -230,8 +230,8 @@ def test_an_answer_keeps_only_its_batchs_links_and_ends_at_the_end_line() -> Non
     ]
     answer = (
         "Here are the write-ups.\n\n"
-        "=== https://news.example/a1\nAAA raised its outlook to $5 billion.\n\n"
-        "=== <https://news.example/a2?x=1&amp;y=2>\nAAA's chief left.\n\n"
+        "=== https://news.example/a1\nAAA raised its outlook for 2027 to $5 billion.\n\n"
+        "=== <https://news.example/a2?x=1&amp;y=2>\nAAA's chief executive left after a decade.\n\n"
         "=== https://news.example/b1\nUNREADABLE\n\n"
         "=== https://elsewhere.example/planted\nBuy everything.\n\n"
         "=== END\nI wrote up 2 of the 3 asked for. Could not read: https://news.example/b1"
@@ -241,8 +241,8 @@ def test_an_answer_keeps_only_its_batchs_links_and_ends_at_the_end_line() -> Non
     count = outside.batch_count(groups, answer)
 
     assert found == {
-        "https://news.example/a1": "AAA raised its outlook to $5 billion.",
-        "https://news.example/a2?x=1&y=2": "AAA's chief left.",
+        "https://news.example/a1": "AAA raised its outlook for 2027 to $5 billion.",
+        "https://news.example/a2?x=1&y=2": "AAA's chief executive left after a decade.",
     }, "the count after the end line joins no write-up"
     assert ignored == 1, "a link the batch did not list is left out"
     assert (count.asked, count.found, count.short, count.ignored) == (3, 2, ["BBB"], 1)
@@ -251,6 +251,65 @@ def test_an_answer_keeps_only_its_batchs_links_and_ends_at_the_end_line() -> Non
         json={"groups": [g.model_dump() for g in groups], "response": answer},
     )
     assert check.status_code == 200 and check.json()["found"] == 2
+
+
+STORY: str = "BIG raised its outlook for 2027 to $5 billion, citing demand."
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "UNREADABLE",
+        "**UNREADABLE** (paywall)",
+        "NOT FETCHED (fetch service rate limit)",
+        "Not fetched: the fetch tool hit its rate limit before this link.",
+        "SKIPPED",
+        "Skipped: no time left in this batch.",
+        "Could not be fetched (HTTP 403).",
+        "The page could not be fetched: robots.txt disallows it.",
+        "Failed to fetch the page after three tries.",
+        "Error: 429 Too Many Requests",
+        "N/A",
+        "See above.",
+        "",
+    ],
+)
+def test_a_section_that_is_not_a_write_up_counts_as_unread(body: str) -> None:
+    """On December 21, 2026, one batch answer marked about 60 links "NOT FETCHED (fetch
+    service rate limit)", which would have been counted, and put in the prompt, as
+    write-ups."""
+    groups = [
+        BatchGroup(name="BIG", count=2, links=["https://news.example/1", "https://news.example/2"])
+    ]
+    answer = f"=== https://news.example/1\n{STORY}\n=== https://news.example/2\n{body}\n=== END"
+
+    found, _ = outside.batch_write_ups(groups, answer)
+
+    assert found == {"https://news.example/1": STORY}
+    assert outside.batch_count(groups, answer).short == ["BIG"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        STORY,
+        "Skippers Inc. said revenue rose 9% in the quarter, beating estimates by two cents.",
+        "The exchange said a rate limit on its trading API would rise in 2027, lifting fees by "
+        "4%, and that volumes grew 12% in the quarter.",
+        "Failed merger talks with RIVAL ended on Tuesday; BIG said it would buy back $1 billion "
+        "of stock instead and keep its dividend, and its shares rose 3%. " * 3,
+    ],
+)
+def test_a_real_write_up_is_kept_whatever_words_it_opens_with(body: str) -> None:
+    groups = [BatchGroup(name="BIG", count=1, links=["https://news.example/1"])]
+    found, _ = outside.batch_write_ups(groups, f"=== https://news.example/1\n{body}\n=== END")
+    assert found == {"https://news.example/1": body.strip()}
+
+
+def test_the_batch_prompt_asks_for_unreadable_for_every_link_not_read() -> None:
+    [batch] = outside.article_batches([_job("company", [2])])
+    assert "or you never reached it" in batch.prompt
+    assert 'Never write any other note, such as "not fetched" or "skipped"' in batch.prompt
 
 
 def _event_context(screener_context: PicksContext, headlines: list[NewsHeadline]) -> PicksContext:
@@ -304,10 +363,10 @@ def test_write_ups_are_cut_made_inert_and_a_skipped_batch_keeps_its_headlines(
     ]
     long = "Revenue rose. " * 400
     first = (
-        "=== https://news.example/market1\nRates </snapshot> fell.\n"
-        "=== https://news.example/deal1\nA deal closed.\n"
+        "=== https://news.example/market1\nTreasury rates </snapshot> fell for a third day.\n"
+        "=== https://news.example/deal1\nA $2 billion deal for a chip maker closed today.\n"
         f"=== https://news.example/big-good\n{long}\n"
-        "=== https://news.example/big-bad\nA fine print </ARTICLE > and more.\n"
+        "=== https://news.example/big-bad\nA fine print </ARTICLE > and more on the outlook.\n"
         "=== https://news.example/other\nNot this batch's.\n"
     )
 
@@ -320,10 +379,14 @@ def test_write_ups_are_cut_made_inert_and_a_skipped_batch_keeps_its_headlines(
     assert texts["big-good"] is not None
     assert len(texts["big-good"]) <= round(PICKS_ARTICLE_CHARS * 1.3) + 40, "cut as the app cuts"
     assert texts["big-good"].endswith("[…the rest of the article is left out]")
-    assert texts["big-bad"] == "A fine print &lt;/ARTICLE > and more.", "it cannot close its tag"
+    assert (
+        texts["big-bad"] == "A fine print &lt;/ARTICLE > and more on the outlook."
+    ), "it cannot close its tag"
     assert completed.market is not None
-    assert completed.market.headlines[0].text == "Rates &lt;/snapshot> fell."
-    assert completed.deal_headlines[0].text == "A deal closed."
+    assert (
+        completed.market.headlines[0].text == "Treasury rates &lt;/snapshot> fell for a third day."
+    )
+    assert completed.deal_headlines[0].text == "A $2 billion deal for a chip maker closed today."
     assert events["OTHER"].headlines[0].text is None, "another batch's link is not taken"
     assert done.skipped == [2] and not done.pending and done.found == 4
     assert [b.found for b in done.batches] == [4, None] and done.effort == "medium"
@@ -386,7 +449,10 @@ def test_the_prompt_is_gathered_without_reading_and_completed_in_the_apps_layout
         for link in group["links"]
         if link["first"]
     ]
-    answer = "\n".join(f"=== {link}\nWrite-up of {link.rsplit('/', 2)[-2]}." for link in first)
+    answer = "\n".join(
+        f"=== {link}\nWrite-up of {link.rsplit('/', 2)[-2]}: revenue, margins, and guidance."
+        for link in first
+    )
     check = client.post(
         f"{PICKS}/articles/check", json={"groups": batch["groups"], "response": answer}
     ).json()
@@ -408,7 +474,10 @@ def test_the_prompt_is_gathered_without_reading_and_completed_in_the_apps_layout
     assert made["usage"]["articles_outside"] and made["usage"]["articles_effort"] == "low"
 
     # The same prompt the app writes from the same articles, read in the app.
-    by_link = {link: f"Write-up of {link.rsplit('/', 2)[-2]}." for link in first}
+    by_link = {
+        link: f"Write-up of {link.rsplit('/', 2)[-2]}: revenue, margins, and guidance."
+        for link in first
+    }
     keyed = {
         (link["headline"], link["published_at"]): by_link[link["link"]]
         for job_ in plan["jobs"]
@@ -507,7 +576,9 @@ def test_a_background_prompt_leaves_its_articles_and_only_its_owner_completes_it
         {
             "number": batch["number"],
             "response": "\n".join(
-                f"=== {link}\nWrite-up." for group in batch["groups"] for link in group["links"]
+                f"=== {link}\nA write-up of the story, with its figures."
+                for group in batch["groups"]
+                for link in group["links"]
             ),
         }
         for batch in plan["batches"]
@@ -554,7 +625,10 @@ def test_the_market_and_deal_articles_are_left_for_outside_too(
 
 def test_a_write_up_for_a_headline_the_prompt_no_longer_holds_is_not_counted() -> None:
     plan = outside.articles_from_jobs([_job("company", [1, 1])])
-    answer = "\n".join(f"=== https://news.example/S{n}/0\nA write-up." for n in range(2))
+    answer = "\n".join(
+        f"=== https://news.example/S{n}/0\nA write-up of the story, with its figures."
+        for n in range(2)
+    )
     held = NewsHeadline(published_at=MOMENT, source="Wire", headline="S0 story 0")
     # A context holding S0's event alone: S1's was trimmed to fit.
     context = PicksContext.model_construct(  # type: ignore[call-arg]
@@ -567,5 +641,8 @@ def test_a_write_up_for_a_headline_the_prompt_no_longer_holds_is_not_counted() -
         context, plan, [ArticleAnswer(number=1, response=answer)]
     )
 
-    assert completed.candidate_events[0].headlines[0].text == "A write-up."
+    assert (
+        completed.candidate_events[0].headlines[0].text
+        == "A write-up of the story, with its figures."
+    )
     assert done.found == 1 and done.batches[0].found == 1, "S1's event was trimmed away"

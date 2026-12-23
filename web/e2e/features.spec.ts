@@ -1285,13 +1285,15 @@ test('the news articles can be written up in Claude outside the app, batch by ba
   await expect(outside.getByRole('button', { name: 'Copy batch 2' })).toBeVisible()
 
   const answer = outside.getByLabel('Claude’s answer to batch 1')
-  await answer.fill(`=== ${link(0)}\nBRAVO beat.\n=== ${link(1)}\nUNREADABLE\n=== END`)
+  await answer.fill(
+    `=== ${link(0)}\nBRAVO beat estimates and raised its outlook for 2027.\n=== ${link(1)}\nUNREADABLE\n=== END`,
+  )
   await expect(
     outside.getByText('Found 1 of 60 write-ups. Fewer than asked for BRAVO.'),
   ).toBeVisible()
   // Pasted again, whole: a backup takes the place of the page that could not be read.
   const whole = [0, ...Array.from({ length: 59 }, (_, i) => i + 2)]
-    .map((n) => `=== ${link(n)}\nWrite-up ${n}.`)
+    .map((n) => `=== ${link(n)}\nWrite-up ${n} of the story, with its figures.`)
     .join('\n')
   await answer.fill(`${whole}\n=== ${link(1)}\nUNREADABLE\n=== END\nWrote 60 of 60.`)
   await expect(outside.getByText('Found 60 of 60 write-ups.')).toBeVisible()
@@ -1451,7 +1453,9 @@ test('a review’s articles can be written up in Claude outside the app first', 
   await expect(review.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0)
   await review
     .getByLabel('Claude’s answer to batch 1')
-    .fill(`=== ${link(0)}\nALFA beat.\n=== ${link(1)}\nUNREADABLE\n=== END`)
+    .fill(
+      `=== ${link(0)}\nALFA beat estimates and raised its outlook for 2027.\n=== ${link(1)}\nUNREADABLE\n=== END`,
+    )
   await expect(review.getByText('Found 1 of 2 write-ups. Fewer than asked for ALFA.')).toBeVisible()
   await review.locator('.outside-articles').screenshot({ path: info.outputPath('review.png') })
   const wide = await page.evaluate(() => document.documentElement.scrollWidth)
