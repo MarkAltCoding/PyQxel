@@ -588,7 +588,12 @@ when the answers come back. The answers are read as the app reads its own (`sect
 only for links their batch listed, chosen among as the app chooses among pages it read
 (`kept_among`), cut to the same length, and escaped so they cannot close their tags. A
 section that is not a write-up (`UNREADABLE`, "NOT FETCHED", "SKIPPED", "could not be
-fetched", or under 40 characters) counts as unreadable (`not_a_write_up`).
+fetched", or under 40 characters) counts as unreadable (`not_a_write_up`). Since version
+0.5.8 each batch asks for the reason too, from a fixed list: `UNREADABLE: rate limited`,
+`blocked` (refused, or robots rules), `paywall`, `not found`, `not reached`, or `other`
+(`app/ai/articles.py: unread_reason`); a note written another way is read by its words,
+and a bare `UNREADABLE`, as answers before then gave, counts as `other`.
+`/picks/articles/check` counts an answer's unread links by reason (`unreadable`).
 
 **Finnhub's redirecting links are paced.** Every article link in Finnhub's company feed
 is `https://finnhub.io/api/news?id=…`, a 302 to the publisher's page that needs no key.

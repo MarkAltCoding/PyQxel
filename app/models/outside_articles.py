@@ -20,6 +20,14 @@ ArticleKind = Literal["company", "market", "deals"]
 """Whose news a group of articles is: one company's, the market's, or the deals'."""
 
 OutsideEffort = Literal["low", "medium", "high", "xhigh", "max"]
+
+UnreadableReason = Literal[
+    "rate_limited", "blocked", "paywall", "not_found", "not_reached", "other"
+]
+"""Why Claude outside the app could not read a link, as its answer gives it: its fetch tool
+refused for too many requests; the site refused it or its robots rules barred it; a
+paywall or sign-in; an error page, a missing page, or no article; never fetched, as when
+the list was left unfinished; or anything else, an answer that gives no reason included."""
 """An effort a chat outside the app was written at, as the person notes it."""
 
 MAX_OUTSIDE_BATCHES: int = 20
@@ -163,6 +171,28 @@ class ArticleBatchCheck(BaseModel):
     response: str = Field(min_length=1, max_length=MAX_ARTICLE_ANSWER_CHARS)
 
 
+class UnreadableCounts(BaseModel):
+    """Links an answer could not read, by why."""
+
+    rate_limited: int = Field(
+        default=0,
+        ge=0,
+        description="Refused for too many requests: running fewer chats at "
+        "once, or pasting the batch again later, can recover them.",
+    )
+    blocked: int = Field(
+        default=0, ge=0, description="Refused by the site, or barred by its robots rules."
+    )
+    paywall: int = Field(default=0, ge=0, description="Behind a paywall or a sign-in.")
+    not_found: int = Field(
+        default=0, ge=0, description="An error page, a missing page, or a page with no article."
+    )
+    not_reached: int = Field(
+        default=0, ge=0, description="Never fetched, as when the list was left unfinished."
+    )
+    other: int = Field(default=0, ge=0, description="Any other reason, or none given.")
+
+
 class ArticleBatchCount(BaseModel):
     """What one pasted answer gave."""
 
@@ -175,4 +205,9 @@ class ArticleBatchCount(BaseModel):
     )
     ignored: int = Field(
         default=0, ge=0, description="Sections for links the batch did not list, left out."
+    )
+    unreadable: UnreadableCounts = Field(
+        default_factory=UnreadableCounts,
+        description="The links the answer marked as not read, counted by the reason it gave; "
+        "an answer that gives none counts as ``other``.",
     )

@@ -11,6 +11,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from app.ai import articles as articles_ai
 from app.ai import outside_articles as outside
 from app.ai.articles import BRIEF_SCOPE
 from app.ai.picks import picks_messages
@@ -585,8 +586,72 @@ def test_a_real_write_up_is_kept_whatever_words_it_opens_with(body: str) -> None
 
 def test_the_batch_prompt_asks_for_unreadable_for_every_link_not_read() -> None:
     [batch] = outside.article_batches([_job("company", [2])])
-    assert "or you never reached it" in batch.prompt
+    assert "- not reached: you never fetched it" in batch.prompt
+    assert "For example: UNREADABLE: paywall." in batch.prompt
     assert 'Never write any other note, such as "not fetched" or "skipped"' in batch.prompt
+    for words in articles_ai.UNREADABLE_REASONS.values():
+        assert f"- {words}: " in batch.prompt, "every reason is offered"
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("UNREADABLE: rate limited", "rate_limited"),
+        ("UNREADABLE: blocked", "blocked"),
+        ("UNREADABLE: Paywall", "paywall"),
+        ("UNREADABLE: not found", "not_found"),
+        ("UNREADABLE — not reached", "not_reached"),
+        ("UNREADABLE: other", "other"),
+        ("UNREADABLE: not_found", "not_found"),
+        # Answers in the old form, and notes written another way.
+        ("UNREADABLE", "other"),
+        ("NOT FETCHED (fetch service rate limit)", "rate_limited"),
+        ("Failed to fetch: 403", "blocked"),
+        ("UNREADABLE (robots.txt disallows it)", "blocked"),
+        ("Skipped", "not_reached"),
+    ],
+)
+def test_each_unread_link_gives_its_reason(body: str, reason: str) -> None:
+    assert articles_ai.unread_reason(body) == reason
+
+
+def test_an_answer_is_counted_by_why_its_links_were_not_read() -> None:
+    groups = [
+        BatchGroup(name="AAA", count=3, links=[f"https://news.example/{n}" for n in range(6)])
+    ]
+    answer = "\n".join(
+        [
+            "=== https://news.example/0",
+            "A write-up of the story: revenue rose and guidance was raised for the year.",
+            "=== https://news.example/1",
+            "UNREADABLE: rate limited",
+            "=== https://news.example/2",
+            "UNREADABLE: paywall",
+            "=== https://news.example/3",
+            "UNREADABLE",
+            "=== https://news.example/4",
+            "UNREADABLE: rate limited",
+            "=== https://elsewhere.example/9",
+            "UNREADABLE: blocked",
+            "=== END",
+            "Wrote up 1 of 3.",
+        ]
+    )
+    response = client.post(
+        f"{PICKS}/articles/check",
+        json={"groups": [g.model_dump() for g in groups], "response": answer},
+    )
+    assert response.status_code == 200, response.text
+    count = response.json()
+    assert count["found"] == 1 and count["ignored"] == 1
+    assert count["unreadable"] == {
+        "rate_limited": 2,
+        "blocked": 0,
+        "paywall": 1,
+        "not_found": 0,
+        "not_reached": 0,
+        "other": 1,
+    }, "only the batch's own links, an old bare UNREADABLE as other"
 
 
 def _event_context(screener_context: PicksContext, headlines: list[NewsHeadline]) -> PicksContext:

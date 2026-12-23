@@ -1767,6 +1767,10 @@
             },
             "title": "Short",
             "type": "array"
+          },
+          "unreadable": {
+            "$ref": "#/components/schemas/UnreadableCounts",
+            "description": "The links the answer marked as not read, counted by the reason it gave; an answer that gives none counts as ``other``."
           }
         },
         "required": [
@@ -27348,6 +27352,55 @@
           "stocks"
         ],
         "title": "UniverseStatus",
+        "type": "object"
+      },
+      "UnreadableCounts": {
+        "description": "Links an answer could not read, by why.",
+        "properties": {
+          "blocked": {
+            "default": 0,
+            "description": "Refused by the site, or barred by its robots rules.",
+            "minimum": 0.0,
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "not_found": {
+            "default": 0,
+            "description": "An error page, a missing page, or a page with no article.",
+            "minimum": 0.0,
+            "title": "Not Found",
+            "type": "integer"
+          },
+          "not_reached": {
+            "default": 0,
+            "description": "Never fetched, as when the list was left unfinished.",
+            "minimum": 0.0,
+            "title": "Not Reached",
+            "type": "integer"
+          },
+          "other": {
+            "default": 0,
+            "description": "Any other reason, or none given.",
+            "minimum": 0.0,
+            "title": "Other",
+            "type": "integer"
+          },
+          "paywall": {
+            "default": 0,
+            "description": "Behind a paywall or a sign-in.",
+            "minimum": 0.0,
+            "title": "Paywall",
+            "type": "integer"
+          },
+          "rate_limited": {
+            "default": 0,
+            "description": "Refused for too many requests: running fewer chats at once, or pasting the batch again later, can recover them.",
+            "minimum": 0.0,
+            "title": "Rate Limited",
+            "type": "integer"
+          }
+        },
+        "title": "UnreadableCounts",
         "type": "object"
       },
       "UsageEstimate": {

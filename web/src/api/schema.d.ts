@@ -4595,6 +4595,8 @@ export interface components {
        * @description Groups that got fewer write-ups than they asked.
        */
       short?: string[]
+      /** @description The links the answer marked as not read, counted by the reason it gave; an answer that gives none counts as ``other``. */
+      unreadable?: components['schemas']['UnreadableCounts']
     }
     /**
      * ArticleGroup
@@ -17201,6 +17203,48 @@ export interface components {
        * @description Stocks in the universe.
        */
       stocks: number
+    }
+    /**
+     * UnreadableCounts
+     * @description Links an answer could not read, by why.
+     */
+    UnreadableCounts: {
+      /**
+       * Blocked
+       * @description Refused by the site, or barred by its robots rules.
+       * @default 0
+       */
+      blocked?: number
+      /**
+       * Not Found
+       * @description An error page, a missing page, or a page with no article.
+       * @default 0
+       */
+      not_found?: number
+      /**
+       * Not Reached
+       * @description Never fetched, as when the list was left unfinished.
+       * @default 0
+       */
+      not_reached?: number
+      /**
+       * Other
+       * @description Any other reason, or none given.
+       * @default 0
+       */
+      other?: number
+      /**
+       * Paywall
+       * @description Behind a paywall or a sign-in.
+       * @default 0
+       */
+      paywall?: number
+      /**
+       * Rate Limited
+       * @description Refused for too many requests: running fewer chats at once, or pasting the batch again later, can recover them.
+       * @default 0
+       */
+      rate_limited?: number
     }
     /**
      * UsageEstimate

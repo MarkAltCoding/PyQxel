@@ -25,6 +25,7 @@ from app.ai.metering import note_usage
 from app.core.config import get_settings
 from app.core.credentials import current_provider_keys
 from app.core.text import inert
+from app.models.outside_articles import UnreadableReason
 from app.stats.evidence import BRIEF_ARTICLE_CHARS, READING_AT_ONCE
 
 if TYPE_CHECKING:
@@ -161,17 +162,98 @@ def not_a_write_up(body: str) -> bool:
     return short and (NOTE_MARKS.match(text) is not None or FAILED_FETCH.search(text) is not None)
 
 
+UNREADABLE_REASONS: dict[UnreadableReason, str] = {
+    "rate_limited": "rate limited",
+    "blocked": "blocked",
+    "paywall": "paywall",
+    "not_found": "not found",
+    "not_reached": "not reached",
+    "other": "other",
+}
+"""Each reason a link was not read, as an answer writes it after :data:`UNREADABLE` and a
+colon ("UNREADABLE: paywall")."""
+
+REASON_WORDS: tuple[tuple[UnreadableReason, re.Pattern[str]], ...] = (
+    ("rate_limited", re.compile(r"rate[\s_-]*limit|too\s+many\s+requests|\b429\b", re.I)),
+    (
+        "blocked",
+        re.compile(
+            r"\bblock|robots|forbidden|access\s+denied|refused|not[\s_]+accessible|\b403\b", re.I
+        ),
+    ),
+    ("paywall", re.compile(r"pay[\s-]*wall|subscri|sign[\s-]*in|log[\s-]*in|premium", re.I)),
+    (
+        "not_found",
+        re.compile(
+            r"not[\s_]+found|\b404\b|\b410\b|no\s+(article|content|story|text)|error\s+page"
+            r"|missing|empty",
+            re.I,
+        ),
+    ),
+    (
+        "not_reached",
+        re.compile(
+            r"not[\s_]+(reached|fetched|attempted|read)|never|skipp|unfinished|ran\s+out", re.I
+        ),
+    ),
+)
+"""Words that give the reason of a note written another way than "UNREADABLE: <reason>",
+as older answers and free-form notes ("NOT FETCHED (fetch service rate limit)") are,
+checked in this order."""
+
+_GIVEN_REASON = re.compile(r"^\W*unreadable\W*([a-z][a-z _-]*)", re.IGNORECASE)
+
+
+def unread_reason(body: str) -> UnreadableReason:
+    """Why a section that is not a write-up (:func:`not_a_write_up`) was not read: the
+    reason it names after :data:`UNREADABLE` (:data:`UNREADABLE_REASONS`), else the first
+    whose words it uses (:data:`REASON_WORDS`), else ``other``, as for a bare
+    :data:`UNREADABLE`."""
+    text = " ".join(body.split())
+    given = _GIVEN_REASON.match(text)
+    if given:
+        named = " ".join(given.group(1).replace("_", " ").replace("-", " ").lower().split())
+        for reason, words in UNREADABLE_REASONS.items():
+            if named.startswith(words):
+                return reason
+    for reason, pattern in REASON_WORDS:
+        if pattern.search(text):
+            return reason
+    return "other"
+
+
+def _section_bodies(text: str) -> list[tuple[str, str]]:
+    """Each section of ``text``: its link and what is written under it."""
+    marks = list(SECTION.finditer(text))
+    return [
+        (
+            mark.group(1),
+            text[
+                mark.end() : marks[index + 1].start() if index + 1 < len(marks) else len(text)
+            ].strip(),
+        )
+        for index, mark in enumerate(marks)
+    ]
+
+
+def unread_sections(text: str, urls: list[str]) -> dict[str, UnreadableReason]:
+    """Why each of ``urls`` whose section in ``text`` is no write-up was not read
+    (:func:`unread_reason`), by link; a link with no section is left out."""
+    wanted = set(urls)
+    return {
+        url: unread_reason(body)
+        for url, body in _section_bodies(text)
+        if url in wanted and not_a_write_up(body)
+    }
+
+
 def sections(text: str, urls: list[str]) -> dict[str, str]:
     """The article written under each of ``urls`` in ``text``, leaving out the ones that are
     no write-up (:func:`not_a_write_up`, such as those marked :data:`UNREADABLE`) and any
     link the request did not ask for."""
     wanted = set(urls)
     found: dict[str, str] = {}
-    marks = list(SECTION.finditer(text))
-    for index, mark in enumerate(marks):
-        url = mark.group(1)
-        end = marks[index + 1].start() if index + 1 < len(marks) else len(text)
-        body = text[mark.end() : end].strip()
+    for url, body in _section_bodies(text):
         if url in wanted and not not_a_write_up(body):
             found[url] = body
     return found
