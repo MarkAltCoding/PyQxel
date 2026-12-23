@@ -21,9 +21,21 @@ MAX_SAVED_TOTAL_LENGTH: int = 2_000_000
 
 SavedValue = Annotated[str, StringConstraints(max_length=MAX_SAVED_VALUE_LENGTH)]
 
-SECRET_NAME_PARTS: tuple[str, ...] = ("apikey", "providerkeys", "signin", "password", "secret")
+SECRET_NAME_PARTS: tuple[str, ...] = (
+    "apikey",
+    "api_key",
+    "api-key",
+    "providerkeys",
+    "signin",
+    "password",
+    "secret",
+    "token",
+    "credential",
+    "bearer",
+)
 """Parts of a name the server refuses, whatever a client sends, so a browser's sign-in key
-and provider keys can never be saved here by mistake."""
+and provider keys can never be saved here by mistake. No name a released app saves
+contains any of them: the app's names are fixed words, such as ``pyqxel.screen``."""
 
 
 def _not_a_secret(key: str) -> str:

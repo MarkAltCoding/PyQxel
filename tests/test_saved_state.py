@@ -50,7 +50,17 @@ def test_values_are_saved_replaced_and_forgotten_by_name() -> None:
 
 def test_keys_and_sign_ins_are_never_saved() -> None:
     """The browser's sign-in key and provider keys stay in it, whatever a client sends."""
-    for name in ("pyqxel.apiKey", "pyqxel.providerKeys", "pyqxel.appSignIn", "my.password"):
+    for name in (
+        "pyqxel.apiKey",
+        "pyqxel.providerKeys",
+        "pyqxel.appSignIn",
+        "my.password",
+        "my.api_key",
+        "my.API-Key",
+        "pyqxel.refreshToken",
+        "my.credentials",
+        "my.bearer",
+    ):
         response = client.put(SAVED, json={"items": {name: "sk-secret"}})
         assert response.status_code == 422, name
     assert client.get(SAVED).json()["items"] == {}
