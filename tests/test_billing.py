@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 import stripe
+from sqlalchemy.exc import OperationalError
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -541,6 +542,31 @@ def test_a_card_from_abroad_pays_stripes_extra_out_of_its_credit(
     account = _run(_account(user.id))
     # $10 paid, less 59 cents of US fees, less 1.5% for a card from abroad.
     assert account is not None and account.credit_micros == 9_410_000 - taken
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_fee_left_out_by_a_failure_is_charged_when_stripe_sends_the_event_again(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The credit is added, then the database fails before the fee for a card from abroad
+    is taken; Stripe sends the event again, and the fee is taken then, and only once."""
+    monkeypatch.setattr(stripe_api, "client", lambda: FakeStripe("CA"))
+    _make_account(user)
+    real_charge = billing.charge_usage
+
+    async def failing(*args: Any, **kwargs: Any) -> billing.Charge | None:
+        raise OperationalError("UPDATE", {}, Exception("the database went away"))
+
+    monkeypatch.setattr(billing, "charge_usage", failing)
+    assert _send("checkout.session.completed", _top_up_session(1000)) == 503
+    assert (account := _run(_account(user.id))) is not None
+    assert account.credit_micros == 9_410_000, "the credit was added, the fee not yet"
+
+    monkeypatch.setattr(billing, "charge_usage", real_charge)
+    assert _send("checkout.session.completed", _top_up_session(1000)) == 204
+    assert _send("checkout.session.completed", _top_up_session(1000)) == 204
+    assert (account := _run(_account(user.id))) is not None
+    assert account.credit_micros == 9_410_000 - 150_000
 
 
 @pytest.mark.usefixtures("billed")

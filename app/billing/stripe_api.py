@@ -794,6 +794,8 @@ async def _settle_auto_top_up(
     metadata = intent.get("metadata") or {}
     paid = int(intent.get("amount") or 0)
     tax = int(metadata.get(TAX_CENTS_KEY) or 0)
+    # Read first: a payment seen before rolls the session back, which expires the account.
+    user_id = account.user_id
     added = await billing.add_credit(
         session,
         account,
@@ -802,15 +804,18 @@ async def _settle_auto_top_up(
         payment_intent=payment_intent,
     )
     await billing.auto_top_up_tried(session, account)
-    if not added:
-        return 0
-    logger.info("User %s's credit was topped up automatically: $%.2f.", account.user_id, paid / 100)
+    if added:
+        logger.info(
+            "User %s's credit was topped up automatically: $%.2f.", user_id, paid / 100
+        )
+    # Each fee is charged once, by its own reference, so the same payment seen again
+    # charges any fee a failure partway through left out, and none twice.
     charge = intent.get("latest_charge")
     charge = charge if isinstance(charge, dict) else {}
     if not fees.is_domestic(_card_country(charge.get("payment_method_details"))):
         await billing.charge_usage(
             session,
-            account.user_id,
+            user_id,
             fees.international_micros(paid),
             None,
             kind=billing.FEE,
@@ -819,7 +824,7 @@ async def _settle_auto_top_up(
     if metadata.get(TAX_REGISTERED_KEY) == "1":
         await billing.charge_usage(
             session,
-            account.user_id,
+            user_id,
             fees.tax_fee_micros(paid),
             None,
             kind=billing.FEE,
@@ -834,7 +839,7 @@ async def _settle_auto_top_up(
             )
         except stripe.StripeError as exc:
             logger.warning("The tax on %s was not recorded: %s", payment_intent, exc)
-    return 1
+    return 1 if added else 0
 
 
 async def forget_card(session: AsyncSession, account: BillingAccountRecord) -> None:
@@ -992,6 +997,8 @@ async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
         return  # Still processing, or released.
     cents = int(checkout.get("amount_total") or 0)
     tax = int((checkout.get("total_details") or {}).get("amount_tax") or 0)
+    # Read first: a checkout seen before rolls the session back, which expires the account.
+    user_id = account.user_id
     added = await billing.add_credit(
         session,
         account,
@@ -1001,20 +1008,23 @@ async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
         stripe_ref=str(checkout.get("id")),
         payment_intent=payment_intent,
     )
-    if not added:
-        return
-    logger.info("User %s paid $%.2f for credit.", account.user_id, cents / 100)
-    method = _id(intent.get("payment_method"))
-    if (checkout.get("metadata") or {}).get(SAVE_CARD_KEY) == "1" and method is not None:
-        details = charge.get("payment_method_details")
-        await billing.save_card(
-            session, account, method, _card_label(details), _credit_cents(cents, tax)
-        )
+    if added:
+        logger.info("User %s paid $%.2f for credit.", user_id, cents / 100)
+        method = _id(intent.get("payment_method"))
+        # Saved only the first time: the same event seen again after the card was removed
+        # must not bring it back.
+        if (checkout.get("metadata") or {}).get(SAVE_CARD_KEY) == "1" and method is not None:
+            details = charge.get("payment_method_details")
+            await billing.save_card(
+                session, account, method, _card_label(details), _credit_cents(cents, tax)
+            )
+    # Each fee is charged once, by its own reference, so the same event seen again
+    # charges any fee a failure partway through left out, and none twice.
     if not fees.is_domestic(card_country):
         # Stripe's checkout priced the credit for a US card before the card was known.
         await billing.charge_usage(
             session,
-            account.user_id,
+            user_id,
             fees.international_micros(cents),
             None,
             kind=billing.FEE,
@@ -1025,7 +1035,7 @@ async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
     ):
         await billing.charge_usage(
             session,
-            account.user_id,
+            user_id,
             fees.tax_fee_micros(cents),
             None,
             kind=billing.FEE,
