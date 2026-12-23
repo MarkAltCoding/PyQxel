@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,6 +17,7 @@ from app.ai.picks import picks_messages
 from app.api.v1.endpoints import markets as markets_route
 from app.api.v1.endpoints import picks as picks_route
 from app.data import articles
+from app.data.pacing import shared_pacer
 from app.db.picks import list_costs
 from app.db.session import get_sessionmaker
 from app.db.users import User
@@ -162,6 +164,46 @@ def test_a_redirecting_link_is_listed_where_it_leads(
 
     assert asked == ["https://finnhub.io/api/news?id=1"], "only the provider is asked"
     assert plan.jobs[0].groups[0].links[0].link == "https://publisher.example/story"
+
+
+def test_a_refused_redirect_is_waited_out_and_followed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On December 21, 2026, most batch links were Finnhub's own: asked 16 at once, Finnhub
+    refuses most of its news links with 429, and a refused one was listed unfollowed."""
+    answers = iter([429, 429, 302])
+    waited: list[float] = []
+
+    def finnhub(request: httpx2.Request) -> httpx2.Response:
+        status = next(answers)
+        headers = {"location": "https://publisher.example/story"} if status == 302 else {}
+        return httpx2.Response(status, headers=headers)
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+
+    async def follow() -> str:
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(finnhub)) as client_:
+            return await articles._resolved(client_, "https://finnhub.io/api/news?id=1")
+
+    assert asyncio.run(follow()) == "https://publisher.example/story"
+    backoff = [seconds for seconds in waited if seconds >= 1]
+    assert backoff == [1.0, 2.0], "each refusal waits longer before asking again"
+
+
+def test_redirects_are_paced_across_the_server() -> None:
+    async def starts() -> list[float]:
+        pacer = shared_pacer("redirects", articles.REDIRECTS_PER_SECOND)
+        times = []
+        loop = asyncio.get_running_loop()
+        for _ in range(5):
+            await pacer.wait()
+            times.append(loop.time())
+        return times
+
+    times = asyncio.run(starts())
+    gaps = [later - earlier for earlier, later in zip(times, times[1:])]
+    assert min(gaps) >= 1 / articles.REDIRECTS_PER_SECOND - 0.01
 
 
 def _job(kind: str, counts: list[int], name: str = "S") -> ArticleJob:

@@ -36,6 +36,7 @@ import httpx2
 from bs4 import BeautifulSoup
 
 from app.data.markdown import html_to_markdown
+from app.data.pacing import shared_pacer
 from app.models.news import NewsHeadline
 from app.models.outside_articles import ArticleKind
 from app.stats.sentiment import balance_sentiment
@@ -251,6 +252,17 @@ REDIRECT_HOSTS: frozenset[str] = frozenset({"finnhub.io"})
 """Providers whose news links only redirect to the publisher's page, asked once for where
 they lead, so the tool is handed the article's own address."""
 
+REDIRECTS_PER_SECOND: int = 8
+"""Redirecting links asked a second, across the whole server. Finnhub limits its news links
+by address, apart from any key: 16 at once, 33 of 40 were refused with 429, and refusals
+began after about a dozen at 25 a second, while 300 in a row at 10 a second were all
+answered (measured December 23, 2026)."""
+
+REDIRECT_ATTEMPTS: int = 5
+"""Times one redirecting link is asked before it is listed as it is: a refusal waits
+(``Retry-After``, else 1, 2, 4, then 8 seconds) and asks again, rather than hand Claude
+outside the app the provider's own link, which its fetch tool is refused in turn."""
+
 
 def use_remote_reader(reader: RemoteReader | None) -> None:
     """Read articles with ``reader`` when the server does not read pages itself."""
@@ -280,14 +292,36 @@ async def _condensed(texts: dict[str, str], max_chars: int) -> dict[str, str]:
     }
 
 
+def _retry_seconds(response: httpx2.Response, attempt: int) -> float:
+    """How long to wait before asking a refused link again: the provider's ``Retry-After``
+    where it gives one in seconds (at most a minute), else 1, 2, 4, then 8 seconds."""
+    try:
+        return min(float(response.headers.get("retry-after", "")), 60.0)
+    except ValueError:
+        return float(2**attempt)
+
+
 async def _resolved(client: httpx2.AsyncClient, url: str) -> str:
     """Where a provider's redirecting news link leads; ``url`` itself otherwise. Only the
-    provider is asked, never the publisher."""
+    provider is asked, never the publisher, no faster than :data:`REDIRECTS_PER_SECOND`
+    across the server, and a refusal (429) is waited out and asked again, up to
+    :data:`REDIRECT_ATTEMPTS` times."""
     if urlsplit(url).hostname not in REDIRECT_HOSTS:
         return url
-    try:
-        response = await client.get(url)
-    except httpx2.HTTPError:
+    pacer = shared_pacer("redirects", REDIRECTS_PER_SECOND)
+    response: httpx2.Response | None = None
+    for attempt in range(REDIRECT_ATTEMPTS):
+        await pacer.wait()
+        try:
+            response = await client.get(url)
+        except httpx2.HTTPError:
+            return url
+        if response.status_code != 429:
+            break
+        if attempt < REDIRECT_ATTEMPTS - 1:
+            await asyncio.sleep(_retry_seconds(response, attempt))
+    if response is None or response.status_code == 429:
+        logger.warning("A redirecting news link was refused %d times", REDIRECT_ATTEMPTS)
         return url
     location = response.headers.get("location") if response.is_redirect else None
     target = urljoin(url, location) if location else url

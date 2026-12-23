@@ -583,7 +583,22 @@ chat. Finnhub's redirecting links are first followed by asking Finnhub alone, as
 app's reader does; no publisher's page is fetched by the server, and nothing is fetched
 when the answers come back. The answers are read as the app reads its own (`sections`),
 only for links their batch listed, chosen among as the app chooses among pages it read
-(`kept_among`), cut to the same length, and escaped so they cannot close their tags.
+(`kept_among`), cut to the same length, and escaped so they cannot close their tags. A
+section that is not a write-up (`UNREADABLE`, "NOT FETCHED", "SKIPPED", "could not be
+fetched", or under 40 characters) counts as unreadable (`not_a_write_up`).
+
+**Finnhub's redirecting links are paced.** Every article link in Finnhub's company feed
+is `https://finnhub.io/api/news?id=…`, a 302 to the publisher's page that needs no key.
+Finnhub limits these by address, apart from the key's own limit: asked 16 at once, 33 of
+40 were refused with 429 within a fifth of a second (December 23, 2026), and one at a
+time, refusals began after about a dozen at 25 a second. At 10 a second, 300 in a row
+were all answered. Until version 0.5.7 a refused link was listed as it was, so most links
+of the December 21, 2026 batches were Finnhub's own, which claude.ai's fetch tool was
+then rate-limited on in turn. Now every lookup waits on one pacer of
+`REDIRECTS_PER_SECOND` (8) for the whole server (`app/data/articles.py: _resolved`), and
+a refused one waits and is asked again, up to `REDIRECT_ATTEMPTS` times, rather than
+being left unfollowed: a few minutes for the thousand-odd links, first choices and
+backups, of an "All data" list.
 
 Why 100 a chat (measured December 17, 2026): claude.ai gives Opus 5.5 and Sonnet 5.5 a
 1M-token context and 128K tokens of output; 50 readable Finnhub article pages averaged
