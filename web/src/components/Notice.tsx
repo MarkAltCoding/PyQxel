@@ -22,12 +22,15 @@ export function ErrorNotice({ error }: { error: unknown }) {
     return <Notice tone="error">Could not reach PyQxel: {message}</Notice>
   }
   const keys = error.status === 403 || error.status === 402
+  // A key not added yet, or a plan that does not cover something, is a step to take,
+  // not a failure, so it is not shown in red.
+  const tone = keys ? 'warning' : 'error'
   // A message that already says where to add a key links its own "Settings" rather than
   // saying so twice.
   const [before, ...after] = error.message.split(SETTINGS)
   if (keys && after.length > 0) {
     return (
-      <Notice tone="error">
+      <Notice tone={tone}>
         {before}
         <Link to="/settings">Settings</Link>
         {after.join(SETTINGS)}
@@ -46,7 +49,7 @@ export function ErrorNotice({ error }: { error: unknown }) {
     hint = ` Try again in ${formatWait(error.retryAfter)}.`
   }
   return (
-    <Notice tone="error">
+    <Notice tone={tone}>
       {error.message}
       {hint}
     </Notice>

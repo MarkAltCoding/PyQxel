@@ -10,7 +10,7 @@ function shown(error: ApiError) {
       <ErrorNotice error={error} />
     </MemoryRouter>,
   )
-  return screen.getByRole('alert')
+  return screen.getByRole('status')
 }
 
 describe('ErrorNotice', () => {
@@ -34,5 +34,19 @@ describe('ErrorNotice', () => {
       'Your plan does not cover this symbol. Your provider keys are in Settings.',
     )
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('shows a key to add as a step to take, and a failure in red', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <ErrorNotice error={new ApiError(403, 'Add a Finnhub key in Settings.')} />
+        <ErrorNotice error={new ApiError(500, 'Something went wrong.')} />
+      </MemoryRouter>,
+    )
+    const [key, failure] = container.querySelectorAll('.notice')
+    expect(key).toHaveClass('warning')
+    expect(key).not.toHaveClass('error')
+    expect(failure).toHaveClass('error')
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.')
   })
 })
