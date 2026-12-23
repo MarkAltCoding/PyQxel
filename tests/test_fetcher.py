@@ -721,3 +721,17 @@ async def test_without_a_key_the_message_says_which_keys_serve_the_data() -> Non
         fetcher.available_providers("history", "AAPL")
     with pytest.raises(ProviderNotConfiguredError, match="^Company profiles come from your own"):
         fetcher.available_providers("info", "AAPL")
+
+
+def test_an_fmp_server_error_never_quotes_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FMP's server errors are still HTTP status errors, for the callers that fall back
+    on them, but their words leave out the URL's key."""
+    _serve_fmp(monkeypatch, lambda path, params: httpx2.Response(500, text="Oops"))
+    key = "fmp-secret-key-123456"
+
+    with pytest.raises(httpx2.HTTPStatusError) as raised:
+        asyncio.run(fetcher.fmp_get("quote", {"symbol": "AAPL"}, key, None))
+
+    assert raised.value.response.status_code == 500
+    assert key not in str(raised.value)
+    assert raised.value.__context__ is None or key not in str(raised.value.__context__)

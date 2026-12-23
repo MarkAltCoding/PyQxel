@@ -817,7 +817,14 @@ async def fmp_get(
         raise ProviderLimitError(
             "Your Financial Modeling Prep plan's rate limit was reached.", "fmp", ends
         )
-    response.raise_for_status()
+    if not response.is_success:
+        # Made here rather than by raise_for_status, whose message quotes the URL and so
+        # the key: callers get the same kind of error, with the status, never the key.
+        raise httpx2.HTTPStatusError(
+            f"Financial Modeling Prep answered {response.status_code} for {path}.",
+            request=response.request,
+            response=response,
+        )
     return response.json()
 
 
