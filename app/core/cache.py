@@ -20,7 +20,9 @@ Values are stored as JSON text; callers serialize and parse their own types.
 import logging
 import time
 from collections import OrderedDict
+from ipaddress import ip_address
 from typing import Literal
+from urllib.parse import urlsplit
 
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
@@ -121,11 +123,30 @@ def configure_cache(client: Redis | None, memory: bool = False) -> None:
     clear_memory_cache()
 
 
+def sends_password_in_the_clear(url: str) -> bool:
+    """Whether a Redis URL reaches a server across the internet without TLS (``redis://``
+    rather than ``rediss://``), which would show its password, and what is cached, to
+    anyone on the way. A name with no dot is another container; a private address, and this
+    machine, are not across the internet."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "redis" or "." not in host or host.endswith((".internal", ".local")):
+        return False
+    try:
+        return ip_address(host).is_global
+    except ValueError:
+        return True
+
+
 def _get_client() -> Redis | None:
     """Return the Redis client, creating it from ``REDIS_URL`` on first use."""
     global _client, _configured
     if not _configured:
         url = get_settings().redis_url
+        if url is not None and sends_password_in_the_clear(url.get_secret_value()):
+            logger.warning(
+                "REDIS_URL sends its password over the internet unencrypted; use rediss://."
+            )
         _client = (
             None
             if url is None

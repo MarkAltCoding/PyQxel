@@ -143,7 +143,6 @@ def create_app() -> FastAPI:
     application.exception_handler(HTTPException)(http_error)
 
     application.add_middleware(CompressApiResponses, prefix=settings.api_v1_prefix)
-    application.add_middleware(SecurityHeaders)
     application.add_middleware(BodySizeLimit)
     application.add_middleware(HeldBackHeader)
     application.add_middleware(MinimumAppVersion, prefix=settings.api_v1_prefix)
@@ -155,6 +154,8 @@ def create_app() -> FastAPI:
         # The native app is another origin, so it reads these only when listed.
         expose_headers=["Retry-After", HELD_BACK_HEADER],
     )
+    # Outermost, so the answers of the middleware above carry its headers too.
+    application.add_middleware(SecurityHeaders, prefix=settings.api_v1_prefix)
 
     # Every API route needs a PyQxel API key; the health checks and the docs stay open.
     application.include_router(health.router)

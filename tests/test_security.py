@@ -21,7 +21,7 @@ from app.api.v1.endpoints import password_signin, signin
 from app.api.v1.endpoints import two_factor as two_factor_route
 from app.api.v1.endpoints.signin import _destination
 from app.core import rate_limit
-from app.core.cache import configure_cache
+from app.core.cache import configure_cache, sends_password_in_the_clear
 from app.core.identity import client_address, normalize_email
 from app.db.session import get_sessionmaker
 from app.db.passwords import new_email_link
@@ -124,6 +124,40 @@ def test_responses_carry_security_headers() -> None:
     assert "camera=()" in response.headers["permissions-policy"]
     plain = TestClient(app).get("/health")
     assert "strict-transport-security" not in plain.headers
+
+
+def test_answers_given_before_the_app_carry_them_too() -> None:
+    """A request too large, one from an app too old, and a browser's preflight are answered
+    by middleware, without reaching a route."""
+    client = TestClient(app)
+    origin = {"Origin": "tauri://localhost", "Access-Control-Request-Method": "GET"}
+    answers = {
+        413: client.post("/api/v1/auth/password/link", content=b"x" * (5 * 1024 * 1024)),
+        426: client.get("/api/v1/me", headers={"X-PyQxel-Version": "0.0.1"}),
+        200: client.options("/api/v1/me", headers=origin),
+    }
+    for status, answer in answers.items():
+        assert answer.status_code == status
+        assert answer.headers["x-content-type-options"] == "nosniff", status
+
+
+def test_no_cache_keeps_an_api_answer() -> None:
+    assert TestClient(app).get("/api/v1/me").headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    ("url", "clear"),
+    [
+        ("redis://default:secret@eu1.upstash.io:6379", True),
+        ("redis://:secret@8.8.8.8:6379", True),
+        ("rediss://default:secret@eu1.upstash.io:6379", False),
+        ("redis://redis:6379/0", False),
+        ("redis://localhost:6379/0", False),
+        ("redis://10.0.0.5:6379", False),
+    ],
+)
+def test_a_redis_password_sent_unencrypted_is_noticed(url: str, clear: bool) -> None:
+    assert sends_password_in_the_clear(url) is clear
 
 
 def test_the_docs_page_pins_swagger_and_checks_its_files() -> None:

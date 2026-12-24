@@ -216,6 +216,9 @@ HSTS: tuple[bytes, bytes] = (b"strict-transport-security", b"max-age=31536000")
 network it joins later cannot serve it a plain-HTTP copy. Sent only over HTTPS."""
 
 
+NOT_KEPT: tuple[bytes, bytes] = (b"cache-control", b"no-store")
+"""Tells the browser, and any proxy between, to keep no copy of an API answer."""
+
 EMPTY_CONTENT_TYPE: tuple[bytes, bytes] = (b"content-type", b"text/plain; charset=utf-8")
 """The type given an empty answer (204 No Content) that states none. Google's front end,
 in front of Cloud Run, labels a response without a type ``text/html``, and the apps take
@@ -226,16 +229,20 @@ cached file's."""
 
 class SecurityHeaders:
     """Adds :data:`BASELINE_HEADERS`, and :data:`HSTS` over HTTPS, to every response, and
-    :data:`EMPTY_CONTENT_TYPE` to an empty one without a type."""
+    :data:`EMPTY_CONTENT_TYPE` to an empty one without a type. Answers under ``prefix`` hold
+    one account's data, so no cache keeps them (:data:`NOT_KEPT`) unless they say otherwise."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, prefix: str) -> None:
         self.app = app
+        self.prefix = prefix
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         extra = BASELINE_HEADERS + ((HSTS,) if scope.get("scheme") == "https" else ())
+        if scope["path"].startswith(self.prefix):
+            extra += (NOT_KEPT,)
 
         async def with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
