@@ -196,7 +196,12 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
           )}
         </div>
         <div>
-          <h3>Earnings per share</h3>
+          <h3>
+            Earnings per share
+            {lastQuarter?.currency && lastQuarter.currency !== currency
+              ? ` (${lastQuarter.currency})`
+              : ''}
+          </h3>
           {signals.earnings.length ? (
             <div className="table-wrap">
               <EarningsTable quarters={signals.earnings} />

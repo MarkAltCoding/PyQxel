@@ -41,6 +41,7 @@ it('shows a foreign company’s EPS in the currency it is in', async () => {
 
   expect(await screen.findByText('EPS est. NT$33.60')).toBeInTheDocument()
   expect(screen.getByText('Q3 2026: NT$29.43 vs NT$29.24')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Earnings per share (TWD)' })).toBeInTheDocument()
 })
 
 it('shows any other company’s EPS in the listing’s currency', async () => {
