@@ -77,9 +77,11 @@ PY
 # The API schema states the version too, and a test fails when the committed one differs.
 venv/bin/python -m app.jobs.openapi >/dev/null
 (cd web && npm run --silent gen:api >/dev/null)
+# What this release's apps rely on: tests/test_api_contract.py holds later versions to it.
+cp web/openapi.json tests/released-openapi.json
 
 git add web/package.json web/package-lock.json web/src-tauri/Cargo.toml web/src-tauri/Cargo.lock \
-    web/openapi.json web/src/api/schema.d.ts
+    web/openapi.json web/src/api/schema.d.ts tests/released-openapi.json
 git commit --quiet -m "Release $version"
 git tag "v$version"
 git push --quiet origin main "v$version"
