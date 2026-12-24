@@ -79,9 +79,11 @@ APP_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
 
 SIGN_INS_PER_ADDRESS: int = 20
 """Sign-in starts and callbacks one client address may make a minute."""
-SIGN_INS_PER_SERVER: int = 600
-"""Sign-in starts and callbacks the whole server takes a minute, which bounds the work
-an attacker can cause from however many addresses."""
+SIGN_INS_PER_SERVER: int = 3000
+"""Sign-in starts and callbacks the whole server takes a minute, across every instance,
+which bounds the work an attacker can cause from however many addresses. It is 150
+addresses' worth of :data:`SIGN_INS_PER_ADDRESS`, so ordinary traffic never meets it, and
+no one address, held to its own limit, can use it up."""
 
 
 class SignInProvider(BaseModel):
@@ -156,8 +158,8 @@ async def _throttle(request: Request) -> None:
         RateLimitExceeded: Beyond either limit this minute.
     """
     address = client_address(request)
-    await check_rate_limit(f"sign-in:{address}", SIGN_INS_PER_ADDRESS)
-    await check_rate_limit("sign-in:all", SIGN_INS_PER_SERVER)
+    await check_rate_limit(f"sign-in:{address}", SIGN_INS_PER_ADDRESS, shared=True)
+    await check_rate_limit("sign-in:all", SIGN_INS_PER_SERVER, shared=True)
 
 
 def _too_many(exc: RateLimitExceeded) -> HTTPException:

@@ -196,6 +196,24 @@ async def cache_set(key: str, value: str, ttl_seconds: float) -> None:
         _trip("write", key, exc)
 
 
+async def cache_count(key: str, expires_at: float) -> int | None:
+    """Add one to the count under ``key`` in Redis and return the new count, kept until
+    ``expires_at`` (Unix time); ``None`` without Redis, or while it is unreachable, so
+    the caller counts in memory instead. Nothing is kept in memory here."""
+    client = _get_client()
+    if client is None:
+        return None
+    try:
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.incr(KEY_PREFIX + key)
+            pipe.pexpireat(KEY_PREFIX + key, max(1, round(expires_at * 1000)))
+            count, _ = await pipe.execute()
+    except RedisError as exc:
+        _trip("count", key, exc)
+        return None
+    return int(count)
+
+
 def cache_shared() -> bool:
     """Whether Redis is set and answering, so what one instance caches, every instance
     reads; ``False`` without ``REDIS_URL`` or while Redis is left out after an error."""

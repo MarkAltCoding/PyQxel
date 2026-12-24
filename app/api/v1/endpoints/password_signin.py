@@ -74,8 +74,10 @@ ATTEMPTS_PER_ACCOUNT: int = 10
 """Password sign-ins one email address may be tried with in ``ACCOUNT_WINDOW_SECONDS``,
 from any number of client addresses."""
 ACCOUNT_WINDOW_SECONDS: float = 15 * 60.0
-ATTEMPTS_PER_SERVER: int = 300
-"""Password sign-ins the whole server takes a minute."""
+ATTEMPTS_PER_SERVER: int = 1200
+"""Password sign-ins the whole server takes a minute, across every instance: each costs
+an Argon2 hash, so this bounds the work a flood from many addresses can cause. It is 40
+addresses' worth of :data:`ATTEMPTS_PER_ADDRESS`, so no one address can use it up."""
 LINKS_PER_ADDRESS: int = 20
 """Links one client address may ask for an hour, enough for a class or an office signing up
 together from one shared address."""
@@ -296,8 +298,10 @@ async def send_password_link(body: EmailAddress, request: Request, session: Sess
     sender, site = _sender()
     email = _email(body.email)
     try:
-        await check_rate_limit(f"password-link:{_address(request)}", LINKS_PER_ADDRESS, None, HOUR)
-        await check_rate_limit(f"password-link:{email}", LINKS_PER_EMAIL, None, HOUR)
+        await check_rate_limit(
+            f"password-link:{_address(request)}", LINKS_PER_ADDRESS, None, HOUR, shared=True
+        )
+        await check_rate_limit(f"password-link:{email}", LINKS_PER_EMAIL, None, HOUR, shared=True)
     except RateLimitExceeded as exc:
         raise _too_many(exc, "Too many emails asked for; please try again later.") from exc
     try:
@@ -326,7 +330,7 @@ async def check_password_link(body: LinkToken, request: Request, session: Sessio
     attempts one client may make a minute, and 503 when accounts are unavailable.
     """
     try:
-        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS)
+        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS, shared=True)
     except RateLimitExceeded as exc:
         raise _too_many(exc, "Too many attempts; please wait a minute.") from exc
     try:
@@ -353,7 +357,7 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
     attempts one client may make a minute, and 503 when accounts are unavailable.
     """
     try:
-        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS)
+        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS, shared=True)
     except RateLimitExceeded as exc:
         raise _too_many(exc, "Too many attempts; please wait a minute.") from exc
     try:
@@ -418,11 +422,15 @@ async def sign_in_with_password(
     _sender()
     email = normalize_email(body.email)
     try:
-        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS)
+        await check_rate_limit(f"password:{_address(request)}", ATTEMPTS_PER_ADDRESS, shared=True)
         await check_rate_limit(
-            f"password-account:{email}", ATTEMPTS_PER_ACCOUNT, None, ACCOUNT_WINDOW_SECONDS
+            f"password-account:{email}",
+            ATTEMPTS_PER_ACCOUNT,
+            None,
+            ACCOUNT_WINDOW_SECONDS,
+            shared=True,
         )
-        await check_rate_limit("password:all", ATTEMPTS_PER_SERVER)
+        await check_rate_limit("password:all", ATTEMPTS_PER_SERVER, shared=True)
     except RateLimitExceeded as exc:
         raise _too_many(
             exc,

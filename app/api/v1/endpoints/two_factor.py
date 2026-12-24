@@ -132,7 +132,9 @@ async def _limit_address(request: Request) -> None:
         HTTPException: 429 beyond ``CODES_PER_ADDRESS`` this minute.
     """
     try:
-        await check_rate_limit(f"two-factor:{client_address(request)}", CODES_PER_ADDRESS)
+        await check_rate_limit(
+            f"two-factor:{client_address(request)}", CODES_PER_ADDRESS, shared=True
+        )
     except RateLimitExceeded as exc:
         raise _too_many(exc.retry_after, "Too many codes tried; please wait a minute.") from exc
 
@@ -542,7 +544,11 @@ async def ask_recovery(body: RecoveryAsk, request: Request, session: Session) ->
     sender, site = _recovery_sender()
     try:
         await check_rate_limit(
-            f"two-factor-recovery:{client_address(request)}", RECOVERIES_PER_ADDRESS, None, 3600.0
+            f"two-factor-recovery:{client_address(request)}",
+            RECOVERIES_PER_ADDRESS,
+            None,
+            3600.0,
+            shared=True,
         )
     except RateLimitExceeded as exc:
         raise _too_many(exc.retry_after, "Too many requests; please try again later.") from exc
@@ -559,7 +565,7 @@ async def ask_recovery(body: RecoveryAsk, request: Request, session: Session) ->
             )
         try:
             await check_rate_limit(
-                f"two-factor-recovery:{user.id}", RECOVERIES_PER_ACCOUNT, None, DAY
+                f"two-factor-recovery:{user.id}", RECOVERIES_PER_ACCOUNT, None, DAY, shared=True
             )
         except RateLimitExceeded as exc:
             raise _too_many(
