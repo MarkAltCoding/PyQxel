@@ -220,7 +220,10 @@ sell-side ratings lean toward buy; \
 earnings compares each recent quarter's reported EPS with the analysts' consensus \
 estimate, with surprise_percent a decimal of the estimate; next_earnings is the next \
 scheduled report, with its consensus estimates, when one is announced within three \
-months (hour bmo is before the open, amc after the close); insiders totals company \
+months (hour bmo is before the open, amc after the close); where either names a \
+currency, the company is foreign and its figures are in that currency, the EPS for one \
+share of its home listing, so never set them against the US share price or call them \
+dollars; insiders totals company \
 insiders' open-market purchases and sales from Form 4 filings between start and end, \
 in shares and in the listing's currency; and insider_sentiment gives each month's mspr, \
 from 100 when insiders only bought to -100 when they only sold. Insider sales are \

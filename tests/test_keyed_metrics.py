@@ -3,6 +3,7 @@ Vantage (paid plans) where Finnhub cannot give them. FMP's answers follow its fr
 of December 9, 2026; EODHD's and Alpha Vantage's paid ones follow their documentation."""
 
 import asyncio
+from collections.abc import Iterable
 from typing import Any
 
 import pytest
@@ -59,6 +60,30 @@ def test_fmps_free_metrics_stand_in_without_finnhub(monkeypatch: pytest.MonkeyPa
     assert metrics.dividend_yield == 0.0039 and metrics.debt_to_equity == 0.715
     # A company with no interest expense gets no coverage, not a coverage of zero.
     assert metrics.interest_coverage_ttm is None
+
+
+def test_fmps_per_share_figures_of_a_foreign_company_are_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FMP reads a foreign company's statements in the currency it reports in, which its
+    answer does not name: the ratios stand, and the amounts are left out."""
+
+    async def fake_fmp(path: str, params: dict[str, str], api_key: str, client: Any) -> Any:
+        return {"key-metrics-ttm": FMP_KEY_METRICS, "ratios-ttm": FMP_RATIOS}[path]
+
+    async def foreign(symbols: Iterable[str]) -> dict[str, str]:
+        return {symbol: "TWD" for symbol in symbols}
+
+    monkeypatch.setattr(kept, "fmp_get", fake_fmp)
+    _keys(fmp="f")
+    ours = asyncio.run(keyed_metrics.fetch_company_metrics("TSM")).metrics
+    monkeypatch.setattr(keyed_metrics, "foreign_currencies", foreign)
+
+    metrics = asyncio.run(keyed_metrics.fetch_company_metrics("TSM")).metrics
+
+    left_out = {*finnhub.HOME_SHARE_FIELDS, "enterprise_value"}
+    assert ours.enterprise_value is not None
+    assert metrics == ours.model_copy(update=dict.fromkeys(left_out))
 
 
 def test_a_paid_eodhd_plan_stands_in_after_fmps_refusal(monkeypatch: pytest.MonkeyPatch) -> None:

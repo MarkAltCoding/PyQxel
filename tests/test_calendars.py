@@ -98,6 +98,28 @@ async def test_alpha_vantages_free_calendars_come_first(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+async def test_an_estimate_in_another_currency_is_left_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Alpha Vantage names each estimate's currency: only one in dollars is kept."""
+    rows = [
+        {"symbol": "TSM", "reportDate": "2026-12-10", "estimate": "5.17", "currency": "USD"},
+        {"symbol": "YEN", "reportDate": "2026-12-11", "estimate": "74.1", "currency": "JPY"},
+    ]
+    monkeypatch.setattr(
+        calendars, "alpha_vantage_get", _alpha_vantage({"EARNINGS_CALENDAR": {"rows": rows}}, [])
+    )
+    _keys(alpha_vantage="a")
+
+    events, _ = await calendars.fetch_earnings_stand_in(START, END)
+
+    assert [(event.symbol, event.eps_estimate) for event in events] == [
+        ("TSM", 5.17),
+        ("YEN", None),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_fmp_and_eodhd_stand_in_when_alpha_vantage_has_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -121,6 +143,8 @@ async def test_fmp_and_eodhd_stand_in_when_alpha_vantage_has_none(
                 {"code": "NEWCO.US", "name": "New Co", "exchange": "NASDAQ", "currency": "USD",
                  "start_date": "2026-12-16", "filing_date": "2026-10-01", "price_from": 18,
                  "price_to": 20, "offer_price": 21, "shares": 1000000, "deal_type": "Priced"},
+                {"code": "TOKYO.TSE", "name": "Tokyo Co", "exchange": "TSE", "currency": "JPY",
+                 "start_date": "2026-12-17", "offer_price": 2100, "shares": 1000000},
             ],
         }  # fmt: skip
 

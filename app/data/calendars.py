@@ -80,6 +80,14 @@ def _rows(payload: Any, key: str | None = None) -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
+def _dollar_estimate(row: dict[str, Any]) -> float | None:
+    """A row's estimate of earnings per share, unless the row says it is in a currency other
+    than the dollar. Alpha Vantage and EODHD name it; Alpha Vantage's were all in dollars,
+    for foreign companies too, on December 24, 2026."""
+    currency = (_text(row.get("currency")) or "USD").upper()
+    return _number(row.get("estimate")) if currency == "USD" else None
+
+
 def _us_code(code: object) -> str | None:
     """An EODHD code's US ticker (``AAPL`` for ``AAPL.US``); ``None`` for one abroad."""
     text = str(code or "").upper()
@@ -110,7 +118,7 @@ async def _av_earnings(start: date, end: date, api_key: str) -> list[EarningsEve
                 name=_name(row.get("name")),
                 date=day,
                 hour=AV_HOURS.get(str(row.get("timeOfTheDay") or "").strip().lower()),
-                eps_estimate=_number(row.get("estimate")),
+                eps_estimate=_dollar_estimate(row),
             )
         )
     return events
@@ -158,7 +166,7 @@ async def _eodhd_earnings(start: date, end: date, api_key: str) -> list[Earnings
                 symbol=symbol,
                 date=day,
                 hour=EODHD_HOURS.get(hour),
-                eps_estimate=_number(row.get("estimate")),
+                eps_estimate=_dollar_estimate(row),
             )
         )
     return events
@@ -239,6 +247,8 @@ async def _eodhd_ipos(start: date, end: date, api_key: str) -> list[IpoEvent]:
         if day is None or name is None or not start <= day <= end:
             continue
         code = str(row.get("code") or "")
+        if (_text(row.get("currency")) or "USD").upper() != "USD":
+            continue  # An offering abroad, whose price and value are not in dollars.
         offer = _number(row.get("offer_price"))
         shares = _number(row.get("shares"))
         price = (

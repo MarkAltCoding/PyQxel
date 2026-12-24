@@ -769,6 +769,7 @@ const entries = {
     title: 'Next earnings',
     what: 'The date of the next quarterly report, and analysts’ average estimate of earnings per share.',
     note: 'Prices often move sharply on report days.',
+    more: 'A foreign company’s EPS is in its home currency, for one share of its home listing, which may not equal one US share.',
   },
   epsSurprise: {
     title: 'EPS surprise',
@@ -777,6 +778,7 @@ const entries = {
     good: 'Positive: a beat.',
     typical: 'A small beat: about three in four S&P 500 companies beat each quarter.',
     bad: 'Negative: a miss, which often weighs on the price.',
+    more: 'A foreign company’s figures are in its home currency, for one share of its home listing.',
   },
   insiders: {
     title: 'Insider trades',
@@ -1164,6 +1166,7 @@ const entries = {
     title: 'Market calendar',
     what: 'Dates that can move prices: Fed rate decisions, large companies’ earnings reports, IPOs, and market holidays.',
     note: 'EPS est. and revenue est. are analysts’ average forecasts of the quarter’s earnings per share and sales. A report far from them often moves the stock.',
+    more: 'Foreign companies’ estimates are converted from their home currency to dollars.',
   },
   marketSessions: {
     title: 'US trading sessions',

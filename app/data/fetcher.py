@@ -1818,19 +1818,23 @@ async def _finnhub_profile(
     if not isinstance(payload, dict) or not payload.get("name"):
         raise SymbolNotFoundError(f"Finnhub has no profile for {symbol!r}.")
     market_cap = _positive(payload.get("marketCapitalization"))
-    # Finnhub gives the market cap in millions, in the currency of the company's home
-    # listing.
+    # Finnhub gives the market cap in millions, in the currency of the listing it describes.
+    # Its ``currency`` is the one the company reports in, which may be neither that one
+    # (AstraZeneca, in London, reports in dollars) nor the US listing's (Alibaba reports in
+    # yuan), as checked against 13 companies on December 24, 2026.
     market_cap = None if market_cap is None else market_cap * 1e6
     currency = payload.get("currency") or None
     exchange = payload.get("exchange") or None
-    home = str(payload.get("ticker") or "").upper()
-    if symbol_kind(symbol) == "us" and symbol_suffix(home) is not None:
-        # A depositary receipt, such as ASML for ASML.AS: Finnhub describes the home
-        # listing, so the price is in dollars, on a US exchange, and the market cap is
-        # converted from the home currency.
-        if market_cap is not None and currency not in (None, "USD"):
-            market_cap = await _in_dollars(market_cap, currency)
-        currency, exchange = "USD", None
+    if symbol_kind(symbol) == "us":
+        currency = "USD"
+        suffix = symbol_suffix(str(payload.get("ticker") or ""))
+        if suffix is not None:
+            # A depositary receipt, such as ASML for ASML.AS: Finnhub describes the home
+            # listing, so the market cap is converted from that exchange's currency.
+            home = SUFFIX_CURRENCIES.get(suffix)
+            if market_cap is not None:
+                market_cap = None if home is None else await _in_dollars(market_cap, home)
+            exchange = None
     profile = TickerInfo(
         symbol=symbol,
         name=payload.get("name") or None,

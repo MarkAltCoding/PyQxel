@@ -6715,6 +6715,11 @@ export interface components {
      */
     EarningsDate: {
       /**
+       * Currency
+       * @description A foreign company's currency for these estimates, the EPS for one share of its home listing, which may not be one US share; null when in the listing's own currency.
+       */
+      currency?: string | null
+      /**
        * Date
        * Format: date
        */
@@ -6743,7 +6748,10 @@ export interface components {
        * Format: date
        */
       date: string
-      /** Eps Estimate */
+      /**
+       * Eps Estimate
+       * @description Analysts' average estimate of earnings per share, in US dollars.
+       */
       eps_estimate?: number | null
       /**
        * Hour
@@ -6759,7 +6767,10 @@ export interface components {
       name?: string | null
       /** Quarter */
       quarter?: number | null
-      /** Revenue Estimate */
+      /**
+       * Revenue Estimate
+       * @description Analysts' average estimate of the quarter's revenue, in US dollars.
+       */
       revenue_estimate?: number | null
       /** Symbol */
       symbol: string
@@ -6773,6 +6784,11 @@ export interface components {
     EarningsSurprise: {
       /** Actual */
       actual?: number | null
+      /**
+       * Currency
+       * @description A foreign company's currency for these figures, each for one share of its home listing, which may not be one US share; null when in the listing's own currency.
+       */
+      currency?: string | null
       /** Estimate */
       estimate?: number | null
       /**

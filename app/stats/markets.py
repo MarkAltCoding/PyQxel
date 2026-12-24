@@ -2,6 +2,7 @@
 
 import math
 import re
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta
 
 from app.models.markets import (
@@ -27,6 +28,9 @@ CONTEXT_HOLIDAY_DAYS: int = 30
 """Days ahead holidays are given to Claude."""
 CONTEXT_EVENT_DAYS: int = 14
 """Days ahead earnings reports and IPOs are given to Claude."""
+MOST_QUARTER_REVENUE: float = 400e9
+"""More than any company takes in a quarter, in US dollars: the largest, Amazon and Walmart,
+take under $250 billion. A higher estimate is in another currency."""
 CONTEXT_EARNINGS: int = 25
 """Major earnings reports given to Claude, the largest companies'."""
 CONTEXT_IPOS: int = 10
@@ -45,6 +49,37 @@ def _name(name: str) -> str:
     and without the state of incorporation some carry, as in ``Amphenol Corp /DE/``."""
     name = _STATE_SUFFIX.sub("", name).strip()
     return name.title() if name.isupper() else name
+
+
+def dollar_estimates(
+    events: list[EarningsEvent],
+    currencies: Mapping[str, str],
+    rates: Mapping[str, float],
+) -> list[EarningsEvent]:
+    """Finnhub's ``events`` with every estimate in US dollars, or left out.
+
+    A foreign company's estimates are converted, and left out when its currency has no rate.
+    Both are for its US shares: Finnhub's calendar lists only the foreign companies whose
+    main listing is in the US, such as Alibaba and Spotify (checked December 24, 2026). An
+    estimate no company could reach is still in another currency, and is left out too.
+
+    Args:
+        events: The reports.
+        currencies: The currency each foreign company among them reports in.
+        rates: US dollars per unit of each currency but the dollar.
+    """
+    read = []
+    for event in events:
+        currency = currencies.get(event.symbol)
+        eps, revenue = event.eps_estimate, event.revenue_estimate
+        if currency is not None and currency != "USD":
+            rate = rates.get(currency)
+            eps = None if rate is None or eps is None else eps * rate
+            revenue = None if rate is None or revenue is None else revenue * rate
+        if revenue is not None and revenue > MOST_QUARTER_REVENUE:
+            eps = revenue = None
+        read.append(event.model_copy(update={"eps_estimate": eps, "revenue_estimate": revenue}))
+    return read
 
 
 def major_earnings(

@@ -42,6 +42,7 @@ from app.data.screener_metrics import (
     year_drawdown,
 )
 from app.data.index_members import IndexMembers, name_keys
+from app.data.foreign import foreign_currencies
 from app.data.universe import Listing, RequestPacer
 from app.db import nightly as storage
 from app.db.nightly import PriceLimits, UniverseChoice
@@ -1170,6 +1171,33 @@ def test_foreign_companies_are_those_filing_as_foreign_issuers_or_in_another_cur
             return await foreign_companies(session)
 
     assert asyncio.run(run()) == {2, 3}
+
+
+def test_a_foreign_companys_reporting_currency_is_read_from_its_filings() -> None:
+    """The currency each foreign company reports in, by ticker, with nothing said of a US
+    one or of one with no stored filings."""
+
+    async def run() -> dict[str, str]:
+        now = datetime.now(timezone.utc)
+        async with get_sessionmaker()() as session:
+            names = {"KSPI": 11, "HSBC": 12, "KO": 13, "NEW": 14}
+            await replace_listings(
+                session,
+                [Listing(symbol=s, cik=c, name=s, exchange="NYSE") for s, c in names.items()],
+                {},
+            )
+            for cik, figures in {
+                11: {"currency": "KZT", "foreign_issuer": True},
+                12: {"currency": "USD", "foreign_issuer": True},
+                13: {"currency": "USD", "foreign_issuer": False},
+            }.items():
+                session.add(
+                    ScreenerFundamentalsRecord(cik=cik, refreshed_at=now, financials=figures)
+                )
+            await session.commit()
+        return await foreign_currencies(["kspi", "HSBC", "KO", "NEW", "GONE"])
+
+    assert asyncio.run(run()) == {"KSPI": "KZT", "HSBC": "USD"}
 
 
 @pytest.mark.usefixtures("encryption")

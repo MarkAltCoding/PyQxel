@@ -231,6 +231,23 @@ A depositary receipt such as ASML trades in the US, in dollars, so the US provid
 it. Finnhub's profile of one describes the home listing (ASML.AS, in euros), so PyQxel
 keeps its name and industry, prices it in dollars, and converts its market cap.
 
+Finnhub mixes currencies in what it says of a foreign company, and its answers do not say
+so. Checked against a free key for 45 companies on December 24, 2026:
+
+| Figure | Its currency | What PyQxel does |
+| --- | --- | --- |
+| Market cap | The exchange's of the listing it answers with: pounds for AstraZeneca (AZN.L), dollars for Alibaba (BABA) | Converts it (the profile's own `currency` is the one the company reports in, not this one) |
+| Estimates in the earnings calendar | The one the company reports in: tenge for Kaspi.kz (KSPI). The calendar lists only foreign companies whose main listing is in the US | Converts them, so each company is also sized rightly |
+| One company's EPS and estimates | The profile's `estimateCurrency`, for one share of the home listing | Shows them in that currency, and tells Claude which |
+| EPS, book value, and dividend per share in the basic financials | The one the company reports in, for one home share | Leaves them out |
+| Enterprise value | That of the statements Finnhub holds | Converts it when the filings and the listing agree, else leaves it out |
+| Indicated dividend | The home price's unit, such as pence | Uses Finnhub's own dividend yield |
+
+Which companies are foreign, and what each reports in, comes from the filings the
+screener's weekly rebuild stores (`app/data/foreign.py`), so it costs no request. Finnhub
+agreed on the currency for 33 of the 34 checked against it; the exception was Infosys, whose
+estimates are in rupees. Alpha Vantage's calendar gives every estimate in dollars.
+
 ## ETFs and funds
 
 - **Prices:** Tiingo's free plan covers US ETFs, mutual funds, and money-market funds,

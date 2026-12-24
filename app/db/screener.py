@@ -255,12 +255,43 @@ async def foreign_companies(session: AsyncSession, ciks: Iterable[int] | None = 
     if ciks is not None:
         query = query.where(ScreenerFundamentalsRecord.cik.in_(list(ciks)))
     rows = await session.execute(query)
-    return {
-        cik
-        for cik, currency, foreign in rows
-        # Postgres reads a stored true as "true", SQLite as 1.
-        if (currency and currency != "USD") or str(foreign).lower() in ("true", "1")
-    }
+    return {cik for cik, currency, foreign in rows if _is_foreign(currency, foreign)}
+
+
+def _is_foreign(currency: str | None, foreign_issuer: object) -> bool:
+    """Whether stored financials are a foreign company's."""
+    # Postgres reads a stored true as "true", SQLite as 1.
+    return bool(currency and currency != "USD") or str(foreign_issuer).lower() in ("true", "1")
+
+
+async def reporting_currencies(session: AsyncSession, symbols: Iterable[str]) -> dict[str, str]:
+    """The currency each of ``symbols``' companies reports in, for the foreign ones alone,
+    as :func:`foreign_companies` tells them (one filing a 20-F may still report in
+    dollars). Only the few fields it needs are read."""
+    wanted = sorted(set(symbols))
+    found: dict[str, str] = {}
+    # Databases limit how many values one IN clause may hold.
+    for start in range(0, len(wanted), 500):
+        rows = await session.execute(
+            select(
+                ScreenerListingRecord.symbol,
+                ScreenerFundamentalsRecord.financials["currency"].as_string(),
+                ScreenerFundamentalsRecord.financials["foreign_issuer"].as_string(),
+            )
+            .join(
+                ScreenerFundamentalsRecord,
+                ScreenerFundamentalsRecord.cik == ScreenerListingRecord.cik,
+            )
+            .where(ScreenerListingRecord.symbol.in_(wanted[start : start + 500]))
+        )
+        found.update(
+            {
+                symbol: currency or "USD"
+                for symbol, currency, foreign in rows
+                if _is_foreign(currency, foreign)
+            }
+        )
+    return found
 
 
 async def save_companies(

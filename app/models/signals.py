@@ -42,6 +42,11 @@ class EarningsSurprise(BaseModel):
     surprise_percent: float | None = Field(
         default=None, description="The surprise as a decimal of the estimate (0.05 = 5%)."
     )
+    currency: str | None = Field(
+        default=None,
+        description="A foreign company's currency for these figures, each for one share of its "
+        "home listing, which may not be one US share; null when in the listing's own currency.",
+    )
 
 
 class EarningsDate(BaseModel):
@@ -57,6 +62,12 @@ class EarningsDate(BaseModel):
     quarter: int | None = None
     eps_estimate: float | None = None
     revenue_estimate: float | None = None
+    currency: str | None = Field(
+        default=None,
+        description="A foreign company's currency for these estimates, the EPS for one share of "
+        "its home listing, which may not be one US share; null when in the listing's own "
+        "currency.",
+    )
 
 
 class InsiderTrade(BaseModel):

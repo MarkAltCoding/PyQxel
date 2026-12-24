@@ -135,7 +135,8 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
             next
               ? [
                   next.hour && HOURS[next.hour],
-                  next.eps_estimate != null && `EPS est. ${number(next.eps_estimate)}`,
+                  next.eps_estimate != null &&
+                    `EPS est. ${money(next.eps_estimate, next.currency ?? currency)}`,
                 ]
                   .filter(Boolean)
                   .join(' · ') || undefined
@@ -149,7 +150,7 @@ function Signals({ signals, currency }: { signals: MarketSignals; currency: stri
           className={tone(lastQuarter?.surprise_percent)}
           detail={
             lastQuarter &&
-            `${quarterName(lastQuarter)}: ${number(lastQuarter.actual)} vs ${number(lastQuarter.estimate)}`
+            `${quarterName(lastQuarter)}: ${money(lastQuarter.actual, lastQuarter.currency ?? currency)} vs ${money(lastQuarter.estimate, lastQuarter.currency ?? currency)}`
           }
         />
         <Stat

@@ -32,7 +32,9 @@ from app.data.calendars import (
     rule_holidays,
     rule_status,
 )
+from app.data.exchange_rates import fetch_exchange_rates
 from app.data.fomc import fetch_fomc_meetings
+from app.data.foreign import foreign_currencies
 from app.data.economy import fetch_bls, fetch_yield_curve
 from app.data.markets import (
     EARNINGS_CHUNK_DAYS,
@@ -56,6 +58,7 @@ from app.stats.economy import economy_context
 from app.stats.schedule import regular_hours
 from app.stats.markets import (
     MAJOR_MARKET_CAP,
+    dollar_estimates,
     major_earnings,
     market_context,
     score_headlines,
@@ -104,6 +107,18 @@ async def _sized_major(
     kept = {event.symbol for event in major}
     added = [e for e in events if e.symbol in unsized and e.symbol not in kept]
     return sorted(major + added, key=lambda event: event.date), bool(added)
+
+
+async def _in_dollars(events: list[EarningsEvent]) -> list[EarningsEvent]:
+    """Finnhub's ``events`` with foreign companies' estimates in US dollars, so that each is
+    sized and shown for what it is (:func:`app.stats.markets.dollar_estimates`)."""
+    currencies = await foreign_currencies(
+        event.symbol
+        for event in events
+        if event.revenue_estimate is not None or event.eps_estimate is not None
+    )
+    rates = await fetch_exchange_rates(set(currencies.values()) - {"USD"})
+    return dollar_estimates(events, currencies, rates)
 
 
 UNSIZED_NOTICE: str = (
@@ -183,6 +198,8 @@ async def _finnhub_raw_parts(start: date, end: date) -> tuple[list[Any], list[st
                 raise result
             else:
                 parts[index] = result
+        if parts[0] is not None:
+            parts[0] = await _in_dollars(parts[0])
     stand_ins = (
         (0, "earnings reports", fetch_earnings_stand_in),
         (1, "IPOs", fetch_ipos_stand_in),

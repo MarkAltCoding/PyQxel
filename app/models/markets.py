@@ -34,8 +34,14 @@ class EarningsEvent(BaseModel):
     )
     quarter: int | None = None
     year: int | None = None
-    eps_estimate: float | None = None
-    revenue_estimate: float | None = None
+    eps_estimate: float | None = Field(
+        default=None,
+        description="Analysts' average estimate of earnings per share, in US dollars.",
+    )
+    revenue_estimate: float | None = Field(
+        default=None,
+        description="Analysts' average estimate of the quarter's revenue, in US dollars.",
+    )
     market_cap: float | None = Field(
         default=None, description="From the screened universe, when the company is in it."
     )

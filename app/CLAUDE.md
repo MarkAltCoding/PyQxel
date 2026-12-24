@@ -38,7 +38,10 @@ FastAPI, async throughout. A request runs **endpoint → `data/` fetch → `stat
   (`FUND_TYPES`), whose company figures are not looked up. A missing sector and industry
   come first from the SEC's industry code (`_fill_from_sec`), with no key, and a missing
   market cap last from the price times the SEC's shares outstanding the screener's shared
-  stage stored (`_fill_market_cap_from_sec`). A paid Finnhub endpoint
+  stage stored (`_fill_market_cap_from_sec`). Finnhub gives a foreign company's figures in
+  its home currency without saying so: `data/foreign.py: foreign_currencies` names the
+  foreign ones and what they report in, and every new figure read from Finnhub has to be
+  checked against the table in `docs/data-sources.md` ("Listings abroad"). A paid Finnhub endpoint
   (`FINNHUB_PREMIUM_PATHS`) refused for one US symbol is refused for every one on the key
   for a day, and each key's Finnhub per-minute limit is remembered 30 days and shared
   through Redis (`recall_finnhub_limit`), so a cold instance paces a paid key at its plan's

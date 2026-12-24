@@ -5602,6 +5602,18 @@
       "EarningsDate": {
         "description": "A company's next scheduled earnings report.",
         "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A foreign company's currency for these estimates, the EPS for one share of its home listing, which may not be one US share; null when in the listing's own currency.",
+            "title": "Currency"
+          },
           "date": {
             "format": "date",
             "title": "Date",
@@ -5687,6 +5699,7 @@
                 "type": "null"
               }
             ],
+            "description": "Analysts' average estimate of earnings per share, in US dollars.",
             "title": "Eps Estimate"
           },
           "hour": {
@@ -5744,6 +5757,7 @@
                 "type": "null"
               }
             ],
+            "description": "Analysts' average estimate of the quarter's revenue, in US dollars.",
             "title": "Revenue Estimate"
           },
           "symbol": {
@@ -5782,6 +5796,18 @@
               }
             ],
             "title": "Actual"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A foreign company's currency for these figures, each for one share of its home listing, which may not be one US share; null when in the listing's own currency.",
+            "title": "Currency"
           },
           "estimate": {
             "anyOf": [

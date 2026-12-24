@@ -4,7 +4,7 @@ earnings, and insider trades.
 Finnhub is reached through a mock transport, so no test touches the network.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import date, timedelta
 from typing import Any
 
@@ -556,7 +556,8 @@ async def test_a_us_listings_home_market_metrics_are_in_dollars(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Asked about TSM, Finnhub answers with Taipei's listing in Taiwan dollars: the totals
-    are converted, and the figures per home share, which are not the ADR's, left out."""
+    are converted, and the figures per home share, which are not the ADR's, left out. A peer
+    in a report, asked for its metrics alone, is read the same way."""
     home = {
         "metric": {
             "marketCapitalization": 59_255_464,
@@ -564,6 +565,8 @@ async def test_a_us_listings_home_market_metrics_are_in_dollars(
             "52WeekHigh": 2590,
             "3MonthAverageTradingVolume": 31.0,
             "peTTM": 23.3,
+            "epsTTM": 98.25,
+            "bookValuePerShareQuarterly": 269.85,
         },
         "symbol": "2330.TW",
     }
@@ -573,6 +576,7 @@ async def test_a_us_listings_home_market_metrics_are_in_dollars(
         return 0.031
 
     monkeypatch.setattr(finnhub, "fetch_exchange_rate", rate)
+    _foreign(monkeypatch, {"TSM": "TWD"})
     client, _ = _finnhub({"stock/metric": lambda request: httpx2.Response(200, json=home)})
 
     metrics = (await fetch_company_metrics("TSM", client)).metrics
@@ -580,7 +584,119 @@ async def test_a_us_listings_home_market_metrics_are_in_dollars(
     assert metrics.market_cap == pytest.approx(59_255_464e6 * 0.031)
     assert metrics.enterprise_value == pytest.approx(56_617_083e6 * 0.031)
     assert metrics.week_52_high is None and metrics.average_volume_3_month is None
+    assert metrics.eps_ttm is None and metrics.book_value_per_share is None
     assert metrics.pe_ttm == 23.3
+    assert await finnhub.fetch_key_metrics("TSM", client) == metrics
+
+
+def _foreign(monkeypatch: pytest.MonkeyPatch, currencies: dict[str, str]) -> None:
+    """Have the stored filings say these companies are foreign, and what each reports in."""
+
+    async def found(symbols: Iterable[str]) -> dict[str, str]:
+        return {symbol: currencies[symbol] for symbol in symbols if symbol in currencies}
+
+    monkeypatch.setattr(finnhub, "foreign_currencies", found)
+
+
+@pytest.mark.asyncio
+async def test_a_londoners_pence_and_pounds_are_not_read_as_dollars(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """HSBC trades in London and reports in dollars. Finnhub gives its market cap in pounds,
+    its enterprise value in dollars, and its dividend in pence, which over a price worked
+    out from dollars read as a yield of 367%."""
+    london = {
+        "metric": {
+            "marketCapitalization": 205_362.5,
+            "enterpriseValue": 634_775.2,
+            "epsTTM": 2.3393,
+            "peTTM": 6.4904,
+            "dividendIndicatedAnnual": 55.67,
+            "dividendPerShareTTM": 0.8326,
+            "currentDividendYieldTTM": 5.505,
+        },
+        "symbol": "HSBA.L",
+    }
+
+    async def rate(currency: str, quote: str = "USD") -> float:
+        assert (currency, quote) == ("GBP", "USD")
+        return 1.276
+
+    monkeypatch.setattr(finnhub, "fetch_exchange_rate", rate)
+    _foreign(monkeypatch, {"HSBC": "USD"})
+    client, _ = _finnhub({"stock/metric": lambda request: httpx2.Response(200, json=london)})
+
+    metrics = (await fetch_company_metrics("HSBC", client)).metrics
+
+    assert metrics.dividend_yield == pytest.approx(0.05505)
+    assert metrics.market_cap == pytest.approx(205_362.5e6 * 1.276)
+    # The statements' currency is not the listing's, so the total cannot be trusted.
+    assert metrics.enterprise_value is None
+    assert metrics.dividend_per_share_ttm is None
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_company_listed_only_in_the_us_mixes_currencies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Kaspi.kz's market cap and price range are in dollars, and its enterprise value and
+    figures per share in tenge."""
+    payload = {
+        "metric": {
+            "marketCapitalization": 16_743.98,
+            "enterpriseValue": 8_327_190.1,
+            "52WeekHigh": 109.94,
+            "epsTTM": 5600.1,
+            "peTTM": 7.25,
+            "dividendIndicatedAnnual": 5.7084,
+            "dividendPerShareTTM": 2703.1,
+            "currentDividendYieldTTM": 6.6117,
+        },
+        "symbol": "KSPI",
+    }
+
+    async def rate(currency: str, quote: str = "USD") -> float:
+        assert (currency, quote) == ("KZT", "USD")
+        return 0.002
+
+    monkeypatch.setattr(finnhub, "fetch_exchange_rate", rate)
+    _foreign(monkeypatch, {"KSPI": "KZT"})
+    client, _ = _finnhub({"stock/metric": lambda request: httpx2.Response(200, json=payload)})
+
+    metrics = (await fetch_company_metrics("KSPI", client)).metrics
+
+    assert metrics.market_cap == pytest.approx(16_743.98e6)
+    assert metrics.week_52_high == 109.94
+    assert metrics.enterprise_value == pytest.approx(8_327_190.1e6 * 0.002)
+    assert metrics.eps_ttm is None and metrics.dividend_per_share_ttm is None
+    assert metrics.dividend_yield == pytest.approx(0.066117)
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_companys_eps_names_its_currency(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Infosys reports to the SEC in dollars, and Finnhub's estimates for it are in rupees:
+    its profile there says so. A US company costs no such request."""
+    rows = {"earningsCalendar": [{"date": "2026-10-30", "epsEstimate": 19.07}]}
+    client, requests = _finnhub(
+        {
+            "calendar/earnings": lambda request: httpx2.Response(200, json=rows),
+            "stock/profile2": lambda request: httpx2.Response(
+                200, json={"currency": "INR", "estimateCurrency": "INR"}
+            ),
+        }
+    )
+    _foreign(monkeypatch, {"INFY": "USD"})
+
+    signals = await fetch_signals("INFY", TODAY, client)
+
+    assert signals.next_earnings is not None and signals.next_earnings.currency == "INR"
+    assert signals.earnings and {quarter.currency for quarter in signals.earnings} == {"INR"}
+
+    requests.clear()
+    signals = await fetch_signals("AAPL", TODAY, client)
+
+    assert {quarter.currency for quarter in signals.earnings} == {None}
+    assert not [r for r in requests if r.url.path.endswith("profile2")]
 
 
 @pytest.mark.asyncio

@@ -43,6 +43,7 @@ from app.data.fetcher import (
     fmp_key,
     symbol_kind,
 )
+from app.data.foreign import foreign_currencies
 from app.data.kept import eodhd_json, fmp_json
 from app.models.metrics import CompanyMetrics, KeyMetrics, MetricsProvider
 
@@ -180,7 +181,13 @@ async def _fmp(symbol: str, api_key: str) -> KeyMetrics:
         fmp_json("key-metrics-ttm", params, api_key, METRICS_TTL_SECONDS),
         fmp_json("ratios-ttm", params, api_key, METRICS_TTL_SECONDS),
     )
-    return fmp_metrics(metrics, ratios)
+    found = fmp_metrics(metrics, ratios)
+    if (await foreign_currencies([symbol])).get(symbol) not in (None, "USD"):
+        # FMP reads a foreign company's statements in the currency it reports in.
+        found = found.model_copy(
+            update=dict.fromkeys((*finnhub.HOME_SHARE_FIELDS, "enterprise_value"))
+        )
+    return found
 
 
 async def _eodhd(symbol: str, api_key: str) -> KeyMetrics:

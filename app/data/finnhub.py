@@ -17,6 +17,7 @@ does not cover, is left out with a notice rather than failing the rest.
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable
@@ -29,6 +30,7 @@ import httpx2
 from app.core.cache import cache_get, cache_set
 from app.core.credentials import current_provider_keys
 from app.data.exchange_rates import fetch_exchange_rate
+from app.data.foreign import foreign_currencies
 from app.data.fetcher import (
     FINNHUB_FREE_PER_MINUTE,
     finnhub_minute_limit,
@@ -44,6 +46,7 @@ from app.data.fetcher import (
     finnhub_get,
     finnhub_key,
     finnhub_symbol,
+    symbol_kind,
     symbol_suffix,
 )
 from app.models.metrics import CompanyMetrics, KeyMetrics
@@ -79,6 +82,9 @@ SEARCH_TTL_SECONDS: float = 24 * 60 * 60
 PEERS_TTL_SECONDS: float = SEARCH_TTL_SECONDS
 """How long a company's peer list is reused: a day, since Finnhub's lists rarely change
 and a long picks run or review may ask for hundreds of them."""
+
+CURRENCY_CODE: re.Pattern[str] = re.compile(r"[A-Z]{3}")
+"""A currency's ISO code, which the web app formats amounts with."""
 
 PERCENT, MILLIONS, PLAIN = 0.01, 1e6, 1.0
 METRIC_FIELDS: dict[str, tuple[str, float]] = {
@@ -412,6 +418,8 @@ async def fetch_price_target(
         return None
     if not isinstance(payload, dict):
         return None
+    if str(payload.get("symbol") or finnhub_symbol(symbol)) != finnhub_symbol(symbol):
+        return None  # A foreign company's home listing, whose price is in another currency.
     target = PriceTarget(
         mean=_positive(payload.get("targetMean")),
         median=_positive(payload.get("targetMedian")),
@@ -443,6 +451,25 @@ class SignalParts:
     price_target: PriceTarget | None
     reasons: dict[str, str]
     abroad_hint: str | None = None
+
+
+async def estimates_currency(symbol: str, client: httpx2.AsyncClient | None = None) -> str | None:
+    """The currency Finnhub's EPS figures and estimates for a foreign company are in, from
+    its profile there (one request, reused as the signals are), else the one it reports in;
+    ``None`` for a US company, whose figures are in dollars, which costs no request."""
+    symbol = symbol.strip().upper()
+    if symbol_kind(symbol) != "us":
+        return None
+    reports_in = (await foreign_currencies([symbol])).get(symbol)
+    if reports_in is None:
+        return None
+    try:
+        profile = await cached_get("stock/profile2", {"symbol": finnhub_symbol(symbol)}, client)
+    except DataFetchError as exc:
+        logger.info("Finnhub did not say what currency %s's estimates are in: %s", symbol, exc)
+        return reports_in
+    stated = profile.get("estimateCurrency") if isinstance(profile, dict) else None
+    return stated if isinstance(stated, str) and CURRENCY_CODE.fullmatch(stated) else reports_in
 
 
 async def fetch_signal_parts(
@@ -477,6 +504,13 @@ async def fetch_signal_parts(
     if all(isinstance(result, ProviderPlanError) for result in results):
         # Every part refused for a listing abroad: one reason, not five.
         hint = await finnhub_abroad_hint(symbol, "analyst ratings, earnings, and insider trades")
+    if earnings or next_earnings:
+        currency = await estimates_currency(symbol, client)
+        if currency is not None:
+            if earnings is not None:
+                earnings = [q.model_copy(update={"currency": currency}) for q in earnings]
+            if next_earnings is not None:
+                next_earnings = next_earnings.model_copy(update={"currency": currency})
     return SignalParts(
         recommendations=recommendations,
         earnings=earnings,
@@ -561,6 +595,14 @@ def _dividend_yield(values: dict[str, Any]) -> float | None:
     return None if stated is None else stated * PERCENT
 
 
+HOME_SHARE_FIELDS: tuple[str, ...] = (
+    "eps_ttm",
+    "book_value_per_share",
+    "dividend_per_share_ttm",
+)
+"""Figures per share in the currency a foreign company reports in, which neither a price in
+dollars nor one US share can be set against."""
+
 HOME_PRICE_FIELDS: tuple[str, ...] = (
     "week_52_high",
     "week_52_high_date",
@@ -568,30 +610,64 @@ HOME_PRICE_FIELDS: tuple[str, ...] = (
     "week_52_low_date",
     "average_volume_10_day",
     "average_volume_3_month",
-    "dividend_per_share_ttm",
 )
 """Figures of a home listing's own shares, in its currency, which do not describe a US
 listing of the company (an ADR may be several shares, and is priced in dollars)."""
 
 
-async def _home_listing_in_dollars(metrics: KeyMetrics, listing: str) -> KeyMetrics:
-    """``metrics`` Finnhub gave for ``listing``, a foreign company's home listing, when it
-    was asked about the company's US listing: the market cap and enterprise value in US
-    dollars, and the figures per home share (:data:`HOME_PRICE_FIELDS`) left out. Ratios,
-    margins, growth, and returns need no conversion. Totals whose currency has no rate are
-    left out, rather than shown in the wrong currency."""
-    currency = SUFFIX_CURRENCIES.get(listing.rsplit(".", 1)[-1].upper())
-    rate: float | None = None
-    if currency is not None:
-        try:
-            rate = await fetch_exchange_rate(currency, "USD")
-        except DataFetchError as exc:
-            logger.info("No %s rate for %s's market cap: %s", currency, listing, exc)
-    update: dict[str, Any] = dict.fromkeys(HOME_PRICE_FIELDS)
-    for field in ("market_cap", "enterprise_value"):
-        value = getattr(metrics, field)
-        update[field] = None if value is None or rate is None else value * rate
+async def _dollars_per(currency: str) -> float | None:
+    """US dollars per unit of ``currency``, or ``None`` when no rate can be found."""
+    if currency == "USD":
+        return 1.0
+    try:
+        return await fetch_exchange_rate(currency, "USD")
+    except DataFetchError as exc:
+        logger.info("No %s rate for a company's totals: %s", currency, exc)
+        return None
+
+
+async def _in_us_terms(symbol: str, metrics: KeyMetrics, payload: Any) -> KeyMetrics:
+    """``metrics``, read from Finnhub's ``payload`` for the US listing ``symbol``, as they
+    describe that listing.
+
+    Asked about a foreign company, Finnhub mixes currencies: the market cap is in that of
+    the listing it answers with (London's, for AstraZeneca), the enterprise value and the
+    figures per share in the one the company reports in, and the indicated dividend in the
+    price's own unit, such as pence. So the market cap is converted, the enterprise value
+    converted when its currency is certain, the dividend yield taken as Finnhub works it out,
+    and the figures per home share left out. Ratios, margins, growth, and returns need no
+    conversion. A total whose currency has no rate is left out, rather than shown in the
+    wrong currency."""
+    answered = payload.get("symbol") if isinstance(payload, dict) else None
+    listing = answered if isinstance(answered, str) and answered != finnhub_symbol(symbol) else None
+    reports_in = (await foreign_currencies([symbol])).get(symbol)
+    if symbol_kind(symbol) != "us" or (listing is None and reports_in in (None, "USD")):
+        return metrics
+    home = "USD" if listing is None else SUFFIX_CURRENCIES.get(listing.rsplit(".", 1)[-1].upper())
+    update: dict[str, Any] = dict.fromkeys(HOME_SHARE_FIELDS)
+    if listing is not None:
+        update |= dict.fromkeys(HOME_PRICE_FIELDS)
+        rate = None if home is None else await _dollars_per(home)
+        cap = metrics.market_cap
+        update["market_cap"] = None if cap is None or rate is None else cap * rate
+    # Finnhub may hold statements in the home currency for a company that reports to the
+    # SEC in dollars (Vale's, in reais), so with a listing abroad both must agree.
+    certain = reports_in if listing is None or reports_in == home else None
+    rate = None if certain is None else await _dollars_per(certain)
+    value = metrics.enterprise_value
+    update["enterprise_value"] = None if value is None or rate is None else value * rate
+    values = payload.get("metric") if isinstance(payload, dict) else None
+    update["dividend_yield"] = _stated_yield(values if isinstance(values, dict) else {})
     return metrics.model_copy(update=update)
+
+
+def _stated_yield(values: dict[str, Any]) -> float | None:
+    """The dividend yield Finnhub works out, over the last year or else indicated, as a
+    decimal: for a foreign company, whose dividend and price may be in different units."""
+    for field in ("currentDividendYieldTTM", "dividendYieldIndicatedAnnual"):
+        if (stated := _number(values.get(field))) is not None:
+            return stated * PERCENT
+    return None
 
 
 async def fetch_company_metrics(
@@ -621,9 +697,7 @@ async def fetch_company_metrics(
     metrics = _metrics(payload)
     if not metrics.model_dump(exclude_none=True):
         raise SymbolNotFoundError(f"Finnhub has no metrics for {symbol!r}.")
-    answered = payload.get("symbol") if isinstance(payload, dict) else None
-    if isinstance(answered, str) and answered != params["symbol"]:
-        metrics = await _home_listing_in_dollars(metrics, answered)
+    metrics = await _in_us_terms(symbol, metrics, payload)
     if isinstance(peers, ProviderNotConfiguredError):
         raise peers
     if isinstance(peers, DataFetchError):
@@ -666,7 +740,7 @@ async def fetch_key_metrics(symbol: str, client: httpx2.AsyncClient | None = Non
     metrics = _metrics(payload)
     if not metrics.model_dump(exclude_none=True):
         raise SymbolNotFoundError(f"Finnhub has no metrics for {symbol!r}.")
-    return metrics
+    return await _in_us_terms(symbol, metrics, payload)
 
 
 async def search_symbols(

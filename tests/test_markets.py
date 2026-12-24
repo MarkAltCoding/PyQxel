@@ -5,7 +5,7 @@ analyses.
 The Fed and Finnhub are reached through mock transports, so no test touches the network.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -30,6 +30,7 @@ from app.models.markets import EarningsEvent, IpoEvent, MarketHoliday, MarketNew
 from app.models.news import NewsArticle
 from app.stats.markets import (
     REPEAT_FACTOR,
+    dollar_estimates,
     headline_importance,
     major_earnings,
     market_importances,
@@ -319,6 +320,60 @@ def test_calendar_route(user: object, monkeypatch: pytest.MonkeyPatch) -> None:
     assert all(today <= h["date"] for h in body["holidays"])
     assert body["status"] is not None and "as_of" in body["status"]
     assert body["notice"] is None
+
+
+def test_foreign_companies_estimates_are_in_dollars(
+    user: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finnhub gives a foreign company's estimates in its home currency without saying so:
+    Kaspi.kz's 1.2 trillion tenge of revenue was shown as $1.2T, and its EPS as $1,596."""
+
+    async def earnings(start: date, end: date) -> list[EarningsEvent]:
+        return [
+            EarningsEvent(symbol=symbol, date=start, eps_estimate=eps, revenue_estimate=revenue)
+            for symbol, eps, revenue in [
+                ("AAPL", 2.5, 1e11),
+                ("KSPI", 1596.05, 1.234e12),
+                # Small in dollars, though not in yen.
+                ("TINY", 74.1, 9e9),
+                ("NORATE", 5.0, 3e10),
+            ]
+        ]
+
+    async def foreign(symbols: Iterable[str]) -> dict[str, str]:
+        known = {"KSPI": "KZT", "TINY": "JPY", "NORATE": "XYZ"}
+        return {symbol: known[symbol] for symbol in symbols if symbol in known}
+
+    async def rates(currencies: Iterable[str]) -> dict[str, float]:
+        assert set(currencies) == {"KZT", "JPY", "XYZ"}
+        return {"KZT": 0.002, "JPY": 0.0064}
+
+    _serve_calendar(monkeypatch)
+    monkeypatch.setattr(markets_route, "fetch_earnings_calendar", earnings)
+    monkeypatch.setattr(markets_route, "foreign_currencies", foreign)
+    monkeypatch.setattr(markets_route, "fetch_exchange_rates", rates)
+    monkeypatch.setattr(markets_route, "finnhub_key", lambda: KEY)
+
+    body = client.get("/api/v1/markets/calendar").json()
+
+    shown = {e["symbol"]: (e["eps_estimate"], e["revenue_estimate"]) for e in body["earnings"]}
+    assert shown == {
+        "AAPL": (2.5, 1e11),
+        "KSPI": (pytest.approx(3.1921), pytest.approx(2.468e9)),
+    }
+
+
+def test_an_estimate_no_company_could_reach_is_left_out() -> None:
+    """With no filings stored to say a company is foreign, the size of the figure still
+    gives it away."""
+    events = [
+        EarningsEvent(symbol="KSPI", date=TODAY, eps_estimate=1596.0, revenue_estimate=1.2e12),
+        EarningsEvent(symbol="WMT", date=TODAY, eps_estimate=0.7, revenue_estimate=1.9e11),
+    ]
+
+    read = dollar_estimates(events, {}, {})
+
+    assert [(e.eps_estimate, e.revenue_estimate) for e in read] == [(None, None), (0.7, 1.9e11)]
 
 
 def test_calendar_without_a_calendar_key_has_fomc_and_the_exchanges_rules(

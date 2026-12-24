@@ -287,6 +287,55 @@ async def test_a_depositary_receipts_profile_is_in_dollars(
     assert info.market_cap == pytest.approx(500_000e6 * 1.1)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("symbol", "ticker", "stated", "cap", "dollars"),
+    [
+        # In London, reporting in dollars: the market cap is in pounds.
+        ("AZN", "AZN.L", "USD", 212_693.8, 212_693.8e6 * 1.276),
+        # In Hong Kong, reporting in yuan: it is in Hong Kong dollars.
+        ("JD", "9618.HK", "CNY", 250_386.1, 250_386.1e6 * 0.128),
+        # The US listing itself, reporting in yuan: it is in dollars, as the price is.
+        ("BABA", "BABA", "CNY", 207_132.4, 207_132.4e6),
+    ],
+)
+async def test_a_profiles_currency_is_the_listings_not_the_statements(
+    monkeypatch: pytest.MonkeyPatch,
+    symbol: str,
+    ticker: str,
+    stated: str,
+    cap: float,
+    dollars: float,
+) -> None:
+    """Finnhub's profile names the currency a company reports in, which is neither its US
+    price's nor always its home exchange's."""
+    use_provider_keys(ProviderKeys(finnhub=SecretStr("finnhub-key")))
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/stock/profile2"):
+            return httpx2.Response(
+                200,
+                json={
+                    "ticker": ticker,
+                    "name": symbol,
+                    "currency": stated,
+                    "marketCapitalization": cap,
+                },
+            )
+        return httpx2.Response(200, json={"c": 100.0, "pc": 99.0, "t": 1793912400})
+
+    async def rate(base: str, quote: str = "USD") -> float:
+        return {"GBP": 1.276, "HKD": 0.128}[base]
+
+    monkeypatch.setattr(exchange_rates, "fetch_exchange_rate", rate)
+    _serve(monkeypatch, handler)
+
+    info = await fetch_ticker_info(symbol)
+
+    assert (info.currency, info.price) == ("USD", 100.0)
+    assert info.market_cap == pytest.approx(dollars)
+
+
 # A listing abroad no plan covers.
 
 
