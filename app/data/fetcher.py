@@ -37,7 +37,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal, TypeVar
 from zoneinfo import ZoneInfo
@@ -327,6 +327,8 @@ _not_paused: dict[str, float] = {}
 for each provider's key in use."""
 _refusals_from_memory: ContextVar[bool] = ContextVar("refusals_from_memory", default=False)
 """Whether refusals are looked up in this process alone (:func:`refusals_from_memory`)."""
+_counted_ahead: ContextVar["_CountedAhead | None"] = ContextVar("counted_ahead", default=None)
+"""The requests counted before they are sent, within :func:`finnhub_counted_ahead`."""
 _tiingo_meta_memory: dict[str, tuple[float, dict[str, Any]]] = {}
 """Cache key -> (time fetched, Tiingo company meta), for deployments without Redis."""
 _finnhub_counts: dict[tuple[str, int], int] = {}
@@ -1017,6 +1019,67 @@ otherwise start at once, and Finnhub refuses those past 30 with a 429, as it did
 signals, and peer lists at the start of most minutes of the Dec 14, 2026 background runs."""
 
 
+@dataclass
+class _CountedAhead:
+    """Requests on one Finnhub key counted against its minute several at a time, before
+    they are sent, each of which then takes the next number."""
+
+    digest: str
+    expected: int
+    """Requests still to send."""
+    at_once: int
+    """The most counted at a time."""
+    minute: int = -1
+    number: int = 0
+    """The minute's count as the last request took its number."""
+    left: int = 0
+    """Numbers counted in :attr:`minute` and not yet taken."""
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@contextmanager
+def finnhub_counted_ahead(api_key: str, expected: int, at_once: int) -> Iterator[None]:
+    """Within the block, count the ``expected`` requests on ``api_key`` against its minute
+    ``at_once`` together rather than one by one, for a refresh, which sends thousands: a
+    hosted Redis bills every command. The key's other requests see them counted as soon as
+    the first is sent, and those a new minute finds unsent are counted in it instead."""
+    ahead = _CountedAhead(_key_digest(api_key), expected, max(1, at_once))
+    token = _counted_ahead.set(ahead)
+    try:
+        yield
+    finally:
+        _counted_ahead.reset(token)
+
+
+async def _count_finnhub(digest: str, minute: int, amount: int) -> int:
+    """Add ``amount`` requests to the count of ``minute`` for the key ``digest``, shared
+    through Redis when it is set, and return the new count."""
+    count = await cache_increment(f"finnhub:count:{digest}:{minute}", 60, amount)
+    if count is None:
+        count = _finnhub_counts.get((digest, minute), 0) + amount
+        _finnhub_counts[digest, minute] = count
+        for stale in [entry for entry in _finnhub_counts if entry[1] < minute]:
+            del _finnhub_counts[stale]
+    return count
+
+
+async def _finnhub_number(digest: str, minute: int) -> int:
+    """Which of the key's requests in ``minute`` the one about to be sent is, counting it,
+    or taking the next of those counted ahead (:func:`finnhub_counted_ahead`)."""
+    ahead = _counted_ahead.get()
+    if ahead is None or ahead.digest != digest:
+        return await _count_finnhub(digest, minute, 1)
+    async with ahead.lock:
+        if ahead.minute != minute or ahead.left == 0:
+            amount = max(1, min(ahead.expected, ahead.at_once))
+            count = await _count_finnhub(digest, minute, amount)
+            ahead.minute, ahead.number, ahead.left = minute, count - amount, amount
+        ahead.number += 1
+        ahead.left -= 1
+        ahead.expected -= 1
+        return ahead.number
+
+
 async def _finnhub_slot(api_key: str) -> None:
     """Count a request against the key's minute, refusing it beyond
     :func:`finnhub_requests_per_minute`, or, within :func:`finnhub_patience`, waiting for
@@ -1026,12 +1089,7 @@ async def _finnhub_slot(api_key: str) -> None:
         await shared_pacer("finnhub", FINNHUB_PER_SECOND).wait()
         now = time.time()
         minute, digest = int(now // 60), _key_digest(api_key)
-        count = await cache_increment(f"finnhub:count:{digest}:{minute}", 60)
-        if count is None:
-            count = _finnhub_counts.get((digest, minute), 0) + 1
-            _finnhub_counts[digest, minute] = count
-            for stale in [entry for entry in _finnhub_counts if entry[1] < minute]:
-                del _finnhub_counts[stale]
+        count = await _finnhub_number(digest, minute)
         known = await recall_finnhub_limit(api_key) is not None
         allowed = finnhub_requests_per_minute(api_key) if known else FINNHUB_REQUESTS_PER_MINUTE
         if count <= allowed:

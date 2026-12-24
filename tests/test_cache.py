@@ -18,6 +18,7 @@ from app.core.cache import (
     cache_set,
     close_cache,
     configure_cache,
+    track_commands,
 )
 from app.core.config import Settings
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit, clear_local_counts
@@ -156,3 +157,34 @@ def test_the_memory_tier_serves_repeats_without_redis_and_lets_old_values_go(
         assert asyncio.run(cache.cache_get("a")) is None, "expired"
     finally:
         cache.configure_cache(None)
+
+
+async def test_the_commands_sent_are_counted_as_a_host_bills_them(
+    fake_redis: FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every command sent within the block is counted, whichever task sends it, and nothing
+    sent outside it; a shared attempt limit sends two, with no transaction around them,
+    which a host bills as two more."""
+    transactions: list[bool] = []
+    pipeline = fake_redis.pipeline
+
+    def watched(transaction: bool = True) -> object:
+        transactions.append(transaction)
+        return pipeline(transaction=transaction)
+
+    monkeypatch.setattr(fake_redis, "pipeline", watched)
+    await cache_set("before", "x", ttl_seconds=60)
+
+    with track_commands() as cached:
+        await asyncio.gather(cache_set("a", "x", ttl_seconds=60), cache_get("a"))
+        assert cached.sent == 2
+        assert await cache_increment("count", 60, 5) == 5
+        assert cached.sent == 4, "the count, and its expiry the first time"
+        assert await cache_increment("count", 60) == 6
+        assert cached.sent == 5
+        await check_rate_limit("someone", 5, shared=True)
+        assert cached.sent == 7 and transactions == [False]
+    await cache_get("a")
+
+    assert cached.sent == 7
+    assert 0 < await fake_redis.pttl(KEY_PREFIX + "count") <= 60_000

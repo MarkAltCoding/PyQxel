@@ -14,7 +14,7 @@ import pytest
 from fakeredis import FakeAsyncRedis
 from pydantic import SecretStr
 
-from app.core.cache import KEY_PREFIX, configure_cache
+from app.core.cache import KEY_PREFIX, configure_cache, track_commands
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import fetcher, screener_metrics
 from app.data.fetcher import FinnhubRateLimitError
@@ -128,12 +128,13 @@ def test_an_answer_now_and_then_keeps_the_refresh_waiting(
 
 
 @pytest.mark.asyncio
-async def test_a_refresh_sends_redis_about_one_command_a_request(
+async def test_a_burst_counts_its_requests_in_redis_together(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A hosted Redis allows so many commands a month, and a full refresh asks Finnhub about
-    more than 11,000 securities: each request is counted there, and the rest is asked once
-    for all the requests in flight."""
+    """A hosted Redis bills every command, and a full refresh asks Finnhub about more than
+    11,000 securities, 51 a burst: a burst's requests are all counted against the key's
+    minute, which the user's own pages share, with one command and not one each. The
+    commands sent are the ones its cost counts."""
     redis = FakeAsyncRedis(decode_responses=True)
     commands: list[str] = []
     send: Callable[..., Any] = redis.execute_command
@@ -151,20 +152,64 @@ async def test_a_refresh_sends_redis_about_one_command_a_request(
     monkeypatch.setattr(
         httpx2, "AsyncClient", lambda **_: real(transport=httpx2.MockTransport(answer))
     )
+    monkeypatch.setattr(time, "time", lambda: 1_800_000_000.0)
     configure_cache(redis, memory=True)
     fetcher.clear_alpha_vantage_memory()
     use_provider_keys(ProviderKeys(finnhub=SecretStr("finnhub-key-1")))
     symbols = [f"S{number}" for number in range(40)]
     try:
-        burst = await screener_metrics.fetch_metrics_burst(symbols, "stock", 40, {})
+        with track_commands() as cached:
+            burst = await screener_metrics.fetch_metrics_burst(symbols, "stock", 40, {})
+        sent = await fetcher.finnhub_sent_this_minute("finnhub-key-1")
     finally:
         configure_cache(None)
         fetcher.clear_alpha_vantage_memory()
 
-    assert len(burst.found) == 40
-    assert commands.count("INCRBY") == 40
-    # Each worker may ask once whether the key is paused, before the first answer.
-    assert len(commands) <= 40 + 2 * screener_metrics.FINNHUB_WORKERS
+    assert len(burst.found) == 40 and sent == 40
+    assert commands.count("INCRBY") == 1
+    # The count and its expiry, the plan's limit, and whether the key is paused, which
+    # each worker may ask before the first answer; the last is the test's own look.
+    assert cached.sent == len(commands) - 1 <= 3 + screener_metrics.FINNHUB_WORKERS
+
+
+@pytest.mark.asyncio
+async def test_requests_counted_ahead_are_counted_in_the_minute_they_are_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Those a new minute finds unsent count against that minute, as Finnhub counts them;
+    the user's own requests see them all; and past the limit each is refused as before."""
+    moment = [60_000_000.0]
+    monkeypatch.setattr(time, "time", lambda: moment[0])
+    monkeypatch.setattr(fetcher, "shared_pacer", lambda name, rate: _NoPacing(60))
+    configure_cache(None)
+    fetcher.clear_alpha_vantage_memory()
+    key, first = "finnhub-key-2", int(moment[0] // 60)
+    digest = fetcher._key_digest(key)
+    counts = fetcher._finnhub_counts
+    try:
+        with fetcher.finnhub_counted_ahead(key, 40, 40):
+            for _ in range(30):
+                await fetcher._finnhub_slot(key)
+            assert counts[digest, first] == 40
+            moment[0] += 60
+            for _ in range(10):
+                await fetcher._finnhub_slot(key)
+            assert counts[digest, first + 1] == 10
+            # More than were expected are counted one at a time, and another key's apart.
+            await fetcher._finnhub_slot(key)
+            assert counts[digest, first + 1] == 11
+            await fetcher._finnhub_slot("another-key")
+            assert counts[digest, first + 1] == 11
+        # The user's own pages used most of this minute, so the rest of it is all there is.
+        limit = fetcher.FINNHUB_REQUESTS_PER_MINUTE
+        counts[digest, first + 1] = limit - 5
+        with fetcher.finnhub_counted_ahead(key, 40, 40):
+            for _ in range(5):
+                await fetcher._finnhub_slot(key)
+            with pytest.raises(FinnhubRateLimitError):
+                await fetcher._finnhub_slot(key)
+    finally:
+        fetcher.clear_alpha_vantage_memory()
 
 
 @pytest.mark.asyncio

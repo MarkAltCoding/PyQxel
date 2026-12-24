@@ -39,6 +39,7 @@ from app.data.fetcher import (
     finnhub_key,
     fmp_get,
     finnhub_symbol,
+    finnhub_counted_ahead,
     finnhub_get,
     finnhub_requests_per_minute,
     recall_finnhub_limit,
@@ -313,6 +314,11 @@ def in_dollars(
 T = TypeVar("T")
 
 
+FINNHUB_COUNTED_TOGETHER: int = 10
+"""How many requests a refresh paced through the minute counts against it at a time: few
+enough to leave the rest of the minute to the user's own pages."""
+
+
 async def _paced_finnhub(
     symbols: Iterable[str],
     path: str,
@@ -335,6 +341,7 @@ async def _paced_finnhub(
     queue: asyncio.Queue[str] = asyncio.Queue()
     for symbol in symbols:
         queue.put_nowait(symbol)
+    asking = queue.qsize()
     await recall_finnhub_limit(api_key)
     pacer = RequestPacer(finnhub_requests_per_minute(api_key, FINNHUB_NIGHTLY_SHARE))
     # The most this refresh sends a minute, lowered each time Finnhub says it was too many.
@@ -388,7 +395,8 @@ async def _paced_finnhub(
             await one(queue.get_nowait(), client)
 
     async with httpx2.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-        await asyncio.gather(*(worker(client) for _ in range(FINNHUB_WORKERS)))
+        with finnhub_counted_ahead(api_key, asking, FINNHUB_COUNTED_TOGETHER):
+            await asyncio.gather(*(worker(client) for _ in range(FINNHUB_WORKERS)))
     return found
 
 
@@ -507,6 +515,7 @@ async def fetch_metrics_burst(
     queue: asyncio.Queue[str] = asyncio.Queue()
     for symbol in symbols[: max(allowance, 0)]:
         queue.put_nowait(symbol)
+    asking = queue.qsize()
     pacer = RequestPacer(FINNHUB_BURST_PER_SECOND * 60)
     found: dict[str, ProviderScreenMetrics] = {}
     done: list[str] = []
@@ -551,7 +560,8 @@ async def fetch_metrics_burst(
             await one(queue.get_nowait(), client)
 
     async with httpx2.AsyncClient(timeout=HTTP_TIMEOUT_SECONDS) as client:
-        await asyncio.gather(*(worker(client) for _ in range(FINNHUB_WORKERS)))
+        with finnhub_counted_ahead(api_key, asking, asking):
+            await asyncio.gather(*(worker(client) for _ in range(FINNHUB_WORKERS)))
     return FinnhubBurst(found=found, done=done, retry=retry, throttled=throttled)
 
 

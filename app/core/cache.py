@@ -20,6 +20,10 @@ Values are stored as JSON text; callers serialize and parse their own types.
 import logging
 import time
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from ipaddress import ip_address
 from typing import Literal
 from urllib.parse import urlsplit
@@ -110,6 +114,36 @@ _configured: bool = False
 _disabled_until: float = 0.0
 
 
+@dataclass
+class CommandCount:
+    """The Redis commands sent within a :func:`track_commands` block."""
+
+    sent: int = 0
+
+
+_tracked: ContextVar[CommandCount | None] = ContextVar("tracked_commands", default=None)
+
+
+@contextmanager
+def track_commands() -> Iterator[CommandCount]:
+    """Count the Redis commands sent within the block, by it and by the tasks it starts, as
+    a hosted Redis bills them: what a user's nightly refresh owes for the cache."""
+    count = CommandCount()
+    token = _tracked.set(count)
+    try:
+        yield count
+    finally:
+        _tracked.reset(token)
+
+
+def _sending(commands: int = 1) -> None:
+    """Note that ``commands`` are about to be sent to Redis. One that fails still counts,
+    since Redis may have received it."""
+    count = _tracked.get()
+    if count is not None:
+        count.sent += commands
+
+
 def configure_cache(client: Redis | None, memory: bool = False) -> None:
     """Use ``client`` for caching, or no Redis when ``None``, and the memory tier only
     with ``memory``: tests configure the cache this way, and see exactly the caching
@@ -190,6 +224,7 @@ async def cache_get(key: str) -> str | None:
     client = _get_client()
     if client is None:
         return None
+    _sending()
     try:
         value = await client.get(KEY_PREFIX + key)
     except RedisError as exc:
@@ -213,6 +248,7 @@ async def cache_set(key: str, value: str, ttl_seconds: float) -> None:
     client = _get_client()
     if client is None:
         return
+    _sending()
     try:
         await client.set(KEY_PREFIX + key, value, px=max(1, round(ttl_seconds * 1000)))
     except RedisError as exc:
@@ -222,12 +258,15 @@ async def cache_set(key: str, value: str, ttl_seconds: float) -> None:
 async def cache_count(key: str, expires_at: float) -> int | None:
     """Add one to the count under ``key`` in Redis and return the new count, kept until
     ``expires_at`` (Unix time); ``None`` without Redis, or while it is unreachable, so
-    the caller counts in memory instead. Nothing is kept in memory here."""
+    the caller counts in memory instead. Nothing is kept in memory here. The two commands
+    go together but not as a transaction, which a hosted Redis bills as two more; were the
+    second lost, the count would only outlast its window, which its key names."""
     client = _get_client()
     if client is None:
         return None
+    _sending(2)
     try:
-        async with client.pipeline(transaction=True) as pipe:
+        async with client.pipeline(transaction=False) as pipe:
             pipe.incr(KEY_PREFIX + key)
             pipe.pexpireat(KEY_PREFIX + key, max(1, round(expires_at * 1000)))
             count, _ = await pipe.execute()
@@ -243,9 +282,9 @@ def cache_shared() -> bool:
     return _get_client() is not None
 
 
-async def cache_increment(key: str, ttl_seconds: float) -> int | None:
-    """Add one to the shared counter at ``key``, which expires ``ttl_seconds`` after its
-    first count: one Redis command a count, and a second on the first, which sets the
+async def cache_increment(key: str, ttl_seconds: float, amount: int = 1) -> int | None:
+    """Add ``amount`` to the shared counter at ``key``, which expires ``ttl_seconds`` after its
+    first count: one Redis command, whatever the amount, and a second on the first, which sets the
     expiry. Counters are keyed by time window, so an expiry from the first count suits
     them; should a process stop between the two, the counter outlives its window, and
     Redis's eviction clears it.
@@ -256,9 +295,11 @@ async def cache_increment(key: str, ttl_seconds: float) -> int | None:
     client = _get_client()
     if client is None:
         return None
+    _sending()
     try:
-        count = int(await client.incr(KEY_PREFIX + key))
-        if count == 1:
+        count = int(await client.incrby(KEY_PREFIX + key, amount))
+        if count == amount:
+            _sending()
             await client.pexpire(KEY_PREFIX + key, max(1, round(ttl_seconds * 1000)))
     except RedisError as exc:
         _trip("count", key, exc)
