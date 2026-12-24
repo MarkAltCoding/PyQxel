@@ -24,8 +24,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# The build runs code from hundreds of packages, so it may only read the repository. The
+# release is written by a job of its own, which runs none of them.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -44,6 +46,7 @@ jobs:
           # Every tag and commit, so the update's notes can list what changed since the
           # last release.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: The tag matches the app's version, and has notes
         if: startsWith(github.ref, 'refs/tags/')
@@ -112,9 +115,10 @@ jobs:
         run: |
           archive=src-tauri/target/universal-apple-darwin/release/bundle/macos/PyQxel.app.tar.gz
           if [ -f "$archive" ]; then
-            cp "$archive" PyQxel_universal.app.tar.gz
-            echo "archive=web/PyQxel_universal.app.tar.gz" >> "$GITHUB_OUTPUT"
-            echo "signature=$(cat "$archive.sig")" >> "$GITHUB_OUTPUT"
+            mkdir update
+            cp "$archive" update/PyQxel_universal.app.tar.gz
+            cp "$archive.sig" update/signature
+            echo "made=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Keep the build
@@ -124,38 +128,70 @@ jobs:
           path: ${{ steps.dmg.outputs.path }}
           if-no-files-found: error
 
-      - name: Attach it to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        working-directory: .
+      - name: Keep the update
+        if: steps.update.outputs.made == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update
+          path: web/update
+          if-no-files-found: error
+
+    outputs:
+      dmg: ${{ steps.dmg.outputs.name }}
+      update: ${{ steps.update.outputs.made }}
+
+  publish:
+    name: Publish the release
+    needs: mac
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.mac.outputs.dmg }}
+          path: dmg
+
+      - name: Attach the .dmg to the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          DMG: dmg/${{ needs.mac.outputs.dmg }}
         run: |
           notes="docs/releases/$GITHUB_REF_NAME.md"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$DMG" --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file "$notes"
           else
-            gh release create "$GITHUB_REF_NAME" "${{ steps.dmg.outputs.path }}" \
+            gh release create "$GITHUB_REF_NAME" "$DMG" \
               --title "PyQxel ${GITHUB_REF_NAME#v}" --notes-file "$notes"
           fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.mac.outputs.update == 'true'
+        with:
+          name: update
+          path: update
 
       # latest.json names the version, its notes, and where its signed update is, for both
       # Mac architectures (the app is universal). Apps read it from the latest release.
       - name: Attach the update
-        if: startsWith(github.ref, 'refs/tags/') && steps.update.outputs.archive != ''
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNATURE: ${{ steps.update.outputs.signature }}
+        if: needs.mac.outputs.update == 'true'
         run: |
-          gh release upload "$GITHUB_REF_NAME" "${{ steps.update.outputs.archive }}" --clobber
+          gh release upload "$GITHUB_REF_NAME" update/PyQxel_universal.app.tar.gz --clobber
           # The app shows these: the release's notes, what changed since the last release.
           cp "docs/releases/$GITHUB_REF_NAME.md" notes.txt
           python3 - <<'PY'
           import datetime, json, os
           tag = os.environ["GITHUB_REF_NAME"]
           url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/{tag}/PyQxel_universal.app.tar.gz"
-          target = {"signature": os.environ["SIGNATURE"], "url": url}
+          target = {"signature": open("update/signature").read().strip(), "url": url}
           json.dump({
               "version": tag.removeprefix("v"),
               "notes": open("notes.txt").read().strip()[:2000],

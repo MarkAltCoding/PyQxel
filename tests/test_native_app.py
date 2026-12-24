@@ -56,6 +56,24 @@ def test_the_server_answers_the_apps_origins() -> None:
     assert {"tauri://localhost", "http://tauri.localhost"} <= set(Settings().cors_origins)
 
 
+def test_the_pages_of_the_app_may_ask_little_of_the_computer() -> None:
+    """What the app's pages could do if one were ever made to run another's script: open a
+    web page, be signed in, and update. No files, no commands, no other programs."""
+    allowed = {
+        name: json.loads((WEB / "src-tauri" / "capabilities" / f"{name}.json").read_text())
+        for name in ("default", "desktop")
+    }
+    assert allowed["default"]["permissions"] == [
+        "core:default",
+        "opener:allow-open-url",
+        "opener:allow-default-urls",
+        "deep-link:default",
+    ]
+    assert allowed["desktop"]["permissions"] == ["updater:default", "process:allow-restart"]
+    assert all("remote" not in capability for capability in allowed.values())
+    assert len(list((WEB / "src-tauri" / "capabilities").iterdir())) == len(allowed)
+
+
 def _config(name: str) -> Any:
     """A Tauri configuration file, as parsed JSON."""
     return json.loads((WEB / "src-tauri" / name).read_text())

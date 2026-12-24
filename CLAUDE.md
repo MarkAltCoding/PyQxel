@@ -82,13 +82,17 @@ where these do not reach it.
   addresses, never a private one (`test_a_connection_that_reached_a_private_address_is_refused`),
   and sends a browser only to its own pages (`test_sign_in_destinations_stay_on_this_site`).
 - **Pages run only their own scripts.** The strict Content Security Policy and security
-  headers stay (`test_responses_carry_security_headers`); the web app never writes markup
+  headers stay, on every answer (`test_responses_carry_security_headers`, `test_answers_given_before_the_app_carry_them_too`); the web app never writes markup
   from a string (`test_the_web_app_never_inserts_raw_html`), and Claude's write-ups are made
   inert (`test_write_ups_are_cut_made_inert...`).
 - **Strategies have no way out.** Custom strategy code cannot reach the network from its
   worker, with or without the website's policy, which the installed apps' scripts are served
   without (`web/e2e/sandbox.spec.ts`; `runners/lockdown.ts` closes each way), and the page
   checks every message a worker sends (`workerRunner.test.ts`).
+- **Each program holds only the power it uses.** The apps' pages may open a web page, sign in,
+  and update, and nothing else (`test_the_pages_of_the_app_may_ask_little_of_the_computer`).
+  A workflow's token can only read, its actions are pinned to commits, and the job that
+  writes a release runs no packages (`tests/test_workflows.py`).
 - **The API only grows.** Today's schema keeps every route, field, and enum value of the
   last release, and adds no required request field (`tests/test_api_contract.py`, against
   `tests/released-openapi.json`, which `scripts/release.sh` refreshes).
