@@ -26,6 +26,7 @@ from app.core.clock import MARKET_ZONE, market_day
 from app.core.cache import cache_get, cache_set
 from app.data import alpha_vantage_news, keyed_news, tiingo_news
 from app.data.fetcher import (
+    ask_order,
     key_scope,
     finnhub_abroad_hint,
     DataFetchError,
@@ -226,14 +227,15 @@ NO_NEWS_KEY: str = (
 
 async def _stand_in(symbol: str, days: int) -> CompanyNews | None:
     """``symbol``'s news where Finnhub cannot supply it: Tiingo's or FMP's, one request
-    each on a paid plan, then EODHD's (its free plan too), then Alpha Vantage's shared
-    feed; ``None`` when no key's plan covers it."""
+    each on a paid plan, then EODHD's (its free plan too), the paid plan with the most room
+    first; then Alpha Vantage's shared feed; ``None`` when no key's plan covers it."""
     now = _now()
-    for fetch in (
-        tiingo_news.fetch_company_news,
-        keyed_news.fetch_fmp_company_news,
-        keyed_news.fetch_eodhd_company_news,
-    ):
+    keyed = [
+        ("tiingo", tiingo_news.fetch_company_news),
+        ("fmp", keyed_news.fetch_fmp_company_news),
+        ("eodhd", keyed_news.fetch_eodhd_company_news),
+    ]
+    for _, fetch in ask_order(keyed, "news"):
         found = await fetch(symbol, days, now)
         if found is not None:
             return found

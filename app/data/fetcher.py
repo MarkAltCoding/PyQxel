@@ -52,6 +52,7 @@ from app.core.cache import cache_get, cache_increment, cache_set
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
 from app.data import usage
+from app.data.key_order import cheapest_first
 from app.data.pacing import patience, shared_pacer, wait_for
 from app.db import price_store
 from app.db.price_store import StoredHistory
@@ -214,7 +215,8 @@ PROVIDER_ORDER: dict[tuple[DataKind, SymbolKind], tuple[Provider, ...]] = {
 """The providers that can answer each kind of data for each kind of symbol, cheapest
 first, as ``docs/data-sources.md`` sets out: a provider whose free plan covers the request
 comes before one that needs a paid plan for it. Each is tried only with the user's own
-key, and one whose plan refuses passes the request on to the next."""
+key, and one whose plan refuses passes the request on to the next. A key known to be on a
+paid plan with more room is moved ahead of the rest (:func:`ask_order`)."""
 
 PROVIDER_NAMES: dict[str, str] = {
     "tiingo": "Tiingo",
@@ -442,9 +444,34 @@ def symbol_kind(symbol: str) -> SymbolKind:
     return "us"
 
 
+def known_plans() -> dict[str, str]:
+    """The plan each of the current user's keys is on, by provider: the one Finnhub's
+    answers report, and for the others the one the user chose in Settings; a key not named
+    is taken to be on its free plan."""
+    keys = current_provider_keys()
+    plans = dict(keys.plans)
+    limit = None if keys.finnhub is None else finnhub_minute_limit(keys.finnhub.get_secret_value())
+    if limit is not None:
+        within = [
+            plan.id
+            for plan in usage.PLANS["finnhub"]
+            for item in plan.limits
+            if item.window == "minute" and item.limit <= limit
+        ]
+        plans["finnhub"] = within[-1] if within else "free"
+    return plans
+
+
+def ask_order[A: Sequence[Any]](attempts: Sequence[A], call: str) -> list[A]:
+    """``attempts``, each starting with its provider's name and in their documented order,
+    as the current user's keys should be asked for ``call``: a paid plan with more room for
+    it first (:func:`app.data.key_order.cheapest_first`)."""
+    return cheapest_first(attempts, call, known_plans())
+
+
 def available_providers(kind: DataKind = "history", symbol: str = "") -> list[tuple[Provider, str]]:
     """The providers to try for the current user, in order, with the key to use: those of
-    :data:`PROVIDER_ORDER` the user has a key for.
+    :data:`PROVIDER_ORDER` the user has a key for, as :func:`ask_order` puts them.
 
     Raises:
         ProviderNotConfiguredError: If the user has no key that can answer, naming the
@@ -473,7 +500,7 @@ def available_providers(kind: DataKind = "history", symbol: str = "") -> list[tu
             f"{KIND_NAMES[kind]} {verb} from your own market data keys: add "
             f"{with_article(names)} key in Settings."
         )
-    return providers
+    return ask_order(providers, f"{kind}:{'us' if kind == 'fx' else symbol_kind(symbol)}")
 
 
 def keys_to_add(kind: DataKind, symbol: str = "") -> str:
@@ -2444,6 +2471,11 @@ def _resample(frame: pd.DataFrame, frequency: str, offset: str | None = None) ->
     return combined.dropna(subset=["Close"])
 
 
+FMP_SHORT_HISTORY_DAYS: int = 5 * 365 + 1
+"""Days of daily prices FMP's free and Starter plans serve: a history that starts there,
+when more was asked for, is the plan's most, so the user's other keys are asked too."""
+
+
 async def _fmp_history(
     symbol: str,
     period: str,
@@ -2472,10 +2504,21 @@ async def _fmp_history(
     rows = await fmp_get("historical-price-eod/dividend-adjusted", window, api_key, None)
     fields = {"Open": "adjOpen", "High": "adjHigh", "Low": "adjLow", "Close": "adjClose"}
     frame = _fmp_frame(rows if isinstance(rows, list) else [], fields | {"Volume": "volume"}, zone)
+    notice: str | None = None
+    if not frame.empty:
+        first_day = pd.Timestamp(frame.index[0]).date()
+        five_years = end - timedelta(days=FMP_SHORT_HISTORY_DAYS)
+        if (first_day - start).days > 14 and abs((first_day - five_years).days) <= 10:
+            notice = (
+                f"Your Financial Modeling Prep plan serves only the last five years of {symbol}'s "
+                "prices."
+            )
     if period in ("1d", "5d") and not frame.empty:
         frame = frame.tail(int(period[0]))
     if interval in LONG_INTERVALS and not frame.empty:
         frame = _resample(frame, LONG_INTERVALS[interval])
+    if notice is not None:
+        frame.attrs[HISTORY_NOTICE] = notice
     return frame
 
 

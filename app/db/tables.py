@@ -525,8 +525,9 @@ class SavedStateRecord(Base):
     follows the account to every browser and device and through every update: a strategy
     draft, a screen's filters, the answers given for a review, a display choice.
 
-    The app names each by ``key`` and stores its value as text; the server does not read
-    it. Provider keys and sign-in keys are never stored here.
+    The app names each by ``key`` and stores its value as text. The server reads only the
+    plan each market data key is on, to order the keys background work runs on. Provider
+    keys and sign-in keys are never stored here.
     """
 
     __tablename__ = "saved_state"

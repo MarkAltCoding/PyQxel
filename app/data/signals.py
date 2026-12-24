@@ -42,6 +42,7 @@ from app.core.text import listed, with_article
 from app.data import finnhub
 from app.data.kept import eodhd_json, fmp_json, kept
 from app.data.fetcher import (
+    ask_order,
     PROVIDER_NAMES,
     DataFetchError,
     ProviderLimitError,
@@ -96,7 +97,7 @@ PART_PROVIDERS: dict[str, tuple[SignalsProvider, ...]] = {
     "insider trades": ("finnhub", "fmp", "eodhd", "alpha_vantage"),
     "insider sentiment": ("finnhub",),
 }
-"""The providers that can give each part, in the order they are asked."""
+"""The providers that can give each part, in the order they are asked on free plans."""
 
 SIGNALS_PROVIDERS: tuple[SignalsProvider, ...] = ("finnhub", "fmp", "alpha_vantage", "eodhd")
 """The providers that give signals, in the order Settings lists them
@@ -548,7 +549,7 @@ def _attempts(symbol: str, today: date) -> dict[str, list[Attempt]]:
             ("alpha_vantage", lambda: av_insider_trades(symbol, today, av))
         )
         attempts["price target"].append(("alpha_vantage", lambda: av_price_target(symbol, av)))
-    return attempts
+    return {name: ask_order(found, "signals") for name, found in attempts.items()}
 
 
 async def _first(

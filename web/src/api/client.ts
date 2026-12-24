@@ -4,6 +4,7 @@
 import { APP_VERSION } from '../lib/appVersion'
 import { featureOf, heldBackNote, keysOff, limitsHeader } from '../lib/keyFeatures'
 import { isNativeApp } from '../lib/native'
+import { plansHeader } from '../lib/usage'
 import {
   PROVIDER_HEADERS,
   providerKeyHeaders,
@@ -123,6 +124,8 @@ export async function send(path: string, options: RequestOptions = {}): Promise<
   const limits = limitsHeader(feature)
   if (feature !== null) headers['X-PyQxel-Feature'] = feature
   if (limits !== null) headers['X-PyQxel-Key-Limits'] = limits
+  const plans = plansHeader(Object.keys(providerKeys()))
+  if (plans !== null) headers['X-PyQxel-Key-Plans'] = plans
   // The apps say which version they are, so the server can ask one too old to update; the
   // website is always the server's own.
   if (isNativeApp()) headers['X-PyQxel-Version'] = APP_VERSION

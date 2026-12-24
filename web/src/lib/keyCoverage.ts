@@ -1,7 +1,8 @@
 // Which of a user's market data keys cover each kind of data, and what adding another
 // would unlock. The providers and their order mirror the server's (PROVIDER_ORDER in
 // app/data/fetcher.py), which docs/data-sources.md explains: for each kind of data the
-// server tries the user's keys cheapest first, a free plan before one that needs paying.
+// server tries the user's keys cheapest first, a free plan before one that needs paying,
+// unless the user's own paid plan has more room (app/data/key_order.py).
 
 import type { Account } from '../api/types'
 

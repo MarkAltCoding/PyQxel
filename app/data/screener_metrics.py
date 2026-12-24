@@ -29,6 +29,7 @@ from app.data.fetcher import (
     HTTP_TIMEOUT_SECONDS,
     FINNHUB_FREE_PER_MINUTE,
     DataFetchError,
+    ask_order,
     FinnhubRateLimitError,
     ProviderLimitError,
     ProviderNotConfiguredError,
@@ -716,7 +717,7 @@ async def fetch_histories(
         return histories
     keys = current_provider_keys()
     try:
-        for provider, limit in limits.items():
+        for provider, limit in ask_order(list(limits.items()), "history:us"):
             if getattr(keys, provider, None) is None:
                 continue
             # This key alone: no other key answers in its turn.

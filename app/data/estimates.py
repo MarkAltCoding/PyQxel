@@ -30,7 +30,7 @@ FINNHUB_COSTS: dict[str, int] = {
     "signals": 5,
     "alternative": 3,
     "market_news": 1,
-    "calendar": 4,
+    "calendar": 2,
 }
 """Finnhub requests each Finnhub-backed section sends per symbol (or once, for the Markets
 page's), before its own caches, which keep answers for minutes to a day. Signals send one
@@ -258,10 +258,8 @@ async def estimate(
         if kind == "calendar" and keys.finnhub is None:
             # The earnings and IPO calendars come from the first other key that has them
             # (app.data.calendars), a request each, kept six hours.
-            for calendar_key in calendars.EARNINGS_PROVIDERS:
-                if getattr(keys, calendar_key, None) is not None:
-                    requests[calendar_key] += 2
-                    break
+            for calendar_key in calendars.asked_first(calendars.EARNINGS_PROVIDERS)[:1]:
+                requests[calendar_key] += 2
             continue
         if kind in FINNHUB_COSTS:
             if keys.finnhub is None:

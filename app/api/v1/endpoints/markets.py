@@ -38,9 +38,7 @@ from app.data.markets import (
     EARNINGS_CHUNK_DAYS,
     fetch_earnings_calendar,
     fetch_ipo_calendar,
-    fetch_market_holidays,
     fetch_any_market_news,
-    fetch_market_status,
 )
 from app.db.screener import load_listings, market_caps, stored_index_members, visible_universe
 from app.db.session import get_sessionmaker
@@ -68,7 +66,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-PART_NAMES: tuple[str, ...] = ("earnings reports", "IPOs", "market holidays", "market status")
+PART_NAMES: tuple[str, ...] = ("earnings reports", "IPOs")
+"""The parts of the calendar that come from the user's keys."""
 
 
 async def _major(
@@ -159,17 +158,20 @@ async def _finnhub_parts(
 async def _finnhub_raw_parts(start: date, end: date) -> tuple[list[Any], list[str]]:
     """As :func:`_finnhub_parts`, with every company's earnings reports.
 
-    A part Finnhub cannot give, or every part without a Finnhub key, comes from the
-    stand-ins in :mod:`app.data.calendars`: the earnings and IPO calendars from the user's
-    other keys, and the holidays and the market status from the NYSE's rules."""
-    parts: list[Any] = [None] * len(PART_NAMES)
+    The holidays and the market status need no key: they come from the NYSE's rules. An
+    earnings or IPO calendar Finnhub cannot give comes from the user's other keys, by the
+    stand-ins in :mod:`app.data.calendars`."""
+    parts: list[Any] = [
+        None,
+        None,
+        rule_holidays(start, end),
+        rule_status(datetime.now(timezone.utc)),
+    ]
     reasons: dict[str, str] = {}
     if finnhub_key() is not None:
         results = await asyncio.gather(
             fetch_earnings_calendar(start, end),
             fetch_ipo_calendar(start, end),
-            fetch_market_holidays(),
-            fetch_market_status(),
             return_exceptions=True,
         )
         for index, (name, result) in enumerate(zip(PART_NAMES, results)):
@@ -201,12 +203,6 @@ async def _finnhub_raw_parts(start: date, end: date) -> tuple[list[Any], list[st
             )
         except DataFetchError:
             reasons.setdefault(name, f"{name} could not be fetched")
-    if parts[2] is None:
-        parts[2] = rule_holidays(start, end)
-        reasons.pop("market holidays", None)
-    if parts[3] is None:
-        parts[3] = rule_status(datetime.now(timezone.utc))
-        reasons.pop("market status", None)
     return parts, list(reasons.values())
 
 
@@ -258,7 +254,7 @@ async def get_calendar(
     ``ipos`` the IPO calendar, from Finnhub,
     else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
     market holidays and early closes, and ``status`` says whether the market is open,
-    from Finnhub, else from the New York Stock Exchange's rules and hours.
+    both from the New York Stock Exchange's rules and hours, with no key.
     ``min_market_cap`` sets which companies' reports are listed ($10 billion by default),
     and ``max_market_cap``, if given, lists only those worth less (send
     ``min_market_cap=0`` for every company below it). Calendars are reused for six hours.

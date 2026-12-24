@@ -17,12 +17,13 @@ key, so they are served only to the key's owner.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date, datetime
 from typing import Any
 
 from app.core.text import listed, with_article
 from app.data.fetcher import (
+    ask_order,
     PROVIDER_NAMES,
     DataFetchError,
     Provider,
@@ -43,9 +44,9 @@ logger = logging.getLogger(__name__)
 CALENDAR_TTL_SECONDS: float = 6 * 60 * 60
 """How long a calendar is reused, as Finnhub's are."""
 EARNINGS_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage", "fmp", "eodhd")
-"""The keys asked for the earnings calendar without Finnhub, in order."""
+"""The keys asked for the earnings calendar without Finnhub, in order on free plans."""
 IPO_PROVIDERS: tuple[Provider, ...] = ("alpha_vantage", "fmp", "eodhd")
-"""The keys asked for the IPO calendar without Finnhub, in order."""
+"""The keys asked for the IPO calendar without Finnhub, in order on free plans."""
 AV_HOURS: dict[str, str] = {"pre-market": "bmo", "post-market": "amc"}
 """Alpha Vantage's time of day of a report, as Finnhub's hour codes."""
 EODHD_HOURS: dict[str, str] = {"beforemarket": "bmo", "aftermarket": "amc"}
@@ -278,6 +279,13 @@ def _keys() -> dict[Provider, str | None]:
     return {"alpha_vantage": alpha_vantage_key(), "fmp": fmp_key(), "eodhd": eodhd_key()}
 
 
+def asked_first(order: Sequence[Provider]) -> list[Provider]:
+    """Those of ``order`` the user has a key for, in the order to ask them."""
+    keys = _keys()
+    held = [(provider,) for provider in order if keys.get(provider)]
+    return [provider for (provider,) in ask_order(held, "calendar")]
+
+
 async def _first(
     what: str, order: tuple[Provider, ...], fetches: dict[Provider, Fetch], start: date, end: date
 ) -> tuple[list[Any], Provider]:
@@ -288,7 +296,7 @@ async def _first(
         DataFetchError: If every key's plan refused or failed.
     """
     keys = _keys()
-    tried = [provider for provider in order if keys.get(provider)]
+    tried = asked_first(order)
     if not tried:
         names = [PROVIDER_NAMES[provider] for provider in ("finnhub", *order)]
         raise ProviderNotConfiguredError(f"{what} need {with_article(listed(names, 'or'))} key.")

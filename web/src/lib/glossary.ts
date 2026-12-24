@@ -982,7 +982,7 @@ const entries = {
   },
   dataCoverage: {
     title: 'Market data, by kind',
-    what: 'Each kind of data PyQxel uses and which of your keys give it. Keys are tried cheapest first, and the first with the data is used.',
+    what: 'Each kind of data PyQxel uses and which of your keys give it. Free public sources come first, then your keys, cheapest first; a paid plan with more room moves ahead.',
     good: 'Covered: a key of yours gives it in full on its free plan.',
     bad: 'Partly: some of it, such as one year of history instead of thirty. Off: none of your keys gives it.',
     note: 'A paid plan may cover more; the paid line says what it adds.',
@@ -2143,6 +2143,7 @@ const entries = {
   planUsage: {
     title: 'Plan usage',
     what: 'How much of this key’s plan is used: each limit, what is used and left, and when it resets.',
+    good: 'Choose the plan you are on: a paid plan with the most room is asked first.',
     note: 'Tiingo, FMP, and Alpha Vantage report nothing, so PyQxel counts its own requests for them, which misses use elsewhere.',
   },
   usageLimit: {

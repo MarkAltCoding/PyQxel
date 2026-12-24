@@ -30,6 +30,25 @@ export function setStoredPlan(provider: string, plan: string | null): void {
   writeStored(PLANS_KEY, JSON.stringify(next))
 }
 
+/** Keeps the plans providers report themselves (Finnhub's and EODHD's), so every request
+ * can say which key has the most room, not only the page that shows them. */
+export function keepReportedPlans(reports: ProviderUsage[]): void {
+  const stored = storedPlans()
+  for (const { provider, plan, plan_detected } of reports)
+    if (plan_detected && plan && (stored[provider] ?? 'free') !== plan)
+      setStoredPlan(provider, plan)
+}
+
+/** The plans of `providers`' keys as each request names them (`fmp=premium`), so the server
+ * asks the key with the most room first; null when every key is on its free plan. */
+export function plansHeader(providers: readonly string[]): string | null {
+  const plans = storedPlans()
+  const named = providers
+    .filter((name) => /^[a-z0-9_]{1,24}$/.test(plans[name] ?? '') && plans[name] !== 'free')
+    .map((name) => `${name}=${plans[name]}`)
+  return named.length > 0 ? named.join(',') : null
+}
+
 /** The plans as the API takes them: `provider:plan`. */
 export const planQuery = (plans: Record<string, string>): string[] =>
   Object.entries(plans).map(([provider, plan]) => `${provider}:${plan}`)

@@ -49,6 +49,7 @@ from app.db.checks import (
     stored_keys,
 )
 from app.db.picks import get_picks
+from app.db.saved_state import load_key_plans
 from app.db.session import close_database, get_sessionmaker, init_db
 from app.db.tables import PicksCheckSettingsRecord, as_utc
 from app.db.users import User, get_user
@@ -136,6 +137,7 @@ async def _check_user(
     """Check ``user_id``'s due runs on their stored keys, and email what was flagged."""
     async with get_sessionmaker()() as session:
         user = await get_user(session, user_id)
+        plans = await load_key_plans(session, user_id)
         stored = await stored_keys(session, user_id)
     if user is None:
         return 0
@@ -145,6 +147,7 @@ async def _check_user(
             restricted_sources=uses_restricted_sources(user),
             admin=user.is_admin,
             user_id=user_id,
+            plans=plans,
         )
     )
     flagged: list[Flagged] = []

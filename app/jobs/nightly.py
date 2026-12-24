@@ -186,6 +186,7 @@ from app.db.refresh_progress import (
     Progress,
     Stage,
 )
+from app.db.saved_state import load_key_plans
 from app.db.screener import (
     foreign_companies,
     load_companies,
@@ -1032,6 +1033,7 @@ async def refresh_user(
     counting = clock.start()
     async with get_sessionmaker()() as session:
         user = await get_user(session, due.user_id)
+        plans = await load_key_plans(session, due.user_id)
         budget = await run_budget(session, due.user_id)
         run_id = await start_run(
             session, due.user_id, now, run_choice(due.choice, due.price_history_limits)
@@ -1043,6 +1045,7 @@ async def refresh_user(
             due.keys,
             restricted_sources=user is not None and uses_restricted_sources(user),
             user_id=due.user_id,
+            plans=plans,
             store_history=False,
         )
     )
@@ -1127,6 +1130,7 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     started_at = datetime.now(timezone.utc)
     async with get_sessionmaker()() as session:
         user = await get_user(session, due.user_id)
+        plans = await load_key_plans(session, due.user_id)
         paid = await refresh_paid_for(
             session, due.user_id, run_cost_micros(PICKS_RUN_SECONDS * len(due.which))
         )
@@ -1152,6 +1156,7 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
             restricted_sources=uses_restricted_sources(user),
             admin=user.is_admin,
             user_id=due.user_id,
+            plans=plans,
         )
     )
     errors: list[str] = []
@@ -1189,6 +1194,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
         if not await claim_background(session, due.user_id, datetime.now(timezone.utc)):
             return
         user = await get_user(session, due.user_id)
+        plans = await load_key_plans(session, due.user_id)
     if user is None or (due.kind == "picks" and due.keys.anthropic is None):
         async with get_sessionmaker()() as session:
             await finish_background(session, due.user_id, None, "No Anthropic key was stored.")
@@ -1199,6 +1205,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
             restricted_sources=uses_restricted_sources(user),
             admin=user.is_admin,
             user_id=due.user_id,
+            plans=plans,
         )
     )
     limit = RUN_LIMIT.set(BACKGROUND_RUN_SECONDS)
@@ -1639,6 +1646,7 @@ async def run_burst(
             running_on = _running_on(due.keys if due else ProviderKeys(), progress.key_ids)
             reason = await stop_reason(session, progress.user_id, running_on)
             user = await get_user(session, progress.user_id)
+            plans = await load_key_plans(session, progress.user_id)
             budget = await run_budget(session, progress.user_id)
     except (CredentialsUnavailableError, ValueError) as exc:
         await _end_run(progress, UNREADABLE_KEYS.format(error=exc))
@@ -1661,6 +1669,7 @@ async def run_burst(
             running_on,
             restricted_sources=user is not None and uses_restricted_sources(user),
             user_id=progress.user_id,
+            plans=plans,
             store_history=False,
         )
     )
@@ -1785,6 +1794,7 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
             running_on = _running_on(due.keys if due else ProviderKeys(), progress.key_ids)
             reason = await stop_reason(session, progress.user_id, running_on)
             user = await get_user(session, progress.user_id)
+            plans = await load_key_plans(session, progress.user_id)
             budget = await run_budget(session, progress.user_id)
             staged = await refresh_progress.staged_metrics(session, run_id)
     except (CredentialsUnavailableError, ValueError) as exc:
@@ -1811,6 +1821,7 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
             running_on,
             restricted_sources=user is not None and uses_restricted_sources(user),
             user_id=progress.user_id,
+            plans=plans,
             store_history=False,
         )
     )

@@ -356,6 +356,24 @@ only.
 
 ## The cheapest order for each kind of data
 
+**Paid plans move ahead.** The orders below are for keys on free plans, after the public
+sources, which need no key and always come first. A paid plan changes what is cheapest: on a
+plan with 100,000 requests a day, one request costs nothing that matters. So a key on a paid
+plan that gives a kind of data in full is asked before every key with less room for that kind
+of request, comparing the requests a day each plan's limits allow, and counting what a
+request costs (EODHD takes five calls for intraday bars or news and ten for fundamentals).
+Of two such plans, the one with more room goes first. An answer that gives less keeps its
+place: FMP Starter's five years of prices, Finnhub's candles (not adjusted for dividends),
+Tiingo's intraday bars (one exchange's volume), EODHD's delayed US quotes, and Alpha
+Vantage's end-of-day ones. Finnhub also stays first for key metrics, signals, news, and
+calendars, since its answers hold the most.
+
+The plan is the one Finnhub's and EODHD's own answers report, or for the others the one
+chosen in Settings under **Plan usage**. The browser sends it with each request
+(`X-PyQxel-Key-Plans`), and background work reads it from the account's saved choices. It
+only orders the keys: a plan that refuses a request is remembered for a day, and the next key
+is asked. The code is `app/data/key_order.py`, tested for every mix of keys and plans.
+
 For each kind of data, PyQxel should try the user's keys from cheapest to most expensive,
 and use the first one that covers the request. "Free" means the provider's free plan.
 
@@ -381,7 +399,7 @@ and use the first one that covers the request. "Free" means the provider's free 
 | Exchange rates | ECB reference rates (public) → Federal Reserve H.10 rates (public) → FMP → Tiingo (free, every major pair, current) → EODHD `real-time` (free, every pair, delayed minutes) → Alpha Vantage | **Covered, with no key at all**, for every currency either publishes; a free Tiingo key adds the rest, and a current rate where the Fed's is a week old |
 | Signals: analysts' ratings, earnings, insiders' trades, price target | Finnhub (free, every part but the price target) → for each missing part on its own: ratings from FMP `grades-historical` (free sample) → EODHD fundamentals (paid) → Alpha Vantage `OVERVIEW` (paid); earnings from FMP `earnings` (free sample) → Alpha Vantage `EARNINGS` and `EARNINGS_CALENDAR` (free) → EODHD `calendar/earnings` (paid); insiders from FMP (paid) → EODHD (paid) → Alpha Vantage `INSIDER_TRANSACTIONS` (free); the price target from FMP `price-target-consensus` (free sample) → EODHD → Alpha Vantage (paid) | **Covered by Finnhub**; without it, a free Alpha Vantage key gives earnings and insiders for any US company, and a free FMP key ratings and a price target for its sample. Insider sentiment is Finnhub's alone |
 | Key metrics (Stock page, stock reports) | Finnhub basic financials (free) → FMP `key-metrics-ttm` and `ratios-ttm` (free sample, paid for every company) → EODHD fundamentals (paid) → Alpha Vantage `OVERVIEW` (paid) | **Covered by Finnhub**; a free FMP key covers its sample |
-| Earnings and IPO calendars | Finnhub (free) → Alpha Vantage `EARNINGS_CALENDAR` and `IPO_CALENDAR` (free, every US company, three months in one request each) → FMP (earnings free for its sample; IPOs paid) → EODHD `calendar/earnings` and `calendar/ipos` (paid). Holidays and whether the market is open: Finnhub, else the NYSE's rules (no key). Sizes come from the user's screener, else Finnhub's revenue estimates; Alpha Vantage gives none, so without a screener the S&P 500's companies are listed, unsized (members from SEC filings, no key) | **Covered** by a free Finnhub or Alpha Vantage key |
+| Earnings and IPO calendars | Finnhub (free) → Alpha Vantage `EARNINGS_CALENDAR` and `IPO_CALENDAR` (free, every US company, three months in one request each) → FMP (earnings free for its sample; IPOs paid) → EODHD `calendar/earnings` and `calendar/ipos` (paid). Holidays and whether the market is open: the NYSE's rules (no key). Sizes come from the user's screener, else Finnhub's revenue estimates; Alpha Vantage gives none, so without a screener the S&P 500's companies are listed, unsized (members from SEC filings, no key) | **Covered** by a free Finnhub or Alpha Vantage key |
 | Risk-free rate (cash interest in backtests) | US Treasury daily bill rates (public, since 2002) → Ken French's one-month rate (before 2002) | **Covered, with no key** |
 | Sector and industry, US companies | SEC industry codes (public) → FMP → Finnhub → Tiingo → Alpha Vantage | **Covered, with no key**, for every SEC filer |
 
@@ -427,7 +445,7 @@ PyQxel remembers such a refusal of a US symbol for every symbol on the key for a
 | Feature | Free plan (60 a minute) | Paid plans (150 to 900 a minute) | Missing, and where it could come from |
 | --- | --- | --- | --- |
 | Stock page | Quote, profile (industry, market cap), key metrics, peers, news, analysts' ratings, earnings, insiders, lobbying, contracts, patents; sector from the SEC | Also price targets _(paid, untested)_ and candles for the chart _(paid, untested)_ | **Charts on the free plan:** a free Tiingo key (30+ years) |
-| Markets | News in every category, earnings and IPO calendars, holidays, market status; yields, inflation, jobs, and FOMC with no key | The same, at the plan's pace | Index levels: EODHD (free, a year) or the tracking ETF on a price key; the economic calendar is premium and not used, the BLS and the Fed stand in |
+| Markets | News in every category, earnings and IPO calendars; holidays, market hours, yields, inflation, jobs, and FOMC with no key | The same, at the plan's pace | Index levels: EODHD (free, a year) or the tracking ETF on a price key; the economic calendar is premium and not used, the BLS and the Fed stand in |
 | Portfolio | Quotes, sectors, news, signals, fund figures from holdings | Candles for the risk models _(paid, untested)_; ETF and mutual fund costs and holdings _(paid, untested)_ | **Risk models on the free plan:** a free Tiingo key. A mutual fund's costs: no free source |
 | Backtest | Nothing: backtests need daily prices | Candles, split-adjusted only _(paid, untested)_ | A free Tiingo key; cash interest is the Treasury's, keyless |
 | Screener (nightly refresh) | Every US stock's and ETF's metrics, about three hours a night in one-minute bursts; the S&P 500 and Nasdaq-100 from SEC filings | **Bursts sized to the plan:** the limit Finnhub reports is remembered 30 days and shared through Redis, and kept with the run's progress, so a cold instance's first burst sends a paid minute; candles for price histories when the user opts in _(paid, untested)_ | 12-1 momentum, drawdown, and factor betas on the free plan need a price key (Tiingo free covers the largest few hundred) |

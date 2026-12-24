@@ -25,6 +25,7 @@ from app.db.checks import claude_checks_of, stored_keys
 from app.db.follow import FollowRow, due_follows, mark_followed, stop_following
 from app.db.holdings import replace_holdings
 from app.db.picks import get_picks
+from app.db.saved_state import load_key_plans
 from app.db.session import get_sessionmaker
 from app.db.users import get_user
 from app.stats.checks import check_day
@@ -100,6 +101,7 @@ async def run_due_follows(now: datetime | None = None, seconds: float = FOLLOW_S
         async with slots:
             async with get_sessionmaker()() as session:
                 user = await get_user(session, user_id)
+                plans = await load_key_plans(session, user_id)
                 stored = await stored_keys(session, user_id)
             if user is None or not stored.status().prices:
                 return 0  # The app brings it up to date when next opened.
@@ -109,6 +111,7 @@ async def run_due_follows(now: datetime | None = None, seconds: float = FOLLOW_S
                     restricted_sources=uses_restricted_sources(user),
                     admin=user.is_admin,
                     user_id=user_id,
+                    plans=plans,
                 )
             )
             written = await sync_follows(user_id, rows, day)

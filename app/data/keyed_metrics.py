@@ -27,6 +27,7 @@ import httpx2
 
 from app.data import finnhub
 from app.data.fetcher import (
+    ask_order,
     DataFetchError,
     ProviderLimitError,
     ProviderNotConfiguredError,
@@ -50,7 +51,8 @@ logger = logging.getLogger(__name__)
 METRICS_TTL_SECONDS: float = 6 * 60 * 60
 """How long another key's metrics are reused, as Finnhub's are."""
 METRICS_PROVIDERS: tuple[MetricsProvider, ...] = ("finnhub", "fmp", "eodhd", "alpha_vantage")
-"""The providers that give key metrics, in the order they are asked."""
+"""The providers that give key metrics, in the order they are asked on free plans. Finnhub
+stays first on any: its answer has the most figures, and the company's peers."""
 
 
 def _number(value: object) -> float | None:
@@ -210,7 +212,7 @@ def _stand_ins(symbol: str) -> list[tuple[MetricsProvider, Callable[[], Awaitabl
         found.append(("eodhd", lambda: _eodhd(symbol, eodhd)))
     if av is not None and us:
         found.append(("alpha_vantage", lambda: _alpha_vantage(symbol, av)))
-    return found
+    return ask_order(found, "metrics")
 
 
 async def fetch_company_metrics(
@@ -232,7 +234,7 @@ async def fetch_company_metrics(
     limited: ProviderLimitError | None = None
     try:
         return await finnhub.fetch_company_metrics(symbol, client)
-    except (ProviderNotConfiguredError, ProviderPlanError, SymbolNotFoundError) as exc:
+    except DataFetchError as exc:
         if not stand_ins:
             raise
         if not isinstance(exc, ProviderNotConfiguredError) or finnhub_key():

@@ -30,11 +30,13 @@ import logging
 import re
 import time
 from datetime import date
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from app.core.clock import market_day, market_today
 from app.core.credentials import current_provider_keys
 from app.data.fetcher import (
+    ask_order,
     DataFetchError,
     Provider,
     ProviderLimitError,
@@ -489,9 +491,41 @@ async def _eodhd_fund(symbol: str, notes: list[str]) -> FundProfile | None:
     return parse_eodhd_fund(symbol, payload)
 
 
+PAID_FUNDS: tuple[tuple[Provider, Callable[[str, list[str]], Awaitable[FundProfile | None]]], ...]
+PAID_FUNDS = (("finnhub", _finnhub_fund), ("fmp", _fmp_fund), ("eodhd", _eodhd_fund))
+"""The keys whose paid plans describe funds, in the order they are asked on free plans."""
+
+
+def _paid_plan_first() -> bool:
+    """Whether a paid plan of the user's describes funds with more room than Alpha
+    Vantage's, whose free plan allows 25 requests a day."""
+    keys = current_provider_keys()
+    held = [("alpha_vantage",), *((provider,) for provider, _ in PAID_FUNDS)]
+    asked = ask_order([entry for entry in held if getattr(keys, entry[0]) is not None], "funds")
+    return bool(asked) and asked[0][0] != "alpha_vantage" and keys.alpha_vantage is not None
+
+
+async def _keyed_profiles(
+    symbol: str, notes: list[str]
+) -> tuple[FundProfile | None, FundProfile | None]:
+    """The fund's profile from Alpha Vantage and from a paid plan, each ``None`` where it
+    was not needed or not had. Alpha Vantage's free one is asked first, and a paid plan
+    stands in where it has no costs, as for every mutual fund; a paid plan with more room
+    is asked first instead, and Alpha Vantage only for what that one lacks."""
+    if _paid_plan_first():
+        paid = await _paid_fund(symbol, notes)
+        if paid is not None and paid.expense_ratio is not None and paid.holdings:
+            return None, paid
+        return await _alpha_vantage_profile(symbol, notes), paid
+    av = await _alpha_vantage_profile(symbol, notes)
+    paid = await _paid_fund(symbol, notes) if av is None or av.expense_ratio is None else None
+    return av, paid
+
+
 async def _paid_fund(symbol: str, notes: list[str]) -> FundProfile | None:
-    """The first paid plan's fund profile among Finnhub's, FMP's, and EODHD's."""
-    for fetch in (_finnhub_fund, _fmp_fund, _eodhd_fund):
+    """The first paid plan's fund profile among Finnhub's, FMP's, and EODHD's, the one with
+    the most room first."""
+    for _, fetch in ask_order(PAID_FUNDS, "funds"):
         found = await fetch(symbol, notes)
         if found is not None:
             return found
@@ -641,10 +675,9 @@ async def fetch_fund_profile(symbol: str, lookups: int = FINNHUB_LOOKUPS) -> Fun
     """
     symbol = symbol.strip().upper()
     notes: list[str] = []
-    av, filing = await asyncio.gather(_alpha_vantage_profile(symbol, notes), _filing(symbol, notes))
-    # A paid plan's profile stands in where Alpha Vantage has no costs, as for every mutual
-    # fund.
-    paid = await _paid_fund(symbol, notes) if av is None or av.expense_ratio is None else None
+    (av, paid), filing = await asyncio.gather(
+        _keyed_profiles(symbol, notes), _filing(symbol, notes)
+    )
     if paid is not None:
         notes[:] = [note for note in notes if not note.startswith(AV_COST_NOTES)]
     if av is None and paid is None and filing is None:

@@ -642,7 +642,7 @@ export interface paths {
      *     ``ipos`` the IPO calendar, from Finnhub,
      *     else Alpha Vantage (free), Financial Modeling Prep, or EODHD; ``holidays`` lists US
      *     market holidays and early closes, and ``status`` says whether the market is open,
-     *     from Finnhub, else from the New York Stock Exchange's rules and hours.
+     *     both from the New York Stock Exchange's rules and hours, with no key.
      *     ``min_market_cap`` sets which companies' reports are listed ($10 billion by default),
      *     and ``max_market_cap``, if given, lists only those worth less (send
      *     ``min_market_cap=0`` for every company below it). Calendars are reused for six hours.

@@ -23,9 +23,7 @@ from app.data import calendars
 from app.data.markets import (
     fetch_earnings_calendar,
     fetch_ipo_calendar,
-    fetch_market_holidays,
     fetch_market_news,
-    fetch_market_status,
 )
 from app.main import app
 from app.models.markets import EarningsEvent, IpoEvent, MarketHoliday, MarketNews
@@ -187,8 +185,8 @@ async def test_earnings_calendar_splits_at_the_row_limit(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_ipos_holidays_and_status_are_read() -> None:
-    """The IPO calendar, holidays, and market status are read from Finnhub's answers."""
+async def test_ipos_are_read() -> None:
+    """The IPO calendar is read from Finnhub's answer."""
     client, _ = _finnhub(
         {
             "calendar/ipo": _json(
@@ -200,29 +198,12 @@ async def test_ipos_holidays_and_status_are_read() -> None:
                      "totalSharesValue": 0},
                 ]}  # fmt: skip
             ),
-            "stock/market-holiday": _json(
-                {"data": [
-                    {"eventName": "Thanksgiving Day", "atDate": "2026-11-27",
-                     "tradingHour": "09:30-13:00"},
-                    {"eventName": "Thanksgiving Day", "atDate": "2026-11-26", "tradingHour": ""},
-                ]}  # fmt: skip
-            ),
-            "stock/market-status": _json(
-                {"exchange": "US", "isOpen": True, "session": "regular", "t": 1792699195}
-            ),
         }
     )
 
     ipos = await fetch_ipo_calendar(TODAY, TODAY + timedelta(days=30), client)
-    holidays = await fetch_market_holidays(client)
-    status = await fetch_market_status(client)
 
     assert [(i.name, i.value) for i in ipos] == [("Small Co", None), ("Big Co Inc", 2e8)]
-    assert [(h.date, h.trading_hours) for h in holidays] == [
-        (date(2026, 11, 26), None),
-        (date(2026, 11, 27), "09:30-13:00"),
-    ]
-    assert status.is_open and status.session == "regular"
 
 
 def test_major_earnings_by_market_cap_or_revenue() -> None:
@@ -318,19 +299,8 @@ def _serve_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
     async def ipos(start: date, end: date) -> list[IpoEvent]:
         return [IpoEvent(date=start, name="Big Co", status="expected")]
 
-    async def holidays() -> list[MarketHoliday]:
-        return [
-            MarketHoliday(date=date(2020, 1, 1), name="Long ago"),
-            MarketHoliday(date=date.today() + timedelta(days=2), name="Soon"),
-        ]
-
-    async def status() -> Any:
-        raise fetcher.ProviderPlanError("not on the plan")
-
     monkeypatch.setattr(markets_route, "fetch_earnings_calendar", earnings)
     monkeypatch.setattr(markets_route, "fetch_ipo_calendar", ipos)
-    monkeypatch.setattr(markets_route, "fetch_market_holidays", holidays)
-    monkeypatch.setattr(markets_route, "fetch_market_status", status)
 
 
 def test_calendar_route(user: object, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -345,8 +315,8 @@ def test_calendar_route(user: object, monkeypatch: pytest.MonkeyPatch) -> None:
     assert body["fomc"] and all(m["end"] >= today for m in body["fomc"])
     assert [e["symbol"] for e in body["earnings"]] == ["AAPL"]
     assert [i["name"] for i in body["ipos"]] == ["Big Co"]
-    assert [h["name"] for h in body["holidays"]] == ["Soon"]
-    # The status Finnhub's plan refused is worked out from the exchange's hours instead.
+    # The holidays and the status come from the exchange's rules, and never ask a key.
+    assert all(today <= h["date"] for h in body["holidays"])
     assert body["status"] is not None and "as_of" in body["status"]
     assert body["notice"] is None
 

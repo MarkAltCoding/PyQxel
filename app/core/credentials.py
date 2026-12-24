@@ -8,10 +8,11 @@ threads it starts inherit it, so one user's keys are never visible while serving
 another, and they are gone when the request ends.
 """
 
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, get_args
 
 from pydantic import SecretStr
@@ -53,6 +54,9 @@ class ProviderKeys:
     """Whether the request is the admin's own (``ADMIN_EMAIL``)."""
     user_id: str | None = None
     store_history: bool = True
+    plans: Mapping[str, str] = field(default_factory=dict, hash=False)
+    """The plan the user says each key is on, by provider, which orders the keys
+    (:mod:`app.data.key_order`); one not named is on its free plan."""
 
 
 def _key(value: str | None) -> SecretStr | None:
@@ -61,6 +65,38 @@ def _key(value: str | None) -> SecretStr | None:
     if not MIN_KEY_LENGTH <= len(value) <= MAX_KEY_LENGTH or not value.isprintable():
         return None
     return SecretStr(value)
+
+
+KEY_PLANS_HEADER: str = "X-PyQxel-Key-Plans"
+"""The header carrying the plan the user says each key is on, as ``fmp=premium``."""
+
+
+def key_plans_from(headers: Mapping[str, str]) -> dict[str, str]:
+    """The plans a request's ``headers`` name, by provider; an unknown provider or a
+    malformed name is ignored. A plan only orders the user's own keys, so a wrong one costs
+    them a refused request and nothing else."""
+    return _plans(part.partition("=")[::2] for part in headers.get(KEY_PLANS_HEADER, "").split(","))
+
+
+def key_plans_saved(text: str | None) -> dict[str, str]:
+    """The plans in what the app saves of them for the account: a JSON object of plan by
+    provider. Anything else names none."""
+    try:
+        saved = json.loads(text or "{}")
+    except ValueError:
+        return {}
+    return _plans(saved.items()) if isinstance(saved, dict) else {}
+
+
+def _plans(named: Iterable[tuple[object, object]]) -> dict[str, str]:
+    return {
+        name.strip(): plan.strip()
+        for name, plan in named
+        if isinstance(name, str)
+        and isinstance(plan, str)
+        and name.strip() in PROVIDER_HEADERS
+        and re.fullmatch(r"[a-z0-9_]{1,24}", plan.strip())
+    }
 
 
 def provider_keys_from(
@@ -83,6 +119,7 @@ def provider_keys_from(
         user_id=user_id,
         restricted_sources=restricted_sources,
         admin=admin,
+        plans=key_plans_from(headers),
     )
 
 

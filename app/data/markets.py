@@ -1,10 +1,10 @@
 """Market-wide news and calendars from Finnhub, on the user's own key.
 
 Finnhub's free plan covers, as checked against a free key in October 2026: the latest
-market news by category, the earnings calendar of every US company, the IPO calendar,
-US market holidays, and whether the market is open. Answers are kept in memory and in
-Redis under the provider's name, so they are only served to users who query Finnhub
-themselves.
+market news by category, the earnings calendar of every US company, and the IPO calendar.
+Holidays and whether the market is open need no key (:mod:`app.data.calendars`). Answers
+are kept in memory and in Redis under the provider's name, so they are only served to
+users who query Finnhub themselves.
 
 The earnings calendar answers at most :data:`EARNINGS_ROW_LIMIT` rows a request, which a
 week of earnings season exceeds, so it is fetched a week at a time and a week that hits
@@ -18,26 +18,20 @@ from typing import Any
 import httpx2
 
 from app.data import alpha_vantage_news, keyed_news, tiingo_news
-from app.data.fetcher import DataFetchError, ProviderNotConfiguredError, finnhub_key
+from app.data.fetcher import DataFetchError, ProviderNotConfiguredError, ask_order, finnhub_key
 from app.data.finnhub import cached_get, is_cached
 from app.data.news import parse_articles
 from app.models.markets import (
     EarningsEvent,
     IpoEvent,
-    MarketHoliday,
     MarketNews,
     MarketNewsCategory,
-    MarketStatus,
 )
 
 MARKET_NEWS_TTL_SECONDS: float = 5 * 60
 """How long market news is reused."""
 CALENDAR_TTL_SECONDS: float = 6 * 60 * 60
 """How long earnings and IPO calendars are reused."""
-HOLIDAY_TTL_SECONDS: float = 24 * 60 * 60
-"""How long the holiday list is reused."""
-STATUS_TTL_SECONDS: float = 60
-"""How long the market status is reused."""
 MARKET_NEWS_DAYS: int = 7
 """Market news older than this is left out."""
 EARNINGS_ROW_LIMIT: int = 1500
@@ -106,7 +100,11 @@ async def fetch_any_market_news(category: MarketNewsCategory) -> MarketNews:
         except DataFetchError as exc:
             finnhub_error = exc
     now = datetime.now(timezone.utc)
-    for stand_in in (tiingo_news.fetch_market_news, keyed_news.fetch_fmp_market_news):
+    keyed = [
+        ("tiingo", tiingo_news.fetch_market_news),
+        ("fmp", keyed_news.fetch_fmp_market_news),
+    ]
+    for _, stand_in in ask_order(keyed, "news"):
         found = await stand_in(category, now)
         if found is not None:
             return found
@@ -217,36 +215,3 @@ async def fetch_ipo_calendar(
             )
         )
     return sorted(ipos, key=lambda ipo: ipo.date)
-
-
-async def fetch_market_holidays(client: httpx2.AsyncClient | None = None) -> list[MarketHoliday]:
-    """US market holidays and early closes Finnhub lists, past and future, by date."""
-    payload = await cached_get(
-        "stock/market-holiday", {"exchange": "US"}, client, ttl=HOLIDAY_TTL_SECONDS
-    )
-    holidays: list[MarketHoliday] = []
-    for row in _rows(payload, "data"):
-        day, name = _day(row.get("atDate")), _text(row.get("eventName"))
-        if day is None or name is None:
-            continue
-        holidays.append(
-            MarketHoliday(date=day, name=name, trading_hours=_text(row.get("tradingHour")))
-        )
-    return sorted(holidays, key=lambda holiday: holiday.date)
-
-
-async def fetch_market_status(client: httpx2.AsyncClient | None = None) -> MarketStatus:
-    """Whether US exchanges are trading now, and in which session."""
-    payload = await cached_get(
-        "stock/market-status", {"exchange": "US"}, client, ttl=STATUS_TTL_SECONDS
-    )
-    payload = payload if isinstance(payload, dict) else {}
-    stamp = _number(payload.get("t"))
-    return MarketStatus(
-        is_open=bool(payload.get("isOpen")),
-        session=_text(payload.get("session")),
-        holiday=_text(payload.get("holiday")),
-        as_of=(
-            datetime.fromtimestamp(stamp, timezone.utc) if stamp else datetime.now(timezone.utc)
-        ),
-    )

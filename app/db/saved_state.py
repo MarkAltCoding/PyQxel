@@ -6,6 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.version import __version__
+from app.core.credentials import key_plans_saved
 from app.db.tables import SavedStateRecord
 from app.models.saved_state import MAX_SAVED_KEYS, MAX_SAVED_TOTAL_LENGTH
 
@@ -20,6 +21,22 @@ async def load_saved_state(session: AsyncSession, user_id: str) -> dict[str, str
         select(SavedStateRecord).where(SavedStateRecord.user_id == user_id)
     )
     return {record.key: record.value for record in records}
+
+
+PLANS_KEY: str = "pyqxel.plans"
+"""The name the app saves the plan of each market data key under (``web/src/lib/usage.ts``)."""
+
+
+async def load_key_plans(session: AsyncSession, user_id: str) -> dict[str, str]:
+    """The plan ``user_id`` says each of their keys is on, for work done on stored keys
+    with no browser to send it."""
+    return key_plans_saved(
+        await session.scalar(
+            select(SavedStateRecord.value).where(
+                SavedStateRecord.user_id == user_id, SavedStateRecord.key == PLANS_KEY
+            )
+        )
+    )
 
 
 async def update_saved_state(

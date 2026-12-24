@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { send } from '../api/client'
 import { featureOf, limitsHeader, storeKeyRule } from './keyFeatures'
 import { clearProviderKeys, setProviderKey } from './providerKeys'
+import { keepReportedPlans, setStoredPlan } from './usage'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -15,6 +16,23 @@ describe('key rules', () => {
     expect(featureOf('/api/v1/picks/stream', '/portfolio')).toBe('picks')
     expect(featureOf('/api/v1/search', '/markets')).toBe('search')
     expect(featureOf('/api/v1/usage', '/settings')).toBeNull()
+  })
+
+  it('sends the paid plan of each key it sends, chosen or reported', async () => {
+    setProviderKey('fmp', 'fmp-key-12345')
+    setProviderKey('eodhd', 'eodhd-key-1234')
+    setStoredPlan('fmp', 'premium')
+    setStoredPlan('tiingo', 'power') // Its key is gone, so its plan is not sent.
+    keepReportedPlans([
+      { provider: 'eodhd', plan: 'paid', plan_detected: true },
+      { provider: 'fmp', plan: 'free', plan_detected: false },
+    ] as Parameters<typeof keepReportedPlans>[0])
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'))
+
+    await send('/api/v1/usage')
+    const headers = fetch.mock.calls[0]?.[1]?.headers as Record<string, string>
+    expect(headers['X-PyQxel-Key-Plans']?.split(',').sort()).toEqual(['eodhd=paid', 'fmp=premium'])
+    for (const provider of ['fmp', 'tiingo', 'eodhd']) setStoredPlan(provider, null)
   })
 
   it('leaves out a key turned off, sends the limits, and says why in an error', async () => {

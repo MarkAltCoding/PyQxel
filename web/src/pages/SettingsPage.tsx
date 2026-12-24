@@ -44,6 +44,7 @@ import { KeyUsage } from '../components/KeyUsage'
 import {
   ASKING_PAGES,
   bytes,
+  keepReportedPlans,
   loadsWithoutAsking,
   planQuery,
   setLoadsWithoutAsking,
@@ -225,6 +226,10 @@ export function SettingsPage() {
     queryFn: () => getUsage(planQuery(plans)),
     enabled: account.data !== undefined,
   })
+  const reported = usage.data?.providers
+  useEffect(() => {
+    if (reported) keepReportedPlans(reported)
+  }, [reported])
   const choosePlan = (provider: string, plan: string) => {
     setStoredPlan(provider, plan)
     setPlans(storedPlans())
