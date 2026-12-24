@@ -933,6 +933,8 @@ def test_a_review_that_searches_the_web_is_written_from_its_findings(
     )
     assert market[1].web_research == RESEARCH
     assert "AAPL" in tasks[0] and "XOM" in tasks[0]
+    # The search reads pages anyone can write, so it is not told how much of each is held.
+    assert "%" not in tasks[0] and "$" not in tasks[0]
     assert [name for name, _ in events] == ["context", "search", "result"]
     assert market[2].web_research == RESEARCH
 

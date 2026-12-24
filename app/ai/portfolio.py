@@ -52,22 +52,19 @@ RESEARCHED_HOLDINGS: int = 12
 
 def review_research_task(context: PortfolioContext) -> str:
     """What the web is searched for before a portfolio is reviewed: news on its largest
-    holdings, and the backdrop for the person's horizon."""
+    holdings, and the backdrop for the person's horizon. This request reads pages anyone can
+    write, so it is not told what the holdings are worth or how much of each is held."""
     held = sorted((h for h in context.holdings if not h.cash), key=lambda h: -(h.weight or 0.0))[
         :RESEARCHED_HOLDINGS
     ]
-    names = [
-        f"{h.symbol}{f' ({h.name})' if h.name else ''}"
-        + (f", {h.weight:.0%} of the portfolio" if h.weight is not None else "")
-        for h in held
-    ]
+    names = [f"{h.symbol}{f' ({h.name})' if h.name else ''}" for h in held]
     horizon = context.profile.horizon_years
     lines = [
         f"Today is {context.portfolio.end:%B %-d, %Y}. The report will review a person's "
         "investment portfolio and recommend what to buy, sell, and hold"
         + (f", for money needed in about {horizon:g} years" if horizon else "")
         + ".",
-        f"Its largest holdings are {listed(names)}.",
+        f"Its largest holdings, largest first, are {listed(names)}.",
         "The tool already has each holding's prices, volatility, drawdowns, and "
         "correlations, what each fund holds, each stock's valuation, margins, growth, "
         "momentum, and next earnings date from its screener, the week's market, deal, "

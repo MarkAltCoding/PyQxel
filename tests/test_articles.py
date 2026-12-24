@@ -2,8 +2,11 @@
 becomes Markdown, and that no link can reach inside the server's own network."""
 
 import asyncio
+import gzip
+import tracemalloc
 from datetime import datetime, timezone
 
+import httpx2
 import pytest
 
 from app.data import articles
@@ -94,8 +97,6 @@ class _Stream:
 def test_a_connection_that_reached_a_private_address_is_refused(address: str, public: bool) -> None:
     """A host that resolves to a public address when checked and a private one when
     connected to (DNS rebinding) is caught by where the connection actually went."""
-    import httpx2
-
     from app.data.articles import _reached_public
 
     response = httpx2.Response(200, extensions={"network_stream": _Stream(address)})
@@ -229,3 +230,28 @@ def test_the_stocks_that_matter_most_are_read_first_and_more_deeply(
     assert rounds == [["t1", "t2", "t3", "t4", "o0a", "o1a"]]
     assert [h.headline for h in read[0] if h.text] == ["t1", "t2", "t3", "t4"]
     assert [h.text for h in read[3]] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_a_page_that_unpacks_to_far_more_is_given_up_early(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A few hundred kilobytes can unpack to hundreds of megabytes; reading stops at the
+    limit on a page instead of unpacking it all first."""
+
+    async def public(url: str) -> bool:
+        return True
+
+    packed = gzip.compress(b"<p>" + b"a" * 100_000_000)
+    monkeypatch.setattr(articles, "_public", public)
+    headers = {"content-type": "text/html", "content-encoding": "gzip"}
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(200, headers=headers, stream=httpx2.ByteStream(packed))
+    )
+    tracemalloc.start()
+    try:
+        async with httpx2.AsyncClient(transport=transport) as client:
+            assert await articles._page(client, "https://example.com/story") is None
+        assert tracemalloc.get_traced_memory()[1] < 5 * articles.MAX_PAGE_BYTES
+    finally:
+        tracemalloc.stop()

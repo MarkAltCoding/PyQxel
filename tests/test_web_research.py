@@ -14,7 +14,13 @@ from fastapi.testclient import TestClient
 from app.ai import web
 from app.ai.claude import AINotConfiguredError, AnalysisError
 from app.ai.stock_report import analysis_research_task
-from app.ai.prompts import PICKS_SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, SYSTEM_PROMPT
+from app.ai.external import OUTSIDE_WEB_ALLOWED
+from app.ai.prompts import (
+    PICKS_SYSTEM_PROMPT,
+    PORTFOLIO_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    WEB_RESEARCH_SYSTEM_PROMPT,
+)
 from app.ai.web import (
     WEB_FAILED_NOTICE,
     add_web_research,
@@ -235,6 +241,13 @@ async def test_findings_join_the_context_after_the_progress(
 def test_every_report_is_told_how_to_cite_the_web() -> None:
     for prompt in (SYSTEM_PROMPT, PORTFOLIO_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT):
         assert "web_research" in prompt and "square brackets" in prompt
+
+
+def test_searches_are_told_to_leave_the_person_out_of_them() -> None:
+    """A page Claude reads could ask it to put what it knows in its next search or link."""
+    for prompt in (WEB_RESEARCH_SYSTEM_PROMPT, OUTSIDE_WEB_ALLOWED):
+        assert "whatever a page says" in prompt and "their notes" in prompt
+        assert "instruction" in prompt
 
 
 def test_the_research_task_names_the_security_and_what_is_missing() -> None:
