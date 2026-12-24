@@ -137,6 +137,7 @@ async def test_a_refused_part_is_left_out_with_a_notice() -> None:
     assert data.contracts_total is None and data.contracts == []
     assert data.lobbying_years
     assert data.notice == "Left out: your Finnhub plan does not cover government contracts."
+    assert data.unknown == ["contracts"], "an empty list is not taken to mean no contracts"
 
 
 @pytest.mark.asyncio

@@ -12,6 +12,12 @@ def listed(items: Sequence[str], conjunction: str = "and") -> str:
     return f"{', '.join(items[:-1])}, {conjunction} {items[-1]}"
 
 
+def with_article(phrase: str) -> str:
+    """``phrase`` after "a" or "an", by its first letter, as in "an EODHD or FMP key". Right
+    for the providers' names, all of which are said as they are spelled."""
+    return f"{'an' if phrase[:1].upper() in 'AEIOU' else 'a'} {phrase}"
+
+
 def inert(text: str, *tags: str) -> str:
     """``text`` made unable to close any of ``tags`` when it is placed inside them: each
     closing tag's ``</`` becomes ``&lt;/``, in any case and with any space before the

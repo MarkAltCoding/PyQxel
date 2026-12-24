@@ -165,6 +165,33 @@ async def test_unknown_to_every_provider_is_not_found(monkeypatch: pytest.Monkey
         await fetcher.fetch_ticker_info("ZZZZ")
 
 
+async def test_a_ticker_one_provider_does_not_know_is_said_to_be_perhaps_mistyped() -> None:
+    """A free plan refuses a made-up ticker as it does a real one it leaves out, so the
+    message cannot say which: it asks for the ticker to be checked."""
+
+    def failing(error: Exception) -> Any:
+        async def attempt() -> None:
+            raise error
+
+        return attempt
+
+    unknown, refused = SymbolNotFoundError("none"), ProviderPlanError("plan")
+    with pytest.raises(ProviderPlanError, match="Check that the ticker is right"):
+        await fetcher.first_success(
+            "ZZZZQ", "prices", [("fmp", failing(refused)), ("tiingo", failing(unknown))]
+        )
+    with pytest.raises(ProviderPlanError) as plain:
+        await fetcher.first_success(
+            "SHEL.L", "prices", [("fmp", failing(refused)), ("tiingo", failing(refused))]
+        )
+    assert "Check" not in str(plain.value)
+
+
+async def test_a_missing_key_is_named_with_the_right_article() -> None:
+    with pytest.raises(ProviderNotConfiguredError, match="add an EODHD, Alpha Vantage"):
+        fetcher.available_providers("history", "SHOP.TO")
+
+
 async def test_concurrent_requests_keep_their_own_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two users' requests in flight together are each billed to their own key."""
     requests = _serve_fmp(monkeypatch, lambda path, params: PROFILE)

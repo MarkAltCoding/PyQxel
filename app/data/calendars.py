@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from datetime import date, datetime
 from typing import Any
 
-from app.core.text import listed
+from app.core.text import listed, with_article
 from app.data.fetcher import (
     PROVIDER_NAMES,
     DataFetchError,
@@ -291,7 +291,7 @@ async def _first(
     tried = [provider for provider in order if keys.get(provider)]
     if not tried:
         names = [PROVIDER_NAMES[provider] for provider in ("finnhub", *order)]
-        raise ProviderNotConfiguredError(f"{what} need a {listed(names, 'or')} key.")
+        raise ProviderNotConfiguredError(f"{what} need {with_article(listed(names, 'or'))} key.")
     failure: DataFetchError | None = None
     for provider in tried:
         api_key = keys[provider]

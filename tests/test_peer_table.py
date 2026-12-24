@@ -186,6 +186,11 @@ def test_the_route_says_where_peers_come_from_when_there_are_none(
 
     monkeypatch.setattr(peers_route, "fetch_company_metrics", no_key)
     monkeypatch.setattr(peers_route, "fetch_fmp_peers", no_key)
+    monkeypatch.setattr(peers_route, "finnhub_key", lambda: "a key")
+    keyed = client.get("/api/v1/stocks/KO/peers")
+    assert keyed.json()["notice"] == "No peers were found for KO.", "it has the keys already"
+    monkeypatch.setattr(peers_route, "finnhub_key", lambda: None)
+    monkeypatch.setattr(peers_route, "fmp_key", lambda: None)
 
     response = client.get("/api/v1/stocks/KO/peers")
 
@@ -193,7 +198,7 @@ def test_the_route_says_where_peers_come_from_when_there_are_none(
     body = response.json()
     assert [row["symbol"] for row in body["rows"]] == ["KO"]
     assert body["rows"][0]["source"] == "none"
-    assert "No peers were found" in body["notice"]
+    assert "Finnhub or FMP key" in body["notice"]
 
 
 @pytest.mark.asyncio

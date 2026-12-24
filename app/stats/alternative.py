@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from datetime import datetime
+from typing import Literal
 
 from app.models.alternative import (
     AgencyTotal,
@@ -21,6 +22,16 @@ CONTEXT_PATENTS: int = 8
 """Newest patent descriptions given to Claude."""
 CONTEXT_8KS: int = 10
 """Recent 8-K dates given to Claude."""
+
+
+PARTS: tuple[Literal["lobbying", "contracts", "patents", "filings"], ...] = (
+    "lobbying",
+    "contracts",
+    "patents",
+    "filings",
+)
+"""The parts of :class:`AlternativeRecords`, each fetched on its own and ``None`` when it
+could not be."""
 
 
 def summarize_alternative(records: AlternativeRecords, as_of: datetime) -> AlternativeData:
@@ -58,6 +69,7 @@ def summarize_alternative(records: AlternativeRecords, as_of: datetime) -> Alter
         filing_counts=dict(Counter(filing.form for filing in filings).most_common()),
         filings=filings[:LISTED],
         as_of=as_of,
+        unknown=[part for part in PARTS if getattr(records, part) is None],
         notice=f"Left out: {'; '.join(records.missing)}." if records.missing else None,
     )
 

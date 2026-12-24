@@ -14,6 +14,7 @@ from app.data.fetcher import (
     DataFetchError,
     ProviderNotConfiguredError,
     finnhub_key,
+    fmp_key,
 )
 from app.data.finnhub import fetch_key_metrics
 from app.data.keyed_metrics import fetch_company_metrics
@@ -157,7 +158,9 @@ async def build_peer_table(
     notices: list[str] = []
     if not chosen:
         notices.append(
-            "No peers were found: they come from a Finnhub or FMP key, or from your own "
+            f"No peers were found for {symbol}."
+            if finnhub_key() or fmp_key()
+            else "No peers were found: they come from a Finnhub or FMP key, or from your own "
             "screener (the nightly refresh)."
         )
     if missed:

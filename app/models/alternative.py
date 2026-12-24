@@ -2,6 +2,7 @@
 Finnhub."""
 
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -149,6 +150,10 @@ class AlternativeData(BaseModel):
     as_of: datetime
     notice: str | None = Field(
         default=None, description="Says which parts Finnhub could not supply, if any."
+    )
+    unknown: list[Literal["lobbying", "contracts", "patents", "filings"]] = Field(
+        default_factory=list,
+        description="The parts that could not be fetched, whose empty lists do not mean none.",
     )
 
 

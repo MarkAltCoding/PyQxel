@@ -4097,6 +4097,11 @@ export interface components {
       patents_count?: number | null
       /** Symbol */
       symbol: string
+      /**
+       * Unknown
+       * @description The parts that could not be fetched, whose empty lists do not mean none.
+       */
+      unknown?: ('lobbying' | 'contracts' | 'patents' | 'filings')[]
     }
     /**
      * AnalysisContext

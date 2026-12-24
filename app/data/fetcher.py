@@ -47,7 +47,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.clock import market_today
 from app.stats.schedule import NYSE_ZONE, is_trading_day, session_close, session_open
-from app.core.text import listed
+from app.core.text import listed, with_article
 from app.core.cache import cache_get, cache_increment, cache_set
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
@@ -470,8 +470,8 @@ def available_providers(kind: DataKind = "history", symbol: str = "") -> list[tu
         names = listed([PROVIDER_NAMES[provider] for provider in order], "or")
         verb = "comes" if kind == "history" else "come"
         raise ProviderNotConfiguredError(
-            f"{KIND_NAMES[kind]} {verb} from your own market data keys: add a {names} key "
-            "in Settings."
+            f"{KIND_NAMES[kind]} {verb} from your own market data keys: add "
+            f"{with_article(names)} key in Settings."
         )
     return providers
 
@@ -676,6 +676,9 @@ async def first_success(
     if len(errors) == 1 and isinstance(errors[0], DataFetchError):
         raise errors[0]
     refusals = [error for error in errors if not isinstance(error, SymbolNotFoundError)]
+    # Where one provider does not know the symbol and another's plan refused, a mistyped
+    # ticker is as likely as a plan too small.
+    check = " Check that the ticker is right." if len(refusals) < len(errors) else ""
     if (
         refusals
         and all(isinstance(error, ProviderPlanError | ProviderLimitError) for error in refusals)
@@ -683,9 +686,9 @@ async def first_success(
     ):
         # Every key that could answer refused, or has used its plan's requests for now.
         raise ProviderPlanError(
-            f"None of your keys' plans covers {what} for {symbol} right now."
+            f"None of your keys' plans covers {what} for {symbol} right now.{check}"
         ) from errors[-1]
-    raise DataFetchError(f"Could not fetch {what} for {symbol!r}.") from errors[-1]
+    raise DataFetchError(f"Could not fetch {what} for {symbol!r}.{check}") from errors[-1]
 
 
 def _key_digest(api_key: str) -> str:

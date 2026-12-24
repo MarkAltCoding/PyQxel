@@ -66,6 +66,9 @@ export function AlternativeCard({ symbol }: { symbol: string }) {
 
 function Body({ data }: { data: AlternativeData }) {
   const lobbyingThisYear = data.lobbying_years[0]
+  /** What an empty part says: that there is none, or, if it could not be fetched, that. */
+  const none = (part: NonNullable<AlternativeData['unknown']>[number], text: string) =>
+    data.unknown?.includes(part) ? 'Unavailable' : text
   const filings = Object.values(data.filing_counts ?? {}).reduce((sum, n) => sum + n, 0)
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -78,7 +81,7 @@ function Body({ data }: { data: AlternativeData }) {
           detail={
             lobbyingThisYear
               ? `${lobbyingThisYear.year}, ${lobbyingThisYear.filings} disclosures${String(lobbyingThisYear.year) === data.as_of.slice(0, 4) ? ' so far' : ''}`
-              : 'None disclosed since last year'
+              : none('lobbying', 'None disclosed since last year')
           }
         />
         <Stat
@@ -102,7 +105,7 @@ function Body({ data }: { data: AlternativeData }) {
         <Stat
           info="secFilings"
           label="SEC filings, 90 days"
-          value={filings}
+          value={none('filings', String(filings))}
           detail={formSummary(data)}
         />
       </div>
@@ -136,7 +139,7 @@ function Body({ data }: { data: AlternativeData }) {
               </table>
             </div>
           ) : (
-            <p className="disclaimer">No federal awards in the last year.</p>
+            <p className="disclaimer">{none('contracts', 'No federal awards in the last year.')}</p>
           )}
         </div>
         <div>
@@ -163,7 +166,9 @@ function Body({ data }: { data: AlternativeData }) {
               </table>
             </div>
           ) : (
-            <p className="disclaimer">No lobbying disclosed since last year.</p>
+            <p className="disclaimer">
+              {none('lobbying', 'No lobbying disclosed since last year.')}
+            </p>
           )}
         </div>
       </div>
@@ -184,7 +189,7 @@ function Body({ data }: { data: AlternativeData }) {
               ))}
             </ul>
           ) : (
-            <p className="disclaimer">None published in the last year.</p>
+            <p className="disclaimer">{none('patents', 'None published in the last year.')}</p>
           )}
         </div>
         <div>
@@ -208,7 +213,7 @@ function Body({ data }: { data: AlternativeData }) {
               ))}
             </ul>
           ) : (
-            <p className="disclaimer">No filings in the last 90 days.</p>
+            <p className="disclaimer">{none('filings', 'No filings in the last 90 days.')}</p>
           )}
         </div>
       </div>

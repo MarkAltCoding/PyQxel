@@ -10,7 +10,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import portfolio
-from app.data.fetcher import DataFetchError
+from app.data.fetcher import DataFetchError, ProviderNotConfiguredError
 from app.db.users import User
 from app.jobs.openapi import SCHEMA_PATH, openapi_schema, render
 from app.main import app
@@ -150,6 +150,22 @@ def test_unpriced_holdings_are_kept_without_weight(priced: None) -> None:
     assert gone["price"] is None and gone["weight"] is None
     assert body["holdings"][0]["weight"] == pytest.approx(1.0)
     assert "GONE" in body["notice"]
+
+
+def test_one_reason_for_several_unpriced_holdings_is_given_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a key, every holding fails for the same reason, which is not repeated."""
+
+    async def no_key(symbol: str) -> TickerInfo:
+        raise ProviderNotConfiguredError("Add a key in Settings.")
+
+    monkeypatch.setattr(portfolio, "fetch_ticker_info", no_key)
+    holdings = [{"symbol": symbol, "shares": 1} for symbol in ("AAPL", "BND", "VOO")]
+
+    body = client.put("/api/v1/portfolio/holdings", json={"holdings": holdings}).json()
+
+    assert body["notice"] == "Could not price AAPL, BND, and VOO. Add a key in Settings."
 
 
 def test_saving_replaces_the_portfolio(priced: None) -> None:

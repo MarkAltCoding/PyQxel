@@ -306,7 +306,7 @@ async def _finnhub_fund(symbol: str, notes: list[str]) -> FundProfile | None:
         except ProviderPlanError:
             return None
         except DataFetchError as exc:
-            notes.append(f"The fund's profile from Finnhub is left out: {exc}")
+            notes.append(f"The fund's profile from Finnhub is left out. {exc}")
             return None
     return None
 
@@ -405,7 +405,7 @@ async def _fmp_fund(symbol: str, notes: list[str]) -> FundProfile | None:
     except ProviderPlanError, SymbolNotFoundError:
         return None
     except DataFetchError as exc:
-        notes.append(f"The fund's profile from Financial Modeling Prep is left out: {exc}")
+        notes.append(f"The fund's profile from Financial Modeling Prep is left out. {exc}")
         return None
 
 
@@ -484,7 +484,7 @@ async def _eodhd_fund(symbol: str, notes: list[str]) -> FundProfile | None:
     except ProviderPlanError, SymbolNotFoundError:
         return None
     except DataFetchError as exc:
-        notes.append(f"The fund's profile from EODHD is left out: {exc}")
+        notes.append(f"The fund's profile from EODHD is left out. {exc}")
         return None
     return parse_eodhd_fund(symbol, payload)
 

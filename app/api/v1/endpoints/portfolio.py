@@ -817,7 +817,8 @@ async def _value_holdings(
         *(priced_info(holding.symbol) for holding in holdings), return_exceptions=True
     )
     valued: list[HoldingValue] = []
-    failures: list[str] = []
+    # The holdings without a price, by why, so one reason is given once.
+    failures: dict[str, list[str]] = {}
     for holding, result in zip(holdings, results, strict=True):
         if isinstance(result, DataFetchError):
             if is_money_market(holding.symbol):
@@ -831,7 +832,7 @@ async def _value_holdings(
                     )
                 )
                 continue
-            failures.append(f"{holding.symbol} ({result})")
+            failures.setdefault(str(result), []).append(holding.symbol)
             valued.append(HoldingValue(symbol=holding.symbol, shares=holding.shares))
             continue
         if isinstance(result, BaseException):
@@ -842,11 +843,12 @@ async def _value_holdings(
         price = None if local is None or rate is None else local * rate
         value = None if price is None else holding.shares * price
         if value is None:
-            failures.append(
-                f"{holding.symbol} (no price)"
+            reason = (
+                "No provider gave a price."
                 if local is None
-                else f"{holding.symbol} (no exchange rate for {info.currency})"
+                else f"No exchange rate was found for {info.currency}."
             )
+            failures.setdefault(reason, []).append(holding.symbol)
         valued.append(
             HoldingValue(
                 symbol=holding.symbol,
@@ -872,7 +874,10 @@ async def _value_holdings(
         holdings=valued,
         total_value=total,
         priced_at=datetime.now(timezone.utc),
-        notice=f"Could not price {'; '.join(failures)}." if failures else None,
+        notice=" ".join(
+            f"Could not price {listed(symbols)}. {reason}" for reason, symbols in failures.items()
+        )
+        or None,
     )
 
 

@@ -716,6 +716,20 @@
           "symbol": {
             "title": "Symbol",
             "type": "string"
+          },
+          "unknown": {
+            "description": "The parts that could not be fetched, whose empty lists do not mean none.",
+            "items": {
+              "enum": [
+                "lobbying",
+                "contracts",
+                "patents",
+                "filings"
+              ],
+              "type": "string"
+            },
+            "title": "Unknown",
+            "type": "array"
           }
         },
         "required": [

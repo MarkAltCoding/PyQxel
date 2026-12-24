@@ -38,7 +38,7 @@ from typing import Any, TypeVar
 import httpx2
 
 from app.core.clock import market_today
-from app.core.text import listed
+from app.core.text import listed, with_article
 from app.data import finnhub
 from app.data.kept import eodhd_json, fmp_json, kept
 from app.data.fetcher import (
@@ -576,7 +576,7 @@ def _missing(name: str, tried: bool) -> str:
     if tried:
         return f"{name}, which your keys' plans do not give for this stock"
     names = [PROVIDER_NAMES[provider] for provider in PART_PROVIDERS.get(name, ("finnhub",))]
-    return f"{name}, which a {listed(names, 'or')} key would give"
+    return f"{name}, which {with_article(listed(names, 'or'))} key would give"
 
 
 async def fetch_signals(
