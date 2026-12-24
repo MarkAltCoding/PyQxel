@@ -24,19 +24,19 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+        run: pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
 
       - name: Tests (offline)
         run: pytest
 
       - name: mypy
-        run: mypy app tests scripts/e2e_seed.py web/src/runners/python
+        run: mypy app tests scripts web/src/runners/python
 
       - name: flake8
-        run: flake8 app tests scripts/e2e_seed.py web/src/runners/python
+        run: flake8 app tests scripts web/src/runners/python
 
       - name: black
-        run: black --check app tests scripts/e2e_seed.py web/src/runners/python
+        run: black --check app tests scripts web/src/runners/python
 
   web:
     name: Web frontend
@@ -111,7 +111,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install -r requirements.txt
+          pip install -r requirements.txt -c constraints.txt
           cd web && npm ci
 
       - name: Build

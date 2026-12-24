@@ -1,5 +1,5 @@
 # Tests, type checks and linting; install with requirements.txt:
-#   pip install -r requirements.txt -r requirements-dev.txt
+#   pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
 
 # --- Testing & Code Quality ---
 pytest>=9.1.1

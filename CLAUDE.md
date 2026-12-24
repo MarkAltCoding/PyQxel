@@ -97,6 +97,9 @@ where these do not reach it.
   and update, and nothing else (`test_the_pages_of_the_app_may_ask_little_of_the_computer`).
   A workflow's token can only read, its actions are pinned to commits, and the job that
   writes a release runs no packages (`tests/test_workflows.py`).
+- **Only versions someone has seen.** Every build installs the pinned versions
+  (`test_every_python_package_is_pinned`, `test_every_build_installs_only_the_pins`), and
+  updates wait a week (`tests/test_dependencies.py`).
 - **The API only grows.** Today's schema keeps every route, field, and enum value of the
   last release, and adds no required request field (`tests/test_api_contract.py`, against
   `tests/released-openapi.json`, which `scripts/release.sh` refreshes).
@@ -125,6 +128,10 @@ where these do not reach it.
 - **All checks, as CI runs them:** `scripts/check.sh` (or `py` / `web`; extra args go to
   pytest, e.g. `scripts/check.sh py -k portfolio`). It regenerates the OpenAPI schema
   and the frontend types and formats the code first, then prints only failures.
+- **Dependencies:** every version installed is pinned: Python's in `constraints.txt`
+  (`scripts/pin_python.py` takes the newest a week old), npm's and Rust's in their lock
+  files. `python scripts/audit.py` asks osv.dev about all of them, as the Audit workflow
+  does each week; an advisory that does not apply goes in its `KNOWN`, with the reason.
 - **Browser tests:** `scripts/check.sh e2e` builds the frontend and runs Playwright
   (`web/e2e/`) against the real API, which `scripts/e2e-server.sh` starts on a fresh
   SQLite database seeded by `scripts/e2e_seed.py`, with no provider keys; CI runs them too.

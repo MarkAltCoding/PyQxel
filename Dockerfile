@@ -30,8 +30,8 @@ RUN npm run build
 # ── Python dependencies ──
 FROM base AS deps
 RUN python -m venv /opt/venv
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install -r requirements.txt -c constraints.txt
 
 # ── Runtime image ──
 FROM base AS app

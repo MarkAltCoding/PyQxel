@@ -37,9 +37,9 @@ if [[ $part == all || $part == py || $part == web ]]; then
 fi
 
 if [[ $part == all || $part == py ]]; then
-    step "black" venv/bin/black -q app tests scripts/e2e_seed.py web/src/runners/python
-    step "flake8" venv/bin/flake8 app tests scripts/e2e_seed.py web/src/runners/python
-    step "mypy" venv/bin/mypy app tests scripts/e2e_seed.py web/src/runners/python
+    step "black" venv/bin/black -q app tests scripts web/src/runners/python
+    step "flake8" venv/bin/flake8 app tests scripts web/src/runners/python
+    step "mypy" venv/bin/mypy app tests scripts web/src/runners/python
     step "pytest" bash -c "$python -m pytest -q -p no:cacheprovider $* 2>&1 | tail -15; exit \${PIPESTATUS[0]}"
 fi
 

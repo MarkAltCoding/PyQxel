@@ -19,7 +19,7 @@ Python 3.14 and Node.js 24. Docker is optional.
 
 ```bash
 git clone https://github.com/MarkAltCoding/PyQxel.git && cd PyQxel
-python3.14 -m venv venv && venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+python3.14 -m venv venv && venv/bin/pip install -r requirements.txt -r requirements-dev.txt -c constraints.txt
 cp .env.example .env
 ```
 
