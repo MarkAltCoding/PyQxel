@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import finnhub, keyed_metrics, kept
-from app.data.fetcher import ProviderNotConfiguredError, ProviderPlanError
+from app.data.fetcher import ProviderLimitError, ProviderNotConfiguredError, ProviderPlanError
 from app.models.metrics import CompanyMetrics, KeyMetrics
 
 FMP_KEY_METRICS = [
@@ -121,4 +121,17 @@ def test_finnhubs_answer_comes_first_and_its_refusal_is_kept_when_no_key_stands_
 
     monkeypatch.setattr(finnhub, "fetch_company_metrics", no_key)
     with pytest.raises(ProviderNotConfiguredError):
+        asyncio.run(keyed_metrics.fetch_company_metrics("AAPL"))
+
+
+def test_a_used_up_limit_is_not_called_a_plan_that_lacks_the_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def used_up(*args: Any, **kwargs: Any) -> Any:
+        raise ProviderLimitError("Your Financial Modeling Prep plan's limit was reached.", "fmp")
+
+    monkeypatch.setattr(keyed_metrics, "_fmp", used_up)
+    _keys(fmp="fmp-key-1234")
+
+    with pytest.raises(ProviderLimitError, match="limit was reached"):
         asyncio.run(keyed_metrics.fetch_company_metrics("AAPL"))

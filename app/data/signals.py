@@ -44,6 +44,7 @@ from app.data.kept import eodhd_json, fmp_json, kept
 from app.data.fetcher import (
     PROVIDER_NAMES,
     DataFetchError,
+    ProviderLimitError,
     ProviderNotConfiguredError,
     ProviderPlanError,
     alpha_vantage_get,
@@ -550,9 +551,13 @@ def _attempts(symbol: str, today: date) -> dict[str, list[Attempt]]:
     return attempts
 
 
-async def _first(name: str, attempts: list[Attempt]) -> tuple[Any, SignalsProvider | None, bool]:
+async def _first(
+    name: str, attempts: list[Attempt]
+) -> tuple[Any, SignalsProvider | None, bool, str | None]:
     """The first answer with something in it among ``attempts``, else the first empty one,
-    with who gave it, and whether any answered at all."""
+    with who gave it, whether any answered at all, and, when none did, the first provider
+    whose plan's requests were used up, which may answer later."""
+    limited: str | None = None
     empty: tuple[Any, SignalsProvider] | None = None
     for provider, attempt in attempts:
         try:
@@ -560,19 +565,24 @@ async def _first(name: str, attempts: list[Attempt]) -> tuple[Any, SignalsProvid
         except ProviderNotConfiguredError, ProviderPlanError:
             continue
         except DataFetchError as exc:
+            if limited is None and isinstance(exc, ProviderLimitError):
+                limited = PROVIDER_NAMES[provider]
             logger.info("%s for %s could not be fetched: %s", name, provider, exc)
             continue
         if found:
-            return found, provider, True
+            return found, provider, True, None
         if empty is None:
             empty = (found, provider)
     if empty is not None:
-        return empty[0], empty[1], True
-    return None, None, False
+        return empty[0], empty[1], True, None
+    return None, None, False, limited
 
 
-def _missing(name: str, tried: bool) -> str:
-    """Why a part is left out: the keys that would give it, or that the user's refused."""
+def _missing(name: str, tried: bool, limited: str | None = None) -> str:
+    """Why a part is left out: the keys that would give it, that the user's refused, or
+    that ``limited``'s requests are used up for now."""
+    if limited is not None:
+        return f"{name}, since your {limited} plan's limit was reached"
     if tried:
         return f"{name}, which your keys' plans do not give for this stock"
     names = [PROVIDER_NAMES[provider] for provider in PART_PROVIDERS.get(name, ("finnhub",))]
@@ -619,14 +629,14 @@ async def fetch_signals(
         if value is None and not (name == "the earnings calendar" and calendar_known)
     ]
     found = await asyncio.gather(*(_first(name, attempts[name]) for name in wanted))
-    for name, (value, provider, answered) in zip(wanted, found):
+    for name, (value, provider, answered, limited) in zip(wanted, found):
         if answered:
             current[name] = value
             reasons.pop(name, None)
             if provider is not None and value and provider not in sources:
                 sources.append(provider)
         elif parts is None and name in PART_PROVIDERS:
-            reasons[name] = _missing(name, bool(attempts[name]))
+            reasons[name] = _missing(name, bool(attempts[name]), limited)
     if parts is None:
         reasons["insider sentiment"] = _missing("insider sentiment", False)
     notice = None
@@ -722,7 +732,7 @@ async def fetch_next_earnings_dates(
     for symbol in rest:
         attempts = _attempts(symbol, today)["the earnings calendar"]
         if attempts:
-            value, _, answered = await _first("the earnings calendar", attempts)
+            value, _, answered, _ = await _first("the earnings calendar", attempts)
             if answered:
                 found[symbol] = value
     return found

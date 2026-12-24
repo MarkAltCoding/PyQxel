@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UsageEstimate } from '../api/types'
+import { setProviderKey } from '../lib/providerKeys'
 import { forgetAgreements, loadsWithoutAsking } from '../lib/usage'
 import { LoadGate } from './LoadGate'
 
@@ -34,6 +35,7 @@ const SPENDS: UsageEstimate = {
 afterEach(() => {
   vi.restoreAllMocks()
   forgetAgreements()
+  setProviderKey('finnhub', null)
 })
 
 function renderGate() {
@@ -53,7 +55,16 @@ function renderGate() {
 }
 
 describe('LoadGate', () => {
+  it('names no other key to fall back on when there is only one', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(SPENDS))
+    renderGate()
+
+    expect(await screen.findByText(/not enough for all of it/)).toBeInTheDocument()
+    expect(screen.queryByText(/your other keys/)).not.toBeInTheDocument()
+  })
+
   it('says what loading would spend on each key, and loads once agreed', async () => {
+    setProviderKey('finnhub', 'a-finnhub-key')
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json(SPENDS))
     renderGate()
 

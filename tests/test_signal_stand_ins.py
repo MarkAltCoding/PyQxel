@@ -11,6 +11,7 @@ from pydantic import SecretStr
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.data import finnhub, kept, signals
 from app.data.fetcher import (
+    ProviderLimitError,
     ProviderNotConfiguredError,
     ProviderPlanError,
     SymbolNotFoundError,
@@ -426,3 +427,21 @@ def test_the_estimate_counts_the_first_key_for_each_part_and_shared_answers_once
     _keys(finnhub="fh", fmp="f")
     assert signals.stand_in_requests("AAPL", True) == {"fmp": 1}
     assert signals.stand_in_requests("AAPL", False) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_part_left_out_for_a_used_up_limit_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def used_up(*args: Any, **kwargs: Any) -> Any:
+        raise ProviderLimitError("Your Financial Modeling Prep plan's limit was reached.", "fmp")
+
+    monkeypatch.setattr(signals, "fmp_recommendations", used_up)
+    monkeypatch.setattr(signals, "fmp_earnings", used_up)
+    monkeypatch.setattr(signals, "fmp_next_earnings", used_up)
+    monkeypatch.setattr(signals, "fmp_insider_trades", used_up)
+    monkeypatch.setattr(signals, "fmp_price_target", used_up)
+    _keys(fmp="fmp-key-1234")
+
+    notice = (await signals.fetch_signals("AAPL", date(2026, 12, 24))).notice
+
+    assert notice is not None and "do not give" not in notice
+    assert "analyst ratings, since your Financial Modeling Prep plan's limit was reached" in notice

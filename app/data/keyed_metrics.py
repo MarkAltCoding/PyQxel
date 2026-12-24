@@ -28,6 +28,7 @@ import httpx2
 from app.data import finnhub
 from app.data.fetcher import (
     DataFetchError,
+    ProviderLimitError,
     ProviderNotConfiguredError,
     ProviderPlanError,
     SymbolNotFoundError,
@@ -222,11 +223,13 @@ async def fetch_company_metrics(
         ProviderPlanError: If no key's plan covers the company (Finnhub's refusal, which
             may name the company's US listing, when it was asked).
         SymbolNotFoundError: If no key has metrics for ``symbol``.
+        ProviderLimitError: If a key that may have them has used up its requests for now.
         DataFetchError: If Finnhub fails and no other key stands in.
     """
     symbol = symbol.strip().upper()
     stand_ins = _stand_ins(symbol)
     first_error: DataFetchError | None = None
+    limited: ProviderLimitError | None = None
     try:
         return await finnhub.fetch_company_metrics(symbol, client)
     except (ProviderNotConfiguredError, ProviderPlanError, SymbolNotFoundError) as exc:
@@ -240,6 +243,8 @@ async def fetch_company_metrics(
         except ProviderNotConfiguredError, ProviderPlanError, SymbolNotFoundError:
             continue
         except DataFetchError as exc:
+            if limited is None and isinstance(exc, ProviderLimitError):
+                limited = exc
             logger.info(
                 "Key metrics for %s from %s could not be fetched: %s", symbol, provider, exc
             )
@@ -248,6 +253,10 @@ async def fetch_company_metrics(
             return CompanyMetrics(symbol=symbol, metrics=metrics, peers=[], source=provider)
     if first_error is not None:
         raise first_error
+    if limited is not None:
+        raise limited
+    if symbol_kind(symbol) != "us":
+        raise ProviderPlanError(f"Your keys' plans give no key metrics for {symbol}.")
     raise ProviderPlanError(
         f"Your keys' plans give no key metrics for {symbol}: a free Finnhub key gives them "
         "for any US company."

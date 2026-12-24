@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PlannedFetch, ProviderEstimate } from '../api/types'
 import { useLoadGate, type LoadGateState } from '../lib/loadGate'
+import { providerKeys } from '../lib/providerKeys'
 import { ASKING_PAGES, limitLabel, resetTime, type AskingPage } from '../lib/usage'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice } from './Notice'
@@ -93,6 +94,13 @@ export function LoadGatePanel({ gate, what }: { gate: LoadGateState; what: strin
   )
 }
 
+/** Whether there is a market data key besides `provider`'s to turn to. */
+function hasOtherKey(provider: ProviderEstimate['provider']): boolean {
+  return Object.entries(providerKeys()).some(
+    ([name, key]) => key && name !== provider && name !== 'anthropic',
+  )
+}
+
 function EstimateLine({ estimate }: { estimate: ProviderEstimate }) {
   const limit = estimate.tightest
   return (
@@ -107,15 +115,21 @@ function EstimateLine({ estimate }: { estimate: ProviderEstimate }) {
           , with {limit.remaining.toLocaleString('en-US')} of its {limitLabel(limit)} left
           {limit.source === 'pyqxel' ? ' by PyQxel’s count' : ''}
           {limit.remaining < estimate.requests && (
-            <strong> — not enough; the rest would fall to your other keys</strong>
+            <strong>
+              {' '}
+              —{' '}
+              {hasOtherKey(estimate.provider)
+                ? 'not enough; the rest would fall to your other keys'
+                : 'not enough for all of it'}
+            </strong>
           )}{' '}
           (it resets at {resetTime(limit)})
         </>
       )}
       {estimate.new_symbols ? (
         <>
-          . {estimate.new_symbols} of the symbols count as new toward {estimate.name}’s limit of
-          different symbols a month
+          . {estimate.new_symbols} of the symbols {estimate.new_symbols === 1 ? 'counts' : 'count'}{' '}
+          as new toward {estimate.name}’s limit of different symbols a month
         </>
       ) : null}
       .

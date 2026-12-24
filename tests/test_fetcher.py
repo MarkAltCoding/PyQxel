@@ -762,3 +762,28 @@ def test_an_fmp_server_error_never_quotes_the_key(monkeypatch: pytest.MonkeyPatc
     assert raised.value.response.status_code == 500
     assert key not in str(raised.value)
     assert raised.value.__context__ is None or key not in str(raised.value.__context__)
+
+
+async def test_an_etf_finnhub_only_quotes_is_priced_not_called_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finnhub's free plan has no profile of an ETF, though it quotes them all."""
+
+    async def answer(path: str, params: dict[str, str], key: str, client: Any) -> Any:
+        if path == "quote" and params["symbol"] == "VOO":
+            return {"c": 600.0, "pc": 598.0, "h": 601.0, "l": 597.0, "t": 1_800_000_000}
+        return {"c": 0, "t": 0} if path == "quote" else {}
+
+    monkeypatch.setattr(fetcher, "finnhub_get", answer)
+    use_provider_keys(ProviderKeys(finnhub=SecretStr("finnhub-key-1234")))
+
+    assert (await fetcher.fetch_ticker_info("VOO")).price == 600.0
+    with pytest.raises(SymbolNotFoundError):
+        await fetcher.fetch_ticker_info("ZZZZQ")
+
+
+def test_a_refusal_says_what_was_asked_for_in_words() -> None:
+    refused = fetcher.not_covered("Finnhub", "stock/candle", "AAPL")
+    assert refused == "Your Finnhub plan does not cover price history for AAPL."
+    unnamed = fetcher.not_covered("Finnhub", "stock/other", "AAPL")
+    assert unnamed == "Your Finnhub plan does not cover this request (stock/other for AAPL)."

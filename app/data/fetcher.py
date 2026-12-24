@@ -488,7 +488,30 @@ def keys_to_add(kind: DataKind, symbol: str = "") -> str:
     ]
     if not names:
         return ""
-    return f"A {listed(names, 'or')} key may cover it: add one in Settings."
+    key = with_article(listed(names, "or"))
+    return f"{key[0].upper()}{key[1:]} key may cover it: add one in Settings."
+
+
+REQUEST_NAMES: dict[str, str] = {
+    "stock/candle": "price history",
+    "stock/profile2": "the company profile",
+    "stock/metric": "key metrics",
+    "historical-price-eod/dividend-adjusted": "price history",
+    "profile": "the company profile",
+    "quote": "the latest price",
+}
+"""What a provider's endpoint gives, in a reader's words, for the endpoints whose refusal
+is shown on a page."""
+
+
+def not_covered(provider: str, path: str, symbol: str = "") -> str:
+    """A plan's refusal of the request to ``path``, saying what was asked for in words, as
+    in "Your Finnhub plan does not cover price history for AAPL.", or else naming the
+    endpoint, which is what a report of the problem needs."""
+    where = f" for {symbol}" if symbol else ""
+    if (name := REQUEST_NAMES.get(path)) is not None:
+        return f"Your {provider} plan does not cover {name}{where}."
+    return f"Your {provider} plan does not cover this request ({path}{where})."
 
 
 US_LISTING_TTL_SECONDS: float = 7 * 24 * 60 * 60
@@ -789,8 +812,7 @@ async def fmp_get(
         )
     if await _recall(whole, one):
         raise ProviderPlanError(
-            f"Your Financial Modeling Prep plan does not cover this request ({path} for "
-            f"{symbol}).",
+            not_covered("Financial Modeling Prep", path, symbol),
             remembered=True,
         )
 
@@ -807,10 +829,7 @@ async def fmp_get(
         # "Restricted Endpoint" refuses the endpoint; "Premium Query Parameter", the symbol.
         restricted = "restricted endpoint" in response.text.lower()
         await _remember(whole if restricted else one, FMP_REFUSAL_TTL_SECONDS)
-        raise ProviderPlanError(
-            f"Your Financial Modeling Prep plan does not cover this request ({path} for "
-            f"{symbol})."
-        )
+        raise ProviderPlanError(not_covered("Financial Modeling Prep", path, symbol))
     if response.status_code in (401, 403):
         raise ProviderNotConfiguredError(
             "Financial Modeling Prep rejected your API key; update it in Settings."
@@ -1003,7 +1022,7 @@ async def _finnhub_get_once(
             raise FinnhubRateLimitError(finnhub_limit_message(api_key), resets_at=ends)
     if await _recall(refused) or (plan_wide is not None and await _recall(plan_wide)):
         raise ProviderPlanError(
-            f"Your Finnhub plan does not cover this request ({path} for {symbol}).",
+            not_covered("Finnhub", path, symbol),
             remembered=True,
         )
     await _finnhub_slot(api_key)
@@ -1027,9 +1046,7 @@ async def _finnhub_get_once(
         raise ProviderNotConfiguredError("Finnhub rejected your API key; update it in Settings.")
     if response.status_code == 403:
         await _remember(plan_wide or refused, FINNHUB_REFUSAL_TTL_SECONDS)
-        raise ProviderPlanError(
-            f"Your Finnhub plan does not cover this request ({path} for {symbol})."
-        )
+        raise ProviderPlanError(not_covered("Finnhub", path, symbol))
     if response.status_code == 429:
         await _remember(paused, FINNHUB_LIMIT_PAUSE_SECONDS)
         value = response.headers.get("retry-after")
@@ -2309,6 +2326,19 @@ async def fetch_ticker_info(symbol: str, client: httpx2.AsyncClient | None = Non
         if not hint:
             raise
         raise ProviderPlanError(f"{exc} {hint}") from exc
+    except SymbolNotFoundError:
+        # Finnhub's free plan describes no ETF, though it quotes them all: a quote shows
+        # the ticker is real, and prices it.
+        key = finnhub_key()
+        if key is None or symbol_kind(symbol) != "us":
+            raise
+        try:
+            known = await _finnhub_quote(symbol, key, client)
+        except DataFetchError:
+            known = None
+        if known is None or known.price is None:
+            raise
+        info = TickerInfo(symbol=symbol, price=known.price, currency="USD", source="finnhub")
     info = await _fill_info(info, client)
     if info.price is None and info.quote_type != MONEY_MARKET_TYPE:
         # A profile from a provider that gives no price, as Tiingo's for an ETF, takes

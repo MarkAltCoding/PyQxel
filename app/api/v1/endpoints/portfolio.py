@@ -844,7 +844,7 @@ async def _value_holdings(
         value = None if price is None else holding.shares * price
         if value is None:
             reason = (
-                "No provider gave a price."
+                "No price came back: a key's limit may be used up for now."
                 if local is None
                 else f"No exchange rate was found for {info.currency}."
             )
