@@ -57,6 +57,10 @@ where these do not reach it.
   code before a key is issued, whatever the app sends (`test_no_flag_or_app_version_skips_the_code`).
   An emailed link, or a GitHub or Google account new to the account, changes nothing until
   the code and cannot ask for recovery by email (`test_two_factor.py`).
+- **A script key is not a person.** A key made for a script cannot make or revoke other keys,
+  change linked accounts or billing, or delete the account, where there is another way to
+  sign in; a new route under `/me` that changes something has to say which it is
+  (`test_every_account_change_says_whether_a_script_key_may_make_it`).
 - **Limits that hold.** Attempts are counted by `core/identity.client_address`, never
   `client.host` (`test_attempts_are_limited_by_client_address_alone`); limits on guessing
   are `shared` through Redis (`test_every_guessing_limit_is_shared...`); emails are

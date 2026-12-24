@@ -759,7 +759,8 @@ export interface paths {
      * Revoke an API key
      * @description Revoke one of your API keys; requests with it are refused from now on.
      *
-     *     Returns 404 for keys that are not yours.
+     *     Returns 404 for keys that are not yours, and 403 for a script key revoking another
+     *     key; it may revoke itself.
      */
     delete: operations['remove_api_key_api_v1_me_api_keys__key_id__delete']
     options?: never
@@ -957,6 +958,76 @@ export interface paths {
      */
     put: operations['store_limits_api_v1_me_limits_put']
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/linked-accounts': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List your linked accounts
+     * @description Return the GitHub and Google accounts that sign in to yours, oldest first, and those
+     *     you removed.
+     */
+    get: operations['read_linked_accounts_api_v1_me_linked_accounts_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/linked-accounts/{identity_id}/allow': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Allow a removed account again
+     * @description Let a GitHub or Google account you removed sign in to yours again.
+     *
+     *     Returns 400 for a missing or wrong two-factor code, 404 for an account that was never
+     *     linked to yours, and 429 beyond the codes allowed.
+     */
+    post: operations['allow_linked_account_api_v1_me_linked_accounts__identity_id__allow_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/me/linked-accounts/{identity_id}/remove': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Remove a linked account
+     * @description Stop a GitHub or Google account from signing in to yours, and sign out every device
+     *     that signed in with that provider, this one too if it did. It stays listed, so that you
+     *     can allow it again; until then, signing in with it is refused.
+     *
+     *     Returns 400 for a missing or wrong two-factor code, 404 for an account that is not
+     *     linked to yours, 409 when you could not sign in without it, and 429 beyond the codes
+     *     allowed.
+     */
+    post: operations['remove_linked_account_api_v1_me_linked_accounts__identity_id__remove_post']
     delete?: never
     options?: never
     head?: never
@@ -8790,6 +8861,71 @@ export interface components {
        * @description The link's token.
        */
       token: string
+    }
+    /**
+     * LinkedAccount
+     * @description A GitHub or Google account that signs in to yours, or did until it was removed.
+     */
+    LinkedAccount: {
+      /**
+       * Email
+       * @description The email it had when it last signed in.
+       */
+      email: string
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string
+      /**
+       * Label
+       * @description The provider's name, such as GitHub.
+       */
+      label: string
+      /**
+       * Linked At
+       * Format: date-time
+       */
+      linked_at: string
+      /**
+       * Provider
+       * @description Its provider, such as github.
+       */
+      provider: string
+      /**
+       * Removable
+       * @description Whether you could still sign in without it, which removing it needs.
+       */
+      removable: boolean
+      /**
+       * Removed
+       * @description Whether it was removed, and so cannot sign in.
+       */
+      removed: boolean
+    }
+    /**
+     * LinkedAccountChange
+     * @description What a change to a linked account needs.
+     */
+    LinkedAccountChange: {
+      /**
+       * Code
+       * @description With two-factor sign-in on, a code from the authenticator app or a recovery code.
+       */
+      code?: string | null
+    }
+    /**
+     * LinkedAccounts
+     * @description The GitHub and Google accounts linked to yours.
+     */
+    LinkedAccounts: {
+      /** Accounts */
+      accounts: components['schemas']['LinkedAccount'][]
+      /**
+       * Password Offered
+       * @description Whether this server offers signing in with a password, which can take the place of a linked account.
+       */
+      password_offered: boolean
     }
     /**
      * ListOrderCost
@@ -18987,6 +19123,96 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['Account']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  read_linked_accounts_api_v1_me_linked_accounts_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LinkedAccounts']
+        }
+      }
+    }
+  }
+  allow_linked_account_api_v1_me_linked_accounts__identity_id__allow_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        identity_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinkedAccountChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LinkedAccounts']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  remove_linked_account_api_v1_me_linked_accounts__identity_id__remove_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        identity_id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LinkedAccountChange']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LinkedAccounts']
         }
       }
       /** @description Validation Error */

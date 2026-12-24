@@ -131,6 +131,10 @@ class IdentityRecord(Base):
     subject: Mapped[str] = mapped_column(String(255))
     email: Mapped[str] = mapped_column(String(320))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    """When the account's owner removed it in Settings: it cannot sign in until they allow
+    it again. The row is kept, since without it, signing in would link it once more by its
+    email."""
 
 
 class AppSignInRecord(Base):

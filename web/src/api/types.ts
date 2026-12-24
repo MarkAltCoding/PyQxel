@@ -27,6 +27,8 @@ export type AdminSettingsUpdate = Partial<
 >
 export type Account = Schemas['Account'] & { admin?: AdminSettings }
 export type ApiKeyInfo = Schemas['ApiKeyInfo']
+export type LinkedAccount = Schemas['LinkedAccount']
+export type LinkedAccounts = Schemas['LinkedAccounts']
 export type NightlyRefreshSettings = Schemas['NightlyRefreshSettings']
 export type RefreshTicker = Schemas['RefreshTicker']
 export type RefreshTickerList = Schemas['RefreshTickerList']

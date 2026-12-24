@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     factors,
     follow,
     fundamentals,
+    linked_accounts,
     markets,
     metrics,
     news,
@@ -32,6 +33,7 @@ from app.api.v1.endpoints import (
 api_router = APIRouter()
 api_router.include_router(account.router, prefix="/me", tags=["account"])
 api_router.include_router(two_factor.router, prefix="/me/two-factor", tags=["account"])
+api_router.include_router(linked_accounts.router, prefix="/me/linked-accounts", tags=["account"])
 api_router.include_router(billing.router, prefix="/me/billing", tags=["billing"])
 api_router.include_router(saved.router, prefix="/me/saved", tags=["account"])
 api_router.include_router(stocks.router, prefix="/stocks", tags=["stocks"])

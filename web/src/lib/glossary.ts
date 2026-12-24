@@ -1966,6 +1966,13 @@ const entries = {
     bad: 'One you do not recognize, or a phone or computer you lost or sold: revoke it.',
     note: 'A sign-in key expires 30 days after it was last used; revoking ends it at once. Sign-ins from before PyQxel 0.2.0 show no device.',
   },
+  linkedAccounts: {
+    title: 'Linked accounts',
+    what: 'A GitHub or Google account is linked the first time it signs in here, by its email.',
+    good: 'Only accounts that are yours, with a password as another way in.',
+    bad: 'One you no longer use, or that someone else can get into: remove it.',
+    note: 'A removed account cannot sign in until you allow it again.',
+  },
   twoFactor: {
     title: 'Two-factor sign-in',
     what: 'Signing in asks for a six-digit code from an authenticator app on your phone after your password, GitHub, or Google, so a stolen password alone cannot get in.',

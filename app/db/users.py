@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -213,6 +214,96 @@ async def user_for_identity(session: AsyncSession, provider: str, subject: str, 
     return user
 
 
+async def identity_removed(session: AsyncSession, provider: str, subject: str) -> bool:
+    """Whether a GitHub or Google identity was removed from its account by the account's
+    owner, and so may not sign in."""
+    found = await session.scalar(
+        select(IdentityRecord.id).where(
+            IdentityRecord.provider == provider,
+            IdentityRecord.subject == subject,
+            IdentityRecord.removed_at.is_not(None),
+        )
+    )
+    return found is not None
+
+
+async def linked_identities(session: AsyncSession, user_id: str) -> list[IdentityRecord]:
+    """The GitHub and Google identities of an account, removed ones too, oldest first."""
+    found = await session.scalars(
+        select(IdentityRecord)
+        .where(IdentityRecord.user_id == user_id)
+        .order_by(IdentityRecord.created_at, IdentityRecord.id)
+    )
+    return list(found)
+
+
+async def find_identity(
+    session: AsyncSession, user_id: str, identity_id: str
+) -> IdentityRecord | None:
+    """One of the account's own identities, by its ID."""
+    record: IdentityRecord | None = await session.scalar(
+        select(IdentityRecord).where(
+            IdentityRecord.id == identity_id, IdentityRecord.user_id == user_id
+        )
+    )
+    return record
+
+
+async def remove_identity(
+    session: AsyncSession,
+    user_id: str,
+    identity_id: str,
+    other_way: Callable[[], Awaitable[bool]],
+) -> bool:
+    """Stop one of the account's identities from signing in, and sign out what signed in
+    with its provider: every such key, and every such sign-in under way. ``False``, and no
+    change, when ``other_way`` says the account could then not be signed in to.
+
+    The account's row is locked first, so removing two identities at once cannot leave
+    none.
+    """
+    await session.execute(select(UserRecord.id).where(UserRecord.id == user_id).with_for_update())
+    record = await find_identity(session, user_id, identity_id)
+    if record is None or not await other_way():
+        await session.rollback()
+        return False
+    now, provider = datetime.now(timezone.utc), record.provider
+    record.removed_at = now
+    await session.execute(
+        update(ApiKeyRecord)
+        .where(
+            ApiKeyRecord.user_id == user_id,
+            ApiKeyRecord.signed_in_with == provider,
+            ApiKeyRecord.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    await session.execute(
+        delete(AppSignInRecord).where(
+            AppSignInRecord.user_id == user_id, AppSignInRecord.provider == provider
+        )
+    )
+    await session.execute(
+        delete(TwoFactorChallengeRecord).where(
+            TwoFactorChallengeRecord.user_id == user_id,
+            TwoFactorChallengeRecord.signed_in_with == provider,
+        )
+    )
+    await session.commit()
+    return True
+
+
+async def allow_identity(session: AsyncSession, user_id: str, identity_id: str) -> None:
+    """Let one of the account's removed identities sign in again."""
+    await session.execute(
+        update(IdentityRecord)
+        .where(IdentityRecord.id == identity_id, IdentityRecord.user_id == user_id)
+        .values(removed_at=None)
+    )
+    await session.commit()
+
+
 async def has_identity(session: AsyncSession, provider: str, subject: str) -> bool:
     """Whether a GitHub or Google identity is already linked to an account."""
     found = await session.scalar(
@@ -396,6 +487,16 @@ async def renew_signed_in_key(
     )
 
 
+async def is_script_key(session: AsyncSession, key: str) -> bool:
+    """Whether ``key`` was made for a script rather than issued by signing in."""
+    found = await session.scalar(
+        select(ApiKeyRecord.id).where(
+            ApiKeyRecord.key_hash == hash_api_key(key), ApiKeyRecord.signed_in_with.is_(None)
+        )
+    )
+    return found is not None
+
+
 async def signed_in_recently(session: AsyncSession, key: str | None, within: timedelta) -> bool:
     """Whether ``key`` is a sign-in key whose device signed in within ``within``, so a
     sensitive change is made by someone who just proved who they are, not by whoever
@@ -449,6 +550,16 @@ async def list_api_keys(session: AsyncSession, user_id: str) -> list[ApiKeyInfo]
         .order_by(ApiKeyRecord.created_at, ApiKeyRecord.id)
     )
     return [_key_info(record) for record in records]
+
+
+async def is_own_key(session: AsyncSession, key: str | None, key_id: UUID) -> bool:
+    """Whether ``key_id`` names ``key`` itself."""
+    if key is None:
+        return False
+    found = await session.scalar(
+        select(ApiKeyRecord.id).where(ApiKeyRecord.key_hash == hash_api_key(key))
+    )
+    return found == str(key_id)
 
 
 async def revoke_api_key(session: AsyncSession, user_id: str, key_id: UUID) -> bool:

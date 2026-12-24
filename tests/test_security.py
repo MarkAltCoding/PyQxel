@@ -268,6 +268,10 @@ ANSWERS_THAT_MAY: set[tuple[str, str]] = {
     ("LinkAddress", "email"),
     ("PasswordSignedIn", "email"),
     ("TwoFactorSignedIn", "email"),
+    # The address of the person's own GitHub or Google account.
+    ("LinkedAccount", "email"),
+    # Whether the server offers signing in with a password, a yes or no.
+    ("LinkedAccounts", "password_offered"),
     # What a check on a pick is known by, not a secret.
     ("CheckFlag", "key"),
 }

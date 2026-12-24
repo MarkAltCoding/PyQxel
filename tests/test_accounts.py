@@ -1126,6 +1126,7 @@ def test_no_route_reads_or_changes_another_accounts_rows_by_id(
         "claude_picks",
         "picks_checks",
         "api_keys",
+        "identities",
     ]
 
     async def insert() -> None:

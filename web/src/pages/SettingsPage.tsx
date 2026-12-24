@@ -34,6 +34,7 @@ import {
 import { InfoTip } from '../components/InfoTip'
 import { ReadMore } from '../components/ReadMore'
 import { BillingCard } from '../components/BillingCard'
+import { LinkedAccountsCard } from '../components/LinkedAccountsCard'
 import { SignInsCard } from '../components/SignInsCard'
 import { TwoFactorCard } from '../components/TwoFactorCard'
 import { NIGHTLY_QUERY_KEY, resyncNightlyKeys } from '../lib/nightlyRefresh'
@@ -323,6 +324,7 @@ export function SettingsPage() {
         <>
           <TwoFactorCard />
           <SignInsCard />
+          <LinkedAccountsCard />
           <DeleteAccount email={data.email} />
           <AppVersion server={data.server_version} />
         </>
@@ -357,6 +359,7 @@ const CARD_TABS: Record<string, SettingsTab> = {
   'ai-limits': 'billing',
   admin: 'billing',
   'two-factor': 'account',
+  'linked-accounts': 'account',
   'sign-ins': 'account',
   'delete-account': 'account',
 }

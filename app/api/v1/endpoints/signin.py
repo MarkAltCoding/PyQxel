@@ -55,6 +55,7 @@ from app.db.users import (
     create_api_key,
     find_user_by_email,
     has_identity,
+    identity_removed,
     hold_app_sign_in,
     renew_signed_in_key,
     revoke_signed_in_key,
@@ -463,6 +464,13 @@ async def _finish(
         return _back(request, challenge, error=str(exc))
     next_page = _destination(_decode(destination))
     try:
+        if await identity_removed(session, provider, identity.subject):
+            return _back(
+                request,
+                challenge,
+                error=f"This {oauth.label} account was removed from its PyQxel account. Sign in "
+                "another way, then allow it again in Settings, under Linked Accounts.",
+            )
         # An identity new to an account with two-factor sign-in on proves only the
         # mailbox its provider verified, so it is linked only once a code is accepted.
         joined = None

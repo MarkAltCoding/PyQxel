@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import CurrentUser
+from app.api.sign_in_ways import PersonOnly
 from app.api.mail import MailUnavailableError, deliver
 from app.billing import stripe_api
 from app.core.config import Settings, get_settings
@@ -200,7 +201,9 @@ async def _account(session: AsyncSession, user: CurrentUser) -> BillingAccountRe
     return account
 
 
-@router.post("/top-up", response_model=CheckoutLink, summary="Buy credit")
+@router.post(
+    "/top-up", response_model=CheckoutLink, summary="Buy credit", dependencies=[PersonOnly]
+)
 async def buy_credit(
     user: CurrentUser,
     session: Session,
@@ -231,7 +234,12 @@ async def buy_credit(
     return CheckoutLink(url=url)
 
 
-@router.post("/subscription", response_model=CheckoutLink, summary="Start a usage subscription")
+@router.post(
+    "/subscription",
+    response_model=CheckoutLink,
+    summary="Start a usage subscription",
+    dependencies=[PersonOnly],
+)
 async def subscribe(
     user: CurrentUser,
     session: Session,
@@ -252,7 +260,12 @@ async def subscribe(
     )
 
 
-@router.put("/auto-top-up", response_model=AutoTopUp, summary="Change automatic top-ups")
+@router.put(
+    "/auto-top-up",
+    response_model=AutoTopUp,
+    summary="Change automatic top-ups",
+    dependencies=[PersonOnly],
+)
 async def change_auto_top_up(
     user: CurrentUser, session: Session, request: AutoTopUpRequest
 ) -> AutoTopUp:
@@ -283,7 +296,12 @@ async def change_auto_top_up(
     return _auto_top_up(account)
 
 
-@router.delete("/card", status_code=status.HTTP_204_NO_CONTENT, summary="Forget the saved card")
+@router.delete(
+    "/card",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Forget the saved card",
+    dependencies=[PersonOnly],
+)
 async def forget_card(user: CurrentUser, session: Session) -> None:
     """Remove the card saved for automatic top-ups, from Stripe too, which turns them off.
 
@@ -303,7 +321,9 @@ async def forget_card(user: CurrentUser, session: Session) -> None:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Stripe could not be reached.") from exc
 
 
-@router.post("/portal", response_model=CheckoutLink, summary="Manage your billing")
+@router.post(
+    "/portal", response_model=CheckoutLink, summary="Manage your billing", dependencies=[PersonOnly]
+)
 async def manage_billing(
     user: CurrentUser,
     session: Session,
@@ -374,7 +394,10 @@ def _refund_email(to: str, email: str, user_id: str, credit: float) -> Email:
 
 
 @router.post(
-    "/refund-request", response_model=RefundRequestSent, summary="Ask for a refund of your credit"
+    "/refund-request",
+    response_model=RefundRequestSent,
+    summary="Ask for a refund of your credit",
+    dependencies=[PersonOnly],
 )
 async def request_refund(user: CurrentUser, session: Session) -> RefundRequestSent:
     """Ask PyQxel's support inbox to refund your unused credit to the card that paid for it, by

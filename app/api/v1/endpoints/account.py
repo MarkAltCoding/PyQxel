@@ -38,7 +38,8 @@ from starlette.routing import Match
 
 import stripe
 from app.version import __version__
-from app.api.auth import CurrentUser, authenticate, uses_restricted_sources
+from app.api.auth import CurrentUser, authenticate, presented_key, uses_restricted_sources
+from app.api.sign_in_ways import PersonOnly, require_person
 from app.api.v1.endpoints.two_factor import require_code
 from app.billing import stripe_api
 from app.core.config import get_settings
@@ -87,6 +88,7 @@ from app.db.users import (
     create_api_key,
     delete_user,
     list_api_keys,
+    is_own_key,
     revoke_api_key,
     update_limits,
     update_own_restricted_sources,
@@ -221,6 +223,7 @@ async def read_api_keys(user: CurrentUser, session: Session) -> list[ApiKeyInfo]
     response_model=NewApiKey,
     status_code=status.HTTP_201_CREATED,
     summary="Create an API key",
+    dependencies=[PersonOnly],
 )
 async def add_api_key(
     user: CurrentUser,
@@ -248,12 +251,17 @@ async def add_api_key(
     response_class=Response,
     summary="Revoke an API key",
 )
-async def remove_api_key(key_id: UUID, user: CurrentUser, session: Session) -> Response:
+async def remove_api_key(
+    key_id: UUID, user: CurrentUser, session: Session, request: Request
+) -> Response:
     """Revoke one of your API keys; requests with it are refused from now on.
 
-    Returns 404 for keys that are not yours.
+    Returns 404 for keys that are not yours, and 403 for a script key revoking another
+    key; it may revoke itself.
     """
     try:
+        if not await is_own_key(session, presented_key(request), key_id):
+            await require_person(request, user, session)
         revoked = await revoke_api_key(session, user.id, key_id)
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
@@ -583,6 +591,7 @@ async def remove_picks_schedule(user: CurrentUser, session: Session) -> PicksSch
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     summary="Delete your account",
+    dependencies=[PersonOnly],
 )
 async def delete_account(user: CurrentUser, session: Session) -> Response:
     """Delete your account and everything it holds, at once and for good.
@@ -685,6 +694,7 @@ async def store_admin_settings(request: Request, session: Session) -> Account:
         raise await _as_if_missing(request) from None
     if request.method != "PUT" or not user.is_admin:
         raise await _as_if_missing(request)
+    await require_person(request, user, session)
     try:
         changes = AdminSettingsUpdate.model_validate_json(await request.body())
     except ValidationError as exc:

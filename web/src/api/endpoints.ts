@@ -10,6 +10,7 @@ import type {
   PicksChecks,
   Account,
   ApiKeyInfo,
+  LinkedAccounts,
   PicksScheduleSettings,
   PicksScheduleStatus,
   BackgroundPicksRequest,
@@ -200,6 +201,14 @@ export const deleteAccount = () => api<void>(`${V1}/me`, { method: 'DELETE' })
 export const getApiKeys = () => api<ApiKeyInfo[]>(`${V1}/me/api-keys`)
 export const revokeApiKey = (id: string) =>
   api<void>(`${V1}/me/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' })
+/** The GitHub and Google accounts that sign in to this one, removed ones too. */
+export const getLinkedAccounts = () => api<LinkedAccounts>(`${V1}/me/linked-accounts`)
+/** Stops a linked account from signing in, or allows it again; `code` is for two-factor. */
+export const changeLinkedAccount = (id: string, change: 'remove' | 'allow', code: string | null) =>
+  api<LinkedAccounts>(`${V1}/me/linked-accounts/${encodeURIComponent(id)}/${change}`, {
+    method: 'POST',
+    body: { code },
+  })
 export const getBilling = () => api<BillingStatus>(`${V1}/me/billing`)
 
 export const buyCredit = (amountCents: number, saveCard = false) =>
