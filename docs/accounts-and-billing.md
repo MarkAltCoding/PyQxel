@@ -105,6 +105,13 @@ Google. The daily count and the hour-long stop after a failure are described in
   `~/Library/Application Support/com.markaltcoding.pyqxel` until the person signs out or
   deletes that folder. **Signed-In Devices** lists every working sign-in and script key and
   revokes any of them.
+* **Linked Accounts** lists the GitHub and Google accounts that can sign in to yours. Removing
+  one signs out every device that signed in with it and refuses it until you allow it again
+  there. It takes a code when two-factor sign-in is on, and your only way to sign in cannot be
+  removed.
+* **A script key is not you:** a key made for a script cannot make or revoke other keys, change
+  linked accounts or billing, or delete the account, unless nothing else can sign in to it. It
+  can always revoke itself.
 
 ## Paying for the nightly refresh
 
