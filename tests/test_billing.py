@@ -28,6 +28,7 @@ from app.db.tables import BillingAccountRecord, NightlyRefreshRecord
 from app.db.users import User
 from app.jobs import nightly as nightly_job
 from app.main import app
+from tests.conftest import make_user
 
 client = TestClient(app)
 
@@ -47,6 +48,9 @@ class FakeStripe:
     ) -> None:
         self.items: list[dict[str, Any]] = []
         self.sessions = sessions or {}
+        # Each subscription as Stripe holds it now, whatever an event says.
+        self.subscriptions: dict[str, dict[str, Any]] = {}
+        self.amount_refunded = 0
         # A top-up's card is held until billing captures or releases it.
         self.intent_status = "requires_capture"
         self.captured: list[str] = []
@@ -57,14 +61,17 @@ class FakeStripe:
         payment_method = None if card_country is None else {"card": {"country": card_country}}
         charge = {"customer": customer, "payment_method_details": payment_method}
 
-        async def retrieve_subscription(subscription_id: str, params: Any) -> Any:
-            return SimpleNamespace(to_dict=lambda: {"default_payment_method": payment_method})
+        async def retrieve_subscription(subscription_id: str, params: Any = None) -> Any:
+            held = self.subscriptions.get(subscription_id, {})
+            found = {"default_payment_method": payment_method, **held}
+            return SimpleNamespace(to_dict=lambda: found)
 
         async def create_item(params: dict[str, Any], options: dict[str, Any]) -> None:
             self.items.append(params)
 
         async def retrieve_intent(payment_intent: str, params: Any) -> Any:
-            intent = {"status": self.intent_status, "latest_charge": charge}
+            paid = {**charge, "amount_refunded": self.amount_refunded}
+            intent = {"status": self.intent_status, "latest_charge": paid}
             return SimpleNamespace(to_dict=lambda: intent)
 
         async def capture_intent(payment_intent: str, options: Any = None) -> None:
@@ -454,7 +461,87 @@ def test_refunds_and_disputes_take_a_top_up_back_out_of_the_credit(user: User) -
 
 
 @pytest.mark.usefixtures("billed")
-def test_a_subscription_is_recorded_and_ended(user: User) -> None:
+def test_a_refund_reported_before_its_payment_still_takes_the_credit(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stripe sends events in any order, so a refund can arrive before the checkout whose
+    credit it returns; the credit is not kept along with the money."""
+    fake = FakeStripe("US")
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    _make_account(user)
+    refund = {"id": "ch_1", "object": "charge", "payment_intent": "pi_1", "amount_refunded": 2000}
+    _send("charge.refunded", refund, "evt_refund")
+    fake.intent_status, fake.amount_refunded = "succeeded", 2000
+
+    _send("checkout.session.completed", _top_up_session(2000), "evt_paid")
+
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == 0
+
+
+@pytest.mark.usefixtures("billed")
+@pytest.mark.parametrize("won_first", [True, False])
+def test_a_won_dispute_gives_the_credit_back_whichever_event_comes_first(
+    user: User, won_first: bool
+) -> None:
+    _make_account(user)
+    _send("checkout.session.completed", _top_up_session(2000))
+    dispute = {"id": "dp_1", "object": "dispute", "payment_intent": "pi_1", "amount": 2000}
+    events = [
+        ("charge.dispute.created", {**dispute, "status": "needs_response"}, "evt_d1"),
+        ("charge.dispute.closed", {**dispute, "status": "won"}, "evt_d2"),
+    ]
+
+    for event in reversed(events) if won_first else events:
+        assert _send(*event) == 204
+
+    # $20 paid bought $19.12 of credit; only Stripe's $15 dispute fee is gone.
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == 4_120_000
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_banks_inquiry_costs_nothing_unless_it_becomes_a_dispute(user: User) -> None:
+    """Stripe reports a bank's question about a payment as a dispute with a ``warning_``
+    status, but takes no money and no fee for it."""
+    _make_account(user)
+    _send("checkout.session.completed", _top_up_session(2000))
+    inquiry = {"id": "dp_1", "object": "dispute", "payment_intent": "pi_1", "amount": 2000}
+
+    _send("charge.dispute.created", {**inquiry, "status": "warning_needs_response"}, "evt_d1")
+    _send("charge.dispute.created", {**inquiry, "id": "dp_2", "status": "prevented"}, "evt_d0")
+    _send("charge.dispute.closed", {**inquiry, "status": "warning_closed"}, "evt_d2")
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == 19_120_000
+
+    # One that became a dispute, and was lost, is charged when it closes.
+    _send("charge.dispute.closed", {**inquiry, "status": "lost"}, "evt_d3")
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == -15_000_000
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_late_update_does_not_bring_back_an_ended_subscription(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeStripe("US")
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    _make_account(user, subscription="active")
+    subscription = {"id": "sub_1", "object": "subscription", "customer": CUSTOMER}
+    fake.subscriptions["sub_1"] = {**subscription, "status": "canceled"}
+    _send("customer.subscription.deleted", {**subscription, "status": "canceled"}, "evt_1")
+
+    _send("customer.subscription.updated", {**subscription, "status": "active"}, "evt_0")
+
+    account = _run(_account(user.id))
+    assert account is not None and not billing.has_subscription(account)
+    assert account.subscription_id is None
+
+
+@pytest.mark.usefixtures("billed")
+def test_a_subscription_is_recorded_and_ended(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeStripe("US")
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
     _make_account(user)
     period_end = int(datetime(2026, 12, 10, tzinfo=timezone.utc).timestamp())
     subscription = {
@@ -480,6 +567,7 @@ def test_a_subscription_is_recorded_and_ended(user: User) -> None:
         },
     }
 
+    fake.subscriptions["sub_9"] = subscription
     _send("customer.subscription.created", subscription)
     account = _run(_account(user.id))
     assert account is not None
@@ -1033,6 +1121,38 @@ def test_credit_above_the_threshold_and_the_next_run_is_left_alone(
     assert _top_up_now() == 0 and auto_stripe.made == []
 
 
+def test_a_change_made_while_others_are_topped_up_is_honored(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    """Accounts due are charged one after another; one whose owner turned automatic top-ups
+    off in the meantime is not charged."""
+    other = _run(make_user("other@example.invalid"))
+    _with_card(user, credit=MICROS)
+
+    async def add_other() -> None:
+        async with get_sessionmaker()() as session:
+            account = await billing.create_account(session, other.id, "cus_test_2")
+            await billing.save_card(session, account, "pm_2", "Visa 4242", 1000)
+
+    _run(add_other())
+    make = auto_stripe.v1.payment_intents.create_async
+
+    async def create_and_turn_off(params: dict[str, Any], options: dict[str, Any]) -> Any:
+        async with get_sessionmaker()() as session:
+            for account_id in (user.id, other.id):
+                account = await billing.get_account(session, account_id)
+                assert account is not None
+                if account.stripe_customer_id != params["customer"]:
+                    account.auto_top_up = False
+            await session.commit()
+        return await make(params, options)
+
+    auto_stripe.v1.payment_intents.create_async = create_and_turn_off
+
+    assert _top_up_now() == 1
+    assert len(auto_stripe.made) == 1, "the second account was charged after turning them off"
+
+
 def test_a_declined_card_turns_automatic_top_ups_off_with_the_reason(
     user: User, auto_stripe: FakeAutoStripe
 ) -> None:
@@ -1055,6 +1175,26 @@ def test_a_processing_top_up_is_credited_once_it_succeeds(
     assert (account := _run(_account(user.id))) is not None and account.credit_micros == 0
     assert _top_up_now() == 1, "credited when Stripe says it succeeded"
     assert len(auto_stripe.made) == 1
+
+
+def test_an_automatic_top_up_refunded_before_it_settled_adds_no_credit(
+    user: User, auto_stripe: FakeAutoStripe
+) -> None:
+    _with_card(user, credit=MICROS)
+    auto_stripe.outcome = "processing"
+    assert _top_up_now() == 0
+    read = auto_stripe.v1.payment_intents.retrieve_async
+
+    async def refunded(payment_intent: str, params: Any = None) -> Any:
+        intent = (await read(payment_intent, params)).to_dict()
+        charge = {**intent["latest_charge"], "amount_refunded": intent["amount"]}
+        return SimpleNamespace(to_dict=lambda: {**intent, "latest_charge": charge})
+
+    auto_stripe.v1.payment_intents.retrieve_async = refunded
+    _top_up_now()
+
+    account = _run(_account(user.id))
+    assert account is not None and account.credit_micros == MICROS
 
 
 def test_the_owners_credit_is_never_topped_up(
@@ -1173,6 +1313,39 @@ def test_a_credit_refund_returns_the_credit_not_stripes_fee_and_takes_it_once(
     after = _run(_account(user.id))
     assert after is not None and after.credit_micros == account.credit_micros
     assert _run(refund(apply=True)) == [], "nothing left to refund"
+
+
+def test_a_refund_whose_event_comes_before_the_command_records_it_is_taken_once(
+    user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stripe's event for a refund can be applied while the command that made the refund is
+    still waiting for Stripe's answer; the credit is taken once between them."""
+    monkeypatch.setattr(get_settings(), "stripe_secret_key", SecretStr("sk_test_unused"))
+    monkeypatch.setattr(get_settings(), "stripe_webhook_secret", SecretStr(WEBHOOK_SECRET))
+    fake = FakeStripe("US")
+
+    async def refund_async(params: dict[str, Any], options: dict[str, Any]) -> Any:
+        charge = {"id": "ch_1", "payment_intent": "pi_1", "amount_refunded": params["amount"]}
+        async with get_sessionmaker()() as other:
+            await stripe_api._refunded(other, charge, "evt_refund")
+        return SimpleNamespace(id="re_1")
+
+    fake.v1.refunds = SimpleNamespace(create_async=refund_async)
+    monkeypatch.setattr(stripe_api, "client", lambda: fake)
+    _make_account(user)
+    _send("checkout.session.completed", _top_up_session(stripe_fees.checkout_cents(2000)))
+    _charge(user, 15_000_000)  # $5 is left of $20, so a second taking would have room.
+
+    async def refund() -> None:
+        async with get_sessionmaker()() as session:
+            account = await billing.get_account(session, user.id)
+            assert account is not None
+            await stripe_api.refund_credit(session, account, apply=True)
+
+    _run(refund())
+
+    account = _run(_account(user.id))
+    assert account is not None and 0 <= account.credit_micros < 10_000
 
 
 # --- Asking for a refund from Settings --------------------------------------------------

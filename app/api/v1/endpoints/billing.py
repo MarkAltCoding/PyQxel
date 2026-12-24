@@ -401,7 +401,10 @@ async def request_refund(user: CurrentUser, session: Session) -> RefundRequestSe
         raise HTTPException(status.HTTP_409_CONFLICT, "You have no credit left to refund.")
     try:
         await check_rate_limit(
-            f"refund-request:{user.id}", REFUND_REQUESTS_PER_DAY, window_seconds=86_400
+            f"refund-request:{user.id}",
+            REFUND_REQUESTS_PER_DAY,
+            window_seconds=86_400,
+            shared=True,
         )
     except RateLimitExceeded as exc:
         raise HTTPException(

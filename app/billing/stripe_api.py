@@ -591,6 +591,7 @@ async def refund_credit(
         if credit <= 0 or top_up.payment_intent is None:
             continue
         amount = await _with_tax(top_up, credit)
+        earlier = await _taken_back(session, top_up.payment_intent, billing.REFUND)
         if not apply:
             made.append(CreditRefund(top_up.payment_intent, credit, amount, refunded=False))
             cents_left -= credit
@@ -614,9 +615,10 @@ async def refund_credit(
         await billing.take_back_credit(
             session,
             top_up.payment_intent,
-            credit * billing.MICROS_PER_CENT,
+            earlier + credit * billing.MICROS_PER_CENT,
             kind=billing.REFUND,
             stripe_ref=f"refund-{refund.id}",
+            in_all=True,  # Stripe's event for this refund may have been applied already.
         )
         made.append(CreditRefund(top_up.payment_intent, credit, amount, refunded=True))
         cents_left -= credit
@@ -649,8 +651,11 @@ async def run_auto_top_ups(session: AsyncSession) -> int:
             logger.warning("Automatic top-up %s could not be read: %s", pending, exc)
             continue
         added += await _settle_auto_top_up(session, account, intent)
-    for account in await billing.due_auto_top_ups(session, datetime.now(timezone.utc)):
-        added += await auto_top_up(session, account)
+    due = await billing.due_auto_top_ups(session, datetime.now(timezone.utc))
+    for user_id in [account.user_id for account in due]:
+        now_due = await billing.still_due(session, user_id, datetime.now(timezone.utc))
+        if now_due is not None:
+            added += await auto_top_up(session, now_due)
     return added
 
 
@@ -762,6 +767,11 @@ async def _settle_auto_top_up(
     # charges any fee a failure partway through left out, and none twice.
     charge = intent.get("latest_charge")
     charge = charge if isinstance(charge, dict) else {}
+    if int(charge.get("amount_refunded") or 0) > 0:
+        # Refunded before this hour's call saw it succeed, when there was no credit to take.
+        await _refunded(
+            session, {**charge, "payment_intent": payment_intent}, f"refunded-{payment_intent}"
+        )
     if not fees.is_domestic(_card_country(charge.get("payment_method_details"))):
         await billing.charge_usage(
             session,
@@ -875,7 +885,7 @@ async def handle_event(session: AsyncSession, event: stripe.Event) -> None:
     kind = event.type
     data = event.data.object.to_dict()
     if kind in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        await _checkout_paid(session, data)
+        await _checkout_paid(session, data, event.id)
     elif kind == "checkout.session.async_payment_failed":
         logger.info("Checkout Session %s: the payment failed.", data.get("id"))
     elif kind.startswith("customer.subscription."):
@@ -898,7 +908,7 @@ async def handle_event(session: AsyncSession, event: stripe.Event) -> None:
         await _fraud_warning(session, data)
 
 
-async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
+async def _checkout_paid(session: AsyncSession, checkout: Any, event_id: str) -> None:
     """Add a paid top-up's credit, or turn away a payment from where PyQxel does not sell
     (:func:`_closed_country`).
 
@@ -968,6 +978,10 @@ async def _checkout_paid(session: AsyncSession, checkout: Any) -> None:
             await billing.save_card(
                 session, account, method, _card_label(details), _credit_cents(cents, tax)
             )
+    if int(charge.get("amount_refunded") or 0) > 0:
+        # Stripe sends events in any order: a refund reported before this payment found no
+        # credit to take back, so it is taken now.
+        await _refunded(session, {**charge, "payment_intent": payment_intent}, event_id)
     # Each fee is charged once, by its own reference, so the same event seen again
     # charges any fee a failure partway through left out, and none twice.
     if not fees.is_domestic(card_country):
@@ -1131,14 +1145,26 @@ async def _invoice_created(invoice: Any) -> None:
 
 
 async def _subscription_changed(session: AsyncSession, subscription: Any, ended: bool) -> None:
-    """Record a subscription's state, or that it ended."""
+    """Record a subscription's state, or that it ended.
+
+    Stripe sends events in any order, and an old one again after a failure, so the state is
+    read from Stripe rather than taken from the event: an update from before a subscription
+    ended would otherwise bring it back, and refreshes would be billed to nothing."""
     customer = _id(subscription.get("customer"))
     account = None if customer is None else await billing.account_for_customer(session, customer)
     if account is None:
         return
+    if not ended:
+        # A failure here reaches Stripe as an error, so it sends the event again.
+        try:
+            current = await client().v1.subscriptions.retrieve_async(str(subscription.get("id")))
+            subscription = current.to_dict()
+        except stripe.InvalidRequestError as exc:
+            logger.warning("Subscription %s is not at Stripe: %s", subscription.get("id"), exc)
+        ended = subscription.get("status") in ("canceled", "incomplete_expired")
     if account.subscription_id not in (None, subscription.get("id")) and ended:
         return  # An older subscription ended; the user has started another since.
-    if ended or subscription.get("status") in ("canceled", "incomplete_expired"):
+    if ended:
         await billing.set_subscription(
             session,
             account,
@@ -1190,48 +1216,62 @@ async def _refunded(session: AsyncSession, charge: Any, event_id: str) -> None:
         return  # A subscription bill's refund changes no credit.
     total, tax = (0, 0) if top_up.stripe_ref is None else await _top_up_tax(top_up.stripe_ref)
     refunded = _without_tax(int(charge.get("amount_refunded") or 0), total, tax)
-    owed = refunded - await _taken_back(session, payment_intent, billing.REFUND)
-    if owed > 0:
-        await billing.take_back_credit(
-            session, payment_intent, owed, kind=billing.REFUND, stripe_ref=event_id
-        )
+    await billing.take_back_credit(
+        session, payment_intent, refunded, kind=billing.REFUND, stripe_ref=event_id, in_all=True
+    )
 
 
 async def _disputed(session: AsyncSession, dispute: Any) -> None:
     """Charge a dispute to the account whose payment was disputed: the money the bank took
     back (out of a top-up's credit, or, for a subscription bill, owed like usage), and
-    Stripe's dispute fee, which Stripe keeps whatever the outcome."""
+    Stripe's dispute fee, which Stripe keeps whatever the outcome.
+
+    An inquiry (a ``warning_`` status) is the bank asking a question, and a ``prevented``
+    dispute never became one: no money was taken back and there is no fee, so nothing is
+    charged unless the bank goes on to dispute the payment. A refund made to settle either
+    takes its credit by its own event."""
+    status = str(dispute.get("status"))
+    if status.startswith("warning_") or status == "prevented":
+        return
     payment_intent = _id(dispute.get("payment_intent"))
     dispute_id = str(dispute.get("id"))
     micros = int(dispute.get("amount") or 0) * billing.MICROS_PER_CENT
     account = None if payment_intent is None else await _account_of_payment(session, payment_intent)
-    if account is not None and payment_intent is not None:
+    topped_up = account is not None
+    if account is None:
+        account = await _account_of_charge(session, _id(dispute.get("charge")))
+    if account is None:
+        logger.warning("Dispute %s names no PyQxel customer.", dispute_id)
+        return
+    # Read first: a dispute seen before rolls the session back, which expires the account.
+    user_id = account.user_id
+    if topped_up and payment_intent is not None:
         await billing.take_back_credit(
             session, payment_intent, micros, kind=billing.DISPUTE, stripe_ref=dispute_id
         )
     else:
-        account = await _account_of_charge(session, _id(dispute.get("charge")))
-        if account is not None:
-            await billing.charge_usage(
-                session, account.user_id, micros, None, kind=billing.DISPUTE, stripe_ref=dispute_id
-            )
-    if account is None:
-        logger.warning("Dispute %s names no PyQxel customer.", dispute_id)
-        return
+        await billing.charge_usage(
+            session, user_id, micros, None, kind=billing.DISPUTE, stripe_ref=dispute_id
+        )
     await billing.charge_usage(
         session,
-        account.user_id,
+        user_id,
         DISPUTE_FEE_CENTS * billing.MICROS_PER_CENT,
         None,
         kind=billing.FEE,
         stripe_ref=f"dispute-fee-{dispute_id}",
     )
-    logger.warning("User %s disputed a payment (%s).", account.user_id, dispute.get("reason"))
+    logger.warning("User %s disputed a payment (%s).", user_id, dispute.get("reason"))
 
 
 async def _dispute_closed(session: AsyncSession, dispute: Any) -> None:
     """Give back what a dispute took once it is won, since the bank returned the money;
-    Stripe keeps its dispute fee either way, so that stays charged."""
+    Stripe keeps its dispute fee either way, so that stays charged.
+
+    The dispute is charged first if it was not yet: it may have begun as an inquiry, or its
+    opening event may still be on its way, which would then take the credit for good."""
+    if dispute.get("status") in ("won", "lost"):
+        await _disputed(session, dispute)
     if dispute.get("status") == "won":
         await billing.reverse_dispute(session, str(dispute.get("id")))
 

@@ -346,11 +346,17 @@ async def take_back_credit(
     *,
     kind: str,
     stripe_ref: str,
+    in_all: bool = False,
 ) -> bool:
     """Take ``micros`` of a refunded or disputed top-up back out of its user's credit,
     once per ``stripe_ref``, but never more than the top-up added, since Stripe's fee was
     never credited; return whether it was taken now. A payment that was not a top-up (a
-    subscription's invoice) changes no credit, so nothing is taken."""
+    subscription's invoice) changes no credit, so nothing is taken.
+
+    With ``in_all``, ``micros`` is what every entry of ``kind`` for the payment should come
+    to, and only what earlier ones have not taken is. Refunds are counted this way, under
+    the account's lock, because one refund is reported twice at about the same time: by the
+    command that made it and by Stripe's event."""
     top_up = await session.scalar(
         select(BillingEntryRecord).where(
             BillingEntryRecord.payment_intent == payment_intent,
@@ -362,15 +368,20 @@ async def take_back_credit(
     account = await locked_account(session, top_up.user_id)
     if account is None:
         return False
-    earlier = await session.scalars(
-        select(BillingEntryRecord).where(
-            BillingEntryRecord.payment_intent == payment_intent,
-            BillingEntryRecord.kind.in_((REFUND, DISPUTE)),
+    earlier = list(
+        await session.scalars(
+            select(BillingEntryRecord).where(
+                BillingEntryRecord.payment_intent == payment_intent,
+                BillingEntryRecord.kind.in_((REFUND, DISPUTE)),
+            )
         )
     )
+    if in_all:
+        micros += sum(entry.credit_micros for entry in earlier if entry.kind == kind)
     left = top_up.credit_micros + sum(entry.credit_micros for entry in earlier)
     micros = min(micros, left)
     if micros <= 0:
+        await session.commit()  # Lets the account's lock go.
         return False
     account.credit_micros -= micros
     account.updated_at = datetime.now(timezone.utc)
@@ -570,21 +581,44 @@ async def due_auto_top_ups(session: AsyncSession, now: datetime) -> list[Billing
             )
         )
     )
-    gap = timedelta(hours=AUTO_TOP_UP_GAP_HOURS)
-    due: list[BillingAccountRecord] = []
-    for account in candidates:
-        last = account.auto_top_up_at
-        if last is not None and _aware(last) > now - gap:
-            continue
-        if not await is_billed(session, account.user_id):
-            continue
-        below = max(
-            account.auto_top_up_below_micros or 0,
-            await expected_run_micros(session, account.user_id),
-        )
-        if account.credit_micros < below:
-            due.append(account)
-    return due
+    return [account for account in candidates if await _top_up_due(session, account, now)]
+
+
+async def _top_up_due(session: AsyncSession, account: BillingAccountRecord, now: datetime) -> bool:
+    """Whether ``account``, as it was read, should be topped up now."""
+    if (
+        not account.auto_top_up
+        or account.payment_method_id is None
+        or account.auto_top_up_pending is not None
+        or account.closed_country is not None
+    ):
+        return False
+    last = account.auto_top_up_at
+    if last is not None and _aware(last) > now - timedelta(hours=AUTO_TOP_UP_GAP_HOURS):
+        return False
+    if not await is_billed(session, account.user_id):
+        return False
+    below = max(
+        account.auto_top_up_below_micros or 0,
+        await expected_run_micros(session, account.user_id),
+    )
+    return account.credit_micros < below
+
+
+async def still_due(
+    session: AsyncSession, user_id: str, now: datetime
+) -> BillingAccountRecord | None:
+    """``user_id``'s account, read again, if it should still be topped up. Accounts are
+    charged one after another, so by an account's turn its owner may have turned automatic
+    top-ups off, removed the card, bought credit, or deleted the account."""
+    account = await session.scalar(
+        select(BillingAccountRecord)
+        .where(BillingAccountRecord.user_id == user_id)
+        .execution_options(populate_existing=True)
+    )
+    if account is None or not await _top_up_due(session, account, now):
+        return None
+    return account
 
 
 async def pending_auto_top_ups(session: AsyncSession) -> list[BillingAccountRecord]:

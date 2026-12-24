@@ -66,7 +66,8 @@ where these do not reach it.
   key-like names (`test_keys_and_sign_ins_are_never_saved`).
 - **Money changes once.** A change to credit locks the account's row first
   (`test_credit_changes_start_from_the_balance_stored...`), and every change Stripe causes
-  happens once per Stripe reference, however often the event comes (`test_billing.py`).
+  happens once per Stripe reference, however often the event comes and in whatever order
+  (`test_billing.py`, e.g. `test_a_refund_reported_before_its_payment_still_takes_the_credit`).
 - **Outside links stay outside.** The server fetches only providers' and publishers'
   addresses, never a private one (`test_a_connection_that_reached_a_private_address_is_refused`),
   and sends a browser only to its own pages (`test_sign_in_destinations_stay_on_this_site`).
