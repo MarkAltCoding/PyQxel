@@ -138,9 +138,13 @@ export const sendPasswordLink = (email: string) =>
 /** The address an emailed link was sent to, without using the link up. */
 export const checkPasswordLink = (token: string) =>
   api<LinkAddress>(`${V1}/auth/password/check`, { method: 'POST', body: { token } })
-/** Sets the password an emailed link was sent for, and signs in. */
-export const setPassword = (token: string, password: string) =>
-  api<PasswordSignedIn>(`${V1}/auth/password/set`, { method: 'POST', body: { token, password } })
+/** Sets the password an emailed link was sent for, and signs in; `signOutEverywhere` also
+ * revokes every other key to the account, those made for scripts included. */
+export const setPassword = (token: string, password: string, signOutEverywhere: boolean) =>
+  api<PasswordSignedIn>(`${V1}/auth/password/set`, {
+    method: 'POST',
+    body: { token, password, sign_out_everywhere: signOutEverywhere },
+  })
 /** Signs in with an email and password; `app` names the native app's key as its own. */
 export const signInWithPassword = (email: string, password: string, app: boolean) =>
   api<PasswordSignedIn>(`${V1}/auth/password/sign-in`, {

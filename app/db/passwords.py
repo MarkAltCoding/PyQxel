@@ -17,7 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.passwords import hash_password, needs_rehash, verify_password
 from app.core.identity import normalize_email
 from app.core.security import hash_api_key
-from app.db.tables import ApiKeyRecord, EmailLinkRecord, UserRecord, as_utc
+from app.db.tables import (
+    ApiKeyRecord,
+    AppSignInRecord,
+    EmailLinkRecord,
+    TwoFactorChallengeRecord,
+    UserRecord,
+    as_utc,
+)
 from app.db.users import User, create_user, find_user_by_email, get_user
 
 EMAIL_LINK_MINUTES: int = 60
@@ -90,14 +97,17 @@ class PasswordSet:
     :func:`set_password_hash` sets it once a code is accepted."""
 
 
-async def use_email_link(session: AsyncSession, token: str, password: str) -> PasswordSet | None:
+async def use_email_link(
+    session: AsyncSession, token: str, password: str, *, sign_out_everywhere: bool = False
+) -> PasswordSet | None:
     """Set the password of the account at the link's address, making the account if
     there is none, and use the link up; ``None`` if the link is unknown or expired.
 
     Every link to the address goes with it. When an older password is replaced, as when
     someone forgot theirs or fears it is known, the keys signing in with it issued are
-    revoked, so a device signed in by whoever knew it is signed out. An account with
-    two-factor sign-in keeps its password until a code is given (``held_hash``).
+    revoked, so a device signed in by whoever knew it is signed out;
+    ``sign_out_everywhere`` revokes every other key too. An account with two-factor
+    sign-in keeps its password, and its keys, until a code is given (``held_hash``).
     """
     record = await _live_link(session, token)
     if record is None:
@@ -121,27 +131,36 @@ async def use_email_link(session: AsyncSession, token: str, password: str) -> Pa
     if account.totp_secret is not None:
         # The link proves the mailbox, not the phone: nothing changes until a code does.
         return PasswordSet(user=user, replaced=replaced, held_hash=password_hash)
-    await set_password_hash(session, user.id, password_hash)
+    await set_password_hash(
+        session, user.id, password_hash, sign_out_everywhere=sign_out_everywhere
+    )
     return PasswordSet(user=user, replaced=replaced)
 
 
-async def set_password_hash(session: AsyncSession, user_id: str, password_hash: str) -> None:
+async def set_password_hash(
+    session: AsyncSession, user_id: str, password_hash: str, *, sign_out_everywhere: bool = False
+) -> None:
     """Make ``password_hash`` the account's password and, if it replaces one, revoke the
-    keys signing in with the old one issued."""
+    keys signing in with the old one issued.
+
+    With ``sign_out_everywhere``, for someone who fears another person is in the account,
+    every key is revoked, scripts' and those from GitHub or Google too, and sign-ins under
+    way are dropped: a script key never expires, so an intruder's would outlast the old
+    password."""
     account = await session.get(UserRecord, user_id)
     assert account is not None
     replaced = account.password_hash is not None
     account.password_hash = password_hash
-    if replaced:
+    if replaced or sign_out_everywhere:
+        conditions = [ApiKeyRecord.user_id == user_id, ApiKeyRecord.revoked_at.is_(None)]
+        if not sign_out_everywhere:
+            conditions.append(ApiKeyRecord.signed_in_with == PASSWORD_SIGN_IN)
         await session.execute(
-            update(ApiKeyRecord)
-            .where(
-                ApiKeyRecord.user_id == user_id,
-                ApiKeyRecord.signed_in_with == PASSWORD_SIGN_IN,
-                ApiKeyRecord.revoked_at.is_(None),
-            )
-            .values(revoked_at=datetime.now(timezone.utc))
+            update(ApiKeyRecord).where(*conditions).values(revoked_at=datetime.now(timezone.utc))
         )
+    if sign_out_everywhere:
+        for table in (AppSignInRecord, TwoFactorChallengeRecord):
+            await session.execute(delete(table).where(table.user_id == user_id))
     await session.commit()
 
 

@@ -799,24 +799,35 @@ def test_an_emailed_password_link_changes_nothing_until_the_code(
         async with get_sessionmaker()() as session:
             return (await create_api_key(session, user.id, "laptop", signed_in_with="email")).key
 
+    async def script_key() -> str:
+        async with get_sessionmaker()() as session:
+            return (await create_api_key(session, user.id, "script")).key
+
     laptop = asyncio.run(password_key())
+    script = asyncio.run(script_key())
     client.post("/api/v1/auth/password/link", json={"email": "tester@example.com"})
     link = next(word for word in mailbox.sent[-1].text.split() if word.startswith(SITE))
     new_password = "a quite different passphrase 42"
     chosen = client.post(
         "/api/v1/auth/password/set",
-        json={"token": link.split("#token=", 1)[1], "password": new_password},
+        json={
+            "token": link.split("#token=", 1)[1],
+            "password": new_password,
+            "sign_out_everywhere": True,
+        },
     )
     waiting = chosen.json()["two_factor_token"]
 
     # The mailbox alone neither changes the password, signs anyone out, nor starts a recovery.
     assert _password_sign_in(client).json()["two_factor_token"]
     assert asyncio.run(_email_for(laptop)) == "tester@example.com"
+    assert asyncio.run(_email_for(script)) == "tester@example.com"
     refused = client.post("/api/v1/auth/two-factor/recovery", json={"token": waiting})
     assert refused.status_code == 400
 
     assert _finish(client, waiting, _code(secret, clock)).status_code == 200
     assert asyncio.run(_email_for(laptop)) is None
+    assert asyncio.run(_email_for(script)) is None
     assert _password_sign_in(client).status_code == 401
     renamed = client.post(
         "/api/v1/auth/password/sign-in",

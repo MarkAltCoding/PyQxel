@@ -167,7 +167,8 @@ export interface paths {
      * Choose a password
      * @description Set the password of the account an emailed link was sent to, making the account
      *     if there is none, and sign this browser in. Replacing a password signs out every
-     *     device that signed in with the old one. An account with two-factor sign-in gets
+     *     device that signed in with the old one, and ``sign_out_everywhere`` revokes every
+     *     other key as well. An account with two-factor sign-in gets
      *     ``two_factor_token`` in place of the key, to finish with a code.
      *
      *     Returns 400 for a link that is unknown, used, or expired, 422 for a password too
@@ -8756,6 +8757,12 @@ export interface components {
        * @description The address the password will belong to.
        */
       email: string
+      /**
+       * Has Account
+       * @description Whether the address already has an account, whose devices and scripts can be signed out with the new password.
+       * @default false
+       */
+      has_account?: boolean
     }
     /**
      * LinkSent
@@ -9450,6 +9457,12 @@ export interface components {
        * @description The new password, 12 to 256 characters.
        */
       password: string
+      /**
+       * Sign Out Everywhere
+       * @description Whether to revoke every other key to the account too: every device's, however it signed in, and those made for scripts.
+       * @default false
+       */
+      sign_out_everywhere?: boolean
       /**
        * Token
        * @description The link's token.

@@ -400,7 +400,12 @@ async def finish_two_factor_sign_in(
             )
         if challenge.pending_password_hash is not None:
             # The password an emailed link chose takes effect only now, with the code.
-            await set_password_hash(session, user.id, challenge.pending_password_hash)
+            await set_password_hash(
+                session,
+                user.id,
+                challenge.pending_password_hash,
+                sign_out_everywhere=challenge.pending_sign_out,
+            )
         if challenge.pending_identity is not None and await link_identity(
             session, user.id, challenge.signed_in_with, challenge.pending_identity, user.email
         ):

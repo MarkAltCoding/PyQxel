@@ -10077,6 +10077,12 @@
             "description": "The address the password will belong to.",
             "title": "Email",
             "type": "string"
+          },
+          "has_account": {
+            "default": false,
+            "description": "Whether the address already has an account, whose devices and scripts can be signed out with the new password.",
+            "title": "Has Account",
+            "type": "boolean"
           }
         },
         "required": [
@@ -11304,6 +11310,12 @@
             "maxLength": 1024,
             "title": "Password",
             "type": "string"
+          },
+          "sign_out_everywhere": {
+            "default": false,
+            "description": "Whether to revoke every other key to the account too: every device's, however it signed in, and those made for scripts.",
+            "title": "Sign Out Everywhere",
+            "type": "boolean"
           },
           "token": {
             "description": "The link's token.",
@@ -28749,7 +28761,7 @@
     },
     "/api/v1/auth/password/set": {
       "post": {
-        "description": "Set the password of the account an emailed link was sent to, making the account\nif there is none, and sign this browser in. Replacing a password signs out every\ndevice that signed in with the old one. An account with two-factor sign-in gets\n``two_factor_token`` in place of the key, to finish with a code.\n\nReturns 400 for a link that is unknown, used, or expired, 422 for a password too\nshort, too long, or too easy to guess (the link still works then), 429 beyond the\nattempts one client may make a minute, and 503 when accounts are unavailable.",
+        "description": "Set the password of the account an emailed link was sent to, making the account\nif there is none, and sign this browser in. Replacing a password signs out every\ndevice that signed in with the old one, and ``sign_out_everywhere`` revokes every\nother key as well. An account with two-factor sign-in gets\n``two_factor_token`` in place of the key, to finish with a code.\n\nReturns 400 for a link that is unknown, used, or expired, 422 for a password too\nshort, too long, or too easy to guess (the link still works then), 429 beyond the\nattempts one client may make a minute, and 503 when accounts are unavailable.",
         "operationId": "set_password_api_v1_auth_password_set_post",
         "requestBody": {
           "content": {

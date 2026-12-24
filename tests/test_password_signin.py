@@ -27,8 +27,14 @@ from app.core.passwords import password_problem, verify_password
 from app.db import sent_emails
 from app.db.passwords import EmailLink
 from app.db.session import get_sessionmaker
-from app.db.tables import ApiKeyRecord, EmailLinkRecord, UserRecord
-from app.db.users import authenticate, create_api_key, delete_user, user_for_identity
+from app.db.tables import ApiKeyRecord, AppSignInRecord, EmailLinkRecord, UserRecord
+from app.db.users import (
+    authenticate,
+    create_api_key,
+    delete_user,
+    hold_app_sign_in,
+    user_for_identity,
+)
 from app.main import app
 from app.version import __version__
 
@@ -144,7 +150,7 @@ def test_making_an_account_by_emailed_link(client: TestClient, mail: FakeSender)
     assert mail.sent[0].subject == "Finish making your PyQxel account"
     token = mail.token_for("new.person@example.com")
     checked = client.post("/api/v1/auth/password/check", json={"token": token})
-    assert checked.json() == {"email": "new.person@example.com"}
+    assert checked.json() == {"email": "new.person@example.com", "has_account": False}
 
     made = _set(client, token)
 
@@ -365,6 +371,43 @@ def test_replacing_a_password_signs_out_what_the_old_one_signed_in(
     assert asyncio.run(_email_for(reset.json()["key"])) == "reset@example.com"
     assert _sign_in(client, "reset@example.com").status_code == 401
     assert _sign_in(client, "reset@example.com", "a brand new long password").status_code == 200
+
+
+def test_signing_out_everywhere_revokes_every_key_scripts_too(
+    client: TestClient, mail: FakeSender
+) -> None:
+    """A script key never expires, so one an intruder made would outlast a new password."""
+    address = "intruder@example.com"
+    _make_account(client, mail, address)
+
+    async def other_keys() -> list[str]:
+        async with get_sessionmaker()() as session:
+            account = await session.scalar(select(UserRecord.id).where(UserRecord.email == address))
+            assert account is not None
+            await hold_app_sign_in(session, account, "github", "challenge", "/")
+            return [
+                (await create_api_key(session, account, "GitHub", signed_in_with="github")).key,
+                (await create_api_key(session, account, "script")).key,
+            ]
+
+    async def waiting_sign_ins() -> int:
+        async with get_sessionmaker()() as session:
+            return await session.scalar(select(func.count()).select_from(AppSignInRecord)) or 0
+
+    keys = asyncio.run(other_keys())
+    _ask(client, address)
+    token = mail.token_for(address)
+    checked = client.post("/api/v1/auth/password/check", json={"token": token}).json()
+    assert checked == {"email": address, "has_account": True}
+
+    reset = client.post(
+        "/api/v1/auth/password/set",
+        json={"token": token, "password": "another long password", "sign_out_everywhere": True},
+    )
+
+    assert [asyncio.run(_email_for(key)) for key in keys] == [None, None]
+    assert asyncio.run(waiting_sign_ins()) == 0
+    assert asyncio.run(_email_for(reset.json()["key"])) == address
 
 
 def _hold_the_limiters_clock(monkeypatch: pytest.MonkeyPatch) -> None:

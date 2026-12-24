@@ -199,6 +199,8 @@ class TwoFactorChallengeRecord(Base):
     pending_password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     """A password chosen from an emailed link, hashed, applied only once the code is
     accepted, so the mailbox alone can neither change it nor sign devices out."""
+    pending_sign_out: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    """Whether that password comes with signing out everywhere, scripts' keys included."""
     pending_identity_subject: Mapped[str | None] = mapped_column(String(255), nullable=True)
     """The provider's ID of a GitHub or Google identity new to this account, linked only
     once the code is accepted. Until then it proves only the mailbox the provider

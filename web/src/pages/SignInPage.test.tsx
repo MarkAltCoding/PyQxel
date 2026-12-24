@@ -124,6 +124,26 @@ describe('the page an emailed link opens', () => {
     expect(calls.find((call) => call.path.endsWith('/set'))?.body).toEqual({
       token: 'the-emailed-token-value',
       password: 'a long enough password',
+      sign_out_everywhere: false,
+    })
+  })
+
+  it('offers to sign out everywhere when the address already has an account', async () => {
+    answers['/api/v1/auth/password/check'] = () =>
+      json({ email: 'me@example.com', has_account: true })
+    answers['/api/v1/auth/password/set'] = () =>
+      json({ key: null, email: 'me@example.com', two_factor_token: 't'.repeat(40) })
+    window.location.hash = '#token=the-emailed-token-value'
+    renderAt('/signin/password')
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: /^Sign out everywhere/ }))
+    await userEvent.type(screen.getByLabelText(/^New password/), 'a long enough password')
+    await userEvent.type(screen.getByLabelText(/^Type it again/), 'a long enough password')
+    await userEvent.click(screen.getByRole('button', { name: 'Save password and sign in' }))
+
+    expect(await screen.findByText(/takes effect once you enter a code/)).toBeInTheDocument()
+    expect(calls.find((call) => call.path.endsWith('/set'))?.body).toMatchObject({
+      sign_out_everywhere: true,
     })
   })
 

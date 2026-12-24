@@ -23,6 +23,7 @@ export function SetPasswordPage() {
   const [token] = useState(takeToken)
   const [password, setPasswordText] = useState('')
   const [again, setAgain] = useState('')
+  const [signOutEverywhere, setSignOutEverywhere] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   /** Set when the account asks for a two-factor code after the new password. */
@@ -44,7 +45,7 @@ export function SetPasswordPage() {
     setBusy(true)
     setError(null)
     try {
-      const issued = await setPassword(token, password)
+      const issued = await setPassword(token, password, signOutEverywhere)
       if (issued.key) {
         await signIn(issued.key, true)
         navigate('/', { replace: true })
@@ -73,7 +74,7 @@ export function SetPasswordPage() {
         </div>
         {twoFactor ? (
           <>
-            <Notice>Your new password is saved.</Notice>
+            <Notice>Your new password takes effect once you enter a code.</Notice>
             <TwoFactorStep
               token={twoFactor}
               onSignedIn={async (key) => {
@@ -134,6 +135,19 @@ export function SetPasswordPage() {
               />
               {mismatch && <small>The two passwords are not the same yet.</small>}
             </label>
+            {link.data?.has_account && (
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={signOutEverywhere}
+                  onChange={(event) => setSignOutEverywhere(event.target.checked)}
+                />
+                <span>
+                  Sign out everywhere and revoke script keys. Choose this if someone else may have
+                  gotten into your account.
+                </span>
+              </label>
+            )}
             {error !== null && <ErrorNotice error={error} />}
             <button
               type="submit"

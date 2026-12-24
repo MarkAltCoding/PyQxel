@@ -51,7 +51,7 @@ from app.db.passwords import (
     user_for_password,
 )
 from app.db.session import get_session
-from app.db.users import create_api_key
+from app.db.users import create_api_key, find_user_by_email
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +122,11 @@ class LinkAddress(BaseModel):
     """The address a working link was sent to."""
 
     email: str = Field(description="The address the password will belong to.")
+    has_account: bool = Field(
+        default=False,
+        description="Whether the address already has an account, whose devices and scripts "
+        "can be signed out with the new password.",
+    )
 
 
 class NewPassword(BaseModel):
@@ -133,6 +138,11 @@ class NewPassword(BaseModel):
         max_length=4 * MAX_PASSWORD_LENGTH,
         description=f"The new password, {MIN_PASSWORD_LENGTH} to {MAX_PASSWORD_LENGTH} "
         "characters.",
+    )
+    sign_out_everywhere: bool = Field(
+        default=False,
+        description="Whether to revoke every other key to the account too: every device's, "
+        "however it signed in, and those made for scripts.",
     )
 
 
@@ -346,6 +356,7 @@ async def check_password_link(body: LinkToken, request: Request, session: Sessio
         raise _too_many(exc, "Too many attempts; please wait a minute.") from exc
     try:
         email = await email_for_link(session, body.token)
+        known = email is not None and await find_user_by_email(session, email) is not None
     except SQLAlchemyError as exc:
         raise _unavailable(exc) from exc
     if email is None:
@@ -353,14 +364,15 @@ async def check_password_link(body: LinkToken, request: Request, session: Sessio
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="That link has expired or was already used. Ask for a new one.",
         )
-    return LinkAddress(email=email)
+    return LinkAddress(email=email, has_account=known)
 
 
 @router.post("/set", response_model=PasswordSignedIn, summary="Choose a password")
 async def set_password(body: NewPassword, request: Request, session: Session) -> PasswordSignedIn:
     """Set the password of the account an emailed link was sent to, making the account
     if there is none, and sign this browser in. Replacing a password signs out every
-    device that signed in with the old one. An account with two-factor sign-in gets
+    device that signed in with the old one, and ``sign_out_everywhere`` revokes every
+    other key as well. An account with two-factor sign-in gets
     ``two_factor_token`` in place of the key, to finish with a code.
 
     Returns 400 for a link that is unknown, used, or expired, 422 for a password too
@@ -382,7 +394,9 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
         problem = password_problem(body.password, email)
         if problem:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
-        result = await use_email_link(session, body.token, body.password)
+        result = await use_email_link(
+            session, body.token, body.password, sign_out_everywhere=body.sign_out_everywhere
+        )
         if result is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -399,6 +413,7 @@ async def set_password(body: NewPassword, request: Request, session: Session) ->
                 "Email sign-in",
                 "/",
                 pending_password_hash=result.held_hash,
+                pending_sign_out=body.sign_out_everywhere,
             )
             return PasswordSignedIn(key=None, email=result.user.email, two_factor_token=token)
         issued = await create_api_key(

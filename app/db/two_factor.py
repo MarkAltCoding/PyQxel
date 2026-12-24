@@ -495,13 +495,14 @@ async def new_challenge(
     app_challenge: str | None = None,
     pending_password_hash: str | None = None,
     pending_identity: str | None = None,
+    pending_sign_out: bool = False,
 ) -> str:
     """Keep a sign-in that passed its first step until its code comes, and return the
     token it is finished with. Expired ones, anyone's, are deleted on the way.
 
-    ``pending_password_hash`` is a new password from an emailed link, and
-    ``pending_identity`` the provider's ID of an identity new to the account, each set
-    only once the code is accepted."""
+    ``pending_password_hash`` is a new password from an emailed link, set, with
+    ``pending_sign_out``, along with signing out everywhere, and ``pending_identity`` the
+    provider's ID of an identity new to the account, each only once the code is accepted."""
     now = datetime.now(timezone.utc)
     await session.execute(
         delete(TwoFactorChallengeRecord).where(TwoFactorChallengeRecord.expires_at <= now)
@@ -517,6 +518,7 @@ async def new_challenge(
             destination=destination,
             from_email_link=pending_password_hash is not None or None,
             pending_password_hash=pending_password_hash,
+            pending_sign_out=pending_sign_out or None,
             pending_identity_subject=pending_identity,
             attempts=0,
             created_at=now,
@@ -539,6 +541,7 @@ class Challenge:
     destination: str
     pending_password_hash: str | None = None
     pending_identity: str | None = None
+    pending_sign_out: bool = False
 
 
 async def open_challenge(session: AsyncSession, token: str) -> Challenge | None:
@@ -574,6 +577,7 @@ async def open_challenge(session: AsyncSession, token: str) -> Challenge | None:
         destination=record.destination,
         pending_password_hash=record.pending_password_hash,
         pending_identity=record.pending_identity_subject,
+        pending_sign_out=bool(record.pending_sign_out),
     )
 
 
