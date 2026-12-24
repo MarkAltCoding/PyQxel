@@ -201,6 +201,87 @@ def test_every_guessing_limit_is_shared_and_no_one_address_fills_the_server_caps
     assert password_signin.ATTEMPTS_PER_SERVER >= 20 * password_signin.ATTEMPTS_PER_ADDRESS
 
 
+SERVER_DECIDES: re.Pattern[str] = re.compile(
+    r"(^|_)(user_?id|owner|admin|credit|balance|billed|micros|licensed|role)(_|$)"
+    r"|stripe|customer|subscription|revoked|signed_in|expires|password_hash|key_hash"
+)
+"""Names of what only the server may decide: whose a row is, what an account may do, what
+it has paid or owes, and how long a key lasts."""
+
+REQUEST_FIELDS_THAT_ARE_FINE: set[tuple[str, str]] = {
+    ("AssistantTurn", "role"),  # Who spoke in a chat with the coding assistant.
+}
+
+SECRET_NAMES: re.Pattern[str] = re.compile(
+    r"hash|encrypt|cipher|secret|password|totp|credential|user_?id|stripe|customer"
+    r"|payment_(method|intent)|(^|_)(key|token|email)$"
+)
+"""Names of what an answer should not hold: a secret, its hash or encrypted form, a
+provider's key, or anything that names another account."""
+
+ANSWERS_THAT_MAY: set[tuple[str, str]] = {
+    # The PyQxel key a person just made or signed in for, shown to them this once.
+    ("NewApiKey", "key"),
+    ("AppSignInKey", "key"),
+    ("PasswordSignedIn", "key"),
+    ("RenewedKey", "key"),
+    ("TwoFactorSignedIn", "key"),
+    # The next step of a sign-in under way, and the secret an authenticator app is given.
+    ("PasswordSignedIn", "two_factor_token"),
+    ("TwoFactorSetup", "secret"),
+    # The person's own address: signed in, or holding the link sent to it.
+    ("Account", "email"),
+    ("LinkAddress", "email"),
+    ("PasswordSignedIn", "email"),
+    ("TwoFactorSignedIn", "email"),
+    # What a check on a pick is known by, not a secret.
+    ("CheckFlag", "key"),
+}
+
+
+def _schema_names(part: object) -> set[str]:
+    """The names of the schemas ``part`` of the API's schema refers to directly."""
+    if isinstance(part, dict):
+        here = {str(part["$ref"]).rsplit("/", 1)[-1]} if "$ref" in part else set()
+        return here.union(*(_schema_names(value) for value in part.values()))
+    if isinstance(part, list):
+        return set().union(*(_schema_names(value) for value in part))
+    return set()
+
+
+def _fields(side: str) -> set[tuple[str, str]]:
+    """Every (schema, field) the API takes (``requestBody``) or answers with
+    (``responses``), those inside other schemas included."""
+    spec = app.openapi()
+    schemas: dict[str, Any] = spec["components"]["schemas"]
+    found: set[str] = set()
+    waiting = {
+        name
+        for operations in spec["paths"].values()
+        for operation in operations.values()
+        for name in _schema_names(operation.get(side, {}))
+    }
+    while waiting:
+        found |= waiting
+        waiting = set().union(*(_schema_names(schemas[name]) for name in waiting)) - found
+    return {(name, field) for name in found for field in schemas[name].get("properties", {})}
+
+
+def test_no_request_can_set_what_the_server_decides() -> None:
+    """A field added to a request later cannot quietly let someone set their own credit, act
+    on another account, or make a key that never expires."""
+    settable = {field for field in _fields("requestBody") if SERVER_DECIDES.search(field[1])}
+    assert settable - REQUEST_FIELDS_THAT_ARE_FINE == set()
+
+
+def test_no_answer_holds_a_secret_or_names_another_account() -> None:
+    """Every field of every answer is checked by name, so one added later that would send a
+    hash, an encrypted value, or a provider's key has to be allowed here, with its reason."""
+    revealing = {field for field in _fields("responses") if SECRET_NAMES.search(field[1])}
+    assert revealing - ANSWERS_THAT_MAY == set()
+    assert ANSWERS_THAT_MAY - revealing == set(), "an exception no longer needed"
+
+
 PUBLIC_OPERATIONS: set[tuple[str, str]] = {
     ("get", "/health"),
     ("get", "/health/ready"),

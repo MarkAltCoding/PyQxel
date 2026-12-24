@@ -49,6 +49,10 @@ where these do not reach it.
 - **Only your own rows.** Every read or change by id also filters by the signed-in user
   (`test_no_route_reads_or_changes_another_accounts_rows_by_id`), and deleting an account
   removes every table's rows for it (`test_deleting_an_account_reaches_every_table...`).
+- **The server decides, and answers hold no secrets.** No request has a field for an owner,
+  credit, a billing or admin flag, or a key's lifetime
+  (`test_no_request_can_set_what_the_server_decides`), and no answer has one for a hash, an
+  encrypted value, or a provider's key (`test_no_answer_holds_a_secret_or_names_another_account`).
 - **The mailbox alone is never enough.** Every way of signing in asks for the two-factor
   code before a key is issued, whatever the app sends (`test_no_flag_or_app_version_skips_the_code`).
   An emailed link, or a GitHub or Google account new to the account, changes nothing until
