@@ -64,6 +64,9 @@ where these do not reach it.
   No one address can use up the day's emails
   (`test_one_client_cannot_use_up_the_servers_daily_emails`), and an address is emailed only
   if it can reach no other inbox (`test_an_address_that_would_reach_another_inbox_is_refused`).
+- **No account can fill the server.** Streams and live quote connections are counted for each
+  account while they are open (`test_every_stream_is_limited_for_each_account`), and saved
+  imports by the hour (`test_every_saved_import_is_limited_for_each_account`).
 - **Secrets stay secret.** PyQxel keys, sign-in links, and recovery codes are stored only
   as hashes (`test_keys_and_emailed_link_codes_are_stored_only_as_hashes`); two-factor secrets and opted-in provider keys only encrypted
   (`test_the_secret_is_encrypted_and_the_recovery_codes_hashed`, `test_opting_in_stores_*`);

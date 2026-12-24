@@ -11,6 +11,7 @@ user who opts in has their market data keys stored, encrypted, until they opt ou
 delete the account (see :mod:`app.db.nightly`).
 """
 
+import re
 from datetime import datetime, timezone
 import logging
 from collections.abc import Mapping
@@ -331,7 +332,7 @@ def _price_limits(given: list[str]) -> PriceLimits:
             )
         if count == "all":
             limits[key] = None
-        elif count.isdigit() and int(count) <= MAX_PRICE_HISTORIES:
+        elif re.fullmatch(r"[0-9]{1,9}", count) and int(count) <= MAX_PRICE_HISTORIES:
             limits[key] = int(count)
         else:
             raise HTTPException(

@@ -431,6 +431,7 @@ class BackgroundPicksRequest(BaseModel):
     estimated_seconds: int | None = Field(
         default=None,
         ge=0,
+        le=10_000_000,
         description="About how long the whole run should take, from the wait's plan, shown "
         "while it runs.",
     )

@@ -23,6 +23,7 @@ from app.api.v1.endpoints.stocks import (
     upstream_error,
 )
 from app.api.auth import CurrentUser
+from app.api.limits import MAX_OFFSET
 from app.data.etf_factors import factor_notice
 from app.data.factors import fetch_factors
 from app.data.fetcher import (
@@ -747,7 +748,7 @@ async def read_backtests(
         BacktestStrategyType | None, Query(description="Only results of this strategy type.")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> BacktestList:
     """Return your stored backtests' headline metrics, newest first.
 

@@ -50,6 +50,7 @@ from app.ai.prompt_budget import Fitted, fit_to_window
 from app.ai.prompts import PORTFOLIO_SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
+from app.api.limits import MAX_OFFSET, one_import, one_stream
 from app.api.v1.endpoints.markets import DEFAULT_REVIEW_HORIZON_DAYS
 from app.api.v1.endpoints.picks import (
     UNATTENDED,
@@ -738,7 +739,7 @@ async def read_simulations(
         Query(pattern=SYMBOL_PATTERN, description="Only simulations holding this symbol."),
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> SimulationList:
     """Return stored simulations' headline figures, newest first.
 
@@ -2529,6 +2530,7 @@ async def create_portfolio_review(prepared: PreparedPortfolioReview) -> Portfoli
 @router.post(
     "/analysis/stream",
     response_class=EventSourceResponse,
+    dependencies=[Depends(one_stream)],
     summary="Stream an AI-written review of your saved portfolio as Server-Sent Events",
 )
 async def stream_portfolio_review_events(
@@ -2937,6 +2939,7 @@ async def import_review_article_write_ups(
 
 @router.post(
     "/analysis/import",
+    dependencies=[Depends(one_import)],
     response_model=PortfolioAnalysisResponse,
     summary="Save a portfolio review Claude wrote outside the app",
 )

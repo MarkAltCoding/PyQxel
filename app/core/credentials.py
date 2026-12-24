@@ -8,6 +8,7 @@ threads it starts inherit it, so one user's keys are never visible while serving
 another, and they are gone when the request ends.
 """
 
+import re
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -134,7 +135,9 @@ def key_limits_from(headers: Mapping[str, str]) -> dict[str, int]:
     limits: dict[str, int] = {}
     for part in (headers.get(KEY_LIMITS_HEADER) or "").split(","):
         name, _, number = part.strip().partition("=")
-        if name in PROVIDER_HEADERS and number.strip().isdigit():
+        # Plain digits, and few of them: "²" is a digit to Python but not a number, and one
+        # thousands of digits long is refused by int().
+        if name in PROVIDER_HEADERS and re.fullmatch(r"[0-9]{1,9}", number.strip()):
             limits[name] = int(number)
     return limits
 

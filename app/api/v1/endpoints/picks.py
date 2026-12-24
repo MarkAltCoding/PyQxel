@@ -64,6 +64,7 @@ from app.ai.prompts import FIRST_PASS_SYSTEM_PROMPT, PICKS_SYSTEM_PROMPT
 from app.ai.prompt_budget import Fitted, fit_to_window
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
+from app.api.limits import one_import, one_stream
 from app.api.v1.endpoints.markets import (
     DEFAULT_REVIEW_HORIZON_DAYS,
     DEAL_ARTICLES_READ,
@@ -3697,6 +3698,7 @@ async def create_picks(prepared: Prepared) -> PicksResponse:
 @router.post(
     "/stream",
     response_class=EventSourceResponse,
+    dependencies=[Depends(one_stream)],
     summary="Stream Claude's Picks as Server-Sent Events",
 )
 async def stream_picks_events(prepared: Prepared) -> AsyncIterator[ServerSentEvent]:
@@ -4900,6 +4902,7 @@ async def import_article_write_ups(
 
 @router.post(
     "/import",
+    dependencies=[Depends(one_import)],
     response_model=PicksResponse,
     summary="Save picks Claude made outside the app",
 )

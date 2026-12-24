@@ -54,6 +54,7 @@ from app.ai.external import (
 from app.ai.prompts import SYSTEM_PROMPT
 from app.ai.web import add_web_research, with_web_research
 from app.api.auth import CurrentUser
+from app.api.limits import MAX_OFFSET, one_import, one_stream
 from app.core.credentials import current_provider_keys
 from app.core.redact import redact
 from app.api.v1.endpoints.fundamentals import (
@@ -1054,6 +1055,7 @@ async def create_analysis(prepared: Prepared) -> AnalysisResponse:
 @router.post(
     "/{symbol}/analysis/stream",
     response_class=EventSourceResponse,
+    dependencies=[Depends(one_stream)],
     summary="Stream an AI-written thesis or risk summary as Server-Sent Events",
 )
 async def stream_analysis_events(prepared: Prepared) -> AsyncIterator[ServerSentEvent]:
@@ -1156,7 +1158,7 @@ async def read_analyses(
     ] = None,
     kind: Annotated[AnalysisKind | None, Query(description="Only reports of this kind.")] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> AnalysisList:
     """Return your stored analyses' headlines, newest first. Reading them costs nothing.
 
@@ -1265,6 +1267,7 @@ async def export_analysis_prompt(
 
 @router.post(
     "/{symbol}/analysis/import",
+    dependencies=[Depends(one_import)],
     response_model=AnalysisResponse,
     summary="Save an analysis Claude wrote outside the app",
 )

@@ -20,9 +20,11 @@ from contextlib import suppress
 from typing import Annotated
 
 import anyio
-from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, WebSocketException, status
 from pydantic import BaseModel, ValidationError
 
+from app.api.auth import CurrentUser
+from app.api.limits import SOCKETS_PER_ACCOUNT, TooManyOpenError, held_open
 from app.data.fetcher import DataFetchError, SymbolNotFoundError, fetch_quote
 from app.models.quote import (
     MAX_SUBSCRIPTIONS,
@@ -42,6 +44,16 @@ MIN_INTERVAL_SECONDS: float = 5.0
 
 MAX_INTERVAL_SECONDS: float = 300.0
 DEFAULT_INTERVAL_SECONDS: float = 15.0
+
+COMMAND_GAP_SECONDS: float = 0.1
+"""Rest after each command, so a client cannot send them faster than they are worth."""
+
+POLL_GAP_SECONDS: float = 1.0
+"""Least time between polls: a new symbol starts one early, so a client that changes its
+symbols over and over would otherwise keep the server fetching without pause."""
+
+MAX_COMMAND_LENGTH: int = 4096
+"""Longest command read, far above one naming every symbol a connection may follow."""
 
 STREAM_SUBPROTOCOL: str = "pyqxel"
 """The subprotocol browsers offer beside their API key, and the one accepted."""
@@ -112,6 +124,9 @@ class _QuoteSession:
 
     async def handle(self, raw: str) -> None:
         """Validate and apply one client message, reporting invalid ones."""
+        if len(raw) > MAX_COMMAND_LENGTH:
+            await self.send(QuoteStreamError(detail="Invalid command: it is too long."))
+            return
         try:
             command = QuoteCommand.model_validate_json(raw)
         except ValidationError as exc:
@@ -129,6 +144,7 @@ class _QuoteSession:
             if raw is None:
                 raw = (message.get("bytes") or b"").decode("utf-8", errors="replace")
             await self.handle(raw)
+            await asyncio.sleep(COMMAND_GAP_SECONDS)
 
     async def publish_once(self) -> None:
         """Fetch every followed symbol and send the quotes that are new or changed."""
@@ -169,6 +185,7 @@ class _QuoteSession:
             self.wake.clear()
             if self.symbols:
                 await self.publish_once()
+                await asyncio.sleep(POLL_GAP_SECONDS)
             with suppress(TimeoutError):
                 await asyncio.wait_for(self.wake.wait(), timeout=self.interval)
 
@@ -176,6 +193,7 @@ class _QuoteSession:
 @router.websocket("/quotes")
 async def quote_stream(
     websocket: WebSocket,
+    user: CurrentUser,
     symbols: Annotated[
         str | None,
         Query(description="Comma-separated symbols to follow from the start, e.g. AAPL,MSFT."),
@@ -192,8 +210,21 @@ async def quote_stream(
     """Stream quotes for the symbols the client follows until it disconnects.
 
     Browsers send their API key as a subprotocol beside ``pyqxel``, which the server
-    then accepts; a browser drops a connection that accepts none of those it offered.
+    then accepts; a browser drops a connection that accepts none of those it offered. An
+    account may hold ten connections open at once; another is closed with code 1008.
     """
+    try:
+        with held_open("socket", user.id, SOCKETS_PER_ACCOUNT):
+            await _serve_quotes(websocket, symbols, interval)
+    except TooManyOpenError as exc:
+        raise WebSocketException(
+            status.WS_1008_POLICY_VIOLATION,
+            f"You have {SOCKETS_PER_ACCOUNT} quote connections open already.",
+        ) from exc
+
+
+async def _serve_quotes(websocket: WebSocket, symbols: str | None, interval: float) -> None:
+    """Accept the connection and serve it until the client disconnects."""
     offered = websocket.scope.get("subprotocols") or []
     await websocket.accept(
         subprotocol=STREAM_SUBPROTOCOL if STREAM_SUBPROTOCOL in offered else None

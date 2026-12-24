@@ -13,6 +13,10 @@ from app.models.stock import SYMBOL_PATTERN
 MAX_SYMBOLS: int = 40
 """Most symbols one request may name; each is a separate price download."""
 
+MAX_SHARES: float = 1e12
+"""Most shares of one security a position may hold: more than any company has, and few
+enough that every total stays a number."""
+
 MAX_PORTFOLIOS: int = 5
 """Portfolios an account may save, numbered from 1."""
 
@@ -222,7 +226,7 @@ class HoldingShares(BaseModel):
     """A saved position: how many shares of a symbol the account holds."""
 
     symbol: PortfolioSymbol
-    shares: float = Field(gt=0, allow_inf_nan=False)
+    shares: float = Field(gt=0, le=MAX_SHARES, allow_inf_nan=False)
 
 
 PortfolioName = Annotated[

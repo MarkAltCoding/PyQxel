@@ -353,7 +353,7 @@ class ScreenRequest(BaseModel):
         le=500,
         description="Companies on a page, each with its matching share classes.",
     )
-    offset: int = Field(default=0, ge=0, description="Companies to skip.")
+    offset: int = Field(default=0, ge=0, le=1_000_000, description="Companies to skip.")
 
 
 class ScreenResponse(BaseModel):

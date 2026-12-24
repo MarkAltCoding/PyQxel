@@ -24,6 +24,7 @@ from app.ai.external import (
 )
 from app.ai.prompt_budget import fit_to_window
 from app.api.auth import CurrentUser
+from app.api.limits import one_import, one_stream
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.core.config import get_settings
 from app.core.clock import market_today
@@ -391,6 +392,7 @@ async def prepare_check(
 @router.post(
     "/{picks_id}/checks/claude/stream",
     response_class=EventSourceResponse,
+    dependencies=[Depends(one_stream)],
     summary="Stream a Claude check of a list as Server-Sent Events",
 )
 async def stream_claude_check(
@@ -474,6 +476,7 @@ async def export_check_prompt(
 
 @router.post(
     "/{picks_id}/checks/claude/import",
+    dependencies=[Depends(one_import)],
     response_model=PicksCheck,
     summary="Save a Claude check written outside the app",
 )

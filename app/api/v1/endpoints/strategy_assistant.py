@@ -30,6 +30,7 @@ from app.ai.external import (
 )
 from app.ai.prompts import ASSISTANT_SYSTEM_PROMPT
 from app.api.auth import CurrentUser
+from app.api.limits import one_stream
 from app.api.v1.endpoints.research import ai_error, anthropic_key, check_ai_limits
 from app.db.portfolio_analyses import record_assistant_request
 from app.db.session import get_sessionmaker
@@ -99,6 +100,7 @@ async def ask_assistant(prepared: Prepared) -> AssistantResponse:
 @router.post(
     "/stream",
     response_class=EventSourceResponse,
+    dependencies=[Depends(one_stream)],
     summary="Stream Claude's answer about your strategy as Server-Sent Events",
 )
 async def stream_assistant(prepared: Prepared) -> AsyncIterator[ServerSentEvent]:

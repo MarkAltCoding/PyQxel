@@ -2497,6 +2497,7 @@
           "estimated_seconds": {
             "anyOf": [
               {
+                "maximum": 10000000.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -8573,6 +8574,7 @@
         "properties": {
           "shares": {
             "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000.0,
             "title": "Shares",
             "type": "number"
           },
@@ -23761,6 +23763,7 @@
           "offset": {
             "default": 0,
             "description": "Companies to skip.",
+            "maximum": 1000000.0,
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
@@ -28482,6 +28485,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -29131,6 +29135,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -33991,6 +33996,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 1000000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
