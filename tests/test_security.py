@@ -3,14 +3,18 @@ memory, a changed docs page, and missing security headers."""
 
 import asyncio
 import inspect
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 from fakeredis import FakeAsyncRedis
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import select
 from starlette.requests import Request
+from starlette.websockets import WebSocketDisconnect
 
 from app.api import docs
 from app.api.v1.endpoints import password_signin, signin
@@ -20,7 +24,9 @@ from app.core import rate_limit
 from app.core.cache import configure_cache
 from app.core.identity import client_address, normalize_email
 from app.db.session import get_sessionmaker
-from app.db.users import create_user, user_for_identity
+from app.db.passwords import new_email_link
+from app.db.tables import Base
+from app.db.users import create_api_key, create_user, user_for_identity
 from app.main import app
 
 
@@ -182,3 +188,95 @@ def test_every_guessing_limit_is_shared_and_no_one_address_fills_the_server_caps
         assert calls > 0 and source.count("shared=True") >= calls, module.__name__
     assert signin.SIGN_INS_PER_SERVER >= 100 * signin.SIGN_INS_PER_ADDRESS
     assert password_signin.ATTEMPTS_PER_SERVER >= 20 * password_signin.ATTEMPTS_PER_ADDRESS
+
+
+PUBLIC_OPERATIONS: set[tuple[str, str]] = {
+    ("get", "/health"),
+    ("get", "/health/ready"),
+    ("get", "/api/v1/auth/providers"),
+    ("get", "/api/v1/auth/password"),
+    ("post", "/api/v1/auth/password/link"),
+    ("post", "/api/v1/auth/password/check"),
+    ("post", "/api/v1/auth/password/set"),
+    ("post", "/api/v1/auth/password/sign-in"),
+    ("post", "/api/v1/auth/two-factor"),
+    ("post", "/api/v1/auth/two-factor/recovery"),
+    ("post", "/api/v1/auth/two-factor/recovery/finish"),
+    ("post", "/api/v1/auth/two-factor/recovery/cancel"),
+    ("post", "/api/v1/auth/app/collect"),
+    ("post", "/api/v1/auth/signout"),
+}
+"""The only operations in the API's schema that answer without a PyQxel key: health
+checks and the steps of signing in, which come before there is a key."""
+
+
+@pytest.mark.usefixtures("real_auth")
+def test_every_other_api_operation_refuses_a_request_without_a_key() -> None:
+    """A route added later is covered at once: unless it is listed above, a request with
+    no key gets 401 before the route runs."""
+    client = TestClient(app)
+    paths = app.openapi()["paths"]
+    seen: set[tuple[str, str]] = set()
+    for path, operations in paths.items():
+        url = re.sub(r"\{\w+\}", "00000000-0000-4000-8000-000000000000", path)
+        for method in operations:
+            seen.add((method, path))
+            if (method, path) in PUBLIC_OPERATIONS:
+                continue
+            if path.endswith("/quotes"):
+                continue  # The quote stream is a WebSocket, refused at the handshake below.
+            response = client.request(method.upper(), url, json={})
+            assert response.status_code == 401, f"{method.upper()} {path}: {response.status_code}"
+    assert PUBLIC_OPERATIONS <= seen, "a public operation listed here no longer exists"
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/api/v1/quotes"):
+            pass
+
+
+def test_attempts_are_limited_by_client_address_alone() -> None:
+    """Only ``client_address`` reads the connection's own address: uvicorn's is the first
+    ``X-Forwarded-For`` entry, which the client writes."""
+    app_dir = Path(__file__).resolve().parent.parent / "app"
+    readers = [
+        str(path.relative_to(app_dir))
+        for path in app_dir.rglob("*.py")
+        if "client.host" in path.read_text()
+    ]
+    assert readers == ["core/identity.py"]
+
+
+def test_the_web_app_never_inserts_raw_html() -> None:
+    """Reports, news, and pasted answers are text from outside: React escapes them, and
+    nothing in the app (its tests aside) writes markup from a string, which would let a
+    script in."""
+    web = Path(__file__).resolve().parent.parent / "web" / "src"
+    writers = [
+        str(path.relative_to(web))
+        for path in [*web.rglob("*.ts"), *web.rglob("*.tsx")]
+        if ".test." not in path.name
+        if re.search(
+            r"dangerouslySetInnerHTML|\.innerHTML\s*=|\.outerHTML\s*=|insertAdjacentHTML",
+            path.read_text(),
+        )
+    ]
+    assert writers == []
+
+
+def test_keys_and_emailed_link_codes_are_stored_only_as_hashes() -> None:
+    """Nothing in the database could be used as a PyQxel key or an emailed link: a copy of
+    it would sign no one in."""
+
+    async def issue() -> tuple[str, str, list[str]]:
+        async with get_sessionmaker()() as session:
+            owner = await create_user(session, "hashes@example.com")
+            key = (await create_api_key(session, owner.id, "laptop")).key
+            link = (await new_email_link(session, "hashes@example.com")).token
+            stored: list[str] = []
+            for table in Base.metadata.sorted_tables:
+                for row in await session.execute(select(table)):
+                    stored += [str(value) for value in row]
+            return key, link, stored
+
+    key, link, stored = asyncio.run(issue())
+    assert key.startswith("pq_") and len(link) >= 32
+    assert not any(key in value or link in value for value in stored)

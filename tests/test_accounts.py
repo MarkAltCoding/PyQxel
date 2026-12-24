@@ -6,15 +6,18 @@ faked, so nothing touches the network or spends money.
 
 import asyncio
 import json
+import re
 from collections.abc import Iterator
 from datetime import date, datetime, timezone
 from typing import Any, cast
+from uuid import uuid4
 
 import pandas as pd
 import pytest
 from anthropic import AsyncAnthropic
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
+from sqlalchemy import types as sa_types
 from starlette.websockets import WebSocketDisconnect
 
 from app.api import auth
@@ -1078,3 +1081,90 @@ def test_deleting_an_account_reaches_every_table_that_holds_its_rows(
     asyncio.run(delete())
     assert holding - deleted == set()
     assert "users" in deleted
+
+
+def _filled_row(table: Any, **fixed: Any) -> dict[str, Any]:
+    """Values for every column of ``table`` that must have one, plain stand-ins unless
+    ``fixed`` gives them."""
+    stand_ins: dict[type, Any] = {
+        sa_types.String: "x",
+        sa_types.Text: "x",
+        sa_types.Integer: 0,
+        sa_types.Float: 0.0,
+        sa_types.Numeric: 0,
+        sa_types.Boolean: False,
+        sa_types.DateTime: datetime(2026, 12, 1, tzinfo=timezone.utc),
+        sa_types.Date: date(2026, 12, 1),
+        sa_types.JSON: {},
+        sa_types.LargeBinary: b"",
+    }
+    row: dict[str, Any] = {}
+    for column in table.columns:
+        if column.name in fixed:
+            row[column.name] = fixed[column.name]
+        elif not column.nullable and column.default is None and column.server_default is None:
+            row[column.name] = next(
+                value for kind, value in stand_ins.items() if isinstance(column.type, kind)
+            )
+    return row
+
+
+def test_no_route_reads_or_changes_another_accounts_rows_by_id(
+    alice: tuple[User, str], bob: tuple[User, str]
+) -> None:
+    """Alice has a row of each kind a route finds by id, all under one id. Bob, calling
+    every such route with that id, is answered with an error each time, and every one of
+    Alice's rows is still there, unchanged."""
+    owner, _ = alice
+    _, bob_key = bob
+    shared = str(uuid4())
+    tables = [
+        "analyses",
+        "backtests",
+        "simulations",
+        "portfolio_analyses",
+        "claude_picks",
+        "picks_checks",
+        "api_keys",
+    ]
+
+    async def insert() -> None:
+        async with get_sessionmaker()() as session:
+            for name in tables:
+                table = Base.metadata.tables[name]
+                fixed: dict[str, Any] = {"id": shared, "user_id": owner.id}
+                if "picks_id" in table.c:
+                    fixed["picks_id"] = shared
+                await session.execute(table.insert().values(**_filled_row(table, **fixed)))
+            await session.commit()
+
+    async def rows() -> dict[str, list[Any]]:
+        async with get_sessionmaker()() as session:
+            return {
+                name: [
+                    tuple(row)
+                    for row in await session.execute(
+                        select(Base.metadata.tables[name]).where(
+                            Base.metadata.tables[name].c.id == shared
+                        )
+                    )
+                ]
+                for name in tables
+            }
+
+    asyncio.run(insert())
+    before = asyncio.run(rows())
+    assert all(len(found) == 1 for found in before.values())
+
+    called = 0
+    for path, operations in app.openapi()["paths"].items():
+        if not re.search(r"\{\w*id\}", path):
+            continue
+        url = re.sub(r"\{\w+\}", shared, path)
+        for method in operations:
+            response = client.request(method.upper(), url, headers=_headers(bob_key), json={})
+            called += 1
+            assert response.status_code >= 400, f"{method.upper()} {path}: {response.status_code}"
+            assert shared not in response.text or "detail" in response.json(), path
+    assert called >= 15
+    assert asyncio.run(rows()) == before

@@ -36,6 +36,48 @@ people use the website and installed apps. Every change must keep it secure and 
 - **Releases:** only newer versions (`scripts/release.sh`); never delete, replace, or
   re-tag a published release.
 
+## Security rules
+
+Each rule has a test, named after it; a change that breaks one fails the check script. A
+new route, table, sign-in path, or outside fetch must keep them, and gets a test of its own
+where these do not reach it.
+
+- **A key on every route.** Every API operation needs a PyQxel key, except the health
+  checks and the steps of signing in (`PUBLIC_OPERATIONS`, `tests/test_security.py`). The
+  internal routes take only Cloud Scheduler's identity token (`test_nightly_trigger.py`),
+  and Stripe's webhook only a signed event (`test_an_unsigned_event_is_refused`).
+- **Only your own rows.** Every read or change by id also filters by the signed-in user
+  (`test_no_route_reads_or_changes_another_accounts_rows_by_id`), and deleting an account
+  removes every table's rows for it (`test_deleting_an_account_reaches_every_table...`).
+- **The mailbox alone is never enough.** Every way of signing in asks for the two-factor
+  code before a key is issued, whatever the app sends (`test_no_flag_or_app_version_skips_the_code`).
+  An emailed link, or a GitHub or Google account new to the account, changes nothing until
+  the code and cannot ask for recovery by email (`test_two_factor.py`).
+- **Limits that hold.** Attempts are counted by `core/identity.client_address`, never
+  `client.host` (`test_attempts_are_limited_by_client_address_alone`); limits on guessing
+  are `shared` through Redis (`test_every_guessing_limit_is_shared...`); emails are
+  compared through `normalize_email` (`test_a_look_alike_address_does_not_join_another_account`).
+- **Secrets stay secret.** PyQxel keys, sign-in links, and recovery codes are stored only
+  as hashes (`test_keys_and_emailed_link_codes_are_stored_only_as_hashes`); two-factor secrets and opted-in provider keys only encrypted
+  (`test_the_secret_is_encrypted_and_the_recovery_codes_hashed`, `test_opting_in_stores_*`);
+  other provider keys never (`test_provider_keys_are_never_stored`). Keys are never taken
+  from a URL (`test_keys_in_the_url_are_refused_over_http`), and logs, error answers, and
+  stored errors are scrubbed (`core/redact.py`, `test_privacy.py`); saved settings refuse
+  key-like names (`test_keys_and_sign_ins_are_never_saved`).
+- **Money changes once.** A change to credit locks the account's row first
+  (`test_credit_changes_start_from_the_balance_stored...`), and every change Stripe causes
+  happens once per Stripe reference, however often the event comes (`test_billing.py`).
+- **Outside links stay outside.** The server fetches only providers' and publishers'
+  addresses, never a private one (`test_a_connection_that_reached_a_private_address_is_refused`),
+  and sends a browser only to its own pages (`test_sign_in_destinations_stay_on_this_site`).
+- **Pages run only their own scripts.** The strict Content Security Policy and security
+  headers stay (`test_responses_carry_security_headers`); the web app never writes markup
+  from a string (`test_the_web_app_never_inserts_raw_html`), and Claude's write-ups are made
+  inert (`test_write_ups_are_cut_made_inert...`).
+- **The API only grows.** Today's schema keeps every route, field, and enum value of the
+  last release, and adds no required request field (`tests/test_api_contract.py`, against
+  `tests/released-openapi.json`, which `scripts/release.sh` refreshes).
+
 ## Layout
 
 | Path | What it holds |
