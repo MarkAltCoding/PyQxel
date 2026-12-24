@@ -37,6 +37,10 @@ function load(): Promise<RunStrategy> {
     })
     pyodide.runPython(harness)
     const run = pyodide.globals.get('run_strategy') as RunStrategy
+    // Pyodide's own module could load packages from any address, by code of its own that
+    // cutNetwork cannot reach, so Python is left without it.
+    pyodide.runPython("import sys; sys.modules.pop('pyodide_js', None)")
+    pyodide.unregisterJsModule('pyodide_js')
     cutNetwork(scope)
     return run
   })()

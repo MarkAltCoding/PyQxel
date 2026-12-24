@@ -43,6 +43,50 @@ export interface RunnerTimeouts {
 
 export const DEFAULT_TIMEOUTS: RunnerTimeouts = { runMs: 30_000, loadMs: 180_000 }
 
+/** Most characters of printed output, or of a traceback, taken from a worker. */
+const MAX_TEXT = 100_000
+const ERROR_KINDS: RunError['kind'][] = [
+  'syntax',
+  'compile',
+  'runtime',
+  'result',
+  'timeout',
+  'cancelled',
+  'load',
+]
+
+const isNumbers = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((item) => Number.isFinite(item))
+const text = (value: unknown): string => (typeof value === 'string' ? value.slice(0, MAX_TEXT) : '')
+
+/** What a worker answered, rebuilt from the parts that are what they should be. The user's
+ * code runs in the worker and can send any message itself, so nothing in one is taken on
+ * trust: the page draws these numbers and shows this text. */
+function checked(outcome: unknown): WorkerOutcome {
+  const given = (outcome ?? {}) as Record<string, unknown>
+  const output = text(given.output)
+  if (given.ok === true && isNumbers(given.positions)) {
+    return { ok: true, positions: given.positions, output }
+  }
+  if (given.ok === true && Array.isArray(given.weights) && given.weights.every(isNumbers)) {
+    return { ok: true, weights: given.weights, output }
+  }
+  if (given.ok === false && typeof given.error === 'object' && given.error !== null) {
+    const error = given.error as Record<string, unknown>
+    return {
+      ok: false,
+      error: {
+        kind: ERROR_KINDS.find((kind) => kind === error.kind) ?? 'runtime',
+        message: text(error.message),
+        line: Number.isInteger(error.line) ? (error.line as number) : null,
+        traceback: text(error.traceback),
+      },
+      output,
+    }
+  }
+  return failure('result', 'The runner did not return a finite number for each bar.')
+}
+
 const failure = (kind: RunError['kind'], message: string): Failure => ({
   ok: false,
   error: { kind, message, line: null, traceback: '' },
@@ -168,7 +212,7 @@ export class WorkerRunner implements StrategyRunner {
           )
           return
         }
-        const { outcome } = message
+        const outcome = checked(message.outcome)
         finish(outcome.ok ? accept(outcome) : outcome)
       }
       const onError = (event: ErrorEvent) =>

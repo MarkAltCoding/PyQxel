@@ -127,6 +127,41 @@ describe('WorkerRunner', () => {
     await expect(result).resolves.toMatchObject({ ok: false, error: { kind: 'result' } })
   })
 
+  it('takes nothing on trust from a worker, whose code can send any message', async () => {
+    const python = runner()
+    const answer = async (outcome: unknown) => {
+      const result = python.run('code', bars)
+      await flush()
+      const worker = workers[0]!
+      worker.reply({ type: 'result', id: worker.lastRunId(), outcome } as WorkerResponse)
+      return result
+    }
+
+    for (const outcome of [
+      null,
+      { ok: true, positions: ['1', {}], output: '' },
+      { ok: true, positions: [NaN, 1], output: '' },
+      { ok: true, positions: { length: 2 }, output: '' },
+      { ok: 'yes', positions: [1, 1] },
+    ]) {
+      await expect(answer(outcome)).resolves.toMatchObject({ ok: false, error: { kind: 'result' } })
+    }
+    await expect(
+      answer({ ok: true, positions: [1, 0], output: { toString: 'x' }, extra: 1 }),
+    ).resolves.toEqual({
+      ok: true,
+      positions: [1, 0],
+      output: '',
+      timestamps: bars.map((bar) => bar.timestamp),
+    })
+    const failed = await answer({
+      ok: false,
+      error: { kind: 'made-up', message: ['x'], line: '3', traceback: 'x'.repeat(200_000) },
+    })
+    expect(failed).toMatchObject({ ok: false, error: { kind: 'runtime', message: '', line: null } })
+    expect(failed.ok ? 0 : failed.error.traceback.length).toBe(100_000)
+  })
+
   it('stops code that runs too long and starts a fresh worker for the next run', async () => {
     const python = runner()
     const stuck = python.run('while True: pass', bars)

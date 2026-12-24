@@ -85,6 +85,10 @@ where these do not reach it.
   headers stay (`test_responses_carry_security_headers`); the web app never writes markup
   from a string (`test_the_web_app_never_inserts_raw_html`), and Claude's write-ups are made
   inert (`test_write_ups_are_cut_made_inert...`).
+- **Strategies have no way out.** Custom strategy code cannot reach the network from its
+  worker, with or without the website's policy, which the installed apps' scripts are served
+  without (`web/e2e/sandbox.spec.ts`; `runners/lockdown.ts` closes each way), and the page
+  checks every message a worker sends (`workerRunner.test.ts`).
 - **The API only grows.** Today's schema keeps every route, field, and enum value of the
   last release, and adds no required request field (`tests/test_api_contract.py`, against
   `tests/released-openapi.json`, which `scripts/release.sh` refreshes).
