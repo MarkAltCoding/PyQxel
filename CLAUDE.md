@@ -57,6 +57,9 @@ where these do not reach it.
   `client.host` (`test_attempts_are_limited_by_client_address_alone`); limits on guessing
   are `shared` through Redis (`test_every_guessing_limit_is_shared...`); emails are
   compared through `normalize_email` (`test_a_look_alike_address_does_not_join_another_account`).
+  No one address can use up the day's emails
+  (`test_one_client_cannot_use_up_the_servers_daily_emails`), and an address is emailed only
+  if it can reach no other inbox (`test_an_address_that_would_reach_another_inbox_is_refused`).
 - **Secrets stay secret.** PyQxel keys, sign-in links, and recovery codes are stored only
   as hashes (`test_keys_and_emailed_link_codes_are_stored_only_as_hashes`); two-factor secrets and opted-in provider keys only encrypted
   (`test_the_secret_is_encrypted_and_the_recovery_codes_hashed`, `test_opting_in_stores_*`);

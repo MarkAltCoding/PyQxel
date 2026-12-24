@@ -22,7 +22,6 @@ so guessing one account's password from many addresses is as slow as from one.
 
 import html
 import logging
-import re
 from datetime import timedelta
 from typing import Annotated
 
@@ -36,9 +35,9 @@ from app.core.oauth import configured_providers
 from app.core.text import listed
 from app.db import two_factor
 from app.core.devices import device_label
-from app.core.identity import client_address
+from app.core.identity import client_address, mailbox
 from app.api.mail import MailUnavailableError, deliver
-from app.core.email import Email, EmailSender, email_sender, site_url
+from app.core.email import Email, EmailSender, email_sender, is_one_address, site_url
 from app.core.passwords import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, password_problem
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.identity import normalize_email
@@ -61,11 +60,8 @@ router = APIRouter()
 
 Session = Annotated[AsyncSession, Depends(get_session)]
 
-EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-"""An address with one ``@`` and a dot after it; whether it receives mail is proven by
-the link, not by its form."""
-
 HOUR = 60 * 60.0
+DAY = 24 * HOUR
 ATTEMPTS_PER_ADDRESS: int = 30
 """Password sign-ins one client address may try a minute. Generous, since many people can
 share one address (a campus, an office, or a phone carrier's network); the limit per
@@ -81,8 +77,17 @@ addresses' worth of :data:`ATTEMPTS_PER_ADDRESS`, so no one address can use it u
 LINKS_PER_ADDRESS: int = 20
 """Links one client address may ask for an hour, enough for a class or an office signing up
 together from one shared address."""
+LINKS_PER_ADDRESS_A_DAY: int = 60
+"""Links one client address may ask for a day: a small part of the server's daily emails
+(:data:`app.db.sent_emails.ASKED_PER_DAY`), so no one can use them up and keep everyone
+else from signing in."""
 LINKS_PER_EMAIL: int = 3
-"""Links one email address may be sent an hour, so nobody can flood someone's inbox."""
+"""Links one inbox may be sent an hour, so nobody can flood someone's inbox."""
+LINKS_PER_EMAIL_A_DAY: int = 10
+"""Links one inbox may be sent a day."""
+LINKS_PER_SERVER: int = 120
+"""Links the whole server sends an hour, so that many addresses asking at once cannot spend
+the day's emails in a few minutes."""
 
 
 class PasswordSignInInfo(BaseModel):
@@ -191,7 +196,7 @@ def _sender() -> tuple[EmailSender, str]:
 def _email(value: str) -> str:
     """``value`` as accounts store addresses, or a 422 if it is not one."""
     email = normalize_email(value)
-    if not EMAIL_PATTERN.fullmatch(email):
+    if not is_one_address(email):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="That is not an email address.",
@@ -291,17 +296,23 @@ async def send_password_link(body: EmailAddress, request: Request, session: Sess
     either way an email is sent.
 
     Returns 404 when this server cannot send email, 422 for something that is not an
-    email address, 429 beyond 20 links an hour from one client or three to one address,
-    and 503 when accounts are unavailable or the email could not be sent (while email is
-    stopped, after the server's daily number, or when it fails).
+    email address, 429 beyond 20 links an hour (60 a day) from one client or three an hour
+    (10 a day) to one inbox, or when the whole server is asked for too many, and 503 when
+    accounts are unavailable or the email could not be sent (while email is stopped, after
+    the server's daily number, or when it fails).
     """
     sender, site = _sender()
     email = _email(body.email)
     try:
-        await check_rate_limit(
-            f"password-link:{_address(request)}", LINKS_PER_ADDRESS, None, HOUR, shared=True
-        )
-        await check_rate_limit(f"password-link:{email}", LINKS_PER_EMAIL, None, HOUR, shared=True)
+        # The server's own limit comes last, so refused requests do not use it up.
+        for name, limit, window in (
+            (_address(request), LINKS_PER_ADDRESS, HOUR),
+            (_address(request), LINKS_PER_ADDRESS_A_DAY, DAY),
+            (mailbox(email), LINKS_PER_EMAIL, HOUR),
+            (mailbox(email), LINKS_PER_EMAIL_A_DAY, DAY),
+            ("all", LINKS_PER_SERVER, HOUR),
+        ):
+            await check_rate_limit(f"password-link:{name}", limit, None, window, shared=True)
     except RateLimitExceeded as exc:
         raise _too_many(exc, "Too many emails asked for; please try again later.") from exc
     try:

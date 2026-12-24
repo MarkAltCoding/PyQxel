@@ -14,6 +14,7 @@ import re
 import smtplib
 import ssl
 import sys
+import unicodedata
 from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -138,6 +139,28 @@ class SmtpSender:
             server.starttls(context=ssl.create_default_context())
             server.login(self.username, self.password.get_secret_value())
             server.send_message(message)
+
+
+ADDRESS_PATTERN: re.Pattern[str] = re.compile(
+    r"(?!.*=\?)[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+", re.UNICODE
+)
+"""An address made only of the characters one needs without quoting, with a dot in its
+domain, and no encoded word (``=?``)."""
+
+
+def is_one_address(address: str) -> bool:
+    """Whether ``address`` is written so that an email to it goes there and nowhere else.
+    Whether it receives mail is proven by the link sent to it, not by its form.
+
+    A ``To`` header can hold several addresses, names, comments, quotes, and encoded words,
+    so text such as ``1,someone@example.com`` or ``"someone@example.com"`` looks like an
+    address of its own but reaches someone else's inbox, past the limit on what one inbox is
+    sent. Only plain addresses are taken, and none with a look-alike letter that mail
+    servers read as a plain one, such as a full-width "e"."""
+    return (
+        ADDRESS_PATTERN.fullmatch(address) is not None
+        and unicodedata.normalize("NFKC", address) == address
+    )
 
 
 def _message(email: Email, sender: str) -> EmailMessage:

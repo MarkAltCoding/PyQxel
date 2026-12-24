@@ -24,6 +24,7 @@ from app.core import rate_limit
 from app.core.config import Settings
 from app.core.email import Email, email_sender, site_url
 from app.core.passwords import password_problem, verify_password
+from app.db import sent_emails
 from app.db.passwords import EmailLink
 from app.db.session import get_sessionmaker
 from app.db.tables import ApiKeyRecord, EmailLinkRecord, UserRecord
@@ -417,6 +418,76 @@ def test_links_from_one_address_are_limited(client: TestClient, mail: FakeSender
     for attempt in range(password_signin.LINKS_PER_ADDRESS):
         assert _ask(client, f"inbox{attempt}@example.com").status_code == 202
     assert _ask(client, "inbox-more@example.com").status_code == 429
+
+
+def test_one_client_cannot_use_up_the_servers_daily_emails(
+    client: TestClient, mail: FakeSender, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The emails one address may ask for in a day are a small part of the server's, so it
+    cannot keep everyone else from signing in; nor can one inbox be filled all day."""
+    assert password_signin.LINKS_PER_ADDRESS_A_DAY * 5 <= sent_emails.ASKED_PER_DAY
+    assert password_signin.LINKS_PER_SERVER * 2 < sent_emails.ASKED_PER_DAY
+    monkeypatch.setattr(password_signin, "LINKS_PER_ADDRESS_A_DAY", 2)
+    monkeypatch.setattr(password_signin, "LINKS_PER_EMAIL_A_DAY", 1)
+    assert _ask(client, "one@example.com").status_code == 202
+    assert _ask(client, "two@example.com").status_code == 202
+    assert _ask(client, "three@example.com").status_code == 429
+    _address(monkeypatch, "203.0.113.77")
+    assert _ask(client, "one@example.com").status_code == 429
+
+
+def test_many_clients_together_cannot_spend_the_days_emails_at_once(
+    client: TestClient, mail: FakeSender, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(password_signin, "LINKS_PER_SERVER", 3)
+    answers = []
+    for number in range(4):
+        _address(monkeypatch, f"203.0.113.{number}")
+        answers.append(_ask(client, f"inbox{number}@example.com").status_code)
+    assert answers == [202, 202, 202, 429]
+
+
+def test_spellings_of_one_inbox_share_its_limit(
+    client: TestClient, mail: FakeSender, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spellings = ["some.one@gmail.com", "someone+a@gmail.com", "SomeOne@googlemail.com"]
+    for number, address in enumerate(spellings):
+        _address(monkeypatch, f"203.0.113.{number}")
+        assert _ask(client, address).status_code == 202
+    _address(monkeypatch, "198.51.100.9")
+    assert _ask(client, "s.o.m.e.one+b@gmail.com").status_code == 429
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "1,victim@example.com",
+        "victim@example.com,b",
+        "x<victim@example.com>",
+        "(note)victim@example.com",
+        '"name"victim@example.com',
+        '"victim@example.com"',
+        "a;b@example.com",
+        "=?utf-8?q?victim=40example.com=2C?=@example.com",
+        "vic\u200btim@example.com",
+        "victim@\uff45xample.com",
+    ],
+)
+def test_an_address_that_would_reach_another_inbox_is_refused(
+    client: TestClient, mail: FakeSender, address: str
+) -> None:
+    """Each of these is a different text from ``victim@example.com``, so it would get a
+    limit of its own, but an email to it would reach that inbox or hide where it goes."""
+    assert _ask(client, address).status_code == 422
+    assert mail.sent == []
+
+
+@pytest.mark.parametrize("address", ["o'brien+x@example.co.uk", "a_b-c.d@sub.example.com"])
+def test_ordinary_addresses_are_accepted(
+    client: TestClient, mail: FakeSender, address: str
+) -> None:
+    assert _ask(client, address).status_code == 202
+    assert [email.to for email in mail.sent] == [address]
 
 
 def test_something_that_is_not_an_address_is_refused(client: TestClient, mail: FakeSender) -> None:

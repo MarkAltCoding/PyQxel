@@ -42,6 +42,17 @@ def test_the_client_address_is_the_one_cloud_run_appended() -> None:
     assert client_address(_request([])) == "10.0.0.1"
 
 
+def test_moving_within_one_ipv6_network_does_not_get_a_fresh_limit() -> None:
+    """One home or server is given a whole /64 of IPv6 addresses, so they count as one."""
+
+    def counted_as(address: str) -> str:
+        return client_address(_request([(b"x-forwarded-for", address.encode())]))
+
+    assert counted_as("2001:db8:1:2::1") == counted_as("2001:db8:1:2:ffff:1:2:3")
+    assert counted_as("2001:db8:1:2::1") != counted_as("2001:db8:1:3::1")
+    assert counted_as("::ffff:203.0.113.9") == counted_as("203.0.113.9") == "203.0.113.9"
+
+
 def test_a_spoofed_forwarded_header_does_not_get_a_fresh_sign_in_limit() -> None:
     rate_limit.clear_local_counts()
 

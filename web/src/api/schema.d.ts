@@ -142,9 +142,10 @@ export interface paths {
      *     either way an email is sent.
      *
      *     Returns 404 when this server cannot send email, 422 for something that is not an
-     *     email address, 429 beyond 20 links an hour from one client or three to one address,
-     *     and 503 when accounts are unavailable or the email could not be sent (while email is
-     *     stopped, after the server's daily number, or when it fails).
+     *     email address, 429 beyond 20 links an hour (60 a day) from one client or three an hour
+     *     (10 a day) to one inbox, or when the whole server is asked for too many, and 503 when
+     *     accounts are unavailable or the email could not be sent (while email is stopped, after
+     *     the server's daily number, or when it fails).
      */
     post: operations['send_password_link_api_v1_auth_password_link_post']
     delete?: never

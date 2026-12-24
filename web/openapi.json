@@ -28703,7 +28703,7 @@
     },
     "/api/v1/auth/password/link": {
       "post": {
-        "description": "Email ``email`` a link to choose a password, which makes the account if the\naddress has none. The answer is the same either way.\n\nThe email is sent before the answer, so a link that could not be sent is never\nreported as sent. That says nothing about whether the address has an account, since\neither way an email is sent.\n\nReturns 404 when this server cannot send email, 422 for something that is not an\nemail address, 429 beyond 20 links an hour from one client or three to one address,\nand 503 when accounts are unavailable or the email could not be sent (while email is\nstopped, after the server's daily number, or when it fails).",
+        "description": "Email ``email`` a link to choose a password, which makes the account if the\naddress has none. The answer is the same either way.\n\nThe email is sent before the answer, so a link that could not be sent is never\nreported as sent. That says nothing about whether the address has an account, since\neither way an email is sent.\n\nReturns 404 when this server cannot send email, 422 for something that is not an\nemail address, 429 beyond 20 links an hour (60 a day) from one client or three an hour\n(10 a day) to one inbox, or when the whole server is asked for too many, and 503 when\naccounts are unavailable or the email could not be sent (while email is stopped, after\nthe server's daily number, or when it fails).",
         "operationId": "send_password_link_api_v1_auth_password_link_post",
         "requestBody": {
           "content": {
