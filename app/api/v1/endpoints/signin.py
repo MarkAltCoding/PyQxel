@@ -443,7 +443,14 @@ async def _finish(
             else f"{oauth.label} did not complete the sign-in. Please try again."
         )
         return _back(request, challenge, error=message)
-    if parts is None or not code or not state or not secrets.compare_digest(parts[0], state):
+    # Compared as bytes: text outside ASCII, which anyone can put in the URL, is refused by
+    # compare_digest with an error.
+    if (
+        parts is None
+        or not code
+        or not state
+        or not secrets.compare_digest(parts[0].encode(), state.encode(errors="replace"))
+    ):
         return _back(
             request,
             challenge,

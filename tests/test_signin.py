@@ -230,6 +230,7 @@ def test_a_returning_identity_keeps_its_account_and_updates_its_email() -> None:
     ("params", "message"),
     [
         ({"code": "c", "state": "forged"}, "expired or was started in another browser"),
+        ({"code": "c", "state": "förged"}, "expired or was started in another browser"),
         ({"code": "c"}, "expired or was started in another browser"),
         ({"error": "access_denied"}, "Signing in with GitHub was canceled."),
     ],
@@ -293,6 +294,18 @@ def test_unverified_emails_are_refused(
 
     assert message in fragment["error"] and "key" not in fragment
     assert asyncio.run(_count(UserRecord)) == users
+
+
+@pytest.mark.parametrize("provider", ["github", "google"])
+def test_an_answer_that_is_not_json_is_explained(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """A provider having trouble may answer with a web page."""
+    _providers(monkeypatch, lambda request: httpx2.Response(200, text="<html>Busy</html>"))
+
+    fragment = _sign_in(client, provider)
+
+    assert "Please try again" in fragment["error"] and "key" not in fragment
 
 
 def test_a_refused_code_is_explained(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

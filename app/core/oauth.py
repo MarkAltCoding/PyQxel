@@ -107,6 +107,10 @@ class OAuthProvider:
                 return await self._identity(client, payload)
             except httpx2.HTTPError as exc:
                 raise OAuthError(f"{self.label} could not be reached: {exc}") from exc
+            except ValueError as exc:  # Not JSON, as an error page is not.
+                raise OAuthError(
+                    f"{self.label} answered in a way PyQxel could not read. Please try again."
+                ) from exc
 
     async def _identity(self, client: httpx2.AsyncClient, payload: dict[str, Any]) -> Identity:
         """Who signed in, from the provider's token response."""
