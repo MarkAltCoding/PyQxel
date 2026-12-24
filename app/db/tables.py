@@ -980,6 +980,8 @@ class RefreshProgressRecord(Base):
     bursts: Mapped[int] = mapped_column(Integer, default=0)
     burst_seconds: Mapped[float] = mapped_column(Float, default=0.0)
     """The time the bursts took on the server, which the run's cost counts."""
+    cache_commands: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    """The commands the bursts sent the shared cache, which the run's cost counts too."""
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_burst_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     """When the last burst started; the next waits until a minute and a second after it."""

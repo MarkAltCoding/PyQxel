@@ -7,8 +7,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from fakeredis import FakeAsyncRedis
 from fastapi.testclient import TestClient
 
+from app.core.cache import cache_set, configure_cache
+from app.core.config import get_settings
 from app.core.security import decrypt_secret
 from app.db import scheduled_picks as storage
 from app.db.nightly import RUNNING, start_run
@@ -152,13 +155,22 @@ def test_a_scheduled_run_makes_each_horizons_picks_and_records_failures(
 ) -> None:
     client.put(URL, headers=_headers(key, anthropic=ANTHROPIC), json=SETTINGS)
     made: list[PicksRequest] = []
+    charged: list[int] = []
 
     async def make(user_id: str, request: PicksRequest, api_key: Any) -> None:
         made.append(request)
+        await cache_set(f"picks:{len(made)}", "1", 60)
         if request.profile.horizon.months:
             raise RuntimeError("Claude declined")
 
+    async def charge(session: Any, user_id: str, cost: int, run_id: str | None) -> None:
+        charged.append(cost)
+
     monkeypatch.setattr(job, "make_scheduled_picks", make)
+    monkeypatch.setattr(job, "charge_usage", charge)
+    monkeypatch.setattr(job, "run_cost_micros", lambda seconds: 7)
+    # A hundredth of a cent a command.
+    monkeypatch.setattr(get_settings(), "cache_100k_commands_usd", 10.0)
     record = _stored(user)
     assert record is not None
     due = storage.DuePicks(
@@ -168,13 +180,18 @@ def test_a_scheduled_run_makes_each_horizons_picks_and_records_failures(
         request=PicksRequest.model_validate(record.request),
     )
 
-    asyncio.run(job.run_scheduled_picks(due))
+    configure_cache(FakeAsyncRedis(decode_responses=True))
+    try:
+        asyncio.run(job.run_scheduled_picks(due))
+    finally:
+        configure_cache(None)
 
     assert [r.profile.horizon.label for r in made] == ["1 week", "1 month"]
     assert all(r.profile.notes == "no banks" for r in made), "the tailoring is kept"
     after = _stored(user)
     assert after is not None and after.running_since is None
     assert after.last_error is not None and "monthly" in after.last_error
+    assert charged == [207], "its time, and a cache command for each list tried"
 
 
 def test_a_scheduled_run_skips_the_first_pass_its_stored_request_asks_for(

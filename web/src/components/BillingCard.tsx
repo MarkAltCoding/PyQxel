@@ -116,8 +116,8 @@ export function BillingCard() {
             </>
           }
         >
-          PyQxel is free to use. Only the nightly screener refresh costs money: you pay its server
-          time at cost, with nothing added.
+          PyQxel is free to use. Only the nightly screener refresh costs money: you pay its server,
+          database, and cache use at cost, with nothing added.
         </ReadMore>
       </div>
 

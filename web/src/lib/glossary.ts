@@ -2077,8 +2077,8 @@ const entries = {
   // ── Billing ──
   billing: {
     title: 'Billing',
-    what: 'What you pay for the nightly screener refresh: its server and database time at cost, plus Stripe’s fees on your payments. Everything else is free.',
-    good: 'The S&P 500 costs about a cent a night; every US stock and ETF up to about 10 cents.',
+    what: 'What you pay for the nightly screener refresh: its server, database, and cache use at cost, plus Stripe’s fees on your payments. The rest is free.',
+    good: 'The S&P 500 costs a cent or two a night; every US stock and ETF, about 18 to 25 cents.',
     note: 'With neither credit nor a subscription, the refresh pauses; nothing else changes.',
   },
   billingCredit: {
@@ -2090,7 +2090,8 @@ const entries = {
   billingLast30Days: {
     title: 'Last 30 days',
     what: 'What your refreshes cost in the last 30 days, and how many ran.',
-    formula: 'Cost = Σ refresh seconds × (server + database price) ÷ refreshes sharing',
+    formula:
+      'Cost = Σ [refresh seconds × (server + database price) ÷ refreshes sharing + cache commands × price]',
     note: 'Failed refreshes are billed too, usually a fraction of a cent.',
   },
   billingTopUp: {

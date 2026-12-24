@@ -42,6 +42,10 @@
 #                             which each refresh pays its share of the database's time:
 #                             0.106 on Neon's Launch plan; refreshes pay nothing for it
 #                             while it is unset (Neon's free plan); kept when unset
+#   CACHE_100K_COMMANDS_USD   what the Redis host charges for 100,000 commands, from which
+#                             each refresh pays for those it sends: 0.20 on Upstash's
+#                             pay-as-you-go plan; refreshes pay nothing for them while it
+#                             is unset (Upstash's free plan) or 0; kept when unset
 #   REFUND_REQUEST_EMAIL      where Settings' refund requests are emailed; PyQxel's
 #                             support inbox when unset; kept when unset
 #   GITHUB_CLIENT_ID          the GitHub OAuth app people sign in with, beside the
@@ -74,6 +78,7 @@ GITHUB_CLIENT_ID="${GITHUB_CLIENT_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"
 DATABASE_CU_HOUR_USD="${DATABASE_CU_HOUR_USD:-}"
+CACHE_100K_COMMANDS_USD="${CACHE_100K_COMMANDS_USD:-}"
 REFUND_REQUEST_EMAIL="${REFUND_REQUEST_EMAIL:-}"
 EMAIL_FROM="${EMAIL_FROM:-}"
 SMTP_HOST="${SMTP_HOST:-}"
@@ -118,7 +123,7 @@ env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env
 print(next((e.get("value", "") for e in env if e["name"] == sys.argv[1]), ""))
 ' "$1" 2>/dev/null || true
 }
-for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME DATABASE_CU_HOUR_USD; do
+for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME DATABASE_CU_HOUR_USD CACHE_100K_COMMANDS_USD; do
     if [[ -z "${!name}" ]]; then
         value="$(running_env "$name")"
         if [[ -n "$value" ]]; then
@@ -258,7 +263,7 @@ env_vars="^|^DATABASE_PGBOUNCER=true|SEC_USER_AGENT=$SEC_USER_AGENT"
 if [[ -n "$CORS_ORIGINS" ]]; then
     env_vars+="|CORS_ORIGINS=$CORS_ORIGINS"
 fi
-for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME DATABASE_CU_HOUR_USD; do
+for name in GITHUB_CLIENT_ID GOOGLE_CLIENT_ID ADMIN_EMAIL REFUND_REQUEST_EMAIL EMAIL_FROM PUBLIC_URL SMTP_HOST SMTP_USERNAME DATABASE_CU_HOUR_USD CACHE_100K_COMMANDS_USD; do
     if [[ -n "${!name}" ]]; then env_vars+="|$name=${!name}"; fi
 done
 # The service starts the nightly job when a refresh is due, on Cloud Scheduler's hourly

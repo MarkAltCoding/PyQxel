@@ -358,6 +358,13 @@ class Settings(BaseSettings):
         description="How long the database's compute stays awake after its last query "
         "before it sleeps (Neon's scale-to-zero delay), which a refresh's end also costs.",
     )
+    cache_100k_commands_usd: float = Field(
+        default=0.0,
+        ge=0,
+        description="What the hosted Redis charges for 100,000 commands, in dollars: 0 while "
+        "Upstash's free plan covers it, 0.20 on its pay-as-you-go plan. A nightly refresh, "
+        "and a list of picks made with no one waiting, pays for those it sends, at cost.",
+    )
     web_search_max_uses: int = Field(
         default=6,
         ge=1,

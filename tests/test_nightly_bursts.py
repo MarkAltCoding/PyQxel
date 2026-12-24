@@ -10,10 +10,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from fakeredis import FakeAsyncRedis
 from pydantic import SecretStr
 from sqlalchemy import select
 
-from app.core.cache import clear_memory_cache, configure_cache
+from app.core.cache import cache_increment, clear_memory_cache, configure_cache
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys
 from app.data import fetcher, screener_metrics
@@ -831,6 +832,61 @@ def test_a_refresh_costs_its_bursts_and_its_share_of_the_finishing_job(
     assert seconds[-1] > 0  # The bursts' time, at the service's rates.
     # The owner, who pays the cloud bill, is never charged.
     assert _credit(user) == (1_000_000 if owner else 1_000_000 - 1_007)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_refresh_pays_for_the_cache_commands_it_sent(
+    fails: bool,
+    user: User,
+    seen: dict[str, list[str]],
+    bursts: Asked,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Those of every burst, kept between them, and of its finishing stage, whether the
+    refresh succeeds or fails, and none that others sent beside it."""
+    monkeypatch.setattr(get_settings(), "nightly_billed", True)
+    # A hundredth of a cent a command.
+    monkeypatch.setattr(get_settings(), "cache_100k_commands_usd", 10.0)
+    _billing_account(user, 1_000_000)
+    _opt_in(user)
+    burst = getattr(job, "fetch_metrics_burst")
+    histories = getattr(job, "fetch_histories")
+
+    async def counting_burst(*args: Any) -> FinnhubBurst:
+        await cache_increment("a-burst", 60)
+        await cache_increment("a-burst", 60)
+        found: FinnhubBurst = await burst(*args)
+        return found
+
+    async def counting_histories(*args: Any, **options: Any) -> Any:
+        for _ in range(4):
+            await cache_increment("histories", 60)
+        if fails:
+            raise RuntimeError("The finishing stage failed.")
+        return await histories(*args, **options)
+
+    monkeypatch.setattr(job, "fetch_metrics_burst", counting_burst)
+    monkeypatch.setattr(job, "fetch_histories", counting_histories)
+    monkeypatch.setattr(job, "burst_cost_micros", lambda total: 0)
+    monkeypatch.setattr(job, "run_cost_micros", lambda share: 0)
+    _bursts_on(monkeypatch)
+    # Known already, so no burst asks Redis for it.
+    fetcher.note_finnhub_limit(FINNHUB, 60)
+    configure_cache(FakeAsyncRedis(decode_responses=True))
+    try:
+        assert asyncio.run(job.refresh_due_users()) == 1
+    finally:
+        configure_cache(None)
+        fetcher.clear_alpha_vantage_memory()
+
+    # Two for each burst call and four for the histories, with an expiry for each counter.
+    commands = 2 * len(bursts) + 1 + 4 + 1
+    run = _run(_run_ids()[0])
+    assert len(bursts) > 1
+    assert run.status == ("failed" if fails else "succeeded")
+    assert run.cost_micros == commands * 100
+    assert _credit(user) == 1_000_000 - commands * 100
 
 
 def test_a_refresh_pays_its_share_of_the_databases_time(

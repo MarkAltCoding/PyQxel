@@ -66,7 +66,8 @@ finishes the refreshes whose bursts are done.
 On a server that bills (``STRIPE_SECRET_KEY`` set), a refresh runs only for a user with
 credit left or a usage subscription, and each costs its user its share of the job's time
 at Cloud Run's rates (:func:`run_cost_micros`), shared with the refreshes running beside
-it (:class:`JobClock`), paid as :mod:`app.db.billing` explains. A faster Finnhub plan
+it (:class:`JobClock`), and the commands it sent the shared cache
+(:func:`cache_cost_micros`), paid as :mod:`app.db.billing` explains. A faster Finnhub plan
 makes a refresh shorter, and so cheaper.
 """
 
@@ -97,7 +98,7 @@ from app.api.v1.endpoints.picks import (
     make_picks_prompt,
 )
 from app.api.v1.endpoints.research import check_ai_limits
-from app.core.cache import cache_get, cache_set, cache_shared
+from app.core.cache import cache_get, cache_set, cache_shared, track_commands
 from app.core.config import get_settings
 from app.core.credentials import ProviderKeys, use_provider_keys
 from app.core.security import CredentialsUnavailableError
@@ -140,6 +141,7 @@ from app.db.billing import (
     burst_cost_micros,
     charge_usage,
     database_cost_micros,
+    cache_cost_micros,
     database_run_micros,
     refresh_paid_for,
     run_budget,
@@ -1049,14 +1051,18 @@ async def refresh_user(
             store_history=False,
         )
     )
-    with usage.track() as sent:
+    with usage.track() as sent, track_commands() as cached:
         try:
             result = await _unless_stopped(
                 build_user_universe(
                     due.user_id, now, due.price_history_limits, due.etfs_scanned_at, due.choice
                 ),
                 due,
-                lambda: run_cost_micros(clock.seconds(counting)) + _database_so_far(now),
+                lambda: (
+                    run_cost_micros(clock.seconds(counting))
+                    + _database_so_far(now)
+                    + cache_cost_micros(cached.sent)
+                ),
                 budget,
             )
         except Exception as exc:
@@ -1065,7 +1071,7 @@ async def refresh_user(
                 logger.info("User %s's nightly refresh was stopped: %s", due.user_id, exc)
             else:
                 logger.warning("User %s's nightly refresh failed: %s", due.user_id, exc)
-            cost = run_cost_micros(clock.stop(counting))
+            cost = run_cost_micros(clock.stop(counting)) + cache_cost_micros(cached.sent)
             async with get_sessionmaker()() as session:
                 cost += await database_run_micros(session, run_id, now, _now())
                 await finish_run(
@@ -1079,7 +1085,7 @@ async def refresh_user(
                 await _charge(session, user, run_id, cost)
             await usage.flush()
             return
-    cost = run_cost_micros(clock.stop(counting))
+    cost = run_cost_micros(clock.stop(counting)) + cache_cost_micros(cached.sent)
     async with get_sessionmaker()() as session:
         cost += await database_run_micros(session, run_id, now, _now())
         if result.scanned_etfs:
@@ -1163,20 +1169,21 @@ async def run_scheduled_picks(due: DuePicks, after: "asyncio.Task[None] | None" 
     clock = time.monotonic()
     # No one waits on it, so it waits out providers' limits rather than leave data out.
     unattended = UNATTENDED.set(True)
-    for which in due.which:
-        profile = due.request.profile.model_copy(update={"horizon": horizon_for(which)})
-        # A schedule never runs the paid first pass; the score leaders stand in for it.
-        request = without_first_pass(due.request).model_copy(update={"profile": profile})
-        try:
-            await check_ai_limits(user)
-            await make_scheduled_picks(user.id, request, due.keys.anthropic)
-        except HTTPException as exc:
-            errors.append(f"The {which} picks were not made: {exc.detail}")
-        except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
-            logger.warning("User %s's %s picks failed: %s", due.user_id, which, exc)
-            errors.append(f"The {which} picks were not made: {exc or type(exc).__name__}")
+    with track_commands() as cached:
+        for which in due.which:
+            profile = due.request.profile.model_copy(update={"horizon": horizon_for(which)})
+            # A schedule never runs the paid first pass; the score leaders stand in for it.
+            request = without_first_pass(due.request).model_copy(update={"profile": profile})
+            try:
+                await check_ai_limits(user)
+                await make_scheduled_picks(user.id, request, due.keys.anthropic)
+            except HTTPException as exc:
+                errors.append(f"The {which} picks were not made: {exc.detail}")
+            except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
+                logger.warning("User %s's %s picks failed: %s", due.user_id, which, exc)
+                errors.append(f"The {which} picks were not made: {exc or type(exc).__name__}")
     UNATTENDED.reset(unattended)
-    cost = run_cost_micros(time.monotonic() - clock)
+    cost = run_cost_micros(time.monotonic() - clock) + cache_cost_micros(cached.sent)
     async with get_sessionmaker()() as session:
         await finish_picks_run(session, due.user_id, " ".join(errors) or None)
         if not user.is_admin:
@@ -1217,19 +1224,20 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
     # "The prompt was not made" or "The picks were not made".
     failed = "The prompt was not made" if due.kind == "prompt" else "The picks were not made"
     try:
-        if due.kind == "prompt":
-            # The same prompt a list made in the app sends, from the same data; no Claude.
-            # It holds no database session through the hours it gathers, so the database
-            # cannot close one under it (:func:`make_picks_prompt`).
-            exported = await make_picks_prompt(user.id, due.request)
-            prompt = exported.model_dump(mode="json")
-        else:
-            assert due.keys.anthropic is not None
-            await check_ai_limits(user)
-            made = await make_scheduled_picks(
-                user.id, due.request, due.keys.anthropic, handoff=False
-            )
-            picks_id = None if made.id is None else str(made.id)
+        with track_commands() as cached:
+            if due.kind == "prompt":
+                # The same prompt a list made in the app sends, from the same data; no Claude.
+                # It holds no database session through the hours it gathers, so the database
+                # cannot close one under it (:func:`make_picks_prompt`).
+                exported = await make_picks_prompt(user.id, due.request)
+                prompt = exported.model_dump(mode="json")
+            else:
+                assert due.keys.anthropic is not None
+                await check_ai_limits(user)
+                made = await make_scheduled_picks(
+                    user.id, due.request, due.keys.anthropic, handoff=False
+                )
+                picks_id = None if made.id is None else str(made.id)
     except HTTPException as exc:
         error = f"{failed}: {exc.detail}"
     except Exception as exc:  # Recorded for the user, never stopping anyone else's run.
@@ -1238,7 +1246,7 @@ async def run_background_picks(due: DueBackgroundPicks) -> None:
     finally:
         RUN_LIMIT.reset(limit)
         UNATTENDED.reset(unattended)
-    cost = run_cost_micros(time.monotonic() - clock)
+    cost = run_cost_micros(time.monotonic() - clock) + cache_cost_micros(cached.sent)
     async with get_sessionmaker()() as session:
         await finish_background(session, due.user_id, picks_id, error, prompt)
         if not user.is_admin:
@@ -1593,9 +1601,10 @@ async def _end_run(
 ) -> None:
     """End a refresh run in bursts as failed with ``error`` (or ``stopped``, saying why),
     keeping the user's universe from before, charging what its bursts (and ``job_micros``
-    of the nightly job) and its share of the database's time cost, and deleting its
-    progress and staged metrics."""
+    of the nightly job), its share of the database's time, and its cache commands cost, and
+    deleting its progress and staged metrics."""
     cost = burst_cost_micros(progress.burst_seconds) + job_micros
+    cost += cache_cost_micros(progress.cache_commands)
     async with get_sessionmaker()() as session:
         cost += await database_run_micros(session, progress.run_id, progress.started_at, _now())
         user = await get_user(session, progress.user_id)
@@ -1652,8 +1661,10 @@ async def run_burst(
         await _end_run(progress, UNREADABLE_KEYS.format(error=exc))
         return True
     if reason is None and budget is not None:
-        so_far = burst_cost_micros(progress.burst_seconds) + database_cost_micros(
-            max(0.0, (now - progress.started_at).total_seconds())
+        so_far = (
+            burst_cost_micros(progress.burst_seconds)
+            + database_cost_micros(max(0.0, (now - progress.started_at).total_seconds()))
+            + cache_cost_micros(progress.cache_commands)
         )
         if so_far >= budget:
             reason = OUT_OF_CREDIT
@@ -1676,11 +1687,12 @@ async def run_burst(
     clock = clock or JobClock()
     counting = clock.start()
     staged: list[tuple[str, MetricKind, ProviderScreenMetrics]] = []
-    with usage.track() as sent:
+    with usage.track() as sent, track_commands() as cached:
         try:
             await _advance(progress, run.choice, due, now, staged, sent)
         except Exception as exc:
             progress.burst_seconds += clock.stop(counting)
+            progress.cache_commands += cached.sent
             _add_usage(progress, sent)
             logger.warning("User %s's nightly refresh failed: %s", progress.user_id, exc)
             await _end_run(progress, str(exc) or type(exc).__name__)
@@ -1689,6 +1701,7 @@ async def run_burst(
             clock.stop(counting)
             raise
         progress.burst_seconds += clock.stop(counting)
+        progress.cache_commands += cached.sent
         progress.bursts += 1
         _add_usage(progress, sent)
     async with get_sessionmaker()() as session:
@@ -1839,12 +1852,17 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
         gathered = await _gathered_from(progress, staged)
         return await _finish(progress.user_id, progress.started_at, limits, gathered, at_stage)
 
-    with usage.track() as sent:
+    with usage.track() as sent, track_commands() as cached:
         try:
             result = await _unless_stopped(
                 work(),
                 replace(due, keys=running_on),
-                lambda: bursts_micros + job_micros() + _database_so_far(progress.started_at),
+                lambda: (
+                    bursts_micros
+                    + job_micros()
+                    + _database_so_far(progress.started_at)
+                    + cache_cost_micros(progress.cache_commands + cached.sent)
+                ),
                 budget,
                 beat,
             )
@@ -1855,6 +1873,7 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
             else:
                 logger.warning("User %s's nightly refresh failed: %s", progress.user_id, exc)
             _add_usage(progress, sent)
+            progress.cache_commands += cached.sent
             await _end_run(
                 progress,
                 str(exc) or type(exc).__name__,
@@ -1863,7 +1882,9 @@ async def _finish_in_job(progress: Progress, token: str, clock: JobClock) -> Non
             )
             return
         _add_usage(progress, sent)
+        progress.cache_commands += cached.sent
     cost = bursts_micros + run_cost_micros(clock.stop(counting))
+    cost += cache_cost_micros(progress.cache_commands)
     async with get_sessionmaker()() as session:
         cost += await database_run_micros(session, run_id, progress.started_at, _now())
         if result.scanned_etfs:

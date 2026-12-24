@@ -1,8 +1,9 @@
 """Each user's prepaid credit, automatic top-ups, usage subscription, and their history.
 
 PyQxel charges users what their nightly refreshes cost it to compute, at cost: the
-server's and the nightly job's time on Cloud Run, and the time the refresh keeps the
-database's compute awake (:func:`database_run_micros`, once the database is paid for). A
+server's and the nightly job's time on Cloud Run, the time the refresh keeps the
+database's compute awake (:func:`database_run_micros`, once the database is paid for), and
+the commands it sends the shared cache (:func:`cache_cost_micros`, once that is). A
 refresh's cost is paid from the user's prepaid credit first; what credit does not cover is
 billed through their usage subscription, if they have one, by reporting it to Stripe's
 meter (:func:`app.billing.stripe_api.report_usage`).
@@ -84,6 +85,10 @@ PICKS_RUN_SECONDS: float = 15 * 60
 """What a run of scheduled picks is expected to take, at most, waiting out a free plan's
 per-minute limits."""
 
+FIRST_RUN_CACHE_COMMANDS: int = 1_000
+"""The commands a user's first refresh is expected to send the shared cache: about three for
+each burst, and a refresh of every US stock and ETF takes up to about 240."""
+
 RECENT_RUNS: int = 5
 """Recent refreshes whose costs set what the next is expected to cost."""
 
@@ -121,6 +126,14 @@ def database_cost_micros(seconds: float) -> int:
     return round(
         hours * settings.database_compute_units * settings.database_cu_hour_usd * MICROS_PER_DOLLAR
     )
+
+
+def cache_cost_micros(commands: int) -> int:
+    """What ``commands`` sent to the shared cache, as :func:`app.core.cache.track_commands`
+    counts them, cost, in millionths of a dollar, at the host's rate (0 while its free plan
+    covers them)."""
+    rate = get_settings().cache_100k_commands_usd
+    return round(commands / 100_000 * rate * MICROS_PER_DOLLAR)
 
 
 def shared_seconds(
@@ -202,7 +215,11 @@ async def expected_run_micros(session: AsyncSession, user_id: str) -> int:
     ]
     if costs:
         return max(costs)
-    return run_cost_micros(FIRST_RUN_SECONDS) + database_cost_micros(FIRST_RUN_DATABASE_SECONDS)
+    return (
+        run_cost_micros(FIRST_RUN_SECONDS)
+        + database_cost_micros(FIRST_RUN_DATABASE_SECONDS)
+        + cache_cost_micros(FIRST_RUN_CACHE_COMMANDS)
+    )
 
 
 async def is_billed(session: AsyncSession, user_id: str) -> bool:

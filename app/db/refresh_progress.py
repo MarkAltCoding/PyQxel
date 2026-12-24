@@ -86,6 +86,8 @@ class Progress:
     snapshot_loaded: bool = True
     """Whether ``snapshot`` and ``snapshot_at`` were read, or set by the burst; a burst
     after the first never needs them, and :func:`save_burst` keeps the stored ones."""
+    cache_commands: int = 0
+    """The commands the run has sent the shared cache."""
     stored_limit: int | None = None
     """The plan's :data:`PLAN_LIMIT`, read alone when the plan itself was not."""
 
@@ -105,6 +107,7 @@ def _progress(record: RefreshProgressRecord) -> Progress:
         key_ids=dict(record.key_ids or {}),
         bursts=record.bursts or 0,
         burst_seconds=record.burst_seconds or 0.0,
+        cache_commands=record.cache_commands or 0,
         started_at=as_utc(record.started_at),
         lease_token=record.lease_token,
     )
@@ -158,6 +161,7 @@ async def load_for_burst(session: AsyncSession, run_id: str) -> Progress | None:
                 table.started_at,
                 table.lease_token,
                 table.plan[PLAN_LIMIT].as_integer(),
+                table.cache_commands,
             ).where(table.run_id == run_id)
         )
     ).one_or_none()
@@ -182,6 +186,7 @@ async def load_for_burst(session: AsyncSession, run_id: str) -> Progress | None:
         plan_loaded=False,
         snapshot_loaded=False,
         stored_limit=row[12],
+        cache_commands=row[13] or 0,
     )
 
 
@@ -327,6 +332,7 @@ async def save_burst(
         "usage": progress.usage or None,
         "bursts": progress.bursts,
         "burst_seconds": progress.burst_seconds,
+        "cache_commands": progress.cache_commands,
         "updated_at": now,
         "lease_until": None,
         "lease_token": None,

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { apiUrl } from '../api/client'
 import { ContactLink, LegalFooter, LegalSection } from '../components/LegalSection'
 
-const UPDATED = 'December 11, 2026'
+const UPDATED = 'December 24, 2026'
 
 /** The terms of using PyQxel and paying for its nightly refresh. Public, so they can be read
  * before signing in or paying, as Stripe requires. */
@@ -60,11 +60,12 @@ export function TermsPage() {
       <LegalSection title="Paying for the Nightly Refresh">
         <p>
           Using PyQxel is free. The one paid feature is the optional nightly screener refresh, which
-          runs on PyQxel’s cloud server and database. You pay what your refreshes cost them, at
+          runs on PyQxel’s cloud server, database, and cache. You pay what your refreshes cost them:
           Google Cloud’s price for the computing time they use and, once PyQxel pays for its
-          database, the database host’s price for the time they keep it working, plus the fees
-          Stripe charges on your own payments. Nothing is added for profit. A refresh is charged
-          whether it succeeds or fails, since the server runs either way.
+          database and its cache, their hosts’ prices for the time they keep the database working
+          and the commands they send the cache, plus the fees Stripe charges on your own payments.
+          Nothing is added for profit. A refresh is charged whether it succeeds or fails, since the
+          server runs either way.
         </p>
         <ul>
           <li>

@@ -9,12 +9,15 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from fakeredis import FakeAsyncRedis
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints import picks as picks_route
+from app.core.cache import cache_set, configure_cache
+from app.core.config import get_settings
 from app.core.security import decrypt_secret
 from app.data.fetcher import ProviderNotConfiguredError
 from app.db import background_picks as storage
@@ -131,6 +134,38 @@ def test_the_job_makes_the_list_with_hours_to_wait_and_deletes_the_keys(
     assert record is not None and record.credentials is None
     # Nothing is left waiting, so another job makes nothing.
     assert asyncio.run(job.run_background_picks_due()) == 0
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_list_pays_for_the_cache_commands_it_sent(
+    fails: bool, user: User, key: str, started: list[bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At the host's rate, beside its time on the server, whether or not it was made."""
+    client.post(URL, headers=_headers(key, anthropic=ANTHROPIC, finnhub=FINNHUB), json=BODY)
+    charged: list[int] = []
+
+    async def make(*args: Any, **kwargs: Any) -> Any:
+        for _ in range(3):
+            await cache_set("quote", "1", 60)
+        if fails:
+            raise RuntimeError("Finnhub could not be reached.")
+        return type("Made", (), {"id": uuid4()})()
+
+    async def charge(session: Any, user_id: str, cost: int, run_id: str | None) -> None:
+        charged.append(cost)
+
+    monkeypatch.setattr(job, "make_scheduled_picks", make)
+    monkeypatch.setattr(job, "charge_usage", charge)
+    monkeypatch.setattr(job, "run_cost_micros", lambda seconds: 7)
+    # A hundredth of a cent a command.
+    monkeypatch.setattr(get_settings(), "cache_100k_commands_usd", 10.0)
+    configure_cache(FakeAsyncRedis(decode_responses=True))
+    try:
+        assert asyncio.run(job.run_background_picks_due()) == 1
+    finally:
+        configure_cache(None)
+
+    assert charged == [307]
 
 
 def test_a_failed_run_says_why_without_the_key(

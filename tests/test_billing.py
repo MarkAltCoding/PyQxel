@@ -228,6 +228,15 @@ def test_a_run_costs_its_share_of_the_jobs_time() -> None:
     assert billing.run_cost_micros(3600) == 72_000
 
 
+def test_cache_commands_cost_what_the_host_charges(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Free while the rate is 0, as on Upstash's free plan.
+    assert billing.cache_cost_micros(1_000_000) == 0
+    monkeypatch.setattr(get_settings(), "cache_100k_commands_usd", 0.2)
+    # Pay as you go: 1,500 commands are 0.3 cents.
+    assert billing.cache_cost_micros(1_500) == 3_000
+    assert billing.cache_cost_micros(0) == 0
+
+
 def test_the_job_clock_splits_each_moment_among_the_refreshes_running(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

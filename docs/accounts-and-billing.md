@@ -129,7 +129,12 @@ alone. Measured in December 2026, a refresh of every US stock and ETF took about
 on an ordinary night and 7½ on the weekly night that also reads the whole ETF list; its
 Cloud Run time cost about 3 cents (5 cents on the weekly night) and the database's time
 about 15 cents (20 cents), so about 18 to 25 cents a refresh in all, most of it the
-database. A refresh of the S&P 500 alone takes minutes, so it costs a cent or two. The
+database. A refresh of the S&P 500 alone takes minutes, so it costs a cent or two. Each
+refresh also pays for the commands it sends the shared cache (Redis at Upstash), which are
+counted as they are sent, once PyQxel pays for the cache: `CACHE_100K_COMMANDS_USD`, 0
+while the free plan covers it. A refresh of everything sends about three a burst, 500 to
+700 in all, or about a tenth of a cent at Upstash's $0.20 for 100,000. The job that
+finishes a refresh and makes picks keeps its cache in memory, so it sends none. The
 database's network transfer is not charged: the paid plan includes far more than PyQxel
 uses. You pay what it costs, with nothing added, through Stripe, under **Settings →
 Spending**:
@@ -164,5 +169,6 @@ or list of picks waiting 30 minutes for data at most about $0.05; requests runni
 share an instance, so they cost less. Outbound traffic was 24 MB a month, within the free
 allowance. The nightly refresh's once-a-minute check is one of these requests: while no
 refresh is in progress it reads only the cache, so the database can sleep, and its 43,200
-requests a month fit in the free allowance. Cloud Scheduler's fourth job, which sends it,
-costs about 10 cents a month.
+requests a month fit in the free allowance, as its 43,200 cache commands do in the free
+500,000 of Upstash's. Cloud Scheduler's fourth job, which sends it, costs about 10 cents a
+month.
