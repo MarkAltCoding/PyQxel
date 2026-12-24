@@ -109,6 +109,8 @@ async def test_client_is_created_from_settings(monkeypatch: pytest.MonkeyPatch) 
     assert options["port"] == 6390
     # Hosted Redis drops idle connections: they are checked, and a dropped one retried.
     assert options["health_check_interval"] == cache.HEALTH_CHECK_INTERVAL_SECONDS
+    # A refresh's tick comes each minute, and a ping before each would double its commands.
+    assert cache.HEALTH_CHECK_INTERVAL_SECONDS > 60
     assert options["retry"].get_retries() == 1
     assert RedisConnectionError in options["retry_on_error"]
 

@@ -42,6 +42,7 @@ from app.data.fetcher import (
     finnhub_get,
     finnhub_requests_per_minute,
     recall_finnhub_limit,
+    refusals_from_memory,
     tiingo_get,
     tiingo_symbol,
 )
@@ -356,7 +357,8 @@ async def _paced_finnhub(
             follow_plan()
             await pacer.wait()
             try:
-                payload = await finnhub_get(path, query, api_key, client)
+                with refusals_from_memory():
+                    payload = await finnhub_get(path, query, api_key, client)
             except FinnhubRateLimitError as exc:
                 ceiling = throttled_ceiling(round(pacer.per_minute))
                 if loop.time() - last_answer >= FINNHUB_REFUSED_MINUTES * 60:
@@ -518,9 +520,9 @@ async def fetch_metrics_burst(
             # Not sent: it waits in the queue for the next burst.
             return
         try:
-            payload = await finnhub_get(
-                "stock/metric", {"symbol": finnhub_symbol(symbol), "metric": "all"}, api_key, client
-            )
+            query = {"symbol": finnhub_symbol(symbol), "metric": "all"}
+            with refusals_from_memory():
+                payload = await finnhub_get("stock/metric", query, api_key, client)
         except FinnhubRateLimitError:
             throttled = True
             if retries.get(symbol, 0) >= FINNHUB_REFUSED_MINUTES - 1:

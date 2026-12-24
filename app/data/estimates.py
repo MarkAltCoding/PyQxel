@@ -71,7 +71,7 @@ async def paused_until(provider: str, api_key: str) -> datetime | None:
     prefix = PAUSE_PREFIXES.get(provider)  # type: ignore[call-overload]
     if prefix is None:
         return None
-    return await fetcher._recall(f"{prefix}:paused:{fetcher._key_digest(api_key)}")
+    return await fetcher._paused(f"{prefix}:paused:{fetcher._key_digest(api_key)}")
 
 
 async def paused(provider: Provider, api_key: str) -> bool:

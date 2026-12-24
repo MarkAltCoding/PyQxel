@@ -34,7 +34,9 @@ import math
 import time
 import zlib
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal, TypeVar
@@ -316,6 +318,15 @@ _alpha_vantage_next_slot: float = 0.0
 _recalled: "OrderedDict[str, tuple[float, float]]" = OrderedDict()
 """Recall key -> (monotonic time it expires, wall-clock time it ends): refusals and pauses
 known to this process."""
+NOT_PAUSED_SECONDS: float = 10.0
+"""How long "this key is not paused", as Redis said, is taken as so without asking again. A
+refresh sends 50 requests in a few seconds, and each asked Redis, whose plans count every
+command. Another server's pause is noticed this much later; this server's own at once."""
+_not_paused: dict[str, float] = {}
+"""A key's pause -> the monotonic time until which there is known to be none: at most one
+for each provider's key in use."""
+_refusals_from_memory: ContextVar[bool] = ContextVar("refusals_from_memory", default=False)
+"""Whether refusals are looked up in this process alone (:func:`refusals_from_memory`)."""
 _tiingo_meta_memory: dict[str, tuple[float, dict[str, Any]]] = {}
 """Cache key -> (time fetched, Tiingo company meta), for deployments without Redis."""
 _finnhub_counts: dict[tuple[str, int], int] = {}
@@ -760,9 +771,9 @@ def _now() -> float:
     return time.monotonic()
 
 
-async def _recall(*keys: str) -> datetime | None:
+async def _recall(*keys: str, local: bool = False) -> datetime | None:
     """When the first of ``keys`` that is a refusal or pause still in force, here or in
-    Redis, ends; ``None`` when none is."""
+    Redis (here alone when ``local``), ends; ``None`` when none is."""
     now = _now()
     for key in keys:
         entry = _recalled.get(key)
@@ -770,6 +781,8 @@ async def _recall(*keys: str) -> datetime | None:
             if entry[0] > now:
                 return datetime.fromtimestamp(entry[1], timezone.utc)
             del _recalled[key]
+    if local:
+        return None
     for key in keys:
         value = await cache_get(key)
         if value:
@@ -782,6 +795,32 @@ async def _recall(*keys: str) -> datetime | None:
             _recalled[key] = (now + 60.0, ends)
             return datetime.fromtimestamp(ends, timezone.utc)
     return None
+
+
+async def _paused(key: str) -> datetime | None:
+    """When the pause ``key`` ends, or ``None`` when there is none, which is asked of Redis
+    once in :data:`NOT_PAUSED_SECONDS`."""
+    now = _now()
+    if key not in _recalled and _not_paused.get(key, 0.0) > now:
+        return None
+    ends = await _recall(key)
+    if ends is None:
+        for stale in [known for known, until in _not_paused.items() if until <= now]:
+            del _not_paused[stale]
+        _not_paused[key] = now + NOT_PAUSED_SECONDS
+    return ends
+
+
+@contextmanager
+def refusals_from_memory() -> Iterator[None]:
+    """Within the block, whether Finnhub refused a symbol is looked up in this process and
+    not in Redis: for a refresh, which asks about thousands of symbols once each, so
+    looking each one up would cost a command and hardly ever save a request."""
+    token = _refusals_from_memory.set(True)
+    try:
+        yield
+    finally:
+        _refusals_from_memory.reset(token)
 
 
 async def _remember(key: str, ttl_seconds: float) -> datetime:
@@ -833,7 +872,7 @@ async def fmp_get(
     symbol = params.get("symbol", "")
     whole, one = _fmp_refusal_keys(path, symbol, api_key)
     paused = f"fmp:paused:{_key_digest(api_key)}"
-    if (ends := await _recall(paused)) is not None:
+    if (ends := await _paused(paused)) is not None:
         raise ProviderLimitError(
             "Your Financial Modeling Prep plan's limit was reached.", "fmp", ends
         )
@@ -1042,12 +1081,13 @@ async def _finnhub_get_once(
         if path in FINNHUB_PREMIUM_PATHS and (not symbol or symbol_kind(symbol) == "us")
         else None
     )
-    if (ends := await _recall(paused)) is not None:
+    if (ends := await _paused(paused)) is not None:
         # On the clock the pause was set by (:func:`_remember`).
         left = ends.timestamp() - time.time()
         if not await _wait_for(max(left, 0.0) + FINNHUB_MINUTE_SLACK_SECONDS):
             raise FinnhubRateLimitError(finnhub_limit_message(api_key), resets_at=ends)
-    if await _recall(refused) or (plan_wide is not None and await _recall(plan_wide)):
+    local = _refusals_from_memory.get()
+    if await _recall(refused, local=local) or (plan_wide is not None and await _recall(plan_wide)):
         raise ProviderPlanError(
             not_covered("Finnhub", path, symbol),
             remembered=True,
@@ -1134,7 +1174,7 @@ async def tiingo_get(
     """
     digest = _key_digest(api_key)
     refused, paused = f"tiingo:refused:{digest}:{path}", f"tiingo:paused:{digest}"
-    if (ends := await _recall(paused)) is not None:
+    if (ends := await _paused(paused)) is not None:
         raise ProviderLimitError("Your Tiingo plan's limit was reached.", "tiingo", ends)
     if await _recall(refused):
         raise ProviderPlanError(
@@ -1427,7 +1467,7 @@ async def eodhd_get(
     digest = _key_digest(api_key)
     endpoint = path.split("/", 1)[0]
     refused, paused = f"eodhd:refused:{digest}:{endpoint}", f"eodhd:paused:{digest}"
-    if (ends := await _recall(paused)) is not None:
+    if (ends := await _paused(paused)) is not None:
         raise ProviderLimitError("Your EODHD plan's daily limit was reached.", "eodhd", ends)
     if await _recall(refused):
         raise ProviderPlanError(
@@ -1631,7 +1671,7 @@ async def alpha_vantage_get(
         except ValueError:
             logger.warning("Ignoring an unreadable cached Alpha Vantage %s answer.", function)
     if payload is None:
-        if (ends := await _recall(paused)) is not None:
+        if (ends := await _paused(paused)) is not None:
             raise AlphaVantageDailyLimitError(
                 "Your Alpha Vantage plan's daily limit was reached.", "alpha_vantage", ends
             )
@@ -1707,6 +1747,7 @@ def clear_alpha_vantage_memory() -> None:
     _alpha_vantage_premium.clear()
     _alpha_vantage_next_slot = 0.0
     _recalled.clear()
+    _not_paused.clear()
     _finnhub_counts.clear()
     _finnhub_plans.clear()
     _tiingo_meta_memory.clear()

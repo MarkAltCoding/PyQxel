@@ -47,8 +47,10 @@ SOCKET_TIMEOUT_SECONDS: float = 0.5
 CONNECT_TIMEOUT_SECONDS: float = 1.5
 """Connect timeout, long enough for a TLS handshake from a newly started instance."""
 
-HEALTH_CHECK_INTERVAL_SECONDS: int = 30
-"""Connections idle longer than this are pinged before reuse."""
+HEALTH_CHECK_INTERVAL_SECONDS: int = 90
+"""Connections idle longer than this are pinged before reuse: longer than the minute
+between the nightly refresh's ticks, so that each of those is one command and not two. A
+connection dropped sooner is opened again by the retry."""
 
 MEMORY_MAX_BYTES: int = 192 * 1024 * 1024
 """Most text the memory tier holds, in characters: a small share of an instance's 2 GiB,

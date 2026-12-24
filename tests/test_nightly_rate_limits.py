@@ -5,12 +5,18 @@ explains, leaves the stocks still refused out."""
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
+import httpx2
 import pytest
+from fakeredis import FakeAsyncRedis
+from pydantic import SecretStr
 
-from app.data import screener_metrics
+from app.core.cache import KEY_PREFIX, configure_cache
+from app.core.credentials import ProviderKeys, use_provider_keys
+from app.data import fetcher, screener_metrics
 from app.data.fetcher import FinnhubRateLimitError
 from app.data.pacing import RequestPacer
 from tests.test_picks_rate_limits import VirtualLoop
@@ -119,3 +125,68 @@ def test_an_answer_now_and_then_keeps_the_refresh_waiting(
 
     assert found["STUCK"] == 50.0 and len(found) == 7
     assert minutes >= limit + 15
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_sends_redis_about_one_command_a_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A hosted Redis allows so many commands a month, and a full refresh asks Finnhub about
+    more than 11,000 securities: each request is counted there, and the rest is asked once
+    for all the requests in flight."""
+    redis = FakeAsyncRedis(decode_responses=True)
+    commands: list[str] = []
+    send: Callable[..., Any] = redis.execute_command
+
+    async def counted(*args: Any, **options: Any) -> Any:
+        commands.append(str(args[0]))
+        return await send(*args, **options)
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        payload = {"metric": {"marketCapitalization": 1000.0}}
+        return httpx2.Response(200, json=payload, headers={"X-Ratelimit-Limit": "60"})
+
+    real = httpx2.AsyncClient
+    monkeypatch.setattr(redis, "execute_command", counted)
+    monkeypatch.setattr(
+        httpx2, "AsyncClient", lambda **_: real(transport=httpx2.MockTransport(answer))
+    )
+    configure_cache(redis, memory=True)
+    fetcher.clear_alpha_vantage_memory()
+    use_provider_keys(ProviderKeys(finnhub=SecretStr("finnhub-key-1")))
+    symbols = [f"S{number}" for number in range(40)]
+    try:
+        burst = await screener_metrics.fetch_metrics_burst(symbols, "stock", 40, {})
+    finally:
+        configure_cache(None)
+        fetcher.clear_alpha_vantage_memory()
+
+    assert len(burst.found) == 40
+    assert commands.count("INCRBY") == 40
+    # Each worker may ask once whether the key is paused, before the first answer.
+    assert len(commands) <= 40 + 2 * screener_metrics.FINNHUB_WORKERS
+
+
+@pytest.mark.asyncio
+async def test_a_pause_is_noticed_at_once_here_and_soon_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not being paused is taken as so for a few seconds, but a pause this server records
+    holds from that moment, and another server's from the next time Redis is asked."""
+    clock = [1000.0]
+    monkeypatch.setattr(fetcher, "_now", lambda: clock[0])
+    redis = FakeAsyncRedis(decode_responses=True)
+    configure_cache(redis)
+    fetcher.clear_alpha_vantage_memory()
+    try:
+        assert await fetcher._paused("finnhub:paused:here") is None
+        await fetcher._remember("finnhub:paused:here", 60)
+        assert await fetcher._paused("finnhub:paused:here") is not None
+
+        assert await fetcher._paused("finnhub:paused:there") is None
+        await redis.set(KEY_PREFIX + "finnhub:paused:there", repr(time.time() + 60))
+        clock[0] += fetcher.NOT_PAUSED_SECONDS + 0.1
+        assert await fetcher._paused("finnhub:paused:there") is not None
+    finally:
+        configure_cache(None)
+        fetcher.clear_alpha_vantage_memory()
