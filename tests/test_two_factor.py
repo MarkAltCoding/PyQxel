@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import delete, select, update
 
+from app.api import mail
 from app.api.v1.endpoints import password_signin, signin, two_factor
 from app.core import totp
 from app.core.config import Settings, get_settings
@@ -101,9 +102,9 @@ def mailbox(monkeypatch: pytest.MonkeyPatch) -> Mailbox:
         github_client_id="gh-client",
         github_client_secret=SecretStr("gh-secret"),
     )
-    for module in (password_signin, signin, two_factor):
+    for module in (password_signin, signin, two_factor, mail):
         monkeypatch.setattr(module, "get_settings", lambda: settings)
-    for module in (password_signin, two_factor):
+    for module in (password_signin, two_factor, mail):
         monkeypatch.setattr(module, "email_sender", lambda settings: box)
     return box
 
@@ -976,3 +977,52 @@ def test_a_new_identity_proving_only_the_mailbox_cannot_turn_two_factor_off(
     assert done.status_code == 200
     assert asyncio.run(_email_for(done.json()["key"])) == "tester@example.com"
     assert "999999" in asyncio.run(_linked_subjects())
+    # Added only now, so only now is the owner told.
+    added = [email for email in mailbox.sent if email.subject.startswith("GitHub was added")]
+    assert len(added) == 1 and added[0].to == "tester@example.com"
+
+
+def _added_notices(mailbox: Mailbox) -> list[Email]:
+    return [email for email in mailbox.sent if "was added to your PyQxel account" in email.subject]
+
+
+def test_the_owner_is_told_when_github_joins_their_account(
+    client: TestClient, mailbox: Mailbox, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without two-factor sign-in, a GitHub account with the same verified email joins at
+    once, and the account's address hears of it, once."""
+    _stranger_github(monkeypatch)
+    first = _github_callback(client)
+    assert "key" in first
+    notices = _added_notices(mailbox)
+    assert len(notices) == 1 and notices[0].to == "tester@example.com"
+    assert "GitHub" in notices[0].text and "nothing to do" in notices[0].text
+
+    again = _github_callback(client)
+    assert "key" in again
+    assert len(_added_notices(mailbox)) == 1, "a GitHub account already added is not news"
+
+
+def test_a_new_account_made_with_github_gets_no_notice(
+    client: TestClient, mailbox: Mailbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        url = str(request.url)
+        if url.endswith("/login/oauth/access_token"):
+            return httpx2.Response(200, json={"access_token": "provider-token"})
+        if url == "https://api.github.com/user":
+            return httpx2.Response(200, json={"id": 4242, "login": "newcomer"})
+        if url == "https://api.github.com/user/emails":
+            return httpx2.Response(
+                200, json=[{"email": "newcomer@example.com", "primary": True, "verified": True}]
+            )
+        return httpx2.Response(404)
+
+    transport = httpx2.MockTransport(answer)
+    real_client = httpx2.AsyncClient
+    monkeypatch.setattr(
+        "app.core.oauth.httpx2.AsyncClient", lambda **kwargs: real_client(transport=transport)
+    )
+    fragment = _github_callback(client)
+    assert asyncio.run(_email_for(fragment["key"])) == "newcomer@example.com"
+    assert _added_notices(mailbox) == []

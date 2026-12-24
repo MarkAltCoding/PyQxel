@@ -225,9 +225,10 @@ async def has_identity(session: AsyncSession, provider: str, subject: str) -> bo
 
 async def link_identity(
     session: AsyncSession, user_id: str, provider: str, subject: str, email: str
-) -> None:
-    """Let a GitHub or Google identity sign in to ``user_id``'s account from now on. One
-    linked already, as by another sign-in finished at the same moment, stays as it is."""
+) -> bool:
+    """Let a GitHub or Google identity sign in to ``user_id``'s account from now on, and
+    return whether it was added now. One linked already, as by another sign-in finished
+    at the same moment, stays as it is."""
     session.add(
         IdentityRecord(
             id=str(uuid4()),
@@ -242,6 +243,8 @@ async def link_identity(
         await session.commit()
     except IntegrityError:
         await session.rollback()
+        return False
+    return True
 
 
 APP_SIGN_IN_SECONDS: int = 5 * 60

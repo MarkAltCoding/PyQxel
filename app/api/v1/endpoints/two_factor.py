@@ -34,6 +34,7 @@ from app.core.config import get_settings
 from app.core.devices import device_label
 from app.core.email import Email, EmailSender, email_sender, site_url
 from app.core.identity import client_address
+from app.core.oauth import PROVIDER_LABELS
 from app.core.rate_limit import RateLimitExceeded, check_rate_limit
 from app.core.security import CredentialsUnavailableError, encryption_available
 from app.core.totp import setup_uri
@@ -48,7 +49,12 @@ from app.db.users import (
     link_identity,
     signed_in_recently,
 )
-from app.api.mail import MailUnavailableError, deliver, deliver_later
+from app.api.mail import (
+    MailUnavailableError,
+    deliver,
+    notify,
+    notify_sign_in_added,
+)
 from app.api.v1.endpoints.password_signin import mail_refused
 from app.models.two_factor import (
     RecoveryAsk,
@@ -176,26 +182,9 @@ async def require_code(
     await _checked(session, user_id, code)
 
 
-def _notice(to: str, subject: str, lead: str) -> Email:
-    """A short security notice to the account's address."""
-    ignore = (
-        "If that was you, there is nothing to do. If it was not, sign in to PyQxel, choose "
-        "a new password if you have one, and in Settings revoke the devices you do not "
-        "recognize."
-    )
-    return Email(
-        to=to,
-        subject=subject,
-        text=f"{lead}\n\n{ignore}\n\nPyQxel",
-        html=f"<p>{html.escape(lead)}</p><p>{html.escape(ignore)}</p><p>PyQxel</p>",
-    )
-
-
 def _notify(tasks: BackgroundTasks, to: str, subject: str, lead: str) -> None:
-    """Email a notice after the answer goes, when this server can send email."""
-    sender = email_sender(get_settings())
-    if sender is not None:
-        tasks.add_task(deliver_later, sender, _notice(to, subject, lead), "two_factor_notice")
+    """Email a two-factor notice after the answer goes, when this server can send email."""
+    notify(tasks, to, subject, lead, "two_factor_notice")
 
 
 async def _status(session: AsyncSession, user_id: str) -> TwoFactorStatus:
@@ -412,11 +401,12 @@ async def finish_two_factor_sign_in(
         if challenge.pending_password_hash is not None:
             # The password an emailed link chose takes effect only now, with the code.
             await set_password_hash(session, user.id, challenge.pending_password_hash)
-        if challenge.pending_identity is not None:
-            # So is a GitHub or Google identity new to the account.
-            await link_identity(
-                session, user.id, challenge.signed_in_with, challenge.pending_identity, user.email
-            )
+        if challenge.pending_identity is not None and await link_identity(
+            session, user.id, challenge.signed_in_with, challenge.pending_identity, user.email
+        ):
+            # So is a GitHub or Google identity new to the account, which its owner hears of.
+            label = PROVIDER_LABELS.get(challenge.signed_in_with, challenge.signed_in_with)
+            notify_sign_in_added(tasks, user.email, label)
         left = None
         fresh: list[str] | None = None
         if kind == "recovery":

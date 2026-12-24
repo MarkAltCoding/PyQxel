@@ -45,9 +45,10 @@ export function PrivacyPage() {
             address. PyQxel keeps a hash of the link’s code until it is used, replaced, or an hour
             has passed. The emails come from PyQxel’s Gmail account, pyqxel.app@gmail.com, so Google
             handles them. PyQxel also emails you when two-factor sign-in is turned on or off, a
-            recovery code signs in, or you ask to turn it off by email (and when that finishes), and
-            on an evening when automatic checks you turned on flag something in your picks. It sends
-            no other email and no newsletters.
+            recovery code signs in, or you ask to turn it off by email (and when that finishes),
+            when a GitHub or Google account is first used to sign in to your account, and on an
+            evening when automatic checks you turned on flag something in your picks. It sends no
+            other email and no newsletters.
           </p>
           <p>
             If you turn on two-factor sign-in, PyQxel keeps the secret your authenticator app shares

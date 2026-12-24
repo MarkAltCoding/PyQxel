@@ -27,7 +27,7 @@ from datetime import timedelta
 from typing import Annotated
 from urllib.parse import parse_qs, urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
@@ -48,6 +48,7 @@ from app.core.oauth import (
 )
 from app.db import two_factor
 from app.db.session import get_session
+from app.api.mail import notify_sign_in_added
 from app.db.users import (
     authenticate,
     collect_app_sign_in,
@@ -386,6 +387,7 @@ async def finish_sign_in(
     provider: ProviderName,
     request: Request,
     session: Session,
+    tasks: BackgroundTasks,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
@@ -396,18 +398,18 @@ async def finish_sign_in(
     fragment: ``#key=…&next=…`` or ``#error=…``. A sign-in the native app started goes
     back to the app instead, with a one-time code in place of the key.
     """
-    return await _finish(provider, request, session, code, state, error)
+    return await _finish(provider, request, session, tasks, code, state, error)
 
 
 @router.post("/{provider}/callback", summary="Finish signing in", include_in_schema=False)
 async def finish_posted_sign_in(
-    provider: ProviderName, request: Request, session: Session
+    provider: ProviderName, request: Request, session: Session, tasks: BackgroundTasks
 ) -> Response:
     """Finish a sign-in a provider posted back as a form, as Apple does."""
     body = (await request.body()).decode(errors="replace")
     form = {name: values[0] for name, values in parse_qs(body).items()}
     return await _finish(
-        provider, request, session, form.get("code"), form.get("state"), form.get("error")
+        provider, request, session, tasks, form.get("code"), form.get("state"), form.get("error")
     )
 
 
@@ -415,6 +417,7 @@ async def _finish(
     provider: ProviderName,
     request: Request,
     session: Session,
+    tasks: BackgroundTasks,
     code: str | None,
     state: str | None,
     error: str | None,
@@ -455,12 +458,14 @@ async def _finish(
     try:
         # An identity new to an account with two-factor sign-in on proves only the
         # mailbox its provider verified, so it is linked only once a code is accepted.
-        owner = None
+        joined = None
         if not await has_identity(session, provider, identity.subject):
-            owner = await find_user_by_email(session, identity.email)
-            if owner is not None and not await two_factor.is_on(session, owner.id):
-                owner = None
+            joined = await find_user_by_email(session, identity.email)
+        owner = joined if joined and await two_factor.is_on(session, joined.id) else None
         user = owner or await user_for_identity(session, provider, identity.subject, identity.email)
+        if joined is not None and owner is None:
+            # Added to an account that already existed: its owner hears of it.
+            notify_sign_in_added(tasks, user.email, oauth.label)
         if await two_factor.is_on(session, user.id):
             token = await two_factor.new_challenge(
                 session,

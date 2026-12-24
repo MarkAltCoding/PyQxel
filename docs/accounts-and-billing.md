@@ -53,7 +53,8 @@ the app offers it once, with "Not now" and "Don't ask again".
   limited to three times a day an account and five an hour a client, and asking again does
   not restart the wait.
 * **Notices:** the account's address is emailed when it is turned on or off, when a recovery
-  code signs in, and when a recovery finishes.
+  code signs in, and when a recovery finishes. Whether or not two-factor sign-in is on, it is
+  also emailed when a GitHub or Google account is first used to sign in to it.
 * **The apps:** a sign-in the app starts in the browser (GitHub, Google) takes its code on
   the website in that browser, then hands the app its usual one-time `pyqxel://signin` code,
   so the v0.1.0 and v0.2.0 apps finish it unchanged. Their password sign-in cannot ask for a

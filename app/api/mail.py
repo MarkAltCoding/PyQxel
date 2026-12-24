@@ -7,15 +7,18 @@ answering, so they never say an email is on its way when it is not; notices that
 an action go out after the answer, with :func:`deliver_later`.
 """
 
+import html
 import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from fastapi import BackgroundTasks
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.email import Email, EmailError, EmailSender
+from app.core.config import get_settings
+from app.core.email import Email, EmailError, EmailSender, email_sender
 from app.db import sent_emails
 from app.db.session import get_sessionmaker
 
@@ -79,3 +82,38 @@ async def deliver_later(sender: EmailSender, email: Email, kind: str) -> None:
         logger.warning("A %s notice was not sent: %s", kind, exc.detail)
     except SQLAlchemyError as exc:
         logger.error("A %s notice was not sent: the database is unavailable: %s", kind, exc)
+
+
+def security_notice(to: str, subject: str, lead: str) -> Email:
+    """A short security notice to the account's address."""
+    ignore = (
+        "If that was you, there is nothing to do. If it was not, sign in to PyQxel, choose "
+        "a new password if you have one, and in Settings revoke the devices you do not "
+        "recognize."
+    )
+    return Email(
+        to=to,
+        subject=subject,
+        text=f"{lead}\n\n{ignore}\n\nPyQxel",
+        html=f"<p>{html.escape(lead)}</p><p>{html.escape(ignore)}</p><p>PyQxel</p>",
+    )
+
+
+def notify(tasks: BackgroundTasks, to: str, subject: str, lead: str, kind: str) -> None:
+    """Email a security notice after the answer goes, when this server can send email."""
+    sender = email_sender(get_settings())
+    if sender is not None:
+        tasks.add_task(deliver_later, sender, security_notice(to, subject, lead), kind)
+
+
+def notify_sign_in_added(tasks: BackgroundTasks, to: str, provider_label: str) -> None:
+    """Tell the account a GitHub or Google account was added as a way to sign in, so
+    someone who did not add it can act."""
+    notify(
+        tasks,
+        to,
+        f"{provider_label} was added to your PyQxel account",
+        f"A {provider_label} account can now sign in to your PyQxel account: it was used "
+        "to sign in for the first time.",
+        "sign_in_notice",
+    )
