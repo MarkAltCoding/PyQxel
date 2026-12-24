@@ -19,7 +19,8 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.credentials import ProviderKeys
+from app.core.credentials import ProviderKeys, current_provider_keys
+from app.data.key_order import cheapest_first
 from app.core.redact import redact
 from app.core.text import listed
 from app.core.security import CredentialsUnavailableError, decrypt_secret, encrypt_secret
@@ -405,9 +406,10 @@ async def key_use(
 
     Finnhub gets one request per security for its metrics, once however many of the sets
     chosen hold it. Price histories go to the price-history keys, one request per stock,
-    largest first, the cheapest key first, each taking up to its own limit in ``limits``
-    (all that are left for a key whose plan sets the limit). The latest successful
-    refresh's own counts are used only if it ran this very choice, with these limits.
+    largest first, the cheapest key first (a paid plan with the most room), each taking up
+    to its own limit in ``limits`` (all that are left for a key whose plan sets the limit).
+    The latest successful refresh's own counts are used only if it ran this very choice,
+    with these limits.
     """
     choice = choice or UniverseChoice()
     limits = price_limits(providers, dict(limits))
@@ -426,7 +428,9 @@ async def key_use(
                 "other price.",
             )
         )
-    for provider, limit in limits.items():
+    # In the order the refresh asks them (app.data.screener_metrics.fetch_histories).
+    plans = current_provider_keys().plans
+    for provider, limit in cheapest_first(list(limits.items()), "history:us", plans):
         take = counts.get(provider, left if limit is None else min(left, limit))
         detail = "One request per stock given price-history columns, largest first, " + (
             "until its plan stops it." if limit is None else f"up to {limit:,}."

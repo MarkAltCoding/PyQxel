@@ -35,6 +35,7 @@ from app.data.fetcher import (
 )
 from app.data.key_order import PAID_GIVES, cheapest_first, plan_room
 from app.data.usage import PLANS, plan_for
+from app.db.nightly import key_use
 from app.db.saved_state import load_key_plans, update_saved_state
 from app.db.session import get_sessionmaker
 from app.db.users import User
@@ -253,6 +254,21 @@ def test_the_other_kinds_of_data_ask_the_roomiest_plan_first(
     limits = {"fmp": 200, "eodhd": None, "alpha_vantage": 20}
     asyncio.run(screener_metrics.fetch_histories(["AAPL"], date(2025, 1, 1), limits))
     assert turns == ["eodhd", "fmp", "alpha_vantage"]
+
+
+def test_the_refreshs_estimate_shares_the_stocks_out_in_the_same_order(user: User) -> None:
+    """A paid plan with no limit takes every stock, so the free keys are counted none."""
+
+    async def counted() -> dict[str, int]:
+        async with get_sessionmaker()() as session:
+            uses = await key_use(session, ["tiingo", "eodhd"], {"tiingo": 44, "eodhd": None}, None)
+        return {use.provider: use.requests for use in uses}
+
+    _use({"tiingo": "free", "eodhd": "paid"})
+    paid = asyncio.run(counted())
+    assert paid["tiingo"] == 0 and paid["eodhd"] > 44
+    _use({"tiingo": "free", "eodhd": "free"})
+    assert asyncio.run(counted())["tiingo"] == 44
 
 
 def test_a_paid_plan_describes_a_fund_before_alpha_vantages_25_a_day(
