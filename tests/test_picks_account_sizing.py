@@ -21,6 +21,7 @@ from app.models.picks import (
     PicksReport,
     PicksUniverse,
 )
+from app.stats.picks_limits import _Bounds, _limited_splits
 from tests.test_picks_limits import _candidate, _pick, _report
 
 TOTAL = 10_000.0
@@ -249,3 +250,48 @@ def test_a_trim_made_by_sizing_says_so_and_claudes_own_keeps_its_reason() -> Non
     reasons = {s.symbol: s.reason for s in settled.sells}
     assert reasons["THC"].startswith("Claude kept this holding whole. PyQxel trims it")
     assert "R1" not in reasons or reasons["R1"].startswith("It has run ahead of its value.")
+
+
+def test_a_pick_the_limits_leave_no_money_for_keeps_the_plan_for_each_account() -> None:
+    """Taxed holdings Claude kept fill the Energy limit, so its other picks there get none:
+    that once dropped every pick's account, saying Claude had named none."""
+    picks = [
+        _split("HELD", (2, 0.4)),
+        _split("NEW", (1, 0.1)),
+        _split("KEPT", (1, 0.1)),
+        *(_split(s, (1, 0.05)) for s in ROTH),
+        *(_split(s, (2, 0.05)) for s in WEEKLY[:4]),
+    ]
+    volatility = dict.fromkeys(["HELD", "NEW", "KEPT", *ROTH, *WEEKLY], 0.2)
+    energy = dict.fromkeys(["HELD", "NEW", "KEPT"], "Energy")
+    context = _context(
+        {"KEPT": 0.1}, {"HELD": 0.4}, volatility, weekly_taxed=True, sectors=energy, risk="moderate"
+    )
+    settled = settle_report(_report(picks), context)
+
+    assert settled.account_notice is None or "did not say" not in settled.account_notice
+    assert _placed(settled, 2)["HELD"] == pytest.approx(0.4), "the taxed holding stays"
+    assert _placed(settled, 1)["NEW"] == 0 and _placed(settled, 1)["KEPT"] == 0
+    assert _placed(settled, 1)["R1"] > 0, "every other pick keeps its account"
+    [sold] = [s for s in settled.sells if s.symbol == "KEPT"]
+    assert (sold.action, sold.portfolio) == ("sell", 1)
+    assert "PyQxel's limits" in sold.reason and "Not among the picks" not in sold.reason
+
+
+def test_rounding_never_plans_less_than_nothing() -> None:
+    """About one random plan in 3,000 cut a weight a hair below 0, which refused the list."""
+    weights, kept = [0.05, 0.264], 0.239
+    [first], [second], _ = _limited_splits_values([*weights, kept], cap=kept)
+    assert first == 0 and second == 0
+
+
+def _limited_splits_values(weights: list[float], cap: float) -> list[list[float]]:
+    """One account's picks in one sector held to ``cap``, the last of them its floor."""
+    bounds = _Bounds(
+        [1.0] * len(weights), {"Energy": list(range(len(weights)))}, {"Energy": cap}, False
+    )
+    floors = [{1: 0.0} for _ in weights[:-1]] + [{1: weights[-1]}]
+    return [
+        list(s.values())
+        for s in _limited_splits([{1: w} for w in weights], {1: 1.0}, bounds, floors)
+    ]

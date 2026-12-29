@@ -386,7 +386,9 @@ export function sizingChange(
           : meant.has('keep')
             ? 'to keep about what you hold'
             : meant.has('buy')
-              ? 'to buy more'
+              ? orders.some((p) => p.now > 0)
+                ? 'to buy more'
+                : 'to buy this'
               : 'to sell part'
       const steps = orders
         .filter((place) => place.order !== 'keep')
@@ -396,7 +398,11 @@ export function sizingChange(
         )
       notes.push(
         `Claude planned ${plan}, but PyQxel’s sizing changed that: ${
-          steps.length > 0 ? listed(steps) : 'keep what you hold, with no buy or sell'
+          steps.length > 0
+            ? listed(steps)
+            : orders.some((place) => place.now > 0)
+              ? 'keep what you hold, with no buy or sell'
+              : 'buy none of it'
         }.`,
       )
     }
@@ -488,7 +494,8 @@ export function accountOrders(
       })
     const buys = report.picks.flatMap((pick) => {
       const placed = (pick.allocations ?? []).find((a) => a.portfolio === account.portfolio)
-      if (!placed) return []
+      // A pick the limits left no money for has no order here but its sale, if it is held.
+      if (!placed || placed.weight <= 0) return []
       const own = held(pick.symbol)
       const buys = needsBuy(within(placed.weight), funds, rebuilt ? (own?.value ?? 0) : undefined)
       const steps = orderSteps(
@@ -535,10 +542,12 @@ export function accountOrders(
 /** Whether an order's `limit_check` already gives each return the app would write before
  * it, as Claude's often does: the same figures twice say nothing more. */
 export function saysReturns(order: Order): boolean {
-  const said = [...(order.limit_check ?? '').matchAll(/(\d+(?:\.(\d+))?)\s?%/g)].map((found) => ({
-    value: Number(found[1]),
-    digits: found[2]?.length ?? 0,
-  }))
+  const said = [...(order.limit_check ?? '').matchAll(/(\d{1,4}(?:\.(\d{1,4}))?)\s?%/g)].map(
+    (found) => ({
+      value: Number(found[1]),
+      digits: found[2]?.length ?? 0,
+    }),
+  )
   return [order.return_at_limit, order.upside_at_limit, order.downside_at_limit].every(
     (share) =>
       share == null ||

@@ -3003,18 +3003,31 @@ def _combined(report: PicksReport, notice: str | None) -> PicksReport:
     )
 
 
+NO_WEIGHT: float = 1e-9
+"""The most of all the money that counts as none, for rounding."""
+
+
 def with_allocations(report: PicksReport, context: PicksContext) -> PicksReport:
     """``report`` with each pick's split between accounts checked, when the plan is made
     for each account: an account it does not know is dropped, each pick's shares scaled to
     its weight, and an account planned for more than its money (its value when
     rebuilding, else its new money) scaled back to fit, the rest left in cash, each pick's
-    weight then the sum of its shares. Without a plan for each account, or when any pick
-    is left in no account, it is one combined plan, the second time saying so."""
+    weight then the sum of its shares. A pick the limits left no money for keeps its
+    accounts at 0. Without a plan for each account, or when any other pick is left in no
+    account, it is one combined plan, the second time saying so."""
     if not context.per_account:
         return _combined(report, None)
     shares = account_shares(context)
     splits = account_splits(report.picks, shares)
-    if not all(splits):
+    emptied = [
+        {
+            a.portfolio: 0.0
+            for a in pick.allocations
+            if pick.weight <= NO_WEIGHT and a.portfolio in shares
+        }
+        for pick in report.picks
+    ]
+    if not any(splits) or not all(s or none for s, none in zip(splits, emptied, strict=True)):
         return _combined(report, SPLIT_UNUSABLE)
     planned = {n: sum(split.get(n, 0.0) for split in splits) for n in shares}
     for number, share in shares.items():
@@ -3022,7 +3035,10 @@ def with_allocations(report: PicksReport, context: PicksContext) -> PicksReport:
             for split in splits:
                 if number in split:
                     split[number] *= share / planned[number]
-    splits = [{n: w for n, w in split.items() if w > 1e-9} for split in splits]
+    splits = [
+        none or {n: w for n, w in split.items() if w > NO_WEIGHT}
+        for split, none in zip(splits, emptied, strict=True)
+    ]
     if any(not split for split in splits):
         return _combined(report, SPLIT_UNUSABLE)
     money = (context.portfolio_value if context.rebuild else context.profile.amount) or 0.0
@@ -3108,9 +3124,14 @@ def _sell(
         action=action,
         target_weight=target,
         reason=(
-            "Not among the picks, so it is sold to pay for them."
-            if action == "sell"
-            else trim_reason(weight, chosen, by_risk)
+            trim_reason(weight, chosen, by_risk)
+            if action == "trim"
+            else (
+                "Claude kept this holding, but PyQxel's limits for its risk tolerance leave no "
+                "money for it."
+                if chosen is not None and chosen > SELL_TOLERANCE
+                else "Not among the picks, so it is sold to pay for them."
+            )
         ),
         order_type="market",
         time_in_force="day",

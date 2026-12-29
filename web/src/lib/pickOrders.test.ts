@@ -354,6 +354,19 @@ describe('sizingChange', () => {
     )
   })
 
+  it('says to buy none of a pick the limits left no money for, and places no order', () => {
+    const none = {
+      ...kept('NEW', 0.08, 0, []),
+      allocations: [{ portfolio: 1, weight: 0, claude_weight: 0.08 }],
+    }
+    const thc = kept('THC', 0.05, 0.05, [[2, 0.05]])
+    expect(sizingChange(none, report([none, thc]), context)).toContain(
+      'Claude planned to buy this, but PyQxel’s sizing changed that: buy none of it.',
+    )
+    const groups = accountOrders(report([none, thc]), context, new Map([['NEW', 100]]))
+    expect(groups.flatMap((g) => g.buys.map((b) => b.pick.symbol))).toEqual(['THC'])
+  })
+
   it('corrects “the smallest position” once another pick is smaller', () => {
     const nue = {
       ...kept('NUE', 0.04, 0.06, [[2, 0.06]]),

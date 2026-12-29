@@ -228,7 +228,7 @@ def limited_weights(
                 continue
             taken = min(over, free)
             for i, above in spare.items():
-                found[i] -= above * taken / free
+                found[i] = max(lowest[i], found[i] - above * taken / free)
             cut += taken
         if cut <= TOLERANCE:
             break
@@ -609,7 +609,8 @@ def _limited_splits(
         }
         free = sum(spare.values())
         for (i, n), above in spare.items():
-            found[i][n] -= above * min(over, free) / free
+            # Never below its floor, which rounding could take by a hair, below 0 with none.
+            found[i][n] = max(floors[i][n], found[i][n] - above * min(over, free) / free)
 
     def hold() -> None:
         for i, cap in enumerate(bounds.caps):

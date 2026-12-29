@@ -59,8 +59,15 @@ export function Layout({
         </NavLink>
         {/* At desktop widths a row of links in the top bar; on a phone a tab bar along the
             bottom of the screen, within reach of a thumb, which also holds Settings. */}
-        {/* A tab opens at its heading, however far down the last page was scrolled. */}
-        <nav className="nav" aria-label="Main" onClick={() => window.scrollTo(0, 0)}>
+        {/* A tab opens at its heading, however far down the last page was scrolled; one
+            opened in a new window or browser tab leaves this page where it is. */}
+        <nav
+          className="nav"
+          aria-label="Main"
+          onClick={(event) => {
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey) window.scrollTo(0, 0)
+          }}
+        >
           <NavLink to="/markets">
             <PageIcon page="markets" />
             <span>Markets</span>

@@ -208,11 +208,13 @@ export function PicksReport({
                 changed={sizingChange(pick, report, context, shownUnits)}
                 placed={
                   byAccount
-                    ? (pick.allocations ?? []).map((place) => ({
-                        name: accountName.get(place.portfolio) ?? `Portfolio ${place.portfolio}`,
-                        dollars: place.dollars ?? null,
-                        weight: place.weight,
-                      }))
+                    ? (pick.allocations ?? [])
+                        .filter((place) => place.weight > 0)
+                        .map((place) => ({
+                          name: accountName.get(place.portfolio) ?? `Portfolio ${place.portfolio}`,
+                          dollars: place.dollars ?? null,
+                          weight: place.weight,
+                        }))
                     : undefined
                 }
                 held={rebuilt ? heldOf(pick.symbol) : undefined}

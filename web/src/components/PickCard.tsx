@@ -157,7 +157,7 @@ export function PickCard({
           <dt>{buys ? 'How to buy' : 'What to do'}</dt>
           <dd>{pick.entry}</dd>
         </div>
-        {placed && (
+        {placed?.some((place) => place.weight > 0) && (
           <div>
             <dt className="heading-with-info">
               <span>{buys ? 'Bought in' : 'Held in'}</span>
