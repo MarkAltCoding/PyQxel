@@ -221,19 +221,35 @@ def missing_section(missing: MissingData | None) -> str:
     return section
 
 
+LONG_LINE: int = 1_000
+"""Characters past which :func:`lined_json` breaks a nested object or list over lines."""
+
+
 def lined_json(data: Mapping[str, object]) -> str:
     """``data`` as JSON with each top-level field and each item of a list on a line of its
-    own: the same JSON in a few thousand lines rather than one of millions of characters,
-    which a reader that cuts long lines (claude.ai reading a large file with code) would
-    cut short."""
+    own, and anything inside them longer than :data:`LONG_LINE` broken up the same way,
+    such as the market's headlines: the same JSON in a few thousand short lines rather
+    than one of millions of characters, which a reader that cuts long lines (claude.ai
+    reading a large file with code) would cut short. Only a long text of its own, which
+    JSON cannot break, stays a long line."""
 
     def compact(value: object) -> str:
         return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
-    def field(value: object) -> str:
+    def nested(value: object) -> str:
+        text = compact(value)
+        return text if len(text) <= LONG_LINE else broken(value)
+
+    def broken(value: object) -> str:
+        if isinstance(value, dict) and value:
+            fields = (f"{compact(key)}:{nested(item)}" for key, item in value.items())
+            return "{\n" + ",\n".join(fields) + "\n}"
         if isinstance(value, list) and value:
-            return "[\n" + ",\n".join(compact(item) for item in value) + "\n]"
+            return "[\n" + ",\n".join(nested(item) for item in value) + "\n]"
         return compact(value)
+
+    def field(value: object) -> str:
+        return broken(value) if isinstance(value, list) else nested(value)
 
     return (
         "{\n" + ",\n".join(f"{compact(key)}:{field(value)}" for key, value in data.items()) + "\n}"

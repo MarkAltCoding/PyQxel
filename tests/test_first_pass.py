@@ -13,6 +13,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from app.ai.claude import Written
+from app.ai.picks import LONG_LINE, lined_json
 from app.api.v1.endpoints import picks as picks_route
 from app.api.v1.endpoints import portfolio as portfolio_route
 from app.api.v1.endpoints.picks import HoldingFacts
@@ -536,3 +537,26 @@ def test_a_plan_without_tables_answers_the_same_need(
         full.securities,
     )
     assert full.parts and not bare.parts
+
+
+def test_a_long_part_inside_the_snapshot_is_broken_over_short_lines() -> None:
+    """The market's headlines and earnings dates sit inside one field, which as a single
+    line of some 58,000 characters was cut short by a reader of the prompt file."""
+    headline = {"headline": "Fed holds rates — “steady”", "summary": "s" * 300, "source": "X"}
+    data = {
+        "today": "2026-12-28",
+        "market": {
+            "indexes": {"SPY": 1.5},
+            "headlines": [headline] * 80,
+            "earnings": [{"symbol": f"S{n}", "date": "2026-12-29"} for n in range(100)],
+            "empty": [],
+        },
+        "notices": ["one", "two"],
+        "sectors": {},
+    }
+    text = lined_json(data)
+    assert json.loads(text) == data, "the same data, only over more lines"
+    lines = text.splitlines()
+    assert max(len(line) for line in lines) <= LONG_LINE + 20
+    assert sum(line.startswith('{"headline"') for line in lines) == 80, "a headline a line"
+    assert '"indexes":{"SPY":1.5},' in lines, "what is short stays on one line"
