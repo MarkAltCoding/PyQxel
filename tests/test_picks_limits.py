@@ -123,6 +123,7 @@ def test_weights_within_every_limit_are_unchanged() -> None:
 
     assert all(w == pytest.approx(0.125) for w in _weights(report).values())
     assert report.limits_notice is None
+    assert all(pick.claude_weight is None for pick in report.picks), "Claude's own"
 
 
 def test_a_stock_over_its_cap_is_cut_and_the_rest_spread_pro_rata() -> None:
@@ -135,6 +136,8 @@ def test_a_stock_over_its_cap_is_cut_and_the_rest_spread_pro_rata() -> None:
     assert weights["BIG"] == pytest.approx(0.15)
     assert all(weights[s] == pytest.approx(0.85 / 7) for s in others), "pro rata"
     assert sum(weights.values()) == pytest.approx(1)
+    # Kept beside the final weight, so the card can say the plan changed.
+    assert [pick.claude_weight for pick in report.picks][:2] == [0.30, 0.10]
     assert report.limits_notice == (
         "PyQxel cut BIG from 30% to 15% to keep the list within the limits for a moderate "
         "profile, and spread the rest over the other picks."

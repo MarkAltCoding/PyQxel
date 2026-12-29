@@ -1238,7 +1238,7 @@ const entries = {
   },
   pickClaudeWeight: {
     title: 'Claude’s weight',
-    what: 'The share Claude chose for this pick, before PyQxel sized the stocks by risk. The larger figure beside the name is the one to follow.',
+    what: 'The share Claude chose for this pick, before PyQxel sized the stocks by risk or held them within its limits. The larger figure beside the name is the one to follow.',
     note: 'A gap shows where Claude’s conviction and the stock’s risk pull apart.',
   },
   planVolatility: {

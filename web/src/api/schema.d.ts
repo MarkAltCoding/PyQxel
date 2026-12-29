@@ -10761,7 +10761,7 @@ export interface components {
       allocations?: components['schemas']['PickAllocation'][]
       /**
        * Claude Weight
-       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.
+       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) or held them within its limits, and ``weight`` is the app's; null when the weight is Claude's own.
        */
       claude_weight?: number | null
       /**
@@ -14893,7 +14893,7 @@ export interface components {
       allocations?: components['schemas']['PickAllocation'][]
       /**
        * Claude Weight
-       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.
+       * @description Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) or held them within its limits, and ``weight`` is the app's; null when the weight is Claude's own.
        */
       claude_weight?: number | null
       /**

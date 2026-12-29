@@ -445,7 +445,7 @@ def sized_report(report: PicksReport, context: PicksContext) -> PicksReport:
     sale would be taxed and Claude kept it (:func:`sale_floors`), each pick's split
     between accounts scaled with its weight. Each pick keeps Claude's own weight as
     ``claude_weight``, shown beside the final one; without risk sizing it is left empty,
-    as the weight is Claude's."""
+    as the weight is Claude's until the limits change it (:func:`limited_report`)."""
     picks = report.picks
     if not sizes_by_risk(context.profile):
         return report.model_copy(
@@ -493,7 +493,8 @@ def _reweighed(pick: Pick, weight: float) -> Pick:
 def limited_report(report: PicksReport, context: PicksContext, clean: bool) -> PicksReport:
     """``report``'s picks, their weights already scaled to sum to 1, held within the
     limits for a recurring list (:func:`limited_weights`), then made whole multiples of
-    5% when ``clean``, each pick's split between accounts scaled with its weight, and
+    5% when ``clean``, each pick's split between accounts scaled with its weight,
+    ``claude_weight`` keeping Claude's own where the limits changed it, and
     ``limits_notice`` saying what changed. A list that is not recurring is unchanged."""
     if not context.profile.recurring:
         return report.model_copy(update={"limits_notice": None})
@@ -507,7 +508,19 @@ def limited_report(report: PicksReport, context: PicksContext, clean: bool) -> P
     weights = limited
     if clean and len(picks) <= CLEAN_STEP:
         weights = clean_within(limited, caps, sectors, limits.sector_cap, floors)
-    settled = [_reweighed(pick, weight) for pick, weight in zip(picks, weights, strict=True)]
+    settled = [
+        _reweighed(pick, weight).model_copy(
+            update={
+                # Kept as Claude chose it, so the card can say the limits changed its plan.
+                "claude_weight": (
+                    pick.weight
+                    if pick.claude_weight is None and abs(weight - pick.weight) > ROUNDING
+                    else pick.claude_weight
+                )
+            }
+        )
+        for pick, weight in zip(picks, weights, strict=True)
+    ]
     notice = limits_notice(picks, before, limited, sectors, limits, relaxed)
     return report.model_copy(update={"picks": settled, "limits_notice": notice})
 

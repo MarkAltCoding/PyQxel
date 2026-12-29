@@ -1188,8 +1188,8 @@ class Pick(BaseModel):
         le=1,
         description="Set by the app, and kept out of the schema Claude answers to: the "
         "weight Claude gave the pick, when the app sized the stocks by risk "
-        "(``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is "
-        "Claude's own.",
+        "(``PicksProfile.sizing``) or held them within its limits, and ``weight`` is the "
+        "app's; null when the weight is Claude's own.",
         json_schema_extra=APP_ONLY,
     )
 

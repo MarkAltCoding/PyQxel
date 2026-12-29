@@ -2100,7 +2100,12 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
         ...latest.report,
         picks: [
           placed(bravo, 10_000, [1, 0.5]),
-          placed(charl, 10_000, [2, 0.3]),
+          // Claude meant to keep all of it; sizing trims it, so the card must say so.
+          {
+            ...placed(charl, 10_000, [2, 0.3]),
+            claude_weight: 0.4,
+            allocations: [{ portfolio: 2, weight: 0.3, dollars: 3_000, claude_weight: 0.4 }],
+          },
           placed(bndx, 10_000, [1, 0.1], [2, 0.1]),
         ],
         sells: [
@@ -2146,7 +2151,14 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
   await expect(
     picks.getByText('Portfolio 1: about $1,000 · Retirement: about $1,000'),
   ).toBeVisible()
+  // Its card says the sizing changed Claude's plan, with the real order.
+  const changed = picks.getByText(/Claude planned to keep about what you hold/)
+  await expect(changed).toContainText('sell about $1,000 in Retirement')
   await picks.screenshot({ path: info.outputPath('rebuild-by-account.png') })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await changed.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('sizing-note-phone.png') })
+  await page.setViewportSize({ width: 1280, height: 720 })
   // Percentages are of each account's own money.
   await picks.getByRole('button', { name: 'Percentages', exact: true }).click()
   await expect(retirement).toContainText('CHARL down to 75.0% of the account, from 100.0%')
