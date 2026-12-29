@@ -10537,6 +10537,7 @@ export interface components {
         | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
+        | 'return_3m'
         | 'return_6m'
         | 'momentum_12_1'
         | 'high_52w_ratio'
@@ -11195,6 +11196,11 @@ export interface components {
        * @description Return over 5 trading days; without a price history, the provider's 5-day return.
        */
       return_1w?: number | null
+      /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
       /**
        * Return 6M
        * @description Return over 126 trading days.
@@ -14276,6 +14282,11 @@ export interface components {
        */
       return_6m?: number | null
       /** Return On Equity */
+      /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
       return_on_equity?: number | null
       /**
        * Revenue Growth
@@ -15637,6 +15648,11 @@ export interface components {
        */
       return_6m?: number | null
       /** Return On Equity */
+      /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
       return_on_equity?: number | null
       /** Return On Equity Sector Pct */
       return_on_equity_sector_pct?: number | null
@@ -15720,6 +15736,7 @@ export interface components {
         | 'volatility'
         | 'max_drawdown'
         | 'max_daily_return_1m'
+        | 'return_3m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -15853,6 +15870,7 @@ export interface components {
         | 'volatility'
         | 'max_drawdown'
         | 'max_daily_return_1m'
+        | 'return_3m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -16040,6 +16058,11 @@ export interface components {
        */
       return_6m?: number | null
       /** Return On Equity */
+      /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
       return_on_equity?: number | null
       /**
        * Revenue Growth
@@ -16317,6 +16340,11 @@ export interface components {
        */
       return_6m?: number | null
       /** Return On Equity */
+      /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
       return_on_equity?: number | null
       /** Return On Equity Sector Pct */
       return_on_equity_sector_pct?: number | null

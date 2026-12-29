@@ -599,6 +599,7 @@ class ScreenedStockColumns:
     forward_eps_change_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
     forward_eps_change_3m: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_1m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    return_3m: Mapped[float | None] = mapped_column(Float, nullable=True)
     return_6m: Mapped[float | None] = mapped_column(Float, nullable=True)
     momentum_12_1: Mapped[float | None] = mapped_column(Float, nullable=True)
     volatility: Mapped[float | None] = mapped_column(Float, nullable=True)

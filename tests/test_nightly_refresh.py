@@ -869,6 +869,7 @@ def test_finnhub_stand_ins_and_quotes_are_read() -> None:
         {
             "metric": {
                 "marketCapitalization": 1000.0,
+                "13WeekPriceReturnDaily": -8.5,
                 "52WeekPriceReturnDaily": 26.98,
                 "3MonthADReturnStd": 24.07,
                 "beta": 1.1,
@@ -877,6 +878,7 @@ def test_finnhub_stand_ins_and_quotes_are_read() -> None:
     )
 
     assert metrics is not None
+    assert metrics.return_3m == pytest.approx(-0.085)
     assert metrics.return_52w == pytest.approx(0.2698)
     assert metrics.volatility_3m == pytest.approx(0.2407)
     assert metrics.beta == 1.1
@@ -972,6 +974,7 @@ def test_finnhub_symbol_list_gives_the_exchange_listed_etfs() -> None:
 def test_an_etfs_basic_financials_need_only_a_volume() -> None:
     payload = {
         "metric": {
+            "13WeekPriceReturnDaily": 3.1,
             "26WeekPriceReturnDaily": 6.4,
             "52WeekPriceReturnDaily": 13.5,
             "3MonthADReturnStd": 10.3,
@@ -985,6 +988,7 @@ def test_an_etfs_basic_financials_need_only_a_volume() -> None:
 
     assert metrics is not None and metrics.market_cap is None
     assert metrics.average_volume == pytest.approx(6.8e6)
+    assert metrics.return_3m == pytest.approx(0.031)
     assert metrics.return_52w == pytest.approx(0.135) and metrics.week_52_high == 718.47
     assert parse_etf_metrics({"metric": {"52WeekHigh": 10.0}}) is None
 

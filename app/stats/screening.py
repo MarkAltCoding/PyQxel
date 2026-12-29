@@ -7,7 +7,7 @@ universe can be scored without further requests.
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 
@@ -20,9 +20,10 @@ from app.stats.valuation import is_current, value_company
 from app.stats.volatility import InsufficientDataError
 
 MONTH_DAYS: int = 21
+QUARTER_DAYS: int = 63
 HALF_YEAR_DAYS: int = 126
 YEAR_DAYS: int = 252
-"""Trading days in a month, half a year, and a year."""
+"""Trading days in a month, a quarter, half a year, and a year."""
 
 DOLLAR_VOLUME_DAYS: int = 63
 """Trading days the average dollar volume covers: about three months."""
@@ -66,6 +67,9 @@ def _return(closes: pd.Series, start_days_ago: int, end_days_ago: int = 0) -> fl
     return end / start - 1.0 if start > 0 else None
 
 
+STALE_CLOSES: timedelta = timedelta(days=5)
+"""How far before the screener's date a price history may end and still give its month."""
+
 WEEK_DAYS: int = 5
 """Trading days in a week."""
 
@@ -82,12 +86,31 @@ def price_metrics(closes: pd.Series) -> dict[str, float | None]:
     return {
         "return_1w": _return(closes, WEEK_DAYS),
         "return_1m": _return(closes, MONTH_DAYS),
+        "return_3m": _return(closes, QUARTER_DAYS),
         "return_6m": _return(closes, HALF_YEAR_DAYS),
         "momentum_12_1": _return(closes, YEAR_DAYS, MONTH_DAYS),
         "high_52w_ratio": _near_high(float(closes.iloc[-1]), high) if len(closes) else None,
         "volatility": volatility,
         "max_drawdown": None if drawdown is None else min(drawdown, 0.0),
         "max_daily_return_1m": float(month.max()) if len(month) >= MONTH_DAYS else None,
+    }
+
+
+def month_figures(closes: pd.Series, as_of: date | None) -> dict[str, float]:
+    """The last month's figures a provider without price history cannot give
+    (``return_1m`` and ``max_daily_return_1m``), from daily ``closes`` indexed by date,
+    oldest first, up to ``as_of``, the day the screener's other figures are from; empty
+    when the closes stop more than a few days before it, or are too few."""
+    found = closes.dropna()
+    if as_of is not None:
+        found = found[found.index <= pd.Timestamp(as_of)]
+        if found.empty or pd.Timestamp(found.index[-1]).date() < as_of - STALE_CLOSES:
+            return {}
+    figures = price_metrics(found) if len(found) else {}
+    return {
+        name: value
+        for name in ("return_1m", "max_daily_return_1m")
+        if (value := _finite(figures.get(name))) is not None
     }
 
 
@@ -240,6 +263,7 @@ PROVIDER_FIELDS: tuple[str, ...] = (
     "return_on_equity",
     "revenue_growth",
     "earnings_growth",
+    "return_3m",
     "return_6m",
 )
 """Metrics a provider's basic financials report, used where the SEC's financials give none."""
@@ -276,7 +300,7 @@ def user_screen_metrics(
        the same way as the shared universe's. Finnhub's figures for banks are wrong
        (JPMorgan's revenue "grew" 109% in a year it grew 13%).
     2. The provider's metrics (Finnhub's free basic financials) give the market cap and
-       six-month return, and fill what the SEC left out, except for the metrics in
+       three- and six-month returns, and fill what the SEC left out, except for the metrics in
        :data:`SEC_LEFT_BLANK`. A company without current SEC financials, as a foreign
        one filing only abroad, takes all of them from the provider.
     3. Price history, when the user's keys could fetch it, gives the price-history
@@ -361,8 +385,9 @@ def etf_screen_metrics(
         price = provider.price
         dollar_volume = provider.average_volume * price
         history = _provider_history(provider, price)
-    if history.get("return_6m") is None:
-        history["return_6m"] = provider.return_6m
+    for name in ("return_3m", "return_6m"):
+        if history.get(name) is None:
+            history[name] = getattr(provider, name)
     return ScreenMetrics(
         price=price,
         market_cap=None,

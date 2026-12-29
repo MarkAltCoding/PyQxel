@@ -55,7 +55,7 @@ from app.db.users import User, ai_usage
 from app.main import app
 from app.api.v1.endpoints.markets import PicksBackdrop
 from app.data.alternative import form_8k_items
-from app.data.fetcher import DataFetchError
+from app.data.fetcher import HISTORY_NOTICE, UNADJUSTED, DataFetchError
 from app.data.panel import ClosePanel
 from app.data.index_members import IndexMembers
 from app.db import screener as screener_storage
@@ -91,6 +91,7 @@ from app.stats.picks import (
     is_geared_fund,
     lenses_for,
     merge_candidates,
+    screener_facts,
     sector_snapshots,
     with_composite_scores,
     with_held_ranks,
@@ -2757,3 +2758,48 @@ def test_the_research_task_follows_the_lists_search_plan() -> None:
     assert "symbol,name,asset_type,sector,industry,next_earnings" in table
     assert "Stop once further searches stop changing the list." in PICKS_SEARCH_PLAN
     assert PICKS_SEARCH_PLAN in PICKS_SYSTEM_PROMPT, "the same plan in the app and outside"
+
+
+def test_missing_one_month_returns_are_fetched_for_holdings_and_likeliest_picks(
+    screener: list[PicksContext], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Free plans' nightly histories reach few stocks, so the list fetches the month of
+    those it is likeliest to turn on, leaving a figure the screener already has alone."""
+    asked: list[list[str]] = []
+
+    async def closes(symbols: list[str], *_: object, **__: object) -> ClosePanel:
+        asked.append(symbols)
+        days = pd.bdate_range(end=date.today(), periods=60)
+        frames = {s: pd.DataFrame({"Close": 1.0}, index=days) for s in symbols}
+        if "CHEAP" in frames:
+            frames["CHEAP"].attrs[HISTORY_NOTICE] = f"The latest 100 days, {UNADJUSTED}."
+        return ClosePanel(
+            closes=pd.DataFrame({s: np.linspace(50.0, 109.0, 60) for s in symbols}, index=days),
+            timezones={},
+            frames=frames,
+        )
+
+    monkeypatch.setattr(picks_route, "fetch_close_panel", closes)
+    exported = client.post(f"{PICKS}/prompt", json={})
+    assert exported.status_code == 200, exported.text
+    figures = {c["symbol"]: c for c in exported.json()["context"]["candidates"]}
+    wanted = next(symbols for symbols in asked if "BIG" in symbols)
+    assert set(wanted) >= {"BIG", "CHEAP", "STEADY"}
+    assert "GROW" not in wanted, "its month is known already"
+    assert figures["BIG"]["return_1m"] == pytest.approx(109 / 88 - 1, abs=0.02)
+    assert figures["BIG"]["max_daily_return_1m"] is not None
+    assert figures["GROW"]["return_1m"] == 0.12
+    assert figures["CHEAP"]["return_1m"] is None, "a split would read as a fall"
+
+
+def test_the_one_month_returns_fetched_fit_a_free_plan() -> None:
+    held = [screener_facts(_stock("OWN", 1)), screener_facts(_stock("KNOWN", 2, return_1m=0.1))]
+    first = [
+        PickCandidate(
+            symbol=f"S{n}", name="x", price=1, avg_dollar_volume=1, lenses=[],
+            return_1m=0.1 if n == 0 else None,
+        )
+        for n in range(80)
+    ]  # fmt: skip
+    wanted = picks_route.months_wanted(first, held)
+    assert wanted == ["OWN", *(f"S{n}" for n in range(1, picks_route.MONTHS_FETCHED + 1))]

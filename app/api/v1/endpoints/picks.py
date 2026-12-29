@@ -99,6 +99,7 @@ from app.data.fetcher import (
     finnhub_requests_per_minute,
     recall_finnhub_limit,
     finnhub_sent_this_minute,
+    split_adjusted,
 )
 from app.data.finnhub import (
     fetch_earnings_surprises,
@@ -316,6 +317,7 @@ from app.stats.picks_twin import (
 )
 from app.stats.follow import final_on, followable
 from app.stats.plan_risk import market_regime, plan_risk
+from app.stats.screening import month_figures
 from app.stats.competitors import with_competitors
 from app.stats.handoff import (
     gap_note,
@@ -353,6 +355,7 @@ from app.stats.picks import (
     screener_facts,
     sector_snapshots,
     with_listing_facts,
+    with_months,
     score_leaders,
     wants_stocks,
     with_composite_ranks,
@@ -2435,6 +2438,43 @@ async def _regime(held: Sequence[PicksHolding], cash: float | None) -> MarketReg
     return await asyncio.to_thread(market_regime, closes[REGIME_INDEX], value)
 
 
+MONTHS_FETCHED: int = 25
+"""Most candidates whose missing one-month return a list of picks fetches a price history
+for: about half of what a free Tiingo key allows an hour, and, made each week, a fifth of
+the different symbols it allows a month."""
+
+
+def months_wanted(
+    first: Sequence[PickCandidate], held_figures: Sequence[ScreenerFacts]
+) -> list[str]:
+    """The securities whose missing one-month return is worth a price history: the
+    holdings, whose histories the market's regime reads anyway, then the first
+    :data:`MONTHS_FETCHED` of ``first``, the stocks most likely to be picked."""
+    held = [f.symbol for f in held_figures if f.return_1m is None]
+    mine = {f.symbol for f in held_figures}
+    likely = [c.symbol for c in first if c.return_1m is None and c.symbol not in mine]
+    return [*dict.fromkeys(held), *dict.fromkeys(likely[:MONTHS_FETCHED])]
+
+
+async def _months(symbols: Sequence[str], as_of: date | None) -> dict[str, dict[str, float]]:
+    """The last month's figures (:func:`app.stats.screening.month_figures`) of each of
+    ``symbols`` a price-history key can serve, as of the screener's own date; a stock none
+    can serve is left out, and stays without them."""
+    if not symbols:
+        return {}
+    try:
+        panel = await fetch_close_panel(list(symbols), "1y", tolerate_failures=True)
+    except DataFetchError as exc:
+        logger.info("No one-month returns fetched for the picks: %s", exc)
+        return {}
+    return {
+        symbol: figures
+        for symbol in panel.closes.columns
+        if (symbol not in panel.frames or split_adjusted(panel.frames[symbol]))
+        and (figures := month_figures(panel.closes[symbol], as_of))
+    }
+
+
 async def picks_context(
     user_id: str,
     request: PicksRequest,
@@ -2548,6 +2588,7 @@ async def picks_context(
     # The added tickers, wildcards, and likeliest picks lead the order and get more
     # articles each.
     priority = sum(count for name, count in order_groups if name in PRIORITY_NEWS_GROUPS)
+    months_order = months_wanted(shortlist[:priority], held_figures)
     named, peers_order = rival_symbols(
         candidates, request.added_symbols, held_figures, every=first is not None
     )
@@ -2585,6 +2626,7 @@ async def picks_context(
                 signals,
                 listed_peers,
                 regime,
+                months,
             ) = await asyncio.gather(
                 _market(horizon_days, plan.calendar_days),
                 _candidate_events(
@@ -2601,7 +2643,10 @@ async def picks_context(
                 _signals([c.symbol for c in likeliest[: plan.signals]]),
                 _peer_lists(peers_order[: plan.peers], failed_peers),
                 _regime(held, None if rebuilt is None else rebuilt.cash),
+                _months(months_order, universe.prices_as_of),
             )
+    candidates = with_months(candidates, months)
+    held_figures = with_months(held_figures, months)
     missing = missing_data(
         wanted_news,
         plan.news,

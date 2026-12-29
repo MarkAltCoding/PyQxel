@@ -186,6 +186,8 @@ EODHD_FREE_HISTORY_DAYS: int = 366
 """Days of daily bars EODHD's free plan serves, back from today."""
 RECALL_MEMORY_SIZE: int = 4096
 """Refusals and pauses kept in process memory, in front of Redis."""
+UNADJUSTED: str = "not adjusted for splits"
+"""What the notice of a history whose prices jump at a split says (:func:`split_adjusted`)."""
 HISTORY_NOTICE: str = "notice"
 """Key in a history frame's ``attrs`` for a provider's note on what the bars lack."""
 
@@ -2715,8 +2717,8 @@ async def _alpha_vantage_history(
         adjusted = False
         notice = (
             f"Alpha Vantage's free plan serves only the latest "
-            f"{ALPHA_VANTAGE_FREE_DAILY_BARS} trading days of {symbol}, not adjusted for "
-            "splits or dividends: a split shows as a price jump, and returns leave out "
+            f"{ALPHA_VANTAGE_FREE_DAILY_BARS} trading days of {symbol}, {UNADJUSTED} "
+            "or dividends: a split shows as a price jump, and returns leave out "
             "dividends."
         )
     zone = exchange_timezone(symbol)
@@ -2976,6 +2978,12 @@ async def _finnhub_history(
         "dividends out."
     )
     return frame
+
+
+def split_adjusted(frame: pd.DataFrame) -> bool:
+    """Whether ``frame``'s prices are adjusted for splits, by its notice, which a stored
+    history keeps: a return over a split in one that is not would be a false fall."""
+    return UNADJUSTED not in str(frame.attrs.get(HISTORY_NOTICE) or "")
 
 
 def _clean_history(frame: pd.DataFrame) -> pd.DataFrame:

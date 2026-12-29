@@ -158,7 +158,7 @@ The cells below record what happened when each free key requested that kind of d
 | List of every US ETF | Refused (`etf-list`, December 4, 2026) | **Yes (`stock/symbol`): 6,626 exchange-traded products, 5,700 of them on US exchanges, in one request** | None | Its public ticker file | None |
 | Exchange rates | Quote only | Refused (`forex/rates`, December 9, 2026) | **Current rate**, plus 100 days of history | **Current rate (`fx/top`, the mid of bid and ask) and daily history, 5+ years**, for every major pair, the Taiwan dollar included (December 9, 2026) | Last 1 year |
 | Screener: bulk market caps or sectors | Refused | One call per stock (see below) | None | None | None |
-| Screener: per-stock metrics | None | **Yes: market cap, P/E, P/S, beta, 13/26/52-week returns, 3-month return volatility, average volume, 52-week high and low, margins, ROE**; for an ETF, the returns, volatility, beta, volume, and 52-week range | None | None | None |
+| Screener: per-stock metrics | None | **Yes: market cap, P/E, P/S, beta, 5-day and 13/26/52-week returns (no one-month one), 3-month return volatility, average volume, 52-week high and low, margins, ROE**; for an ETF, the returns, volatility, beta, volume, and 52-week range | None | None | None |
 | A company's peers (competitors) | **Yes (`stock-peers`): names and market caps, for any US stock tested (KO, CRWD, outside its price sample), listings abroad mixed in (December 2, 2026)** | **Yes (`stock/peers`): same-industry US companies, by symbol** | No peers endpoint | No peers endpoint | No peers endpoint (fundamentals refused) |
 | News, company and market | Not tested | **Yes: two weeks of any US company's news, and the market's by category** | Premium only: `NEWS_SENTIMENT` answered "This is a premium endpoint" on a free key that served `GLOBAL_QUOTE` (November 20, 2026) | Refused: "You do not have permission to access the News API" (December 9, 2026), though its pricing table ticks news on both plans | Not tested |
 
@@ -277,6 +277,12 @@ estimates are in rupees. Alpha Vantage's calendar gives every estimate in dollar
   one request each: about an hour and a half of a free Finnhub key's pace for every ETF.
   The snapshot is taken as the refresh starts, so it does not take one of a free Tiingo
   plan's 50 requests an hour from the price histories that come hours later.
+- **One-month return:** no free source gives it for every stock without a request each.
+  The nightly refresh fills it from the price histories a user's keys allow, and Claude's
+  Picks fetches a history for the holdings and up to 25 of the likeliest picks still
+  without one: about half of a free Tiingo key's 50 requests an hour, and about 100 of its
+  500 symbols a month for a list made each week. The three-month return costs nothing
+  more: Finnhub's basic financials, already fetched for each stock, hold a 13-week one.
 - **Mutual funds:** Tiingo's free plan prices them (its last NAV) and gives their history;
   Finnhub's free plan refuses them. Their holdings come from their SEC filings (below).
 

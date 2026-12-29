@@ -10,7 +10,7 @@ screen and hands the results to :func:`merge_candidates`.
 
 import re
 import statistics
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import TypeVar
@@ -866,6 +866,20 @@ def with_signal_facts(
     """``rows`` with each one's signal columns filled from ``signals``, by symbol."""
     return [
         row.model_copy(update=signals[row.symbol]) if row.symbol in signals else row for row in rows
+    ]
+
+
+def with_months(rows: Sequence[Facts], months: Mapping[str, Mapping[str, float]]) -> list[Facts]:
+    """``rows`` with the figures of ``months`` where they have none of their own."""
+    return [
+        row.model_copy(
+            update={
+                name: value
+                for name, value in months.get(row.symbol, {}).items()
+                if getattr(row, name) is None
+            }
+        )
+        for row in rows
     ]
 
 

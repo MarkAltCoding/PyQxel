@@ -10,9 +10,12 @@ from app.stats.screening import (
     fundamental_metrics,
     liquidity,
     market_cap_ranks,
+    month_figures,
     price_metrics,
     screen_metrics,
+    user_screen_metrics,
 )
+from app.models.screener import ProviderScreenMetrics
 from tests.financials import sample_financials
 
 TODAY = date(2026, 10, 1)
@@ -41,6 +44,7 @@ def test_momentum_returns_skip_the_latest_month() -> None:
     metrics = price_metrics(closes)
 
     assert metrics["return_1m"] == pytest.approx(300 / 279 - 1)
+    assert metrics["return_3m"] == pytest.approx(300 / 237 - 1)
     assert metrics["return_6m"] == pytest.approx(300 / 174 - 1)
     assert metrics["momentum_12_1"] == pytest.approx(279 / 48 - 1)
     assert metrics["max_drawdown"] == 0.0
@@ -179,3 +183,28 @@ def test_without_a_history_the_providers_figures_stand_in_for_b9s() -> None:
     assert metrics.high_52w_ratio == pytest.approx(0.9)
     assert metrics.max_drawdown == pytest.approx(-0.3), "the 52-week high to a later low"
     assert metrics.max_daily_return_1m is None and metrics.return_1m is None
+
+
+def test_the_months_figures_stop_at_the_screeners_date() -> None:
+    """A price history fetched later than the screener's other figures gives the month up
+    to the screener's own date, and one that stopped well before it gives none."""
+    days = pd.bdate_range(end="2026-12-24", periods=60)
+    closes = pd.Series(np.linspace(100.0, 159.0, 60), index=days)
+
+    whole = month_figures(closes, None)
+    assert whole["return_1m"] == pytest.approx(159 / 138 - 1)
+    assert whole["max_daily_return_1m"] == pytest.approx(1 / 138)
+    earlier = month_figures(closes, days[-3].date())
+    assert earlier["return_1m"] == pytest.approx(157 / 136 - 1)
+    assert month_figures(closes, days[-1].date() + timedelta(days=6)) == {}
+    assert month_figures(closes.tail(10), None) == {}, "too few closes for a month"
+    assert month_figures(closes.tail(0), days[-1].date()) == {}
+
+
+def test_without_a_history_the_three_month_return_is_the_providers() -> None:
+    provider = ProviderScreenMetrics(
+        market_cap=1e9, price=20.0, average_volume=1e6, return_3m=0.07, return_6m=0.1
+    )
+    metrics = user_screen_metrics(provider, None, None, None, None, TODAY)
+    assert metrics is not None
+    assert (metrics.return_1m, metrics.return_3m, metrics.return_6m) == (None, 0.07, 0.1)

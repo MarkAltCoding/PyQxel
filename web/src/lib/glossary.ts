@@ -262,7 +262,7 @@ const entries = {
     title: '1-month return',
     what: 'The price change over the last month (about 21 trading days).',
     formula: 'Return = P_{today} ÷ P_{21 days ago} − 1',
-    note: 'Short-term moves often partly reverse. Empty where a free plan’s nightly price histories did not reach the stock.',
+    note: 'Short-term moves often partly reverse. Empty where a free plan’s price histories did not reach the stock.',
   },
   screenMaxDrawdown: {
     title: 'Max drawdown',
@@ -270,6 +270,12 @@ const entries = {
     good: 'Shallower than about −20%.',
     bad: 'Beyond about −40% in a year: a stock that swings hard.',
     note: 'Without the stock’s own prices (free plans fetch some a night): the 52-week high to a later 52-week low; empty if the low came first.',
+  },
+  return3m: {
+    title: '3-month return',
+    what: 'The price change over the last three months (about 63 trading days).',
+    formula: 'Return = P_{today} ÷ P_{63 days ago} − 1',
+    note: 'Without the stock’s own prices, the data provider’s 13-week return, without dividends.',
   },
   return6m: {
     title: '6-month return',

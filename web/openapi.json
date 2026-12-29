@@ -13213,6 +13213,7 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
@@ -14722,6 +14723,18 @@
             ],
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
+          },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
           },
           "return_6m": {
             "anyOf": [
@@ -20974,6 +20987,18 @@
                 "type": "number"
               },
               {
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
                 "type": "null"
               }
             ],
@@ -23696,6 +23721,18 @@
                 "type": "number"
               },
               {
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
                 "type": "null"
               }
             ],
@@ -23880,6 +23917,7 @@
               "volatility",
               "max_drawdown",
               "max_daily_return_1m",
+              "return_3m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -23938,7 +23976,7 @@
             "items": {
               "$ref": "#/components/schemas/ScreenFilter"
             },
-            "maxItems": 36,
+            "maxItems": 37,
             "title": "Filters",
             "type": "array"
           },
@@ -24100,6 +24138,7 @@
               "volatility",
               "max_drawdown",
               "max_daily_return_1m",
+              "return_3m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -24557,6 +24596,18 @@
                 "type": "number"
               },
               {
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
                 "type": "null"
               }
             ],
@@ -25307,6 +25358,18 @@
                 "type": "number"
               },
               {
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
                 "type": "null"
               }
             ],

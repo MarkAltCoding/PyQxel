@@ -98,6 +98,7 @@ const FIELDS: Record<
   },
   return_1w: { label: '1-week return', info: 'return1w', kind: 'percent', descending: true },
   return_1m: { label: '1-month return', info: 'return1m', kind: 'percent', descending: true },
+  return_3m: { label: '3-month return', info: 'return3m', kind: 'percent', descending: true },
   return_6m: { label: '6-month return', info: 'return6m', kind: 'percent', descending: true },
   momentum_12_1: {
     label: 'Momentum (12–1)',
@@ -169,7 +170,7 @@ const FIELD_GROUPS: { label: string; fields: ScreenField[] }[] = [
   },
   {
     label: 'Returns and momentum',
-    fields: ['return_1w', 'return_1m', 'return_6m', 'momentum_12_1', 'high_52w_ratio'],
+    fields: ['return_1w', 'return_1m', 'return_3m', 'return_6m', 'momentum_12_1', 'high_52w_ratio'],
   },
   {
     label: 'Risk and factors',
@@ -193,6 +194,7 @@ const ETF_FIELDS = new Set<ScreenField>([
   'avg_dollar_volume',
   'return_1w',
   'return_1m',
+  'return_3m',
   'return_6m',
   'momentum_12_1',
   'high_52w_ratio',

@@ -429,8 +429,8 @@ are the screener's large caps, the top 3,000 its broad market), sp500 (whether t
 price, market_cap and avg_dollar_volume in dollars (under $5 million a day is below \
 the screener's cutoff for liquid); pe_ratio, price_to_sales, and ev_to_ebitda as \
 multiples (a negative P/E is a loss); fcf_yield, margins, return_on_equity, \
-revenue_growth and earnings_growth (trailing twelve months), return_1m, return_6m, \
-momentum_12_1, volatility, and max_drawdown as decimals; eps_5y_avg (five fiscal \
+revenue_growth and earnings_growth (trailing twelve months), return_1m, return_3m, \
+return_6m, momentum_12_1, volatility, and max_drawdown as decimals; eps_5y_avg (five fiscal \
 years' average net income per share today, in dollars) and pe_5y_avg (the P/E on it); \
 earnings_variability (how far yearly net income strays from its average, as a decimal; \
 under 0.2 is steady); roic (return on invested capital, a decimal); \
@@ -710,8 +710,8 @@ calendar_days, empty when none is scheduled or the calendar was missing); price,
 market_cap and avg_dollar_volume in dollars; pe_ratio, price_to_sales, and \
 ev_to_ebitda as multiples (a negative P/E is a loss); fcf_yield, margins, \
 return_on_equity, revenue_growth and earnings_growth (trailing twelve months, year on \
-year), return_1m, return_6m, momentum_12_1 (the return from twelve months to one month \
-ago), volatility (annualized, over a year), and max_drawdown (over a year) as \
+year), return_1m, return_3m, return_6m, momentum_12_1 (the return from twelve months to \
+one month ago), volatility (annualized, over a year), and max_drawdown (over a year) as \
 decimals, where 0.25 means 25%; eps_5y_avg (five fiscal years' average net income per \
 share outstanding today, in dollars, which no stock split distorts) and pe_5y_avg (the \
 P/E on that average, steadier than one year's); earnings_variability (the standard \
@@ -749,10 +749,11 @@ counts the insiders who bought. An empty cell means the \
 figure could not be computed, not zero, a column left out of a table is empty in \
 every row of it, percentiles and scores are whole numbers, and \
 an ETF has no company figures. return_1m and max_daily_return_1m need the stock's own \
-daily prices, which a free data plan fetches for only some stocks each night: where \
-they are empty, return_1w, high_52w_ratio, momentum_12_1, and volatility come from \
-the data provider's figures instead, and max_drawdown from its 52-week high and low \
-where the low came after the high. Write percentages in your answer, not decimals.
+daily prices, which a free data plan fetches for only some stocks each night, and \
+PyQxel for the holdings and the likeliest picks: where they are empty, return_1w, \
+return_3m (13 weeks), high_52w_ratio, momentum_12_1, and volatility come from the data \
+provider's figures instead, and max_drawdown from its 52-week high and low where the \
+low came after the high. Write percentages in your answer, not decimals.
 
 When the snapshot has holdings, the person already owns them, across the portfolios \
 they chose to show (each with its accounts, value, and weight), and holding_figures \
@@ -877,9 +878,9 @@ decision or an earnings report in the market block), and from risk: volatility a
 liquidity. The last month is different: a stock that jumped over it without news has \
 tended to give part of the jump back the next month, while a move on real news has \
 tended to continue, so read return_1m against the candidate's headlines before treating \
-it as momentum. Valuation says little this soon. Be plain that any pick over a few \
-weeks is closer to a coin toss than over years, size positions for that, and give an \
-exit as well as an entry.
+it as momentum; where it is empty, read return_1w and return_3m instead. Valuation \
+says little this soon. Be plain that any pick over a few weeks is closer to a coin toss \
+than over years, size positions for that, and give an exit as well as an entry.
 - About three months to two years: momentum still counts, alongside the direction of \
 the business (revenue and earnings growth, margins) and whether the price already \
 assumes it (the multiples against the growth).

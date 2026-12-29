@@ -31,9 +31,10 @@ AssetType = Literal["stock", "etf"]
 valuation, margins, and growth, do not apply to an ETF, and are null for one."""
 
 ETF_FIELDS: frozenset[str] = frozenset(
-    {"price", "avg_dollar_volume", "return_1w", "return_1m", "return_6m", "momentum_12_1",
-     "high_52w_ratio", "volatility", "max_drawdown", "max_daily_return_1m", "beta_market",
-     "beta_size", "beta_value", "beta_momentum", "factor_r_squared"}
+    {"price", "avg_dollar_volume", "return_1w", "return_1m", "return_3m", "return_6m",
+     "momentum_12_1", "high_52w_ratio", "volatility", "max_drawdown",
+     "max_daily_return_1m", "beta_market", "beta_size",
+     "beta_value", "beta_momentum", "factor_r_squared"}
 )  # fmt: skip
 """The screening metrics that apply to an ETF: those of its price, not of a company."""
 
@@ -68,6 +69,7 @@ ScreenField = Literal[
     "forward_eps_change_3m",
     "return_1w",
     "return_1m",
+    "return_3m",
     "return_6m",
     "momentum_12_1",
     "high_52w_ratio",
@@ -170,6 +172,11 @@ class ScreenMetrics(BaseModel):
         "5-day return.",
     )
     return_1m: float | None = Field(default=None, description="Return over 21 trading days.")
+    return_3m: float | None = Field(
+        default=None,
+        description="Return over 63 trading days; without a price history, the provider's "
+        "13-week price return.",
+    )
     return_6m: float | None = Field(default=None, description="Return over 126 trading days.")
     momentum_12_1: float | None = Field(
         default=None,
@@ -222,6 +229,7 @@ class ProviderScreenMetrics(BaseModel):
     return_on_equity: float | None = None
     revenue_growth: float | None = None
     earnings_growth: float | None = Field(default=None, description="TTM EPS, year on year.")
+    return_3m: float | None = Field(default=None, description="13-week price return.")
     return_6m: float | None = Field(default=None, description="26-week price return.")
     return_1w: float | None = Field(default=None, description="5-day price return.")
     return_52w: float | None = Field(

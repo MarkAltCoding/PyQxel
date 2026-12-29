@@ -2,7 +2,7 @@
 refresh.
 
 Finnhub's free basic financials give every listed stock's market cap, valuation, margins,
-growth, and 26-week return, one request per stock. Price-history columns (momentum,
+growth, and 13- and 26-week returns, one request per stock. Price-history columns (momentum,
 volatility, drawdown, factor betas) need daily prices, fetched through
 :func:`app.data.fetcher.fetch_price_history` on whichever price-history key the user has,
 cheapest first. Free plans allow only some stocks a night, so the largest are fetched
@@ -108,6 +108,7 @@ FIELDS: dict[str, tuple[str, float]] = {
     "return_on_equity": ("roeTTM", PERCENT),
     "revenue_growth": ("revenueGrowthTTMYoy", PERCENT),
     "earnings_growth": ("epsGrowthTTMYoy", PERCENT),
+    "return_3m": ("13WeekPriceReturnDaily", PERCENT),
     "return_6m": ("26WeekPriceReturnDaily", PERCENT),
     "return_1w": ("5DayPriceReturnDaily", PERCENT),
     "return_52w": ("52WeekPriceReturnDaily", PERCENT),
@@ -408,7 +409,14 @@ def parse_etf_metrics(payload: Any) -> ProviderScreenMetrics | None:
     if not isinstance(values, dict):
         return None
     fields: dict[str, float] = {}
-    for name in ("return_6m", "return_52w", "volatility_3m", "beta", "average_volume"):
+    for name in (
+        "return_3m",
+        "return_6m",
+        "return_52w",
+        "volatility_3m",
+        "beta",
+        "average_volume",
+    ):
         source, factor = FIELDS[name]
         number = _number(values.get(source))
         if number is not None:

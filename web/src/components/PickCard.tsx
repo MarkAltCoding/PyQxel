@@ -37,6 +37,7 @@ const FIGURES: {
     company: true,
   },
   { field: 'return_1m', label: '1-month return', info: 'return1m', show: (v) => signedPercent(v) },
+  { field: 'return_3m', label: '3-month return', info: 'return3m', show: (v) => signedPercent(v) },
   {
     field: 'momentum_12_1',
     label: 'Momentum (12–1)',
