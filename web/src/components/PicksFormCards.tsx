@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { estimateFirstPass } from '../api/endpoints'
 import type { PicksRequest, PortfolioSummary, WaitPlans } from '../api/types'
 import { accountTypeLabel, CAPPED_ACCOUNT_TYPES } from '../lib/accounts'
-import { money } from '../lib/format'
+import { money, percent } from '../lib/format'
 import {
   PICKS_KINDS as KINDS,
   PICKS_RISKS as RISKS,
@@ -22,6 +22,7 @@ import { AutomaticChecksOption } from './PicksChecks'
 import { Card } from './Card'
 import { InfoTip } from './InfoTip'
 import { MultiToggle } from './MultiToggle'
+import { Notice } from './Notice'
 import { PicksCandidates } from './PicksCandidates'
 import { Segmented } from './Segmented'
 import { WholeScreenerOption } from './WholeScreenerOption'
@@ -242,6 +243,16 @@ export function PicksGoalCard({
   )
 }
 
+/** Says that the last list left cash, beside a form that says there is none to trade. */
+function CashLeftNotice({ share }: { share: number }) {
+  return (
+    <Notice tone="warning">
+      Your last list and its checks left about {percent(share, 1)} in cash, but the cash to trade
+      here is $0. Type what you still have, unless you spent it or it is in a money-market fund.
+    </Notice>
+  )
+}
+
 /** How much to invest, which portfolios Claude sees and may rebuild, and how each
  * account's sales are taxed. */
 export function PicksMoneyCard({
@@ -250,9 +261,13 @@ export function PicksMoneyCard({
   writing,
   withHoldings,
   sizing,
+  leftInCash = null,
 }: FormProps & {
   /** The saved portfolios that hold something. */
   withHoldings: PortfolioSummary[]
+  /** The share of the money the last list and its checks left in cash, when the cash to
+   * trade is $0. */
+  leftInCash?: number | null
   /** What the money and accounts choices come to. */
   sizing: PicksMoney
 }) {
@@ -371,6 +386,7 @@ export function PicksMoneyCard({
             )}
           </div>
         )}
+        {leftInCash !== null && !cashByAccount && <CashLeftNotice share={leftInCash} />}
         {rebuilding && (
           <span className="heading-with-info">
             <label className="checkbox">
@@ -519,6 +535,7 @@ export function PicksMoneyCard({
             </div>
           </fieldset>
         )}
+        {leftInCash !== null && cashByAccount && <CashLeftNotice share={leftInCash} />}
       </div>
     </Card>
   )

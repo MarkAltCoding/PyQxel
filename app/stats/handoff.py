@@ -198,6 +198,35 @@ def handoff_with_orders(
     return text or None
 
 
+GAP_START: str = "PyQxel’s note: "
+"""How the line on periods with no list begins (:func:`gap_note`)."""
+
+
+def gap_note(made_at: datetime, horizon_weeks: float, now: datetime) -> str | None:
+    """The line that says periods went by with no list handed on, when a list held for
+    ``horizon_weeks`` is that much older ``now`` than one period, as
+    ``web/src/lib/handoff.ts: gapNote`` writes it; ``None`` when the next list is on time,
+    or for a hold under a week, whose next list a weekend alone puts off."""
+    if horizon_weeks < 1:
+        return None
+    days = (now.astimezone(MARKET_ZONE).date() - made_at.astimezone(MARKET_ZONE).date()).days
+    missed = math.floor(days / (7 * horizon_weeks) + 0.5) - 1
+    if missed < 1:
+        return None
+
+    def weeks(count: float) -> tuple[str, bool]:
+        whole = math.floor(count + 0.5)
+        return ("one", True) if whole == 1 else (str(whole), False)
+
+    held, one = weeks(horizon_weeks)
+    more, alone = weeks(missed * horizon_weeks)
+    return (
+        f"{GAP_START}this list was for {held} {'week' if one else 'weeks'}, and about {more} more "
+        f"{'week' if alone else 'weeks'} went by with no list after it. Go by the portfolio for "
+        "what is held now, and weigh what changed since."
+    )
+
+
 def handoff_block(text: str, made_at: datetime) -> str:
     """The handoff ``text`` of the list made at ``made_at``, as the block the context holds,
     dated as the web dates it (``Dec 7, 2026``, New York's day)."""

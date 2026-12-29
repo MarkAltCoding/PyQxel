@@ -3,10 +3,12 @@
 
 import type {
   PicksBenchmark,
+  PicksCheck,
   PickSell,
   PicksHolding,
   PicksProfile,
   PicksReport,
+  PicksResponse,
   PicksScope,
   PortfolioSummary,
 } from '../api/types'
@@ -465,6 +467,37 @@ export function picksMoney(form: PicksForm, withHoldings: PortfolioSummary[]) {
     moneyByAccount,
     newMoney,
   }
+}
+
+/** Least share of the money in cash worth a word: less is what whole shares leave over. */
+const CASH_WORTH_SAYING = 0.02
+
+/**
+ * The share of the money the last list, `picks`, left in cash, with what its `checks`
+ * advised after it; null for less than {@link CASH_WORTH_SAYING}, and for a list whose
+ * cash says nothing of what is held now: one that did not rebuild a portfolio, or that
+ * sells everything at its end.
+ */
+export function cashLeft(
+  picks: PicksResponse | null | undefined,
+  checks: readonly PicksCheck[] = [],
+): number | null {
+  if (!picks?.context.rebuild || picks.context.profile.sell_at_end) return null
+  const held = new Map(picks.report.picks.map((pick) => [pick.symbol, pick.weight]))
+  const oldestFirst = [...checks].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  for (const check of oldestFirst) {
+    for (const advice of check.advice ?? []) {
+      const had = held.get(advice.symbol)
+      if (had === undefined) continue
+      if (advice.action === 'sell') held.set(advice.symbol, 0)
+      else if (advice.action === 'trim' && advice.target_weight != null)
+        held.set(advice.symbol, Math.min(had, advice.target_weight))
+    }
+    for (const buy of check.buys ?? [])
+      held.set(buy.symbol, (held.get(buy.symbol) ?? 0) + buy.weight)
+  }
+  const cash = 1 - [...held.values()].reduce((sum, weight) => sum + weight, 0)
+  return cash >= CASH_WORTH_SAYING ? cash : null
 }
 
 /** The result of {@link picksMoney}. */

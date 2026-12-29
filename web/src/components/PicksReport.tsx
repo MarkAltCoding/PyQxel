@@ -4,6 +4,7 @@ import type { PicksCheck, PicksResponse } from '../api/types'
 import { picksAskedFor } from '../lib/askedFor'
 import { dateTime, listed, money, shortDate } from '../lib/format'
 import {
+  gapNote,
   handoffBlock,
   checksText,
   handoffWithOrders,
@@ -96,12 +97,14 @@ export function PicksReport({
     enabled: recurring && !!response.id,
     retry: false,
   })
-  const handoffText = handoffWithOrders(
+  const handedOn = handoffWithOrders(
     report.handoff,
     recurring ? orderReview : null,
     checksText(checks),
     recurring ? scorecardText(scorecard.data) : null,
   )
+  const gap = gapNote(response.generated_at, context.horizon_weeks)
+  const handoffText = handedOn && gap ? `${gap}\n\n${handedOn}` : handedOn
   const handoff = handoffText ? handoffBlock(handoffText, response.generated_at) : null
   const tabs: Tab[] = [
     {

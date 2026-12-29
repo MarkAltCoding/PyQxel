@@ -3,7 +3,7 @@ limit buys went, worked into the next list's additional context once its period 
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -23,6 +23,7 @@ from app.stats.handoff import (
     HANDOFF_END,
     ORDERS_HEADING,
     checks_text,
+    gap_note,
     handoff_block,
     SCORECARD_LAST_LINE,
     handoff_with_orders,
@@ -47,6 +48,27 @@ def test_the_block_matches_the_webs_and_replaces_an_older_one() -> None:
     # Too long: the rest is cut from its start, the handoff kept whole.
     cut = with_handoff("x" * 100, block, most=len(block) + 10)
     assert cut.endswith(block) and len(cut) == len(block) + 10
+
+
+GAP = (
+    "PyQxel’s note: this list was for one week, and about one more week went by with no list "
+    "after it. Go by the portfolio for what is held now, and weigh what changed since."
+)
+
+
+def test_a_skipped_period_is_said_as_the_web_says_it() -> None:
+    # The same cases as web/src/lib/handoff.test.ts.
+    made = datetime(2026, 12, 14, 15, tzinfo=timezone.utc)
+
+    def note(day: date, weeks: float = 1) -> str:
+        return gap_note(made, weeks, datetime.combine(day, time(17), timezone.utc)) or ""
+
+    assert note(date(2026, 12, 21)) == note(date(2026, 12, 24)) == ""
+    assert note(date(2026, 12, 27)) == GAP
+    assert "about 2 more weeks went by" in note(date(2027, 1, 4))
+    assert note(date(2027, 1, 13), 4) == ""
+    assert "was for 4 weeks, and about 4 more weeks" in note(date(2027, 2, 8), 4)
+    assert note(date(2026, 12, 27), 0.2) == ""
 
 
 def test_the_note_and_the_orders_join_either_alone() -> None:
@@ -117,6 +139,10 @@ def test_a_scheduled_list_gets_the_last_lists_handoff_once_its_week_is_over(
     assert request.extra_context.startswith("My notes.\n\nFrom Claude’s Picks of Nov 29, 2026")
     assert "Watch BIG." in request.extra_context
     assert f"{ORDERS_HEADING}\n- BIG, limit $50.00: filled Dec 1." in request.extra_context
+    assert "PyQxel’s note" not in request.extra_context, "on time"
+    late = datetime(2026, 12, 13, 14, tzinfo=timezone.utc)  # one Sunday later
+    skipped = asyncio.run(picks_route.with_scheduled_handoff("u", WEEKLY, late))
+    assert f"its handoff for this list\n{GAP}\n\nWatch BIG." in (skipped.extra_context or "")
     # The next week's replaces it rather than piling up.
     again = asyncio.run(picks_route.with_scheduled_handoff("u", request, after))
     assert again.extra_context == request.extra_context

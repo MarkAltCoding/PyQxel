@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { PicksHolding, PicksReport } from '../api/types'
+import type { PicksCheck, PicksHolding, PicksReport, PicksResponse } from '../api/types'
 import {
+  cashLeft,
   DEFAULT_PICKS_FORM,
   horizonLabel,
   horizonOf,
@@ -123,6 +124,36 @@ describe('keptHoldings', () => {
       holding('SPAXX', 100, true),
     ])
     expect(kept).toEqual({ unpriced: ['URA'], small: ['ZTS'] })
+  })
+})
+
+describe('cashLeft', () => {
+  const list = (weights: Record<string, number>, over: object = {}, profile: object = {}) =>
+    ({
+      report: {
+        picks: Object.entries(weights).map(([symbol, weight]) => ({ symbol, weight })),
+      },
+      context: { rebuild: true, profile: { recurring: true, ...profile }, ...over },
+    }) as unknown as PicksResponse
+  const check = (day: number, over: object) =>
+    ({ created_at: `2026-12-${day}T21:00:00Z`, ...over }) as unknown as PicksCheck
+  const full = { ALL: 0.068, BIG: 0.5, ACME: 0.432 }
+
+  it('counts what the list left and what its checks sold, trimmed, and bought', () => {
+    expect(cashLeft(list(full))).toBeNull()
+    expect(cashLeft(list({ BIG: 0.9 }))).toBeCloseTo(0.1)
+    const sold = check(16, { advice: [{ symbol: 'ALL', action: 'sell' }] })
+    expect(cashLeft(list(full), [sold])).toBeCloseTo(0.068)
+    const trimmed = check(17, { advice: [{ symbol: 'BIG', action: 'trim', target_weight: 0.4 }] })
+    expect(cashLeft(list(full), [trimmed, sold])).toBeCloseTo(0.168)
+    const bought = check(18, { buys: [{ symbol: 'NEW', weight: 0.16 }] })
+    expect(cashLeft(list(full), [bought, trimmed, sold])).toBeNull()
+  })
+
+  it('says nothing of a list that is no guide to the cash held now', () => {
+    expect(cashLeft(null)).toBeNull()
+    expect(cashLeft(list({ BIG: 0.5 }, { rebuild: false }))).toBeNull()
+    expect(cashLeft(list({ BIG: 0.5 }, {}, { sell_at_end: true }))).toBeNull()
   })
 })
 

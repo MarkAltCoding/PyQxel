@@ -62,8 +62,10 @@ import { PicksRun, type RunTab } from './PicksRun'
 import { WaitingNote } from './WaitingNote'
 import { AiProgressDetail } from './WebSearch'
 import { dateTime, money } from '../lib/format'
+import { usePicksChecks } from '../lib/checks'
 import { keepExport, keptExport } from '../lib/exportedPrompts'
 import {
+  cashLeft,
   horizonLabel,
   horizonOf,
   horizonWeeks,
@@ -262,6 +264,17 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const { shownHoldings, rebuilding, untaxedPortfolios, cashByAccount, moneyByAccount, newMoney } =
     sizing
   const cash = Number(form.cash)
+  // Cash the last list or its checks left, beside a form that says there is none to trade.
+  const noCash =
+    rebuilding &&
+    (cashByAccount
+      ? shownHoldings.every((n) => typedDollars(form.cashBy[String(n)]) === 0)
+      : typedDollars(form.cash) === 0)
+  const lastChecks = usePicksChecks(
+    noCash && latest.data?.context.rebuild ? (latest.data.id ?? null) : null,
+  )
+  const leftInCash =
+    noCash && !lastChecks.isLoading ? cashLeft(latest.data, lastChecks.data?.checks) : null
   const typedFor = (typed: Record<string, string>) =>
     Object.fromEntries(shownHoldings.map((n) => [String(n), typedDollars(typed[String(n)])]))
   // What each wait would gather for these picks; worked out on the server, fetching nothing.
@@ -810,6 +823,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         writing={writing}
         withHoldings={withHoldings}
         sizing={sizing}
+        leftInCash={leftInCash}
       />
       <PicksSourcesCard
         form={form}

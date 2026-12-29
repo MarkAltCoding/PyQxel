@@ -174,6 +174,35 @@ export function handoffWithOrders(
   return text || null
 }
 
+/** How the line on periods with no list begins (`gapNote`). */
+const GAP_START = 'PyQxel’s note: '
+
+/** The line that says periods went by with no list handed on, when a list held for
+ * `weeks` is that much older `now` than one period, as `app/stats/handoff.py: gap_note`
+ * writes it; null when the next list is on time, or for a hold under a week. */
+export function gapNote(madeAt: string, weeks: number, now = new Date()): string | null {
+  if (weeks < 1) return null
+  const day = (iso: string) => Date.parse(`${newYork(iso).day}T00:00:00Z`)
+  const days = Math.round((day(now.toISOString()) - day(madeAt)) / 86_400_000)
+  const missed = Math.floor(days / (7 * weeks) + 0.5) - 1
+  if (missed < 1) return null
+  const said = (count: number, more = '') => {
+    const whole = Math.floor(count + 0.5)
+    return whole === 1 ? `one ${more}week` : `${whole} ${more}weeks`
+  }
+  return `${GAP_START}this list was for ${said(weeks)}, and about ${said(missed * weeks, 'more ')} went by with no list after it. Go by the portfolio for what is held now, and weigh what changed since.`
+}
+
+/** `text` without the line on periods with no list, which grows as they pass. */
+const withoutGap = (text: string): string =>
+  text
+    .split('\n')
+    .filter(
+      (line, index, lines) =>
+        !line.startsWith(GAP_START) && !(line === '' && lines[index - 1]?.startsWith(GAP_START)),
+    )
+    .join('\n')
+
 /** The handoff `text` of the list made at `madeAt`, as the block the context holds. */
 export function handoffBlock(text: string, madeAt: string): string {
   return `From Claude’s Picks of ${shortDate(madeAt)}: its handoff for this list\n${text.trim()}\n${HANDOFF_END}`
@@ -188,9 +217,9 @@ function findBlock(context: string): { start: number; end: number } | null {
   return { start: opened.index, end: closed + HANDOFF_END.length }
 }
 
-/** Whether `context` holds exactly this `block`. */
+/** Whether `context` holds exactly this `block`, whatever it says of periods gone by. */
 export function hasHandoff(context: string, block: string): boolean {
-  return context.includes(block)
+  return withoutGap(context).includes(withoutGap(block))
 }
 
 /** `context` with `block` in it: in place of an older handoff block, else after the rest,

@@ -48,9 +48,7 @@ const WELL_SHORT = 0.85
 
 /** What an answer's rate-limited links cost its batch, or null with none: most are made up
  * for by backups, so running it again is suggested only when the batch is well short. */
-export function rateLimitedNote(
-  count: ArticleBatchCount,
-): { text: string; rerun: boolean } | null {
+export function rateLimitedNote(count: ArticleBatchCount): { text: string; rerun: boolean } | null {
   const limited = count.unreadable?.rate_limited ?? 0
   if (limited === 0) return null
   const links = limited === 1 ? '1 link' : `${limited.toLocaleString()} links`

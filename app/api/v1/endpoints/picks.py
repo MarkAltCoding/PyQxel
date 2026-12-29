@@ -318,6 +318,7 @@ from app.stats.follow import final_on, followable
 from app.stats.plan_risk import market_regime, plan_risk
 from app.stats.competitors import with_competitors
 from app.stats.handoff import (
+    gap_note,
     checks_text,
     handoff_block,
     handoff_with_orders,
@@ -5237,7 +5238,8 @@ async def with_scheduled_handoff(
     )
     if text is None:
         return request
-    block = handoff_block(text, previous.generated_at)
+    gap = gap_note(previous.generated_at, previous.context.horizon_weeks, now)
+    block = handoff_block(f"{gap}\n\n{text}" if gap else text, previous.generated_at)
     return request.model_copy(
         update={"extra_context": with_handoff(request.extra_context, block, MAX_EXTRA_CONTEXT)}
     )

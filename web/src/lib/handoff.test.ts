@@ -9,6 +9,7 @@ import {
   ORDERS_HEADING,
   SCORECARD_LAST_LINE,
   checksText,
+  gapNote,
   handoffBlock,
   handoffWithOrders,
   hasHandoff,
@@ -67,6 +68,34 @@ describe('the orders in a handoff', () => {
     expect(handoffWithOrders(null, orders)).toBe(`${ORDERS_HEADING}\n${orders}`)
     expect(handoffWithOrders('Keep ACME.', null)).toBe('Keep ACME.')
     expect(handoffWithOrders(' ', '')).toBeNull()
+  })
+})
+
+// The same cases as tests/test_scheduled_handoff.py, so both write the same line.
+const GAP =
+  'PyQxel’s note: this list was for one week, and about one more week went by with no list after it. Go by the portfolio for what is held now, and weigh what changed since.'
+
+describe('the line on periods with no list', () => {
+  const made = '2026-12-14T15:00:00Z'
+  const at = (day: string) => new Date(`${day}T17:00:00Z`)
+
+  it('is written only once a list is much older than its period', () => {
+    expect(gapNote(made, 1, at('2026-12-21'))).toBeNull()
+    expect(gapNote(made, 1, at('2026-12-24'))).toBeNull()
+    expect(gapNote(made, 1, at('2026-12-27'))).toBe(GAP)
+    expect(gapNote(made, 1, at('2027-01-04'))).toContain('about 2 more weeks went by')
+    expect(gapNote(made, 4, at('2027-01-13'))).toBeNull()
+    expect(gapNote(made, 4, at('2027-02-08'))).toContain('was for 4 weeks, and about 4 more weeks')
+    expect(gapNote(made, 0.2, at('2026-12-27'))).toBeNull()
+  })
+
+  it('leaves the handoff known as the same one as more periods pass', () => {
+    const later = gapNote(made, 1, at('2027-01-04'))
+    const before = handoffBlock(NOTE, made)
+    const context = withHandoff('Mine.', handoffBlock(`${GAP}\n\n${NOTE}`, made))
+    expect(hasHandoff(context, handoffBlock(`${later}\n\n${NOTE}`, made))).toBe(true)
+    expect(hasHandoff(`Mine.\n\n${before}`, handoffBlock(`${GAP}\n\n${NOTE}`, made))).toBe(true)
+    expect(hasHandoff(context, handoffBlock('Another note.', made))).toBe(false)
   })
 })
 
