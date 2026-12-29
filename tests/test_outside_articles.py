@@ -1164,7 +1164,7 @@ def test_every_write_up_a_batch_asked_for_and_got_is_kept(no_reading: None) -> N
                 text += f"=== {link}\n{body}\n"
         answers.append(ArticleAnswer(number=batch.number, response=f"{text}=== END"))
         counted += outside.batch_count(batch.groups, answers[-1].response).found
-    context = PicksContext.model_construct(
+    context: PicksContext = cast(Any, PicksContext).model_construct(
         candidate_events=[
             CandidateEvents(symbol=f"S{stock}", headlines=group)
             for stock, group in enumerate(groups)
