@@ -55,7 +55,7 @@ from app.models.nightly import (
 )
 from app.models.schedule import RefreshSchedule
 from app.models.screener import ScreenedStock
-from app.stats.schedule import moments, next_moment
+from app.stats.schedule import moments, next_moment, session_on_or_before
 
 RUNNING, SUCCEEDED, FAILED, STOPPED = "running", "succeeded", "failed", "stopped"
 """States of a user's refresh run."""
@@ -313,6 +313,12 @@ async def latest_success(session: AsyncSession, user_id: str) -> UserScreenerRun
     return runs[0] if runs else None
 
 
+def shown_session(day: date | None) -> date | None:
+    """A run's stored price date as the session it stands for: refreshes before version
+    0.5.14 could store a market holiday's, taken from one stray row."""
+    return None if day is None else session_on_or_before(day)
+
+
 def _run(record: UserScreenerRunRecord) -> NightlyRun:
     statuses: dict[str, RunStatus] = {RUNNING: "running", FAILED: "failed", STOPPED: "stopped"}
     status: RunStatus = statuses.get(record.status, "succeeded")
@@ -322,7 +328,7 @@ def _run(record: UserScreenerRunRecord) -> NightlyRun:
         finished_at=None if record.finished_at is None else as_utc(record.finished_at),
         stocks=record.stocks,
         priced=record.priced,
-        prices_as_of=record.prices_as_of,
+        prices_as_of=shown_session(record.prices_as_of),
         error=record.error,
         usage=record.usage,
         notes=record.notes or [],

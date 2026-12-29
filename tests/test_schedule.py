@@ -6,7 +6,16 @@ import pytest
 from pydantic import ValidationError
 
 from app.models.schedule import RefreshSchedule
-from app.stats.schedule import is_trading_day, next_moment, nyse_holidays, runs_on, scheduled_at
+from app.models.picks import PicksUniverse
+from app.stats.schedule import (
+    is_trading_day,
+    latest_session,
+    next_moment,
+    nyse_holidays,
+    runs_on,
+    scheduled_at,
+    session_on_or_before,
+)
 
 
 def test_the_nyse_holidays_follow_its_rules() -> None:
@@ -116,3 +125,16 @@ def test_early_closes_and_holding_windows_follow_the_trading_week() -> None:
         "Tue 24 11:00",
         "Tue 01 16:00",
     )
+
+
+def test_prices_are_dated_by_a_session_and_never_a_holiday() -> None:
+    """One stray row for December 25 once dated a whole refresh, and the prompt, a holiday."""
+    christmas = date(2026, 12, 25)
+    assert latest_session([date(2026, 12, 23), christmas, date(2026, 12, 24)]) == date(2026, 12, 24)
+    assert latest_session([christmas, date(2026, 12, 26)]) is None
+    assert latest_session([]) is None
+    # What an older refresh or a saved list stored is shown as the session before it.
+    assert session_on_or_before(christmas) == date(2026, 12, 24)
+    assert session_on_or_before(date(2026, 12, 28)) == date(2026, 12, 28)
+    saved = PicksUniverse(securities=1, own=True, has_etfs=True, prices_as_of=christmas)
+    assert saved.prices_as_of == date(2026, 12, 24)

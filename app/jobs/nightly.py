@@ -207,6 +207,7 @@ from app.models.picks import PicksRequest
 from app.models.screener import ProviderScreenMetrics, ScreenedStock, ScreenMetrics
 from app.stats.screening import etf_screen_metrics, market_cap_ranks, user_screen_metrics
 from app.stats.sectors import industry_name, sector_for_company
+from app.stats.schedule import latest_session
 
 logger = logging.getLogger(__name__)
 
@@ -912,7 +913,7 @@ async def _finish(
     return UserRefreshResult(
         stocks=count,
         priced=len(priced),
-        prices_as_of=max(last_closes, default=None),
+        prices_as_of=latest_session(last_closes),
         scanned_etfs=gathered.scanned_etfs,
         notes=notes,
     )

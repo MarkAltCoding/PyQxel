@@ -19,7 +19,7 @@ from app.core.credentials import current_provider_keys
 from app.core.redact import redact
 from app.data.index_members import Index, cached_index_members
 from app.data.universe import Listing
-from app.db.nightly import latest_success
+from app.db.nightly import latest_success, shown_session
 from app.db.tables import (
     ScreenedStockColumns,
     ScreenerCompanyRecord,
@@ -112,7 +112,7 @@ async def user_universe(session: AsyncSession, user_id: str) -> Universe | None:
         table=UserScreenerStockRecord,
         rows=UserScreenerStockRecord.user_id == user_id,
         refreshed_at=None if run.finished_at is None else as_utc(run.finished_at),
-        prices_as_of=run.prices_as_of,
+        prices_as_of=shown_session(run.prices_as_of),
         own=True,
     )
 
@@ -128,7 +128,7 @@ async def shared_universe(session: AsyncSession) -> Universe:
             if succeeded is None or succeeded.finished_at is None
             else as_utc(succeeded.finished_at)
         ),
-        prices_as_of=None if succeeded is None else succeeded.prices_as_of,
+        prices_as_of=None if succeeded is None else shown_session(succeeded.prices_as_of),
         own=False,
     )
 

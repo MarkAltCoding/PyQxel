@@ -9,6 +9,7 @@ Friday follows Easter. Days the exchange closes for a one-off event, such as a n
 day of mourning, cannot be known ahead and are taken as open.
 """
 
+from collections.abc import Iterable
 from datetime import date, datetime, time, timedelta, timezone
 from functools import cache
 from zoneinfo import ZoneInfo
@@ -219,6 +220,19 @@ def last_closed_session(now: datetime) -> date:
     while not is_trading_day(day):
         day -= timedelta(days=1)
     return day
+
+
+def session_on_or_before(day: date) -> date:
+    """``day`` when the NYSE trades on it, else the last session before it."""
+    while not is_trading_day(day):
+        day -= timedelta(days=1)
+    return day
+
+
+def latest_session(days: Iterable[date]) -> date | None:
+    """The latest of ``days`` on which the NYSE trades, or ``None`` when none is: a provider
+    can return a stray row for a market holiday, whose date is no session's close."""
+    return max((day for day in days if is_trading_day(day)), default=None)
 
 
 def sessions_since(day: date, now: datetime) -> int:

@@ -45,6 +45,7 @@ from app.models.security_facts import CandidateFiling as CandidateFiling  # noqa
 from app.models.security_facts import ScreenerFacts as ScreenerFacts
 from app.models.security_facts import SectorSnapshot as SectorSnapshot
 from app.models.web import WebResearch
+from app.stats.schedule import session_on_or_before
 
 WEEKS_PER_YEAR: float = 52.18
 """Weeks in an average year."""
@@ -564,6 +565,13 @@ class PicksUniverse(BaseModel):
     prices_as_of: date | None = Field(default=None, description="Date of the latest closes.")
     refreshed_at: datetime | None = None
     has_etfs: bool = Field(description="Whether the screener holds ETFs as well as stocks.")
+
+    @field_validator("prices_as_of")
+    @classmethod
+    def _a_real_session(cls, value: date | None) -> date | None:
+        """The session the prices closed on: a list saved before version 0.5.14 could name a
+        market holiday, taken from one stray row, and is shown with the session before it."""
+        return None if value is None else session_on_or_before(value)
 
 
 class PicksCandidateRow(BaseModel):

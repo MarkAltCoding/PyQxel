@@ -99,6 +99,7 @@ from app.db.session import close_database, get_sessionmaker, init_db
 from app.models.fundamentals import AccountingStandard, Financials
 from app.models.screener import MarketCapSource, ScreenedStock
 from app.stats.screening import liquidity, market_cap_ranks, screen_metrics
+from app.stats.schedule import latest_session
 
 logger = logging.getLogger(__name__)
 
@@ -600,7 +601,7 @@ async def _refresh_with(market: FmpSession, sec: SecStage, today: date) -> Refre
     last_closes = [pd.Timestamp(c.prices.index[-1]).date() for c in universe]
     return RefreshResult(
         stocks=count,
-        prices_as_of=max(last_closes, default=None),
+        prices_as_of=latest_session(last_closes),
         fundamentals_refreshed=sec.fundamentals_refreshed,
         factor_data_end=None if factors is None else pd.Timestamp(factors.index[-1]).date(),
         licensed=True,
