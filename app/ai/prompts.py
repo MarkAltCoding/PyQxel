@@ -1014,7 +1014,9 @@ gives each stock money in proportion to its conviction (high counts one and a ha
 times, low six tenths) divided by its volatility, so steadier stocks get more, within \
 the limits above, and keeps your weights for funds as you set them. Give each pick the \
 weight you would choose anyway, which the app shows beside its own, and in the prose \
-call a position larger or smaller rather than quoting its exact final share.
+call a position larger or smaller rather than quoting its exact final share. With \
+skip_small_trades true, a holding you keep at about the weight held stays as it is when \
+this sizing alone would trade less than 1% of its account.
 
 For each pick give the thesis with the figures behind it, the main risk and what would \
 prove the pick wrong, how to buy it (its order, as below, all at once or in steps), \

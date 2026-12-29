@@ -16900,6 +16900,12 @@
             "description": "Who sets the stocks' weights: ``risk`` for the app, in proportion to Claude's conviction (high counts 1.5 times, low 0.6) over each stock's volatility, funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps send) means ``risk`` for a recurring list and ``claude`` otherwise.",
             "title": "Sizing"
           },
+          "skip_small_trades": {
+            "default": false,
+            "description": "With ``sizing`` ``risk`` in a rebuild: leave a holding Claude keeps as it is when the app's sizing alone would trade less than 1% of its account, the other stocks there sharing the difference. Changes nothing with ``clean`` weights.",
+            "title": "Skip Small Trades",
+            "type": "boolean"
+          },
           "weights": {
             "default": "ideal",
             "description": "``ideal`` for each pick's best share, however precise (23%), or ``clean`` for whole multiples of 5% (25%), easier to follow by hand.",
@@ -20981,12 +20987,6 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
-          "return_6m": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
           "return_3m": {
             "anyOf": [
               {
@@ -20999,6 +20999,12 @@
             "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
             "title": "Return 3M"
           },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -23715,12 +23721,6 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
-          "return_6m": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
           "return_3m": {
             "anyOf": [
               {
@@ -23733,6 +23733,12 @@
             "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
             "title": "Return 3M"
           },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -23911,13 +23917,13 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
               "volatility",
               "max_drawdown",
               "max_daily_return_1m",
-              "return_3m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -24132,13 +24138,13 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
               "volatility",
               "max_drawdown",
               "max_daily_return_1m",
-              "return_3m",
               "beta_market",
               "beta_size",
               "beta_value",
@@ -24590,12 +24596,6 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
-          "return_6m": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
           "return_3m": {
             "anyOf": [
               {
@@ -24608,6 +24608,12 @@
             "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
             "title": "Return 3M"
           },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -25352,12 +25358,6 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
-          "return_6m": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
           "return_3m": {
             "anyOf": [
               {
@@ -25370,6 +25370,12 @@
             "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
             "title": "Return 3M"
           },
+          "return_6m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
                 "type": "null"
               }
             ],
@@ -31283,6 +31289,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31565,6 +31572,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31659,6 +31667,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31773,6 +31782,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32069,6 +32079,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32183,6 +32194,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32401,6 +32413,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,

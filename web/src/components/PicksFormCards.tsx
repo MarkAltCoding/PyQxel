@@ -15,6 +15,7 @@ import {
   type PicksMoney,
   type PicksSizing,
   type PicksWeights,
+  canSkipSmallTrades,
   stockSizingOf,
 } from '../lib/picks'
 import { AiOptions } from './AiOptions'
@@ -475,6 +476,20 @@ export function PicksMoneyCard({
             />
           </div>
         </div>
+        {rebuilding && canSkipSmallTrades(form) && (
+          <span className="heading-with-info">
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                checked={form.skipSmallTrades}
+                disabled={writing}
+                onChange={(event) => change({ skipSmallTrades: event.target.checked })}
+              />
+              Skip small trades that only sizing makes
+            </label>
+            <InfoTip topic="picksSkipSmallTrades" />
+          </span>
+        )}
         {(cashByAccount || moneyByAccount) && (
           <fieldset className="picks-accounts">
             <legend className="heading-with-info">

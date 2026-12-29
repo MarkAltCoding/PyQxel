@@ -36,6 +36,17 @@ export function stockSizingOf(form: PicksForm): 'claude' | 'risk' {
   return !form.sellAtEnd && form.recurring ? 'risk' : 'claude'
 }
 
+/** Whether the form can ask to skip small trades: sizing by risk makes them only when it
+ * rebuilds a portfolio, and clean steps of 5% make none so small. */
+export function canSkipSmallTrades(form: PicksForm): boolean {
+  return (
+    form.rebuild &&
+    form.holdings.length > 0 &&
+    stockSizingOf(form) === 'risk' &&
+    form.weights !== 'clean'
+  )
+}
+
 /** The form's fields, numbers as typed. */
 export interface PicksForm {
   years: string
@@ -47,6 +58,8 @@ export interface PicksForm {
   weights: PicksWeights
   /** Who sets the stocks' weights; `auto` until the person chooses. */
   stockSizing: PicksStockSizing
+  /** Whether a rebuild leaves out the small trades that sizing by risk alone makes. */
+  skipSmallTrades: boolean
   kinds: PicksKinds
   notes: string
   /** Saved portfolios whose holdings Claude is shown; none by default. */
@@ -105,6 +118,7 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   sizing: 'amount',
   weights: 'ideal',
   stockSizing: 'auto',
+  skipSmallTrades: false,
   kinds: '',
   notes: '',
   holdings: [],
@@ -156,6 +170,7 @@ export function storedPicksForm(): PicksForm {
       weights: kept.weights === 'clean' ? 'clean' : 'ideal',
       stockSizing:
         kept.stockSizing === 'claude' || kept.stockSizing === 'risk' ? kept.stockSizing : 'auto',
+      skipSmallTrades: kept.skipSmallTrades === true,
       kinds: kept.kinds === 'stock' || kept.kinds === 'etf' ? kept.kinds : '',
       notes: text(kept.notes, ''),
       holdings: portfolioNumbers(kept.holdings),
@@ -303,6 +318,7 @@ export function profileOf(form: PicksForm): PicksProfile {
         : null,
     weights: form.weights,
     sizing: form.stockSizing === 'auto' ? null : form.stockSizing,
+    skip_small_trades: canSkipSmallTrades(form) && form.skipSmallTrades,
     asset_types: form.kinds ? [form.kinds] : [],
     notes: form.notes.trim() || null,
     sell_at_end: form.sellAtEnd,

@@ -242,6 +242,7 @@ describe('PicksPage', () => {
         amount: 2500,
         weights: 'ideal',
         sizing: null,
+        skip_small_trades: false,
         asset_types: ['stock'],
         notes: 'no banks',
         sell_at_end: true,

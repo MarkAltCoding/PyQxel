@@ -73,4 +73,14 @@ describe('how the form now differs from it', () => {
       'the additional context',
     ])
   })
+
+  it('says when small trades are skipped now and were not then', () => {
+    const now = {
+      ...REBUILD,
+      profile: { ...REBUILD.profile, skip_small_trades: true },
+    } as PicksRequest
+    expect(promptDifferences(REBUILD, now, nameOf)).toEqual(['skipping small trades'])
+    const off = { ...REBUILD, profile: { ...REBUILD.profile, skip_small_trades: false } }
+    expect(promptDifferences(REBUILD, off as PicksRequest, nameOf)).toEqual([])
+  })
 })

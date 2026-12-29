@@ -2891,10 +2891,16 @@ def _request_key(request: PicksRequest, universe: Universe | None, holdings: str
             )
     if request.brief_articles:
         order += "|brief"
-    # A sizing left unset, as older apps send, keeps the key such a request always had.
-    profile = request.profile.model_dump_json(
-        exclude={"sizing"} if request.profile.sizing is None else None
-    )
+    # A choice left unset, as older apps send, keeps the key such a request always had.
+    unset = {
+        name
+        for name, left in (
+            ("sizing", request.profile.sizing is None),
+            ("skip_small_trades", not request.profile.skip_small_trades),
+        )
+        if left
+    }
+    profile = request.profile.model_dump_json(exclude=unset or None)
     text = f"{profile}|{request.web_search}|{refreshed}|{own}|{added}{order}"
     return hashlib.sha256(text.encode()).hexdigest()
 

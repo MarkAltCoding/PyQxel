@@ -1992,7 +1992,15 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
   await expect(
     form.getByRole('checkbox', { name: /account whose sales aren’t taxed/ }),
   ).toHaveCount(0)
+  // Sizing by risk offers to skip the small trades it alone makes; Claude's sizes do not.
+  const skip = form.getByRole('checkbox', { name: 'Skip small trades that only sizing makes' })
+  await form.getByRole('button', { name: 'By risk' }).click()
+  await expect(skip).not.toBeChecked()
+  await skip.check()
+  await expect(form.getByRole('button', { name: 'About Skip small trades' })).toBeVisible()
   await form.screenshot({ path: info.outputPath('rebuild-form.png') })
+  await form.getByRole('button', { name: 'As Claude weighs them' }).click()
+  await expect(skip).toHaveCount(0)
   // Left as the other tests expect.
   await untaxed.uncheck()
 })

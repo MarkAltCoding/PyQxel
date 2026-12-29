@@ -55,6 +55,7 @@ describe('the profile', () => {
       amount: null,
       weights: 'ideal',
       sizing: null,
+      skip_small_trades: false,
       asset_types: [],
       notes: null,
       sell_at_end: true,
@@ -70,6 +71,7 @@ describe('the profile', () => {
       amount: 5000,
       weights: 'ideal',
       sizing: null,
+      skip_small_trades: false,
       asset_types: ['etf'],
       notes: 'AI',
       sell_at_end: true,
@@ -79,6 +81,29 @@ describe('the profile', () => {
     expect(
       profileOf(form({ years: '1', amount: '5000', sizing: 'percent', weights: 'clean' })),
     ).toMatchObject({ amount: null, weights: 'clean' })
+  })
+
+  it('skips small trades only where sizing by risk makes them', () => {
+    const asked = form({
+      weeks: '1',
+      sellAtEnd: false,
+      recurring: true,
+      rebuild: true,
+      holdings: [1],
+      skipSmallTrades: true,
+    })
+    expect(profileOf(asked).skip_small_trades).toBe(true)
+    for (const other of [
+      { stockSizing: 'claude' as const },
+      { weights: 'clean' as const },
+      { rebuild: false },
+      { holdings: [] },
+      { recurring: false },
+      { skipSmallTrades: false },
+    ])
+      expect(profileOf({ ...asked, ...other }).skip_small_trades).toBe(false)
+    storePicksForm(asked)
+    expect(storedPicksForm().skipSmallTrades).toBe(true)
   })
 
   it('is remembered, and an unreadable one falls back to a year', () => {

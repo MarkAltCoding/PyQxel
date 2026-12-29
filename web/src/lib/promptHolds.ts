@@ -137,11 +137,13 @@ export function promptDifferences(
     ['new picks each period', 'recurring'],
     ['how weights are chosen', 'weights'],
     ['who sizes the stocks', 'sizing'],
+    ['skipping small trades', 'skip_small_trades'],
   ]
   const defaults: Record<string, unknown> = {
     sell_at_end: true,
     recurring: false,
     weights: 'ideal',
+    skip_small_trades: false,
   }
   for (const [name, key] of rest)
     if ((profile[key] ?? defaults[key] ?? null) !== (next[key] ?? defaults[key] ?? null))

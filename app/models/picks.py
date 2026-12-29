@@ -157,6 +157,12 @@ class PicksProfile(BaseModel):
         "funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps "
         "send) means ``risk`` for a recurring list and ``claude`` otherwise.",
     )
+    skip_small_trades: bool = Field(
+        default=False,
+        description="With ``sizing`` ``risk`` in a rebuild: leave a holding Claude keeps as "
+        "it is when the app's sizing alone would trade less than 1% of its account, the "
+        "other stocks there sharing the difference. Changes nothing with ``clean`` weights.",
+    )
     asset_types: list[AssetType] = Field(
         default_factory=list,
         max_length=2,

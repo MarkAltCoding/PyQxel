@@ -36,6 +36,7 @@ export function picksAskedFor(context: PicksContext, outside = false): string[] 
         ? `${money(profile.amount, 'USD', 0)} to invest`
         : 'percentages only',
     ...(profile.weights === 'clean' ? ['clean percentages'] : []),
+    ...(profile.skip_small_trades ? ['small sizing trades skipped'] : []),
     ...(context.untaxed_account ? ['in an account whose sales aren’t taxed'] : []),
     kinds,
     ...searched(context.web_research, outside),

@@ -1251,6 +1251,11 @@ const entries = {
     good: 'Studies find weights set by risk hold up better over time than hand-set ones; it is the default for recurring lists.',
     note: 'Either way, a recurring list is held within the limits for your risk tolerance. Sized by risk, Claude’s own weights show beside the final ones.',
   },
+  picksSkipSmallTrades: {
+    title: 'Skip small trades',
+    what: 'Sizing by risk can buy or sell a little of a holding Claude kept as it is. With this on, such a trade under 1% of its account is left out, and the account’s other stocks share the difference.',
+    note: 'Trades Claude chose, and larger ones, still happen. So do small ones where skipping them would break a limit or leave cash idle.',
+  },
   pickClaudeWeight: {
     title: 'Claude’s weight',
     what: 'The share Claude chose for this pick, before PyQxel sized the stocks by risk or held them within its limits. The larger figure beside the name is the one to follow.',

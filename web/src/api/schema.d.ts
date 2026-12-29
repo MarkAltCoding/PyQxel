@@ -12224,6 +12224,12 @@ export interface components {
        */
       sizing?: ('claude' | 'risk') | null
       /**
+       * Skip Small Trades
+       * @description With ``sizing`` ``risk`` in a rebuild: leave a holding Claude keeps as it is when the app's sizing alone would trade less than 1% of its account, the other stocks there sharing the difference. Changes nothing with ``clean`` weights.
+       * @default false
+       */
+      skip_small_trades?: boolean
+      /**
        * Weights
        * @description ``ideal`` for each pick's best share, however precise (23%), or ``clean`` for whole multiples of 5% (25%), easier to follow by hand.
        * @default ideal
@@ -14277,16 +14283,16 @@ export interface components {
        */
       return_1w?: number | null
       /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
+      /**
        * Return 6M
        * @description Return over 126 trading days.
        */
       return_6m?: number | null
       /** Return On Equity */
-      /**
-       * Return 3M
-       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
-       */
-      return_3m?: number | null
       return_on_equity?: number | null
       /**
        * Revenue Growth
@@ -15643,16 +15649,16 @@ export interface components {
        */
       return_1w?: number | null
       /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
+      /**
        * Return 6M
        * @description Return over 126 trading days.
        */
       return_6m?: number | null
       /** Return On Equity */
-      /**
-       * Return 3M
-       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
-       */
-      return_3m?: number | null
       return_on_equity?: number | null
       /** Return On Equity Sector Pct */
       return_on_equity_sector_pct?: number | null
@@ -15730,13 +15736,13 @@ export interface components {
         | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
+        | 'return_3m'
         | 'return_6m'
         | 'momentum_12_1'
         | 'high_52w_ratio'
         | 'volatility'
         | 'max_drawdown'
         | 'max_daily_return_1m'
-        | 'return_3m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -15864,13 +15870,13 @@ export interface components {
         | 'forward_eps_change_3m'
         | 'return_1w'
         | 'return_1m'
+        | 'return_3m'
         | 'return_6m'
         | 'momentum_12_1'
         | 'high_52w_ratio'
         | 'volatility'
         | 'max_drawdown'
         | 'max_daily_return_1m'
-        | 'return_3m'
         | 'beta_market'
         | 'beta_size'
         | 'beta_value'
@@ -16053,16 +16059,16 @@ export interface components {
        */
       return_1w?: number | null
       /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
+      /**
        * Return 6M
        * @description Return over 126 trading days.
        */
       return_6m?: number | null
       /** Return On Equity */
-      /**
-       * Return 3M
-       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
-       */
-      return_3m?: number | null
       return_on_equity?: number | null
       /**
        * Revenue Growth
@@ -16335,16 +16341,16 @@ export interface components {
        */
       return_1w?: number | null
       /**
+       * Return 3M
+       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
+       */
+      return_3m?: number | null
+      /**
        * Return 6M
        * @description Return over 126 trading days.
        */
       return_6m?: number | null
       /** Return On Equity */
-      /**
-       * Return 3M
-       * @description Return over 63 trading days; without a price history, the provider's 13-week price return.
-       */
-      return_3m?: number | null
       return_on_equity?: number | null
       /** Return On Equity Sector Pct */
       return_on_equity_sector_pct?: number | null

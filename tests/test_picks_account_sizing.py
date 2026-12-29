@@ -3,7 +3,9 @@ account is planned for more than it holds, the limits on a stock, a volatile sto
 sector still hold, no taxed sale is made that Claude did not choose, and what a notice or a
 trim says is PyQxel's doing, not Claude's."""
 
+import random
 from datetime import date
+from typing import Any
 
 import pytest
 
@@ -21,7 +23,8 @@ from app.models.picks import (
     PicksReport,
     PicksUniverse,
 )
-from app.stats.picks_limits import _Bounds, _limited_splits
+from app.stats import picks_limits
+from app.stats.picks_limits import _Bounds, _bounds, _limited_splits
 from tests.test_picks_limits import _candidate, _pick, _report
 
 TOTAL = 10_000.0
@@ -295,3 +298,152 @@ def _limited_splits_values(weights: list[float], cap: float) -> list[list[float]
         list(s.values())
         for s in _limited_splits([{1: w} for w in weights], {1: 1.0}, bounds, floors)
     ]
+
+
+# Skipping the small trades that sizing alone makes.
+
+
+def _skipping(context: PicksContext, **profile: object) -> PicksContext:
+    return context.model_copy(
+        update={
+            "profile": context.profile.model_copy(update={"skip_small_trades": True, **profile})
+        }
+    )
+
+
+def _kept_list() -> tuple[list[Pick], PicksContext]:
+    """Claude keeps KEPT and TRIM as held in the second account, and buys the rest: sizing
+    by risk moves KEPT by a little and TRIM by a lot."""
+    picks = [
+        *(_split(s, (1, 0.1)) for s in ROTH),
+        _split("KEPT", (2, 0.115)),
+        _split("TRIM", (2, 0.115)),
+        *(_split(s, (2, 0.0925)) for s in WEEKLY[:4]),
+    ]
+    volatility = (
+        dict.fromkeys(ROTH, 0.3) | dict.fromkeys(WEEKLY[:4], 0.3) | {"KEPT": 0.255, "TRIM": 0.45}
+    )
+    context = _context({}, {"KEPT": 0.115, "TRIM": 0.115}, volatility)
+    return picks, context
+
+
+def test_a_small_trade_sizing_alone_makes_is_skipped_only_when_asked() -> None:
+    picks, context = _kept_list()
+
+    usual = _placed(settle_report(_report(picks), context), 2)
+    assert 0 < abs(usual["KEPT"] - 0.115) < 0.006, "under 1% of the account's 60%"
+    assert usual["TRIM"] < 0.115 - 0.006
+
+    settled = settle_report(_report(picks), _skipping(context))
+    weekly = _placed(settled, 2)
+    assert weekly["KEPT"] == pytest.approx(0.115), "left as it is held"
+    assert weekly["TRIM"] < 0.115 - 0.006, "a larger trade still happens"
+    assert sum(weekly.values()) == pytest.approx(0.6), "the others share the difference"
+    assert weekly["W1"] == pytest.approx(weekly["W2"]) and weekly["W1"] != usual["W1"]
+    assert [sell.symbol for sell in settled.sells] == ["TRIM"]
+    assert _placed(settled, 1) == pytest.approx(_placed(settle_report(_report(picks), context), 1))
+
+
+def test_a_small_trade_claude_chose_is_never_skipped() -> None:
+    picks, context = _kept_list()
+    context = _context({}, {"KEPT": 0.125, "TRIM": 0.115}, {})
+    context = context.model_copy(update={"candidates": _kept_list()[1].candidates})
+    # Claude trims KEPT from 12.5% to 11.5% itself, which is more than keeping it.
+    settled = settle_report(_report(picks), _skipping(context))
+    assert _placed(settled, 2) == pytest.approx(_placed(settle_report(_report(picks), context), 2))
+
+
+def test_small_trades_are_kept_with_claudes_sizes_or_clean_steps() -> None:
+    picks, context = _kept_list()
+    for profile in ({"sizing": "claude"}, {"weights": "clean"}):
+        plain = context.model_copy(update={"profile": context.profile.model_copy(update=profile)})
+        assert settle_report(_report(picks), _skipping(plain)) == settle_report(
+            _report(picks), plain
+        )
+
+
+def test_small_trades_are_skipped_in_one_accounts_plan_too() -> None:
+    picks = [_pick("KEPT", 0.2), _pick("SWING", 0.2), *(_pick(s, 0.15) for s in ROTH)]
+    volatility = {"KEPT": 0.235, "SWING": 0.4} | dict.fromkeys(ROTH, 0.28)
+    context = _context({}, {"KEPT": 0.2}, volatility).model_copy(
+        update={"per_account": False, "accounts": []}
+    )
+    asked = _skipping(context, recurring=False, sizing="risk")
+    usual = settle_report(
+        _report(picks),
+        asked.model_copy(
+            update={"profile": asked.profile.model_copy(update={"skip_small_trades": False})}
+        ),
+    )
+    assert 0.001 < abs(usual.picks[0].weight - 0.2) < 0.01, "a small trade"
+
+    settled = settle_report(_report(picks), asked)
+    assert settled.picks[0].weight == pytest.approx(0.2) and not settled.sells
+    assert settled.picks[0].claude_weight == pytest.approx(0.2)
+    assert sum(p.weight for p in settled.picks) == pytest.approx(1)
+    assert all(not p.allocations for p in settled.picks) and settled.account_notice is None
+
+
+def test_an_account_of_kept_holdings_alone_is_sized_as_before() -> None:
+    """Leaving every holding as it is would leave the account's cash idle or plan more than
+    it holds, so its small trades stand."""
+    held = dict.fromkeys(WEEKLY[:5], 0.12)
+    picks = [*(_split(s, (1, 0.1)) for s in ROTH), *(_split(s, (2, 0.12)) for s in held)]
+    volatility = dict.fromkeys([*ROTH, *held], 0.3) | {"W1": 0.29, "W2": 0.31}
+    context = _context({}, held, volatility)
+    settled = settle_report(_report(picks), _skipping(context))
+    assert sum(_placed(settled, 2).values()) == pytest.approx(0.6)
+
+
+def test_random_plans_keep_every_limit_with_small_trades_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whatever the plan, no account goes over its money, no stock or sector over its
+    limit, and no more than one small trade's worth is left idle by skipping."""
+    found: list[_Bounds] = []
+
+    def kept(*args: Any) -> _Bounds:
+        found.append(_bounds(*args))
+        return found[-1]
+
+    monkeypatch.setattr(picks_limits, "_bounds", kept)
+    rng = random.Random(14)
+    skipped = held_to = 0
+    for _ in range(400):
+        shares = (cut := rng.uniform(0.15, 0.85), 1 - cut)
+        names = [f"S{n}" for n in range(rng.randint(6, 16))]
+        picks: list[Pick] = []
+        held: tuple[dict[str, float], dict[str, float]] = ({}, {})
+        weights = {s: (rng.randint(1, 2), rng.uniform(0.3, 1.5)) for s in names}
+        weights[names[0]], weights[names[1]] = (1, 1.0), (2, 1.0)
+        for symbol, (n, raw) in weights.items():
+            whole = sum(w for a, w in weights.values() if a == n)
+            weight = raw / whole * shares[n - 1]
+            picks.append(_split(symbol, (n, weight), conviction=rng.choice(["high", "low"])))
+            if rng.random() < 0.6:
+                held[n - 1][symbol] = weight * rng.choice([1, 1, 1, 0.7, 0.999])
+        context = _context(
+            *held,
+            {s: rng.uniform(0.12, 0.6) for s in names},
+            shares=shares,
+            weekly_taxed=rng.random() < 0.5,
+            sectors={s: rng.choice("ABCDE") for s in names},
+            risk=rng.choice(["conservative", "moderate", "aggressive"]),
+        )
+        plain = settle_report(_report(picks), context)
+        settled = settle_report(_report(picks), _skipping(context))
+        skipped += plain != settled
+        for n, money in enumerate(shares, start=1):
+            planned = sum(_placed(settled, n).values())
+            assert planned <= money + 1e-6
+            assert planned >= sum(_placed(plain, n).values()) - 0.0101 * money
+        # The caps in force, which too few picks, or a taxed holding, raise.
+        bounds = found[-1]
+        held_to += not bounds.relaxed
+        for pick, cap in zip(settled.picks, bounds.caps, strict=True):
+            assert pick.weight <= cap + 1e-6
+        for sector, members in bounds.sectors.items():
+            together = sum(settled.picks[i].weight for i in members)
+            assert together <= bounds.sector_caps[sector] + 1e-6
+    assert skipped > 40, "the option made a difference often enough to test it"
+    assert held_to > 100, "and the limits held as they are often enough"
