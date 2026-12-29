@@ -642,6 +642,15 @@ cap, the same in the app and outside it. In the app, the research step
 (:func:`app.ai.picks.picks_research_task`) follows the same plan within its limit."""
 
 
+PICKS_WORDING: str = """
+
+Write in American English with the serial comma: "stocks, bonds, and cash". The person \
+trades on this text, so word every sentence so it can be read only one way: say whose \
+price, figure, or date you mean, and in which direction it moves. Not "insurers whose \
+prices are falling", which could mean their premiums or their stocks, but "insurers whose \
+premiums are falling" or "insurers whose stocks are falling"."""
+"""How a list of picks is worded: its lists of three or more, and nothing left to guess."""
+
 PICKS_SYSTEM_PROMPT: str = (
     """\
 You pick securities for an investment research tool, for a person who wants to know \
@@ -1176,6 +1185,7 @@ come from an AI and that the decision is theirs."""
     + WEB_NOTE
     + PICKS_SEARCH_PLAN
     + PLAIN_TEXT
+    + PICKS_WORDING
 )
 
 PICKS_TASK: str = (

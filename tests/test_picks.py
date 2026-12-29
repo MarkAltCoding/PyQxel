@@ -1267,6 +1267,13 @@ def test_the_research_task_states_the_profile() -> None:
     assert "The person added: AI." in task
 
 
+def test_the_picks_are_asked_for_the_serial_comma_and_wording_with_one_meaning() -> None:
+    """A list skipped the comma, and "insurers whose prices are falling" did not say whether
+    their premiums or their stocks were."""
+    assert 'the serial comma: "stocks, bonds, and cash"' in PICKS_SYSTEM_PROMPT
+    assert "word every sentence so it can be read only one way" in PICKS_SYSTEM_PROMPT
+
+
 def test_claude_is_told_not_to_hide_in_the_index() -> None:
     """Broad ETFs are allowed when they are the best answer, never as a default."""
     assert "do not hide in the index" in PICKS_SYSTEM_PROMPT
