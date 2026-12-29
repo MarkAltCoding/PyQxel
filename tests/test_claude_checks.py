@@ -386,7 +386,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 url, key, body = sys.argv[1:]
-answer = TestClient(app).post(url, headers={"Authorization": f"Bearer {key}"}, json=json.loads(body))
+headers = {"Authorization": f"Bearer {key}"}
+answer = TestClient(app).post(url, headers=headers, json=json.loads(body))
 print(json.dumps({"status": answer.status_code, "body": answer.json()}))
 """
 
