@@ -18,7 +18,7 @@ export const LONG_PROMPT_TOKENS = 500_000
  * at its base price: a long prompt can cost more, never less. */
 export const OPUS_INPUT_DOLLARS_PER_MILLION = 4
 
-/** The least a prompt of ``tokens`` costs to send once on an Anthropic key, on Opus 5.5,
+/** The least a prompt of ``tokens`` costs to send once on an Anthropic key, on Opus,
  * before Claude's answer and any web search. */
 export const leastApiCost = (tokens: number): number =>
   (tokens / 1_000_000) * OPUS_INPUT_DOLLARS_PER_MILLION

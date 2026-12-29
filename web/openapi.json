@@ -31645,7 +31645,7 @@
     },
     "/api/v1/picks/first-pass/prompt": {
       "post": {
-        "description": "Return the first pass over the whole screener as one prompt per part, each to paste\ninto its own chat with Claude (a cheaper model such as Sonnet does well), and the\nanswers to send, in order, to ``/picks/first-pass/import``. When every eligible\nsecurity is already among the candidates, ``needed`` is false and there is nothing to\npaste: the main prompt weighs them all. No Anthropic key is needed.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
+        "description": "Return the first pass over the whole screener as one prompt per part, each to paste\ninto its own chat with Claude (Sonnet at High effort does well), and the\nanswers to send, in order, to ``/picks/first-pass/import``. When every eligible\nsecurity is already among the candidates, ``needed`` is false and there is nothing to\npaste: the main prompt weighs them all. No Anthropic key is needed.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
         "operationId": "export_first_pass_prompts_api_v1_picks_first_pass_prompt_post",
         "requestBody": {
           "content": {

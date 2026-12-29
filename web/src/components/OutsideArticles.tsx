@@ -7,6 +7,7 @@ import type {
   ArticleBatchCount,
   OutsideArticles as OutsideArticlesPlan,
 } from '../api/types'
+import { CLAUDE_ADVICE } from '../lib/claudeAdvice'
 import { listed } from '../lib/format'
 import {
   ARTICLE_WRITERS,
@@ -103,8 +104,8 @@ export function OutsideArticles({
       </div>
       <p className="disclaimer">
         Paste each batch into a new chat on claude.ai with web search on, so Claude can open the
-        links. Sonnet 5.5 is enough and uses less of your plan. You can run every batch at once.
-        Then paste Claude’s whole answer back here.
+        links. {CLAUDE_ADVICE.articles} is enough and uses less of your plan. You can run every
+        batch at once. Then paste Claude’s whole answer back here.
       </p>
       {batches.map((batch) => (
         <BatchStep

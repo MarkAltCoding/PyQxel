@@ -83,6 +83,16 @@ describe('ExternalClaude', () => {
     expect(screen.getByText(/the message above asks it to read the whole file/)).toBeVisible()
   })
 
+  it('advises Opus at High effort, and turning memory off, once', async () => {
+    render(<ExternalClaude getPrompt={async () => PROMPT} onPaste={vi.fn()} askEffort />)
+    await open()
+
+    expect(screen.getByText(/Copy the prompt into a new chat/)).toHaveTextContent(
+      'Copy the prompt into a new chat on claude.ai, in Opus at High effort, then paste',
+    )
+    expect(screen.getAllByText(/turn Memory off under the \+ button/)).toHaveLength(1)
+  })
+
   it('keeps the main prompt locked in its own step until the first step is done', async () => {
     const getPrompt = vi.fn(async () => PROMPT)
     const step = <strong>Step 1 of 2: the first pass</strong>

@@ -582,10 +582,10 @@ and what is left for the rest, one each as far as it goes); and the five most
 market-moving market and three deal stories.
 
 It is read by Anthropic's web fetch tool, on the user's own Anthropic key, as the web
-search is: a cheaper model (Claude Sonnet 5.5 at low effort) fetches each link and
+search is: a cheaper model (Claude Sonnet at low effort) fetches each link and
 writes the article's facts, figures, and attributed statements in its own words, so
 PyQxel's server does not download the publisher's page and no article's text is copied.
-Each article costs the user's key roughly two cents of tokens on Sonnet 5.5's prices. A
+Each article costs the user's key roughly two cents of tokens on Sonnet's prices. A
 provider's redirecting link (Finnhub's) is first resolved by asking Finnhub where it
 leads. A page behind a paywall, or one the tool cannot read, is left at its headline
 and summary, and the company's next most important article is read in its place (good

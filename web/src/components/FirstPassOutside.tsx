@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { FirstPassPromptExport, FirstPassResult } from '../api/types'
+import { CLAUDE_ADVICE } from '../lib/claudeAdvice'
 import { listed } from '../lib/format'
 import { modelName } from '../lib/modelName'
 import {
@@ -127,8 +128,8 @@ export function FirstPassOutside({
         <>
           <p className="disclaimer">
             Paste each part’s prompt into a new chat with its message, then paste each answer back
-            below. Sonnet at High effort is enough here: Max used about 40% of a five-hour limit on
-            the whole screener.
+            below. {CLAUDE_ADVICE.firstPass} is enough here: Max used about 40% of a five-hour limit
+            on the whole screener.
           </p>
           <div className="filter-row">
             <button

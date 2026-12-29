@@ -5020,7 +5020,7 @@ async def export_first_pass_prompts(
     session: Session, user: CurrentUser, request: Annotated[PicksRequest, Body()] = PicksRequest()
 ) -> FirstPassPromptExport:
     """Return the first pass over the whole screener as one prompt per part, each to paste
-    into its own chat with Claude (a cheaper model such as Sonnet does well), and the
+    into its own chat with Claude (Sonnet at High effort does well), and the
     answers to send, in order, to ``/picks/first-pass/import``. When every eligible
     security is already among the candidates, ``needed`` is false and there is nothing to
     paste: the main prompt weighs them all. No Anthropic key is needed.

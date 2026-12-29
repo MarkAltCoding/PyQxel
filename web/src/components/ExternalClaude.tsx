@@ -14,6 +14,7 @@ import {
   useExportRefused,
   useUnownedExports,
 } from '../lib/exportedPrompts'
+import { CLAUDE_ADVICE } from '../lib/claudeAdvice'
 import { money } from '../lib/format'
 import { LONG_PROMPT_TOKENS, leastApiCost, promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
@@ -259,7 +260,6 @@ export function ExternalClaude({
             </button>
           </Notice>
         )}
-        {firstStep && <section className="outside-step">{firstStep}</section>}
         {/* Said once for the whole section, whatever chats its steps take. */}
         <p className="disclaimer heading-with-info">
           <span>
@@ -268,10 +268,11 @@ export function ExternalClaude({
           </span>
           <InfoTip topic="outsideMemory" />
         </p>
+        {firstStep && <section className="outside-step">{firstStep}</section>}
         <MainStep stepped={Boolean(firstStep)}>
           {firstStep && (
             <div className="stack" style={{ gap: 4 }}>
-              <strong>Step 2 of 2: the main pass, in your best model (such as Opus)</strong>
+              <strong>Step 2 of 2: the main pass, in {CLAUDE_ADVICE.main}</strong>
               <span className="disclaimer">
                 One prompt, in a new chat: it weighs the first pass’s shortlist with full data.
               </span>
@@ -286,8 +287,9 @@ export function ExternalClaude({
             <>
               <p className="disclaimer heading-with-info">
                 <span>
-                  Copy the prompt into a new chat on claude.ai, then paste Claude’s whole answer
-                  below.{' '}
+                  Copy the prompt into a new chat on claude.ai
+                  {askEffort && !firstStep ? `, in ${CLAUDE_ADVICE.main}` : ''}, then paste Claude’s
+                  whole answer below.{' '}
                   {webSearch === undefined
                     ? ''
                     : webSearch
@@ -354,8 +356,8 @@ export function ExternalClaude({
               {exported && !stepping && askEffort && (
                 <p className="disclaimer">
                   On an Anthropic key, sending this prompt once would cost at least{' '}
-                  {money(leastApiCost(tokensOf(exported)))} on Opus 5.5, before Claude’s answer; on
-                  your Claude plan it costs nothing extra.
+                  {money(leastApiCost(tokensOf(exported)))} on Opus, before Claude’s answer; on your
+                  Claude plan it costs nothing extra.
                 </p>
               )}
               {exported?.note && !stepping && <Notice>{exported.note}</Notice>}
