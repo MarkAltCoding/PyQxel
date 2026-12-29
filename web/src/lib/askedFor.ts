@@ -9,8 +9,15 @@ const years = (value: number) =>
     ? `${Number(value.toFixed(1))} ${value === 1 ? 'year' : 'years'}`
     : `${Math.round(value * 12)} months`
 
-/** The settings of a list of picks. */
-export function picksAskedFor(context: PicksContext): string[] {
+/** Whether Claude searched the web: `web_research` is the app's own search, so for a report
+ * written outside the app its absence says nothing of what Claude read there. */
+function searched(research: unknown, outside: boolean): string[] {
+  if (research) return ['searched the web']
+  return [outside ? 'written outside the app' : 'without a web search']
+}
+
+/** The settings of a list of picks, written `outside` the app or in it. */
+export function picksAskedFor(context: PicksContext, outside = false): string[] {
   // Older saved reports may lack parts of what was asked; show what there is.
   const profile: Partial<PicksContext['profile']> = context.profile ?? {}
   const kinds = profile.asset_types?.length
@@ -31,7 +38,7 @@ export function picksAskedFor(context: PicksContext): string[] {
     ...(profile.weights === 'clean' ? ['clean percentages'] : []),
     ...(context.untaxed_account ? ['in an account whose sales aren’t taxed'] : []),
     kinds,
-    context.web_research ? 'searched the web' : 'without a web search',
+    ...searched(context.web_research, outside),
     ...(added.length ? [`also weighed ${weighed(added)}`] : []),
     ...(context.first_pass
       ? [`a first pass over the whole screener shortlisted ${context.first_pass.shortlist.length}`]
@@ -60,8 +67,9 @@ function withContext(text: string | null | undefined): string[] {
   return text ? [`with ${text.length.toLocaleString('en-US')} characters of your context`] : []
 }
 
-/** The settings of a portfolio review, and each account's own where it had them. */
-export function reviewAskedFor(context: PortfolioContext): string[] {
+/** The settings of a portfolio review, written `outside` the app or in it, and each
+ * account's own where it had them. */
+export function reviewAskedFor(context: PortfolioContext, outside = false): string[] {
   const profile: Partial<PortfolioContext['profile']> = context.profile ?? {}
   const accounts = (context.accounts ?? []).filter(
     (account) => account.risk_tolerance || account.horizon_years || account.notes,
@@ -77,7 +85,7 @@ export function reviewAskedFor(context: PortfolioContext): string[] {
         ? 'fractional shares, rounded where close'
         : 'fractional shares'
       : 'whole shares',
-    context.web_research ? 'searched the web' : 'without a web search',
+    ...searched(context.web_research, outside),
     ...(context.screener_candidates?.length
       ? [`weighed ${context.screener_candidates.length} screener candidates`]
       : []),

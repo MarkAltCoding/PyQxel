@@ -34,6 +34,8 @@ export interface OrderSizing {
   units?: 'dollars' | 'percent'
   /** Whether the plan trims it: a holding a little over its weight is too close for an order. */
   trimmed?: boolean
+  /** Whether market sales pay for the buys, which then wait for them to fill. */
+  afterSales?: boolean
   /** What a percentage is of, such as "this account’s value", when not the whole. */
   of?: string
 }
@@ -56,6 +58,22 @@ function plural(count: number): string {
   return `${count.toLocaleString('en-US')} share${count === 1 ? '' : 's'}`
 }
 
+/** Whether a pick calls for a buy order: always for new money, and when rebuilding only
+ * when what is `held` of it (in dollars) is short of its weight. */
+export function needsBuy(
+  weight: number,
+  amount: number | null | undefined,
+  held: number | undefined,
+): boolean {
+  return held === undefined || !amount || weight * amount - held > REBUILD_TOLERANCE * amount
+}
+
+/** Whether an order is good for one session alone, so there is no next morning to it. */
+function oneSession(order: Order): boolean {
+  const sessions = Math.min(order.good_for_days ?? Infinity, order.move_after ?? Infinity)
+  return order.time_in_force === 'day' || sessions === 1
+}
+
 /** The steps to place and look after a pick's orders, in order. */
 export function orderSteps(
   pick: ClaudePick,
@@ -71,8 +89,9 @@ export function orderSteps(
   const inDollars = sizing.units !== 'percent' && Boolean(amount)
   // What to buy: the pick's share of the money, less what is held of it when rebuilding.
   const wanted = amount ? pick.weight * amount - held : null
-  const end = endStep(pick, holdingUntil)
-  if (rebuilding && amount && wanted !== null && wanted <= REBUILD_TOLERANCE * amount) {
+  const buying = needsBuy(pick.weight, amount, sizing.held)
+  const end = endStep(pick, holdingUntil, buying)
+  if (!buying && amount && wanted !== null) {
     const guards = exitOrders(order, pick.symbol)
     // The list's exits guard what is kept, as the record counts them.
     const guard =
@@ -100,15 +119,22 @@ export function orderSteps(
       ? `${percent(share, 1)} of ${sizing.of ?? "the portfolio's value"}${held > 0 ? ' more' : ''} in ${pick.symbol}`
       : `${Math.round(pick.weight * 100)}% of ${sizing.of ?? 'the money for the picks'} in ${pick.symbol}`
   const steps: string[] = []
-  const lasts =
-    order.time_in_force === 'day'
-      ? `Time in force: Day, so it cancels itself at the close${until ? ` on ${until}` : ''}.`
-      : `Time in force: Good 'til canceled (GTC). If it has not filled by the close${until ? ` on ${until}` : ''}, cancel it.`
+  const once = oneSession(order)
+  const lasts = once
+    ? `Time in force: Day, so it cancels itself at the close${until ? ` on ${until}` : ''}.`
+    : `Time in force: Good 'til canceled (GTC). If it has not filled by the close${until ? ` on ${until}` : ''}, cancel it.`
+
+  // A buy the sales pay for is placed once they fill, not with them at the open.
+  const when = sizing.afterSales
+    ? `${until ? ` on ${until}` : ''} once the market sales have filled`
+    : until
+      ? ` at the open on ${until}`
+      : ''
 
   if (what) {
     if (order.order_type === 'market') {
       steps.push(
-        `Buy ${what} with a market order${until ? ` at the open on ${until}` : ''}, during regular hours (9:30 a.m. to 4 p.m. Eastern). Time in force: Day. A market order fills at the next price available, which can differ from the last close.`,
+        `Buy ${what} with a market order${when}, during regular hours (9:30 a.m. to 4 p.m. Eastern). Time in force: Day. A market order fills at the next price available, which can differ from the last close.`,
       )
     } else if (order.order_type === 'limit' && order.limit_price) {
       steps.push(
@@ -126,7 +152,7 @@ export function orderSteps(
     const lead = what ? 'For the rest, buy' : 'Buy'
     if (order.order_type === 'market') {
       steps.push(
-        `${lead} ${dollars} of ${pick.symbol} as a fractional share, with a market order in dollars, during regular hours (9:30 a.m. to 4 p.m. Eastern).`,
+        `${lead} ${dollars} of ${pick.symbol} as a fractional share, with a market order in dollars${what ? '' : when}, during regular hours (9:30 a.m. to 4 p.m. Eastern).`,
       )
     } else {
       const limit = order.limit_price ?? price ?? 0
@@ -135,7 +161,11 @@ export function orderSteps(
           ? ` once ${pick.symbol} has traded at ${money(order.stop_price)}`
           : ''
       steps.push(
-        `${lead} ${dollars} of ${pick.symbol} as a fractional share with a day limit order in dollars at ${money(limit)}${trigger}. Fidelity takes fractional orders only at market or as day limits, filled 9:30 a.m. to 4 p.m. Eastern, so if it does not fill, enter it again each morning${until ? ` through ${until}` : ''}, as a GTC order would stay open.`,
+        `${lead} ${dollars} of ${pick.symbol} as a fractional share with a day limit order in dollars at ${money(limit)}${trigger}. Fidelity takes fractional orders only at market or as day limits, filled 9:30 a.m. to 4 p.m. Eastern${
+          once
+            ? `, so this one too cancels itself at the close${until ? ` on ${until}` : ''}.`
+            : `, so if it does not fill, enter it again each morning${until ? ` through ${until}` : ''}, as a GTC order would stay open.`
+        }`,
       )
     }
   }
@@ -153,7 +183,7 @@ export function orderSteps(
         : `buy ${instead.symbol} with ${same} at market`
     steps.push(
       instead.switch_above
-        ? `Do not chase ${pick.symbol} if it jumps: each morning before the open while the order waits, check its quote. If it is at or above ${money(instead.switch_above)}, cancel the order${sizes && sizes.fraction > 0 ? 's' : ''} and ${buy} at the open instead. If it never fills, ${buy} at the next session’s open. ${instead.reason}`
+        ? `Do not chase ${pick.symbol} if it jumps: ${once ? 'before the open' : 'each morning before the open while the order waits'}, check its quote. If it is at or above ${money(instead.switch_above)}, cancel the order${sizes && sizes.fraction > 0 ? 's' : ''} and ${buy} at the open instead. If it never fills, ${buy} at the next session’s open. ${instead.reason}`
         : `If it never fills, ${buy} at the next session’s open instead. ${instead.reason}`,
     )
   } else if (order.order_type !== 'market') {
@@ -205,7 +235,14 @@ function exitOrders(order: NonNullable<ClaudePick['order']>, symbol: string): st
   return exits
 }
 
-function endStep(pick: ClaudePick, holdingUntil: string | null | undefined): string | null {
+/** What to do when the holding period ends. Only a limit buy (`buying`) or an exit order can
+ * still be open by then, so a pick with neither is not told to cancel one. */
+function endStep(
+  pick: ClaudePick,
+  holdingUntil: string | null | undefined,
+  buying: boolean,
+): string | null {
+  const waits = buying && pick.order != null && pick.order.order_type !== 'market'
   if (holdingUntil && pick.sell_at_end === false) {
     // Name only the exit orders this pick actually has.
     const guards = [
@@ -213,10 +250,10 @@ function endStep(pick: ClaudePick, holdingUntil: string | null | undefined): str
       pick.order?.take_profit ? 'target' : null,
     ].filter((guard): guard is string => guard !== null)
     const leaving = guards.length ? `, leaving its ${guards.join(' and ')} in place` : ''
-    return `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says${leaving}, and cancel any buy order still open.`
+    return `At the end of the holding period, on ${shortDate(holdingUntil)}, keep holding ${pick.symbol} as “When to sell” says${leaving}${waits ? ', and cancel any buy order still open' : ''}.`
   }
   if (holdingUntil)
-    return `At the end of the holding period, by the close on ${shortDate(holdingUntil)}, sell what is left and cancel any order still open.`
+    return `At the end of the holding period, by the close on ${shortDate(holdingUntil)}, sell what is left${waits || pick.order?.stop_loss || pick.order?.take_profit ? ' and cancel any order still open' : ''}.`
   return null
 }
 
@@ -396,7 +433,8 @@ export interface AccountOrders {
   cash: number | null
   /** Each sale and its steps; `fraction` when it sells a fractional share outright. */
   sells: { sell: PickSell; steps: string[]; fraction: boolean }[]
-  buys: { pick: ClaudePick; steps: string[] }[]
+  /** Each pick planned for the account, and whether it calls for a buy order there. */
+  buys: { pick: ClaudePick; steps: string[]; buys: boolean }[]
 }
 
 /** Whether a list's orders are shown for each account: it was planned for each, and
@@ -452,6 +490,7 @@ export function accountOrders(
       const placed = (pick.allocations ?? []).find((a) => a.portfolio === account.portfolio)
       if (!placed) return []
       const own = held(pick.symbol)
+      const buys = needsBuy(within(placed.weight), funds, rebuilt ? (own?.value ?? 0) : undefined)
       const steps = orderSteps(
         { ...pick, weight: within(placed.weight) },
         funds,
@@ -461,20 +500,25 @@ export function accountOrders(
           held: rebuilt ? (own?.value ?? 0) : undefined,
           trimmed: sells.some(({ sell }) => sell.symbol === pick.symbol),
           units,
+          afterSales: sells.some(({ sell }) => sell.order_type !== 'limit'),
           of: rebuilt ? 'this account’s value' : 'this account’s new money',
         },
       )
       if (steps.length === 0) {
-        // A list made before orders were given: say how much, and leave the order to "How
-        // to buy".
+        // A list made before orders were given: say how much, and leave any order to
+        // its card.
         const share = within(placed.weight)
         const size =
           units === 'dollars' && funds
-            ? `About ${money(share * funds, 'USD', 0)}`
+            ? `about ${money(share * funds, 'USD', 0)}`
             : `${percent(share, 1)} of this account’s money`
-        steps.push(`${size} in ${pick.symbol}, ordered as “How to buy” says.`)
+        steps.push(
+          buys
+            ? `Bring ${pick.symbol} to ${size}, ordered as its card says.`
+            : `Keep ${size} in ${pick.symbol}.`,
+        )
       }
-      return [{ pick, steps }]
+      return [{ pick, steps, buys }]
     })
     return {
       portfolio: account.portfolio,
@@ -486,4 +530,18 @@ export function accountOrders(
       buys,
     }
   })
+}
+
+/** Whether an order's `limit_check` already gives each return the app would write before
+ * it, as Claude's often does: the same figures twice say nothing more. */
+export function saysReturns(order: Order): boolean {
+  const said = [...(order.limit_check ?? '').matchAll(/(\d+(?:\.(\d+))?)\s?%/g)].map((found) => ({
+    value: Number(found[1]),
+    digits: found[2]?.length ?? 0,
+  }))
+  return [order.return_at_limit, order.upside_at_limit, order.downside_at_limit].every(
+    (share) =>
+      share == null ||
+      said.some(({ value, digits }) => Number(Math.abs(share * 100).toFixed(digits)) === value),
+  )
 }

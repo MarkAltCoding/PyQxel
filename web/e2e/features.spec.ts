@@ -2148,6 +2148,10 @@ test('two portfolios are rebuilt each in its own account, one marked untaxed', a
   await expect(retirement).toContainText('Trim CHARL')
   await expect(retirement).toContainText('Sell 10 shares of CHARL (about $1,000)')
   await expect(retirement).toContainText('Buy BNDX in Retirement')
+  // A holding only trimmed is kept, not bought, here and on its card.
+  await expect(retirement).toContainText('Keep CHARL in Retirement')
+  await expect(retirement).toContainText('Keep about $3,000 in CHARL.')
+  await expect(picks.getByText('What to do', { exact: true })).toHaveCount(1)
   await expect(
     picks.getByText('Portfolio 1: about $1,000 · Retirement: about $1,000'),
   ).toBeVisible()

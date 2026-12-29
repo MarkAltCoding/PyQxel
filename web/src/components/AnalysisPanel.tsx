@@ -23,7 +23,7 @@ import type {
 import { keepExport, keptExport } from '../lib/exportedPrompts'
 import { dateTime, percent, signedPercent, spanWords, tone } from '../lib/format'
 import { useReportView } from '../lib/reportView'
-import { modelName } from '../lib/modelName'
+import { modelName, writtenOutside } from '../lib/modelName'
 import { effectiveWait, useWaitChoice } from '../lib/waitForData'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { badgeTone, SEVERITY_ORDER, SEVERITY_TONE } from '../lib/tones'
@@ -369,8 +369,10 @@ function Report({ response }: { response: AnalysisResponse }) {
           Written by {modelName(response.model, response.effort)} ·{' '}
           {dateTime(response.generated_at)}
           {madeWith(response.app_version) && ` · ${madeWith(response.app_version)}`}
-          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
-          {response.disclaimer}
+          {response.cached &&
+            !writtenOutside(response.model) &&
+            ' · a saved copy of the same request, not billed again'}{' '}
+          · {response.disclaimer}
         </p>
       </article>
     </ReportSources>

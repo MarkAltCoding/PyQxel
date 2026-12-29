@@ -38,7 +38,7 @@ import { readStored, writeStored } from '../lib/storage'
 import { useReportView } from '../lib/reportView'
 import { reviewAskedFor } from '../lib/askedFor'
 import { SAVED_REVIEWS_KEY } from '../lib/savedReviews'
-import { modelName } from '../lib/modelName'
+import { modelName, writtenOutside } from '../lib/modelName'
 import { effectiveWait, useWaitChoice } from '../lib/waitForData'
 import {
   candidatesRequest,
@@ -1109,7 +1109,7 @@ function Review({ response }: { response: PortfolioAnalysisResponse }) {
     <ReportSources research={response.context.web_research}>
       <article className="report">
         <AskedFor
-          items={reviewAskedFor(response.context)}
+          items={reviewAskedFor(response.context, writtenOutside(response.model))}
           model={response.model}
           effort={response.effort}
           version={response.app_version}
@@ -1128,8 +1128,10 @@ function Review({ response }: { response: PortfolioAnalysisResponse }) {
             `Given your Claude’s Picks of ${dateTime(response.context.claude_picks.generated_at)} for ${response.context.claude_picks.horizon} · `}
           Written by {modelName(response.model, response.effort)} ·{' '}
           {dateTime(response.generated_at)} · {historyLabel(response)} of price history
-          {response.cached && ' · a saved copy of the same request, not billed again'} ·{' '}
-          {response.disclaimer}
+          {response.cached &&
+            !writtenOutside(response.model) &&
+            ' · a saved copy of the same request, not billed again'}{' '}
+          · {response.disclaimer}
         </p>
       </article>
     </ReportSources>

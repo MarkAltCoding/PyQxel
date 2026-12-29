@@ -3,7 +3,7 @@ import type { ClaudePick, ScreenedStock } from '../api/types'
 import { compact, money, number, percent, signedPercent } from '../lib/format'
 import type { InfoKey } from '../lib/glossary'
 import type { PicksUnits } from '../lib/picks'
-import { orderSteps } from '../lib/pickOrders'
+import { orderSteps, saysReturns } from '../lib/pickOrders'
 import { badgeTone } from '../lib/tones'
 import { InfoTip } from './InfoTip'
 import { Notice } from './Notice'
@@ -58,6 +58,8 @@ export function PickCard({
   held,
   placed,
   changed,
+  buys = true,
+  afterSales = false,
 }: {
   pick: ClaudePick
   rank: number
@@ -67,6 +69,10 @@ export function PickCard({
   placed?: { name: string; dollars: number | null; weight: number }[]
   /** What PyQxel's sizing changed after Claude wrote the text below, if it did. */
   changed?: string | null
+  /** Whether it calls for a buy order; false for a holding only kept or trimmed. */
+  buys?: boolean
+  /** Whether market sales pay for the buys, which then wait for them to fill. */
+  afterSales?: boolean
   /** What is held of it now, in dollars, when the portfolio is rebuilt. */
   held?: number
   /** When the holding period ends, which the last step names. */
@@ -79,7 +85,9 @@ export function PickCard({
 }) {
   // An order moved to the latest quote, when the screener's price was older, is sized there.
   const price = pick.quoted_price ?? figures?.price
-  const steps = placed ? [] : orderSteps(pick, amount, price, holdingUntil, { held, units })
+  const steps = placed
+    ? []
+    : orderSteps(pick, amount, price, holdingUntil, { held, units, afterSales })
   const known = FIGURES.filter(
     (figure) =>
       figures &&
@@ -146,13 +154,13 @@ export function PickCard({
           <dd>{pick.risk}</dd>
         </div>
         <div>
-          <dt>How to buy</dt>
+          <dt>{buys ? 'How to buy' : 'What to do'}</dt>
           <dd>{pick.entry}</dd>
         </div>
         {placed && (
           <div>
             <dt className="heading-with-info">
-              <span>Bought in</span>
+              <span>{buys ? 'Bought in' : 'Held in'}</span>
               <InfoTip topic="pickAccounts" />
             </dt>
             <dd>
@@ -173,7 +181,7 @@ export function PickCard({
               <InfoTip topic="pickLimitCheck" />
             </dt>
             <dd>
-              {pick.order.return_at_limit != null && (
+              {pick.order.return_at_limit != null && !saysReturns(pick.order) && (
                 <span className="muted">
                   Expected {signedPercent(pick.order.return_at_limit)}
                   {pick.order.upside_at_limit != null &&

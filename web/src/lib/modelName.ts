@@ -18,6 +18,10 @@ export function modelName(model: string, effort?: string | null): string {
 /** The mark the server gives a model named for an answer written outside the app. */
 const OUTSIDE = ' (outside the app)'
 
+/** Whether the model the server names wrote its answer outside the app. */
+export const writtenOutside = (model: string): boolean =>
+  model === 'claude (pasted)' || model.endsWith(OUTSIDE)
+
 /** The effort settings in words; "xhigh" is the API's name for the step above high. */
 const EFFORT_NAMES: Record<string, string> = {
   low: 'low',

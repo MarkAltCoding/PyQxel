@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { AccountType } from '../api/types'
 import { accountTypeLabel } from '../lib/accounts'
 import { money } from '../lib/format'
@@ -68,28 +69,33 @@ export function AccountOrdersList({
               </ol>
             </>
           )}
-          {group.buys.length > 0 && (
-            <>
-              <h4 className="heading-with-info">
-                <span>Then buy</span>
-                <InfoTip topic="pickOrders" />
-              </h4>
-              <ol className="pick-order-steps">
-                {group.buys.map(({ pick, steps }) => (
-                  <li key={pick.symbol}>
-                    <strong>
-                      {steps[0]?.startsWith('Keep') ? 'Keep' : 'Buy'} {pick.symbol} in {group.name}
-                    </strong>
-                    <ul>
-                      {steps.map((step) => (
-                        <li key={step}>{step}</li>
-                      ))}
-                    </ul>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
+          {[true, false].map((buying) => {
+            const placed = group.buys.filter(({ buys }) => buys === buying)
+            if (placed.length === 0) return null
+            const heading = !buying ? 'Keep' : group.sells.length > 0 ? 'Then buy' : 'Buy'
+            return (
+              <Fragment key={heading}>
+                <h4 className="heading-with-info">
+                  <span>{heading}</span>
+                  <InfoTip topic="pickOrders" />
+                </h4>
+                <ol className="pick-order-steps">
+                  {placed.map(({ pick, steps }) => (
+                    <li key={pick.symbol}>
+                      <strong>
+                        {buying ? 'Buy' : 'Keep'} {pick.symbol} in {group.name}
+                      </strong>
+                      <ul>
+                        {steps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ol>
+              </Fragment>
+            )
+          })}
         </section>
       ))}
       <p className="pick-order-note">

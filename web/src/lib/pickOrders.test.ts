@@ -49,6 +49,55 @@ describe('orderSteps', () => {
     expect(steps[5]).toMatch(/Dec 31, 2026/)
   })
 
+  it('words an order good for one session on its own', () => {
+    const order = {
+      ...PICK.order!,
+      good_for_days: 3,
+      move_after: 1,
+      instead: { symbol: 'BETA', name: 'Beta', reason: 'Close.', switch_above: 103 },
+      cancel_after: '2026-12-28',
+    }
+    const text = orderSteps({ ...PICK, order }, 10_000, 100, '2027-01-01T21:00:00Z').join('\n')
+
+    expect(text).not.toMatch(/each morning/)
+    expect(text).toMatch(/Time in force: Day, so it cancels itself at the close on Dec 28, 2026/)
+    expect(text).toMatch(/this one too cancels itself at the close on Dec 28, 2026\./)
+    expect(text).toMatch(/if it jumps: before the open, check its quote/)
+  })
+
+  it('names only what can still be open when the period ends', () => {
+    const at = (order: object, held?: number, over: object = {}) =>
+      orderSteps(
+        { ...PICK, ...over, order: { ...PICK.order!, ...order } },
+        10_000,
+        100,
+        '2026-12-31T21:00:00Z',
+        held === undefined ? {} : { held },
+      ).at(-1)
+    const bare = { order_type: 'market' as const, stop_loss: null, take_profit: null }
+    expect(at(bare)).toMatch(/sell what is left\.$/)
+    expect(at({})).toMatch(/sell what is left and cancel any order still open\.$/)
+    expect(at({ ...bare, stop_loss: 90 })).toMatch(/and cancel any order still open/)
+    // Kept past the period: only a limit buy could still be waiting.
+    const kept = { sell_at_end: false }
+    expect(at({}, undefined, kept)).toMatch(/cancel any buy order still open/)
+    expect(at(bare, undefined, kept)).toMatch(/“When to sell” says\.$/)
+    expect(at({ stop_loss: null, take_profit: null }, 2_500, kept)).toMatch(/says\.$/)
+  })
+
+  it('places a market buy the sales pay for once they fill', () => {
+    const order = { ...PICK.order!, order_type: 'market' as const, cancel_after: '2026-12-28' }
+    const [after] = orderSteps({ ...PICK, order }, 10_000, 100, null, {
+      held: 0,
+      afterSales: true,
+    })
+    expect(after).toMatch(
+      /a market order on Dec 28, 2026 once the market sales have filled, during/,
+    )
+    const [first] = orderSteps({ ...PICK, order }, 10_000, 100, null, { held: 0 })
+    expect(first).toMatch(/a market order at the open on Dec 28, 2026, during/)
+  })
+
   it('switches to the backup when the pick jumps or never fills', () => {
     const order = {
       ...PICK.order!,

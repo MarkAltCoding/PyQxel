@@ -179,6 +179,36 @@ describe('PicksPage', () => {
     expect(screen.getByText('TSLA: priced for more than it delivers.')).toBeInTheDocument()
   })
 
+  it('says a list was written outside the app, and never that it is a copy or cost nothing', async () => {
+    const outside = {
+      ...picks('From claude.ai.'),
+      model: 'Claude Opus 5.6 (outside the app)',
+      usage: { calls: [], dollars: 0 },
+    }
+    serve({
+      ...STATUS,
+      'GET /api/v1/picks/latest': () => json(outside),
+      'GET /api/v1/picks': () => json({ items: [] }),
+    })
+    const page = renderPage()
+    const footer = await screen.findByText(/^Written by Claude Opus 5\.6/)
+    expect(footer).toHaveTextContent('(outside the app)')
+    expect(footer).not.toHaveTextContent(/saved copy|cost/)
+    expect(screen.getByText(/written outside the app/)).toBeInTheDocument()
+    expect(screen.queryByText(/without a web search/)).not.toBeInTheDocument()
+    page.unmount()
+
+    serve({
+      ...STATUS,
+      'GET /api/v1/picks/latest': () => json({ ...outside, usage: { calls: [], dollars: 1.2 } }),
+      'GET /api/v1/picks': () => json({ items: [] }),
+    })
+    renderPage()
+    expect(await screen.findByText(/^Written by Claude Opus 5\.6/)).toHaveTextContent(
+      'cost about $1.20 on your key, for its articles',
+    )
+  })
+
   it('asks for picks with the holding period, profile, and web search chosen', async () => {
     const calls = serve({
       ...STATUS,

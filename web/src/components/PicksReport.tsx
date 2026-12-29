@@ -13,11 +13,12 @@ import {
   withHandoff,
   withoutHandoff,
 } from '../lib/handoff'
-import { modelName } from '../lib/modelName'
+import { modelName, writtenOutside } from '../lib/modelName'
 import { keptHoldings, sellsNote, type PicksUnits } from '../lib/picks'
 import {
   accountOrders,
   FRACTIONAL_SALE_NOTE,
+  needsBuy,
   plannedByAccount,
   sellsFractions,
   sellSteps,
@@ -76,8 +77,15 @@ export function PicksReport({
   const scale = Math.max(0.01, ...report.picks.map((pick) => pick.weight))
   // A rebuilt portfolio is sized from its own value; new picks from the amount given.
   const rebuilt = context.rebuild === true
+  // Written in Claude outside the app, which its model's name says.
+  const outside = writtenOutside(response.model)
   const amount = rebuilt ? context.portfolio_value : context.profile.amount
   const holdings = new Map((context.holdings ?? []).map((holding) => [holding.symbol, holding]))
+  /** What is held of a pick, in dollars; a money-market fund is cash, not a holding. */
+  const heldOf = (symbol: string) => {
+    const holding = holdings.get(symbol)
+    return holding?.money_market ? 0 : (holding?.value ?? 0)
+  }
   const sells = report.sells ?? []
   const kept = rebuilt ? keptHoldings(report, context.holdings ?? []) : { unpriced: [], small: [] }
   const shownUnits: PicksUnits = amount ? units : 'percent'
@@ -189,6 +197,14 @@ export function PicksReport({
                 scale={scale}
                 holdingUntil={context.holding_until}
                 units={shownUnits}
+                buys={
+                  byAccount
+                    ? groups.some((g) =>
+                        g.buys.some((b) => b.buys && b.pick.symbol === pick.symbol),
+                      )
+                    : needsBuy(pick.weight, amount, rebuilt ? heldOf(pick.symbol) : undefined)
+                }
+                afterSales={rebuilt && sells.some((sell) => sell.order_type !== 'limit')}
                 changed={sizingChange(pick, report, context, shownUnits)}
                 placed={
                   byAccount
@@ -199,13 +215,7 @@ export function PicksReport({
                       }))
                     : undefined
                 }
-                held={
-                  rebuilt
-                    ? holdings.get(pick.symbol)?.money_market
-                      ? 0
-                      : (holdings.get(pick.symbol)?.value ?? 0)
-                    : undefined
-                }
+                held={rebuilt ? heldOf(pick.symbol) : undefined}
               />
             ))}
           </ol>
@@ -279,7 +289,7 @@ export function PicksReport({
     <ReportSources research={context.web_research}>
       <article className="report">
         <AskedFor
-          items={picksAskedFor(context)}
+          items={picksAskedFor(context, outside)}
           model={response.model}
           effort={response.effort}
           version={response.app_version}
@@ -307,13 +317,16 @@ export function PicksReport({
         <p className="disclaimer" style={{ marginTop: 16 }}>
           Written by {modelName(response.model, response.effort)} ·{' '}
           {dateTime(response.generated_at)}
-          {response.cached && ' · a saved copy of the same request, not billed again'}
-          {response.usage && (
+          {response.cached && !outside && ' · a saved copy of the same request, not billed again'}
+          {response.usage && !(outside && response.usage.dollars < 0.01) && (
             <>
               {' '}
-              · cost about{' '}
-              {response.usage.dollars < 0.01 ? 'under $0.01' : money(response.usage.dollars)}
-              {response.cached ? ' when made' : ''} <InfoTip topic="picksUsage" />
+              · cost{' '}
+              {response.usage.dollars < 0.01
+                ? 'under $0.01'
+                : `about ${money(response.usage.dollars)}`}
+              {outside ? ' on your key, for its articles' : response.cached ? ' when made' : ''}{' '}
+              <InfoTip topic="picksUsage" />
             </>
           )}{' '}
           · {response.disclaimer}
