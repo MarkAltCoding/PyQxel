@@ -9,6 +9,7 @@ export function ConfirmDialog({
   title,
   children,
   confirmLabel,
+  other,
   busy = false,
   onConfirm,
   onCancel,
@@ -16,6 +17,8 @@ export function ConfirmDialog({
   title: string
   children: ReactNode
   confirmLabel: string
+  /** Another way to go on, beside the confirming one, that destroys nothing. */
+  other?: { label: string; onClick: () => void }
   busy?: boolean
   onConfirm: () => void
   onCancel: () => void
@@ -78,6 +81,16 @@ export function ConfirmDialog({
           <button type="button" className="button danger" onClick={onConfirm} disabled={busy}>
             {busy ? 'Deleting…' : confirmLabel}
           </button>
+          {other && (
+            <button
+              type="button"
+              className="button primary"
+              onClick={other.onClick}
+              disabled={busy}
+            >
+              {other.label}
+            </button>
+          )}
         </div>
       </div>
     </div>

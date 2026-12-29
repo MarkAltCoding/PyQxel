@@ -873,10 +873,10 @@ function AppVersion({ server }: { server?: string | null }) {
 }
 
 function DeleteAccount({ email }: { email: string }) {
-  const { signOut } = useAuth()
+  const { leave } = useAuth()
   const [typed, setTyped] = useState('')
   const [asking, setAsking] = useState(false)
-  const remove = useMutation({ mutationFn: deleteAccount, onSuccess: signOut })
+  const remove = useMutation({ mutationFn: deleteAccount, onSuccess: leave })
   const confirmed = typed.trim().toLowerCase() === email.toLowerCase()
   return (
     <Card

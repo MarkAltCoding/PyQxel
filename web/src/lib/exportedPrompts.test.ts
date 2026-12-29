@@ -1,9 +1,12 @@
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  forgetExports,
   keepExport,
   keptExport,
+  markExportSaved,
   settleUnowned,
+  unsavedExports,
   useExportRefused,
   useUnownedExports,
 } from './exportedPrompts'
@@ -58,5 +61,47 @@ describe('prompts kept for Claude outside the app', () => {
     settleUnowned(false)
     expect(keptExport('picks')).toBeNull()
     expect(localStorage.getItem(old)).toBeNull()
+  })
+})
+
+describe('work not saved yet', () => {
+  afterEach(() => {
+    for (const account of ['ann', 'bob']) {
+      signedIn(account)
+      forgetExports()
+    }
+  })
+
+  it('is told apart from what a saved answer has used', () => {
+    signedIn('ann')
+    expect(unsavedExports()).toEqual({ answers: false, prompts: false })
+    keepExport('picks-first-pass', { key: 'a' })
+    expect(unsavedExports()).toEqual({ answers: true, prompts: false })
+    keepExport('picks', { context: 'holdings' })
+    expect(unsavedExports()).toEqual({ answers: true, prompts: true })
+    markExportSaved('picks')
+    expect(unsavedExports()).toEqual({ answers: false, prompts: false })
+    // The request behind a background prompt is on the server.
+    keepExport('picksBackgroundPrompt', { profile: {} })
+    expect(unsavedExports()).toEqual({ answers: false, prompts: false })
+    // A fresh prompt has no answer yet.
+    keepExport('picks', { context: 'new holdings' })
+    expect(unsavedExports()).toEqual({ answers: false, prompts: true })
+    keepExport('picks', null)
+    keepExport('stock.BIG.report.answer', 'half an answer')
+    expect(unsavedExports()).toEqual({ answers: true, prompts: false })
+  })
+
+  it('is forgotten for the account signed in alone', () => {
+    signedIn('bob')
+    keepExport('picks', 'Bob’s')
+    signedIn('ann')
+    keepExport('picks', 'Ann’s')
+    markExportSaved('picks')
+    forgetExports()
+    expect(keptExport('picks')).toBeNull()
+    expect(Object.keys(localStorage).filter((key) => key.includes('@ann'))).toEqual([])
+    signedIn('bob')
+    expect(keptExport('picks')).toBe('Bob’s')
   })
 })

@@ -25,6 +25,9 @@ const held = new Map<string, string>()
 const watchers = new Set<() => void>()
 const changed = () => watchers.forEach((watcher) => watcher())
 
+/** Marks a prompt whose answer was saved, after its name. */
+const SAVED = '.saved'
+
 /** Keeps `value` under `name` for the account signed in, or removes what is kept there
  * when it is null. */
 export function keepExport<T>(name: string, value: T): void {
@@ -37,6 +40,44 @@ export function keepExport<T>(name: string, value: T): void {
     // What was there belongs to an older prompt: an answer must never be saved with it.
     writeLocal(key, null)
     if (!writeLocal(key, text)) held.set(key, text)
+  }
+  // A new prompt has no saved answer yet, whatever the one before it had.
+  writeLocal(key + SAVED, null)
+  changed()
+}
+
+/** Notes that the answer to the prompt kept under `name` was saved, and with it what its
+ * first pass gave: signing out then need not ask about them. */
+export function markExportSaved(name: string): void {
+  for (const kept of [name, `${name}-first-pass`])
+    if (keptExport(kept) !== null) writeLocal(keyOf(kept) + SAVED, 'true')
+}
+
+/** The full names of what this account kept, stored or held for the page. */
+const mine = (): string[] => {
+  const prefix = prefixOf(accountHere())
+  return [...new Set([...storedKeys(), ...held.keys()])].filter((key) => key.startsWith(prefix))
+}
+
+/** What this account has here that is in no saved list or report: `answers` pasted from
+ * Claude, and `prompts` whose answer was not saved. */
+export function unsavedExports(): { answers: boolean; prompts: boolean } {
+  const found = { answers: false, prompts: false }
+  for (const key of mine()) {
+    // The request behind a background prompt is on the server, with the prompt.
+    if (key.endsWith(SAVED) || key.endsWith('.picksBackgroundPrompt')) continue
+    if (readStored(key + SAVED) !== null) continue
+    if (/\.answer$|-article-answers$|-first-pass$/.test(key)) found.answers = true
+    else found.prompts = true
+  }
+  return found
+}
+
+/** Removes everything this account kept here, as when it signs out for good. */
+export function forgetExports(): void {
+  for (const key of mine()) {
+    held.delete(key)
+    writeLocal(key, null)
   }
   changed()
 }

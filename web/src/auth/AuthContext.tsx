@@ -3,6 +3,8 @@ import { offerTwoFactor } from '../lib/twoFactorPrompt'
 import { useQueryClient } from '@tanstack/react-query'
 import { configureClient } from '../api/client'
 import { getAccount, renewSignIn, revokeSignIn } from '../api/endpoints'
+import { SignOutDialog } from '../components/SignOutDialog'
+import { forgetExports, unsavedExports } from '../lib/exportedPrompts'
 import { clearProviderKeys } from '../lib/providerKeys'
 import { holdsAccountValues, stopSavedState } from '../lib/savedState'
 import { readStored, writeStored } from '../lib/storage'
@@ -19,7 +21,9 @@ const RENEW_EVERY_MS = 6 * 60 * 60 * 1000
  * out here, the sign-in being revoked from another device or expiring, and a sign-in not
  * kept ("Keep me signed in" off) once its tab is closed. A lost or shared device then
  * keeps no keys to spend once its sign-in is cut off; signing in again brings back the
- * saved values from the account, and the keys are added again in Settings.
+ * saved values from the account, and the keys are added again in Settings. Work for Claude
+ * outside the app that is not saved yet stays, for the account that made it alone
+ * (`exportedPrompts.ts`): it is nowhere else, so only its owner may remove it.
  */
 function clearSignedInData(): void {
   clearProviderKeys()
@@ -48,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear()
   }, [queryClient])
 
-  const signOut = useCallback(() => {
+  const endSignIn = useCallback(() => {
     // What was entered here is saved to the account one last time, while the key still
     // works, and then removed from this browser with the provider keys, so the next
     // person to use it neither sees nor spends them. Signing in again brings it back.
@@ -62,6 +66,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear()
     })
   }, [apiKey, queryClient])
+
+  // Work for Claude outside the app that is in no saved list or report, asked about.
+  const [unsaved, setUnsaved] = useState<ReturnType<typeof unsavedExports> | null>(null)
+  const leave = useCallback(() => {
+    setUnsaved(null)
+    forgetExports()
+    endSignIn()
+  }, [endSignIn])
+  const signOut = useCallback(() => {
+    const found = unsavedExports()
+    // What is saved to the account need not stay in this browser.
+    if (found.answers || found.prompts) setUnsaved(found)
+    else leave()
+  }, [leave])
 
   // A sign-in key lasts 30 days, so someone who keeps using PyQxel is kept signed in by
   // trading it for a new one: on opening, every few hours while open, and on coming
@@ -119,6 +137,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return account
   }, [])
 
-  const value = useMemo(() => ({ apiKey, signIn, signOut }), [apiKey, signIn, signOut])
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  const value = useMemo(
+    () => ({ apiKey, signIn, signOut, leave }),
+    [apiKey, signIn, signOut, leave],
+  )
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {unsaved && apiKey && (
+        <SignOutDialog
+          unsaved={unsaved}
+          onKeep={() => {
+            setUnsaved(null)
+            endSignIn()
+          }}
+          onRemove={leave}
+          onCancel={() => setUnsaved(null)}
+        />
+      )}
+    </AuthContext.Provider>
+  )
 }

@@ -10,6 +10,7 @@ import {
 import {
   keepExport,
   keptExport,
+  markExportSaved,
   settleUnowned,
   useExportRefused,
   useUnownedExports,
@@ -223,6 +224,7 @@ export function ExternalClaude({
     try {
       await onPaste(answer, askEffort ? effort : null)
       type('')
+      if (keepAs) markExportSaved(keepAs)
       setSaved(true)
     } catch (failure) {
       setError(failure)
