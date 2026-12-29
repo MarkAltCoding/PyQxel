@@ -130,8 +130,8 @@ conservatively; read it beside the Carhart fit, as the Stock page offers both.
 
 The snapshot may also hold fundamentals: figures from the company's XBRL financial \
 statements filed with the SEC, under the accounting_standard (US GAAP or IFRS) and in \
-the currency the financials name; foreign issuers file only annual reports, so their \
-TTM figures are their last fiscal year. When source is finnhub, EDGAR could not be \
+the currency the financials name; many foreign issuers file only annual figures, so \
+their TTM figures are their last fiscal year. When source is finnhub, EDGAR could not be \
 read and the same SEC filings come relayed by the Finnhub data service; when it is \
 alpha_vantage, the SEC had no statements and they come from the Alpha Vantage data \
 service instead, and items named in filled_items come from it too. Each income and cash flow \

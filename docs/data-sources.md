@@ -326,6 +326,13 @@ are not included: Finnhub's free plan has no figures for them, and a ticker abro
 adds (7203.T) is refreshed through its company's US listing (TM) when Finnhub's and
 Tiingo's searches find one.
 
+**Foreign companies' half-year and quarterly results** come from the SEC too, where a
+company tags them on a Form 6-K (AerCap, Shell, and Arm do; TSMC and Novo Nordisk no longer
+do, so theirs stay a year's). Checked December 28, 2026 on 38 foreign companies: 12 had a
+tagged 6-K newer than their annual report. Company facts often leaves a 6-K out, and
+it is then read from the filing itself on the Stock page, and in the screener's weekly
+rebuild once a US GAAP company's figures are 135 days old.
+
 From the holdings, PyQxel weights the companies' own figures into the fund's
 (`app/stats/fund_stats.py`): P/E and price to sales as harmonic means, margins, return on
 equity, growth, and market cap as weighted means, and sectors from the companies' SEC

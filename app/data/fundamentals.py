@@ -20,8 +20,9 @@ Four things make that harder than reading one number:
   figure's own start and end dates.
 * **Year-to-date figures.** 10-Q cash flow statements report the year to date, and no
   filing reports the fourth quarter alone. TTM is the last fiscal year plus the current
-  year to date less the same span a year earlier. Foreign issuers file only annual
-  reports with EDGAR, so their TTM figures are their last fiscal year.
+  year to date less the same span a year earlier. Foreign issuers must file only
+  an annual report; those that also tag their half-year or quarterly results, on Form
+  6-K, are brought up to date with them, and the others' TTM is their last fiscal year.
 
 Company facts change only when the company files, so normalized results are cached.
 """
@@ -52,6 +53,7 @@ from app.data.sec_edgar import (
     edgar_get,
 )
 from app.data.xbrl_instance import (
+    MAX_NEWER_FILINGS,
     instance_facts,
     instance_name,
     latest_filed,
@@ -84,6 +86,12 @@ FORMS: frozenset[str] = frozenset(
     {"10-K", "10-K/A", "10-KT", "10-Q", "10-Q/A", "10-QT", "20-F", "20-F/A", "40-F", "40-F/A"}
 )
 """Periodic reports whose figures are used; registration statements and 8-Ks are not."""
+INTERIM_FORMS: frozenset[str] = frozenset({"6-K", "6-K/A"})
+"""The form a foreign private issuer gives its half-year or quarterly results on, tagged by
+some, AerCap and Shell among them. A 6-K may hold any news, so its figures only add
+periods: the annual reports alone say which currency and taxonomy a company is read in."""
+FIGURE_FORMS: frozenset[str] = FORMS | INTERIM_FORMS
+"""Every form whose figures are used."""
 FOREIGN_FORMS: frozenset[str] = frozenset({"20-F", "40-F"})
 """Annual reports a foreign private issuer files instead of a 10-K."""
 
@@ -270,14 +278,14 @@ def _parse_date(value: object) -> date | None:
 
 
 def _rows(company: dict[str, Any], taxonomy: str, concept: str, unit: str) -> list[Fact]:
-    """Return the figures for ``concept`` in ``unit`` from periodic reports."""
+    """Return the figures for ``concept`` in ``unit`` from periodic and interim reports."""
     entries = company.get("facts", {}).get(taxonomy, {}).get(concept, {}).get("units", {})
     facts: list[Fact] = []
     for row in entries.get(unit, []):
         end = _parse_date(row.get("end"))
         filed = _parse_date(row.get("filed"))
         value = row.get("val")
-        if row.get("form") not in FORMS or end is None or filed is None:
+        if row.get("form") not in FIGURE_FORMS or end is None or filed is None:
             continue
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             continue
@@ -845,9 +853,14 @@ async def _add_missing_filings(
         return 0
     if not company.get("entityName"):
         company["entityName"] = submissions.get("name")
-    after = latest_filed(company, FORMS, _key_concepts())
+    # Judged apart, so a 6-K already in company facts never hides an annual report left out
+    # of it, and annual reports first, so no number of 6-Ks crowds one out.
+    missing = newer_filings(submissions, FORMS, latest_filed(company, FORMS, _key_concepts()))
+    known = latest_filed(company, FIGURE_FORMS, _key_concepts())
+    dates = [filing["filed"] for filing in missing] + ([known] if known else [])
+    missing += newer_filings(submissions, INTERIM_FORMS, max(dates, default=None))
     added = 0
-    for filing in newer_filings(submissions, FORMS, after):
+    for filing in missing[:MAX_NEWER_FILINGS]:
         accession = str(filing["accessionNumber"])
         folder = ARCHIVES_URL.format(
             cik=cik, accession=accession.replace("-", ""), document="index.json"

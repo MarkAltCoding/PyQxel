@@ -612,3 +612,89 @@ async def test_fetch_needs_a_user_agent(monkeypatch: pytest.MonkeyPatch) -> None
 
     with pytest.raises(EdgarNotConfiguredError):
         await fetch_financials("AAPL")
+
+
+HALF_2025, HALF_2026 = ("2025-01-01", "2025-06-30"), ("2026-01-01", "2026-06-30")
+
+
+def _half_year_filer() -> dict[str, Any]:
+    """A foreign company that files a 20-F and tags its half-year results on a 6-K."""
+    annual, interim = "20-F", "6-K"
+    return company(
+        {
+            "Revenues": [
+                fact(CALENDAR_2024, 8_000.0, filed="2026-02-12", form=annual),
+                fact(CALENDAR_2025, 8_500.0, filed="2026-02-12", form=annual),
+                fact(HALF_2025, 3_900.0, filed="2026-07-29", form=interim),
+                fact(HALF_2026, 4_400.0, filed="2026-07-29", form=interim),
+            ],
+            "StockholdersEquity": [
+                fact("2025-12-31", 18_000.0, filed="2026-02-12", form=annual),
+                fact("2026-06-30", 18_900.0, filed="2026-07-29", form=interim),
+            ],
+        }
+    )
+
+
+def test_a_foreign_filers_half_year_results_bring_its_figures_up_to_date() -> None:
+    """As AerCap's: its annual report alone left the figures at the end of the year before."""
+    financials = normalize(_half_year_filer(), CIK)
+
+    assert str(financials.latest_period_end) == "2026-06-30"
+    assert financials.revenue is not None
+    assert financials.revenue.ttm == 8_500.0 + 4_400.0 - 3_900.0
+    assert financials.stockholders_equity is not None
+    assert financials.stockholders_equity.value == 18_900.0
+    assert financials.foreign_issuer, "a 6-K does not change what kind of filer it is"
+
+
+def test_interim_results_never_choose_the_currency() -> None:
+    """A 6-K's translation into dollars, newer than the 20-F, does not become the figures."""
+    document = _half_year_filer()
+    revenues = document["facts"]["us-gaap"]["Revenues"]["units"]
+    rows = revenues.pop("USD")
+    revenues["EUR"] = rows
+    revenues["USD"] = [fact(HALF_2026, 5_000.0, filed="2026-09-30", form="6-K")]
+
+    financials = normalize(document, CIK)
+
+    assert financials.currency == "EUR"
+    assert financials.revenue is not None and financials.revenue.ttm == 9_000.0
+
+
+@pytest.mark.asyncio
+async def test_no_number_of_interim_filings_hides_a_missing_annual_report(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Annual reports are read first, one even when a later 6-K is in company facts."""
+    read: list[str] = []
+
+    async def get(client: httpx2.AsyncClient, url: str) -> httpx2.Response:
+        if "submissions" in url:
+            forms = ["6-K"] * 6 + ["20-F", "6-K"]
+            dates = [f"2026-{month:02}-10" for month in (11, 10, 9, 8, 7, 6, 4, 3)]
+            recent = {
+                "form": forms,
+                "filingDate": dates,
+                "accessionNumber": [f"0000000001-26-{n:06}" for n in range(8)],
+                "isXBRL": [1] * 8,
+            }
+            return httpx2.Response(200, json={"filings": {"recent": recent}})
+        read.append(url.split("/")[-2])
+        return httpx2.Response(200, json={"directory": {"item": []}})
+
+    monkeypatch.setattr(fundamentals, "edgar_get", get)
+    document = company(
+        {
+            "Revenues": [
+                fact(CALENDAR_2024, 8_000.0, filed="2025-04-10", form="20-F"),
+                fact(HALF_2026, 4_400.0, filed="2026-08-10", form="6-K"),
+            ]
+        }
+    )
+
+    async with httpx2.AsyncClient() as client:
+        await fundamentals._add_missing_filings(document, CIK, client)
+
+    # The 20-F first, then only the 6-Ks filed after the newest one known.
+    assert [folder[-1] for folder in read] == ["6", "0", "1", "2"]
