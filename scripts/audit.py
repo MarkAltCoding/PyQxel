@@ -20,6 +20,10 @@ BATCH = 500
 """Packages asked about in one request."""
 
 LINUX_ONLY = "in GTK's bindings, which only a Linux app would use, and none is built"
+LINUX_OPENER = (
+    "in what opens links on Linux, for which no app is built; zbus 5.19.1 fixes it, and can be "
+    "taken from January 4, 2027, once it is a week old"
+)
 UNMAINTAINED = "no longer maintained, not vulnerable; brought in by Tauri"
 KNOWN: dict[str, str] = {
     "GHSA-wrw7-89jp-8q8g": LINUX_ONLY,
@@ -29,6 +33,7 @@ KNOWN: dict[str, str] = {
     "RUSTSEC-2026-0371": UNMAINTAINED,
     "RUSTSEC-2026-0372": UNMAINTAINED,
     "RUSTSEC-2026-0543": UNMAINTAINED,
+    "RUSTSEC-2026-0724": LINUX_OPENER,
 }
 """Advisories looked at and left, with why."""
 
