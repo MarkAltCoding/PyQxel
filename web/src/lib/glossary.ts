@@ -1159,6 +1159,12 @@ const entries = {
   picksOutsideSearches: {
     title: 'Web searches outside the app',
     what: 'Claude.ai runs these searches, so PyQxel cannot cap or count them. The prompt asks for about 30 to 50, with no upper limit.',
+  outsideMemory: {
+    title: 'Turn Claude’s memory off',
+    what: 'With memory on, Claude can bring in what it remembers from your other chats, such as an old holding or an earlier view, which may be out of date.',
+    note: 'In a new chat, click or tap +, then turn Memory off before your first message; it cannot be changed after that. On a phone it may be under More.',
+    more: 'That chat then neither uses memory, searches your past chats, nor adds to memory. It stays in your chat history, so you can go back to its answer. To turn memory off for every chat, use “Generate memory from chats” in claude.ai’s settings, under Your Claude; searching past chats has its own setting there, “Search and reference chats.”',
+  },
     note: 'A limit you write in your own message overrides the prompt’s: leave it out, or set 50 or more.',
     more: 'Claude.ai may still stop a very long run when search results fill Claude’s context, so the prompt tells Claude to stop once more searches stop changing the list.',
   },

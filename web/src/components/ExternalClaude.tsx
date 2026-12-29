@@ -260,6 +260,14 @@ export function ExternalClaude({
           </Notice>
         )}
         {firstStep && <section className="outside-step">{firstStep}</section>}
+        {/* Said once for the whole section, whatever chats its steps take. */}
+        <p className="disclaimer heading-with-info">
+          <span>
+            In each new chat, turn Memory off under the + button before you send, so Claude relies
+            on the prompt and not on what it remembers about you.
+          </span>
+          <InfoTip topic="outsideMemory" />
+        </p>
         <MainStep stepped={Boolean(firstStep)}>
           {firstStep && (
             <div className="stack" style={{ gap: 4 }}>
