@@ -265,6 +265,10 @@ _MARKET_WORTH = re.compile(
 """A headline on what a market will be worth years from now: a research release, unless it
 names the company, as "Nvidia sees the AI chip market reaching $1 trillion by 2030" does."""
 
+RESEARCH_HEADLINE_CHARS: int = 300
+"""How much of a headline is searched for a research report's shape: more than any real
+one has, and little enough that no crafted one takes long."""
+
 _OTHER_TICKER = re.compile(
     r"\((?:(?:NYSE|NASDAQ|Nasdaq|NYSEARCA|NYSE American|AMEX|OTC|TSX)\s*:\s*)?"
     r"([A-Z]{1,5}(?:[.-][A-Z]{1,2})?)\)"
@@ -442,10 +446,11 @@ def research_ad(article: NewsArticle, company: CompanyNames | None = None) -> bo
         return True
     if "researchandmarkets" in article.url.lower():
         return True
-    spots = company.mentions(article.headline) if company is not None else []
-    if _RESEARCH_REPORT.search(article.headline):
+    headline = article.headline[:RESEARCH_HEADLINE_CHARS]
+    spots = company.mentions(headline) if company is not None else []
+    if _RESEARCH_REPORT.search(headline):
         return 0 not in spots
-    return not spots and _MARKET_WORTH.search(article.headline) is not None
+    return not spots and _MARKET_WORTH.search(headline) is not None
 
 
 EVENT_HOURS: float = 72.0

@@ -4,6 +4,7 @@ the news route.
 Finnhub is reached through a mock transport, so no test touches the network.
 """
 
+import time
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -898,3 +899,11 @@ def test_a_story_yahoo_links_twice_is_given_once() -> None:
     kept, _ = company_articles(stories, company_names("NVDA", NVDA_NAME))
 
     assert kept == [stories[0], stories[2]]
+
+
+def test_a_crafted_headline_is_judged_quickly() -> None:
+    company = company_names("CNC", "CENTENE CORP")
+    crafted = ["market report 2025 ", "market reach billion ", "TSX: ", "industry size ", "$1 "]
+    began = time.monotonic()
+    company_articles([_story(words * 2_000) for words in crafted], company)
+    assert time.monotonic() - began < 2

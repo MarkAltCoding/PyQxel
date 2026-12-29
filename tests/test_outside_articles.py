@@ -3,6 +3,7 @@ articles chosen as in the app, none read on the key, split into batches to paste
 claude.ai, and the answers pasted back to complete the prompt, in the app's layout."""
 
 import asyncio
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, cast
 from uuid import UUID
@@ -1198,3 +1199,9 @@ def test_an_answer_cut_off_partway_is_counted_and_said_to_be(ending: str, cut: b
 
     assert count.found == 1, "a warning, never a refusal"
     assert count.unfinished is cut
+
+
+def test_a_crafted_answer_is_searched_for_its_end_quickly() -> None:
+    began = time.monotonic()
+    assert outside.unfinished("=" * 300_000 + "\n" * 300_000)
+    assert time.monotonic() - began < 2

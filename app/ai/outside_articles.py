@@ -469,8 +469,9 @@ def batch_reasons(groups: Sequence[BatchGroup], response: str) -> dict[str, Unre
     return unread_sections(_plain_marks(response), links)
 
 
-_ENDED = re.compile(r"^\W*END\b", re.MULTILINE)
-"""The line that ends an answer (:data:`END_MARK`), however Claude dressed it."""
+_ENDED = re.compile(r"^[^\w\n]{0,20}END\b", re.MULTILINE)
+"""The line that ends an answer (:data:`END_MARK`), however Claude dressed it; its marks are
+bounded, so no pasted text takes long to search."""
 
 
 def unfinished(response: str) -> bool:
