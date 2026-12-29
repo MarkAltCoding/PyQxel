@@ -623,7 +623,25 @@ def with_write_ups(
     keeps only the links its batch listed, and a stock takes its own batch's write-up of an
     article before another batch's (:func:`_write_up_for`); each job's write-ups are then
     chosen among as the app chooses among the pages it could read
-    (:func:`~app.data.articles.kept_among`), cut as it cuts a write-up, and made unable to
+def _asked_and_written(job: ArticleJob, answers: Sequence[_Answered]) -> set[str]:
+    """The links of ``job`` whose write-ups ``answers`` gave as their batches asked: for
+    each group of a batch, the most important written, up to its count. The app's choice,
+    made again around the pages that could not be read, gives a stock's place to another's
+    when the articles in all run short, and would drop write-ups Claude was asked for and
+    made: 28 of 465 on December 27, 2026."""
+    listed_for = {group.name: {link.link for link in group.links} for group in job.groups}
+    asked: set[str] = set()
+    for answer in answers:
+        for group in answer.groups:
+            # A batch lists a group's links the most important first.
+            own = listed_for.get(group.name, set())
+            written = [link for link in dict.fromkeys(group.links) if link in answer.texts]
+            asked.update([link for link in written if link in own][: group.count])
+    return asked
+
+
+    (:func:`~app.data.articles.kept_among`), with every one a batch asked for and got
+    (:func:`_asked_and_written`), cut as it cuts a write-up, and made unable to
     close the tags they are given in. A listed article with no write-up keeps its headline
     and summary; a batch with no answer is listed in ``skipped``."""
     by_number = {batch.number: batch for batch in articles.batches}
@@ -654,6 +672,7 @@ def with_write_ups(
                     filled[key] = inert(write_up(text, job.max_chars), *INERT_TAGS)
                     links[key] = (group.name, link.link)
     applied: set[Listed] = set()
+        kept |= _asked_and_written(job, given)
 
     def fill(
         headlines: list[NewsHeadline], kind: ArticleKind, name: str = ""

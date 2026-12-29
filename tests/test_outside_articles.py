@@ -1120,3 +1120,81 @@ def test_a_write_up_for_a_headline_the_prompt_no_longer_holds_is_not_counted() -
         == "A write-up of the story, with its figures."
     )
     assert done.found == 1 and done.batches[0].found == 1, "S1's event was trimmed away"
+
+
+def test_every_write_up_a_batch_asked_for_and_got_is_kept(no_reading: None) -> None:
+    """On December 27, 2026, the batches counted 465 write-ups and the main prompt held
+    437: with pages unread, the app's own choice gave their places to other stocks and
+    left out write-ups that had been asked for."""
+    sides = ("positive", "negative", "neutral")
+    groups = [
+        [_labeled(f"S{stock}-{n}", n, sides[(stock + n) % 3]) for n in range(1 + stock % 7)]
+        for stock in range(60)
+    ]
+    # A few stories are listed for two stocks, in the same batch and in different ones.
+    for stock in range(6, 60, 11):
+        shared = groups[stock - 5][0]
+        groups[stock][0] = _labeled(shared.headline, 0, "neutral")
+        groups[stock][0].published_at = shared.published_at
+    top, rest = article_shares(60, 15, 120)
+    wanted = articles.WantedArticles(
+        kind="company",
+        names=[f"S{stock}" for stock in range(60)],
+        ranked=groups,
+        each=rest,
+        max_chars=PICKS_ARTICLE_CHARS,
+        total=120,
+        first_groups=15,
+        first_each=top,
+    )
+    [job] = outside.article_jobs([wanted], {})
+    plan = outside.articles_from_jobs([job])
+    links = sorted({link.link for group in job.groups for link in group.links})
+    unread = set(links[::5])
+    answers, counted = [], 0
+    for batch in plan.batches:
+        text = ""
+        for group in batch.groups:
+            given = 0
+            for link in group.links:
+                if given == group.count:
+                    break
+                given += link not in unread
+                body = "UNREADABLE: blocked" if link in unread else f"{link}: sales rose 9%."
+                text += f"=== {link}\n{body}\n"
+        answers.append(ArticleAnswer(number=batch.number, response=f"{text}=== END"))
+        counted += outside.batch_count(batch.groups, answers[-1].response).found
+    context = PicksContext.model_construct(
+        candidate_events=[
+            CandidateEvents(symbol=f"S{stock}", headlines=group)
+            for stock, group in enumerate(groups)
+        ],
+        market=None,
+        deal_headlines=[],
+        missing_data=None,
+    )
+
+    _, done = outside.with_write_ups(context, plan, answers)
+
+    assert plan.asked > counted > 0, "some pages could not be read, with no backup left"
+    assert done.found == counted
+
+
+@pytest.mark.parametrize(
+    ("ending", "cut"),
+    [
+        ("=== END\nI wrote up 1 of the 1 asked for.", False),
+        ("**=== END**\nI wrote up 1 of the 1 asked for.", False),
+        ("=== END", False),
+        ("", True),
+        ("=== https://news.example/2\nThe company said its cash would END", True),
+    ],
+)
+def test_an_answer_cut_off_partway_is_counted_and_said_to_be(ending: str, cut: bool) -> None:
+    groups = [BatchGroup(name="BIG", count=1, links=["https://news.example/1"])]
+    response = f"=== https://news.example/1\n{STORY}\n{ending}"
+
+    count = outside.batch_count(groups, response)
+
+    assert count.found == 1, "a warning, never a refusal"
+    assert count.unfinished is cut
