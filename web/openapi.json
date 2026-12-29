@@ -13836,6 +13836,21 @@
       "PickAllocation": {
         "description": "How much of a pick goes into one account, when the plan is made for each account.",
         "properties": {
+          "claude_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "app_only": true,
+            "description": "Set by the app, and kept out of the schema Claude answers to: the share Claude itself planned in this account, when the app sized or limited the picks within each account; null when the split is Claude's own.",
+            "title": "Claude Weight"
+          },
           "dollars": {
             "anyOf": [
               {

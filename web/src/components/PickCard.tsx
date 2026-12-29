@@ -6,6 +6,7 @@ import type { PicksUnits } from '../lib/picks'
 import { orderSteps } from '../lib/pickOrders'
 import { badgeTone } from '../lib/tones'
 import { InfoTip } from './InfoTip'
+import { Notice } from './Notice'
 
 const CONVICTION_TONE = { low: 'warning', medium: 'neutral', high: 'good' } as const
 
@@ -56,6 +57,7 @@ export function PickCard({
   units,
   held,
   placed,
+  changed,
 }: {
   pick: ClaudePick
   rank: number
@@ -63,6 +65,8 @@ export function PickCard({
   /** The accounts it is bought in, by name, when the orders are shown for each account
    * above the picks instead of in each card. */
   placed?: { name: string; dollars: number | null; weight: number }[]
+  /** What PyQxel's sizing changed after Claude wrote the text below, if it did. */
+  changed?: string | null
   /** What is held of it now, in dollars, when the portfolio is rebuilt. */
   held?: number
   /** When the holding period ends, which the last step names. */
@@ -130,6 +134,11 @@ export function PickCard({
           <span style={{ width: `${(pick.weight / scale) * 100}%` }} />
         </span>
       </div>
+      {changed && (
+        <div style={{ marginTop: 10 }}>
+          <Notice tone="warning">{changed}</Notice>
+        </div>
+      )}
       <p className="pick-thesis">{pick.thesis}</p>
       <dl className="pick-plan">
         <div>

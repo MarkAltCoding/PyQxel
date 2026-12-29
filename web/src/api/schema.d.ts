@@ -10813,6 +10813,11 @@ export interface components {
      */
     PickAllocation: {
       /**
+       * Claude Weight
+       * @description Set by the app, and kept out of the schema Claude answers to: the share Claude itself planned in this account, when the app sized or limited the picks within each account; null when the split is Claude's own.
+       */
+      claude_weight?: number | null
+      /**
        * Dollars
        * @description Set by the app; leave null. The weight in dollars.
        */

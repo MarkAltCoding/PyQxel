@@ -327,6 +327,11 @@ from app.stats.scorecard import SCORECARD_LISTS, follow_symbols, scorecard
 from app.stats.picks_limits import (
     CLEAN_STEP,
     clean_weights,
+    OVERPLANNED,
+    account_shares,
+    account_splits,
+    fitted_to_accounts,
+    idle_notice,
     limited_report,
     sized_report,
     sizes_by_risk,
@@ -2963,17 +2968,6 @@ SPLIT_UNUSABLE: str = (
 """Said when a plan for each account cannot be used, and the combined plan is shown."""
 
 
-def _account_shares(context: PicksContext) -> dict[int, float]:
-    """Each account's share of all the money planned: its whole value when rebuilding,
-    else its new money, over the total; empty when there is nothing to share."""
-    money = {
-        account.portfolio: (account.value if context.rebuild else account.new_money) or 0.0
-        for account in context.accounts
-    }
-    total = sum(money.values())
-    return {number: amount / total for number, amount in money.items()} if total > 0 else {}
-
-
 def _combined(report: PicksReport, notice: str | None) -> PicksReport:
     """``report`` as one plan for every account: no pick placed in an account, no sell
     naming one."""
@@ -2995,32 +2989,24 @@ def with_allocations(report: PicksReport, context: PicksContext) -> PicksReport:
     is left in no account, it is one combined plan, the second time saying so."""
     if not context.per_account:
         return _combined(report, None)
-    shares = _account_shares(context)
-    splits: list[dict[int, float]] = []
-    for pick in report.picks:
-        split: dict[int, float] = {}
-        for allocation in pick.allocations:
-            if allocation.portfolio in shares and allocation.weight > 0:
-                split[allocation.portfolio] = (
-                    split.get(allocation.portfolio, 0.0) + allocation.weight
-                )
-        given = sum(split.values())
-        if given <= 0 or pick.weight <= 0:
-            return _combined(report, SPLIT_UNUSABLE)
-        splits.append({number: w * pick.weight / given for number, w in split.items()})
-    names = {account.portfolio: account.name for account in context.accounts}
-    scaled: list[str] = []
+    shares = account_shares(context)
+    splits = account_splits(report.picks, shares)
+    if not all(splits):
+        return _combined(report, SPLIT_UNUSABLE)
+    planned = {n: sum(split.get(n, 0.0) for split in splits) for n in shares}
     for number, share in shares.items():
-        used = sum(split.get(number, 0.0) for split in splits)
-        if used > share + 1e-6:
+        if planned[number] > share + 1e-6:
             for split in splits:
                 if number in split:
-                    split[number] *= share / used
-            scaled.append(names[number])
+                    split[number] *= share / planned[number]
     splits = [{n: w for n, w in split.items() if w > 1e-9} for split in splits]
     if any(not split for split in splits):
         return _combined(report, SPLIT_UNUSABLE)
     money = (context.portfolio_value if context.rebuild else context.profile.amount) or 0.0
+    chosen = [
+        {place.portfolio: place.claude_weight for place in pick.allocations}
+        for pick in report.picks
+    ]
     picks = [
         pick.model_copy(
             update={
@@ -3030,20 +3016,17 @@ def with_allocations(report: PicksReport, context: PicksContext) -> PicksReport:
                         portfolio=number,
                         weight=weight,
                         dollars=round(weight * money, 2) if money else None,
+                        claude_weight=own.get(number),
                     )
                     for number, weight in sorted(split.items())
                 ],
             }
         )
-        for pick, split in zip(report.picks, splits, strict=True)
+        for pick, split, own in zip(report.picks, splits, chosen, strict=True)
     ]
-    notice = (
-        f"Claude planned more for {listed(scaled)} than "
-        f"{'it holds' if len(scaled) == 1 else 'they hold'}, so the buys there were scaled "
-        "back to fit, and the rest stays in cash."
-        if scaled
-        else None
-    )
+    over = [n for n in shares if planned[n] - shares[n] > OVERPLANNED]
+    idle = {n: share - min(planned[n], share) for n, share in shares.items()}
+    notice = idle_notice(context, over, idle) if over else None
     return report.model_copy(update={"picks": picks, "account_notice": notice})
 
 
@@ -3059,6 +3042,22 @@ def _sell_window(context: PicksContext) -> tuple[date, date]:
     return first, max(first, last)
 
 
+def trim_reason(weight: float, chosen: float | None, by_risk: bool) -> str:
+    """Why a holding at ``weight`` is trimmed when Claude gave no order for it: PyQxel's
+    sizing, where Claude's own weight for it (``chosen``) kept it whole."""
+    if chosen is None or weight - chosen > SELL_TOLERANCE:
+        return "Trimmed to its weight among the picks."
+    if by_risk:
+        return (
+            "Claude kept this holding whole. PyQxel trims it to size the stocks by risk: "
+            "the more a stock's price swings, the less money it gets."
+        )
+    return (
+        "Claude kept this holding whole. PyQxel trims it to keep the list within the limits "
+        "for its risk tolerance."
+    )
+
+
 def _sell(
     symbol: str,
     weight: float,
@@ -3068,9 +3067,13 @@ def _sell(
     window: tuple[date, date],
     quotes: Mapping[str, float] | None,
     portfolio: int | None = None,
+    chosen: float | None = None,
+    by_risk: bool = True,
 ) -> PickSell | None:
     """The sell or trim of a holding at ``weight`` (its share of the money now) down to
-    ``target``, by Claude's order ``given`` where there is one, else at market; ``None``
+    ``target``, by Claude's order ``given`` where there is one, else at market. A trim that
+    the app's sizing made, or made larger, says so: ``chosen`` is the weight Claude gave
+    the pick there, and ``by_risk`` whether stocks are sized by risk; ``None``
     when a trim is too small to be worth an order. A holding that is not among the picks
     is always sold, however small, so no holding is left out of the plan unmentioned."""
     action: Literal["sell", "trim"] = "sell" if target <= 0 else "trim"
@@ -3084,11 +3087,15 @@ def _sell(
         reason=(
             "Not among the picks, so it is sold to pay for them."
             if action == "sell"
-            else "Trimmed to its weight among the picks."
+            else trim_reason(weight, chosen, by_risk)
         ),
         order_type="market",
         time_in_force="day",
     )
+    if given and action == "trim" and chosen is not None and chosen - target > SELL_TOLERANCE:
+        sell = sell.model_copy(
+            update={"reason": f"{sell.reason.rstrip()} PyQxel's sizing makes this trim larger."}
+        )
     sell = sell.model_copy(
         update={"action": action, "target_weight": target, "portfolio": portfolio}
     )
@@ -3116,6 +3123,7 @@ def with_sells(
         return account_sells(report, context, quotes)
     held = {h.symbol: h for h in context.holdings if not h.money_market and h.value is not None}
     targets = {pick.symbol: pick.weight for pick in report.picks}
+    chosen = {pick.symbol: pick.claude_weight for pick in report.picks}
     given: dict[str, PickSell] = {}
     for sell in report.sells:
         symbol = sell.symbol.strip().upper()
@@ -3132,6 +3140,8 @@ def with_sells(
             given.get(symbol),
             window,
             quotes,
+            chosen=chosen.get(symbol),
+            by_risk=sizes_by_risk(context.profile),
         )
         if settled is not None:
             sells.append(settled)
@@ -3172,6 +3182,11 @@ def account_sells(
         for pick in report.picks
         for allocation in pick.allocations
     }
+    chosen = {
+        (allocation.portfolio, pick.symbol): allocation.claude_weight
+        for pick in report.picks
+        for allocation in pick.allocations
+    }
     window = _sell_window(context)
     sells: list[tuple[int, float, PickSell]] = []
     for account in context.accounts:
@@ -3188,6 +3203,8 @@ def account_sells(
                 window,
                 quotes,
                 account.portfolio,
+                chosen.get(key),
+                sizes_by_risk(context.profile),
             )
             if settled is not None:
                 sells.append((account.portfolio, holding.value, settled))
@@ -3342,7 +3359,9 @@ def settle_report(
     """An answer's picks tidied, their stocks sized by risk where the profile asks
     (:func:`app.stats.picks_limits.sized_report`, Claude's own weight kept beside), a
     recurring list's weights held within the limits for
-    its profile (:func:`app.stats.picks_limits.limited_report`), their orders settled, and
+    its profile (:func:`app.stats.picks_limits.limited_report`), a plan for each account
+    sized within each one's own money
+    (:func:`app.stats.picks_limits.fitted_to_accounts`), their orders settled, and
     a rebuild's sells added, those
     whose money the buys need at market (:func:`with_funded_buys`), moved to ``quotes``
     where given (:func:`with_orders`), and each ``no_order`` mark kept only where nothing
@@ -3369,10 +3388,11 @@ def settle_report(
                 ]
             }
         )
-    settled = with_orders(limited_report(sized, context, clean), context, quotes)
-    funded = with_funded_buys(
-        with_sells(with_allocations(settled, context), context, quotes), context
-    )
+    fitted, left = fitted_to_accounts(limited_report(sized, context, clean), picked, context)
+    placed = with_allocations(with_orders(fitted, context, quotes), context)
+    if left is not None and placed.account_notice is None:
+        placed = placed.model_copy(update={"account_notice": left})
+    funded = with_funded_buys(with_sells(placed, context, quotes), context)
     return with_no_order_marks(funded, context)
 
 

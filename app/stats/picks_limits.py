@@ -12,11 +12,18 @@ here reads the database or the network.
 """
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from app.core.text import listed
-from app.models.picks import Pick, PicksContext, PicksProfile, PicksReport, ScreenerFacts
+from app.models.picks import (
+    Pick,
+    PickAllocation,
+    PicksContext,
+    PicksProfile,
+    PicksReport,
+    ScreenerFacts,
+)
 
 CLEAN_STEP: int = 20
 """Parts the whole is split into for clean weights: twenty, so each is a multiple of 5%."""
@@ -303,9 +310,11 @@ def limits_notice(
     sectors: Sequence[str | None],
     limits: WeightLimits,
     relaxed: bool,
+    idle: bool = False,
 ) -> str | None:
     """What the limits changed, in words, or ``None`` when they changed nothing worth
-    saying (no weight moved by a tenth of a point). A stock the app sized by risk is cut
+    saying (no weight moved by a tenth of a point); ``idle`` when some of what was cut had
+    to stay in cash. A stock the app sized by risk is cut
     from the weight Claude chose (``claude_weight``), which is the one the person and the
     next list read; one the limits cut but sizing had already raised above Claude's weight
     is no cut from Claude's and is not named."""
@@ -329,7 +338,8 @@ def limits_notice(
     )
     text = (
         f"PyQxel cut {listed(cuts)} to keep the list within the limits for "
-        f"{limits.profile}, and spread the rest over the other picks."
+        f"{limits.profile}, and spread {'what it could' if idle else 'the rest'} over the "
+        "other picks."
     )
     if capped:
         text += (
@@ -385,13 +395,15 @@ def risk_weights(
     convictions: Sequence[str],
     volatilities: Sequence[float],
     floors: Sequence[float] | None = None,
+    parts: Sequence[float] | None = None,
 ) -> list[float]:
     """``weights`` (summing to 1) with the funds' kept and the stocks' share of the money
     (what the funds leave) split among the stocks in proportion to their conviction's tilt
     (:data:`CONVICTION_TILT`) over their volatility (at least :data:`VOLATILITY_FLOOR`):
     steadier stocks get more, and conviction moves a stock's size within bounds. A stock
     is never sized below its floor (in ``floors``, at most its weight in ``weights``), the
-    others sharing what is left in the same proportions.
+    others sharing what is left in the same proportions. ``parts`` is how much of each
+    stock is in the account being sized, when one account is (all of it, when left out).
 
     The one rule both a list sized by risk (:func:`sized_report`) and its score-only twin
     (:mod:`app.stats.picks_twin`) follow, so the two never drift apart."""
@@ -401,6 +413,8 @@ def risk_weights(
         CONVICTION_TILT.get(conviction, 1.0) / max(volatility, VOLATILITY_FLOOR) if stock else 0.0
         for stock, conviction, volatility in zip(stocks, convictions, volatilities, strict=True)
     ]
+    if parts is not None:
+        raw = [value * part for value, part in zip(raw, parts, strict=True)]
     if sum(raw) <= 0:
         return list(weights)
     lowest = [
@@ -496,3 +510,246 @@ def limited_report(report: PicksReport, context: PicksContext, clean: bool) -> P
     settled = [_reweighed(pick, weight) for pick, weight in zip(picks, weights, strict=True)]
     notice = limits_notice(picks, before, limited, sectors, limits, relaxed)
     return report.model_copy(update={"picks": settled, "limits_notice": notice})
+
+
+# Plans for each account.
+
+ROUNDING: float = 0.001
+"""How far an account's plan may be from its money before anything is said of it: a tenth
+of a percent of all the money, for rounding."""
+
+OVERPLANNED: float = 0.005
+"""How far over an account's money Claude's own plan has to be before the plan, and not
+rounding, is said to be too large: half a percent of all the money, the least worth an
+order."""
+
+
+def account_shares(context: PicksContext) -> dict[int, float]:
+    """Each account's share of all the money planned: its whole value when rebuilding,
+    else its new money, over the total; empty when there is nothing to share."""
+    money = {
+        account.portfolio: (account.value if context.rebuild else account.new_money) or 0.0
+        for account in context.accounts
+    }
+    total = sum(money.values())
+    return {number: amount / total for number, amount in money.items()} if total > 0 else {}
+
+
+def account_splits(picks: Sequence[Pick], accounts: Mapping[int, float]) -> list[dict[int, float]]:
+    """Each pick's weight split between ``accounts`` as Claude split it, an account it does
+    not know dropped and the rest scaled to the pick's weight; a pick left in no account
+    has an empty split."""
+    splits: list[dict[int, float]] = []
+    for pick in picks:
+        split: dict[int, float] = {}
+        for place in pick.allocations:
+            if place.portfolio in accounts and place.weight > 0:
+                split[place.portfolio] = split.get(place.portfolio, 0.0) + place.weight
+        given = sum(split.values())
+        usable = given > 0 and pick.weight > 0
+        splits.append({n: w * pick.weight / given for n, w in split.items()} if usable else {})
+    return splits
+
+
+def account_floors(
+    splits: Sequence[Mapping[int, float]], picks: Sequence[Pick], context: PicksContext
+) -> list[dict[int, float]]:
+    """:func:`sale_floors` for each account: in a rebuild, what an account whose sales may
+    be taxed already holds of each pick, at most what is planned there; 0 for the rest."""
+    total = context.portfolio_value or 0.0
+    held: dict[tuple[int, str], float] = {}
+    if context.rebuild and not context.untaxed_account and total > 0:
+        held = {
+            (account.portfolio, h.symbol): (h.value or 0.0) / total
+            for account in context.accounts
+            if account.sales_taxed is not False
+            for h in account.holdings
+            if not h.money_market
+        }
+    return [
+        {n: min(weight, held.get((n, pick.symbol), 0.0)) for n, weight in split.items()}
+        for split, pick in zip(splits, picks, strict=True)
+    ]
+
+
+def _limited_splits(
+    splits: Sequence[Mapping[int, float]],
+    money: Mapping[int, float],
+    bounds: _Bounds,
+    floors: Sequence[Mapping[int, float]],
+) -> list[dict[int, float]]:
+    """:func:`limited_weights` for picks split between accounts: each pick, and each
+    sector, is held to its cap across the accounts, and what a cap cuts from an account is
+    spread over the picks there with room, never moved to another account. What no pick
+    there can take is left in cash."""
+    found = [dict(split) for split in splits]
+
+    def cut(members: Sequence[int], cap: float) -> None:
+        over = sum(sum(found[i].values()) for i in members) - cap
+        if over <= TOLERANCE:
+            return
+        spare = {
+            (i, n): weight - floors[i][n]
+            for i in members
+            for n, weight in found[i].items()
+            if weight > floors[i][n]
+        }
+        free = sum(spare.values())
+        for (i, n), above in spare.items():
+            found[i][n] -= above * min(over, free) / free
+
+    def hold() -> None:
+        for i, cap in enumerate(bounds.caps):
+            cut([i], cap)
+        for sector, members in bounds.sectors.items():
+            cut(members, bounds.sector_caps[sector])
+
+    for _ in range(MAX_PASSES):
+        hold()
+        full = {
+            i
+            for sector, members in bounds.sectors.items()
+            if sum(sum(found[i].values()) for i in members)
+            >= bounds.sector_caps[sector] - TOLERANCE
+            for i in members
+        } | {i for i, cap in enumerate(bounds.caps) if sum(found[i].values()) >= cap - TOLERANCE}
+        spread = False
+        for n, most in money.items():
+            missing = most - sum(split.get(n, 0.0) for split in found)
+            takers = [i for i, split in enumerate(found) if split.get(n, 0.0) > 0 and i not in full]
+            if missing <= TOLERANCE or not takers:
+                continue
+            base = sum(found[i][n] for i in takers)
+            for i in takers:
+                found[i][n] += missing * found[i][n] / base
+            spread = True
+        if not spread:
+            break
+    hold()
+    return found
+
+
+def fitted_to_accounts(
+    report: PicksReport, chosen: PicksReport, context: PicksContext
+) -> tuple[PicksReport, str | None]:
+    """``report``, sized (:func:`sized_report`) and limited (:func:`limited_report`) over
+    all the money, sized again within each account's own money where the plan is made for
+    each account, and what to say of money left over. ``chosen`` is Claude's own plan, its
+    weights summing to 1.
+
+    Sizing moves weight between picks, and money cannot move between accounts, so sizing
+    across them could plan more for one account than it holds and leave another's money
+    idle. Here each account's stocks share that account's money by the same rule
+    (:func:`risk_weights`), the picks and sectors are held to the same limits across the
+    accounts together (:func:`_limited_splits`), and no account whose sales are taxed goes
+    below what it holds of a pick Claude kept there. Where Claude itself planned more for
+    an account than it holds, its plan there is first scaled back to fit, and what it
+    planned too little for elsewhere stays in cash.
+
+    A combined plan, one whose split cannot be used, and one the app neither sizes nor
+    limits are unchanged."""
+    by_risk = sizes_by_risk(context.profile)
+    recurring = context.profile.recurring
+    money = account_shares(context)
+    if not context.per_account or not money or not (by_risk or recurring):
+        return report, None
+    own = account_splits(chosen.picks, money)
+    if not all(own):
+        return report, None
+
+    planned = {n: sum(split.get(n, 0.0) for split in own) for n in money}
+    over = [n for n in money if planned[n] - money[n] > OVERPLANNED]
+    # A plan that fits but for rounding fills every account; a larger mistake is not
+    # made up for by buying more elsewhere than Claude planned.
+    room = {n: min(planned[n], most) if over else most for n, most in money.items()}
+    picks = chosen.picks
+    fitted = [{n: w * room[n] / planned[n] for n, w in split.items()} for split in own]
+    floors = account_floors(fitted, picks, context)
+    if by_risk:
+        figures = _figures(context)
+        volatilities = [sizing_volatility(figures.get(p.symbol), context) for p in picks]
+        for n, most in room.items():
+            here = [i for i, split in enumerate(fitted) if split.get(n, 0.0) > 0]
+            if not here or most <= 0:
+                continue
+            sized = risk_weights(
+                [fitted[i][n] / most for i in here],
+                [picks[i].kind == "stock" for i in here],
+                [picks[i].conviction for i in here],
+                [volatilities[i] for i in here],
+                [floors[i][n] / most for i in here],
+                [own[i][n] / picks[i].weight for i in here],
+            )
+            for i, weight in zip(here, sized, strict=True):
+                fitted[i][n] = weight * most
+
+    before = [sum(split.values()) for split in fitted]
+    limits = LIMITS[context.profile.risk_tolerance]
+    sectors = stock_sectors(picks, context)
+    relaxed = False
+    if recurring:
+        bounds = _bounds(
+            before,
+            stock_caps(picks, context),
+            sectors,
+            limits.sector_cap,
+            [sum(floor.values()) for floor in floors],
+        )
+        relaxed = bounds.relaxed
+        fitted = _limited_splits(fitted, room, bounds, floors)
+
+    after = [sum(split.values()) for split in fitted]
+    idle = {n: money[n] - sum(split.get(n, 0.0) for split in fitted) for n in money}
+    settled = [
+        pick.model_copy(
+            update={
+                "weight": weight,
+                "allocations": [
+                    PickAllocation(portfolio=n, weight=share, claude_weight=own[i].get(n))
+                    for n, share in sorted(split.items())
+                ],
+            }
+        )
+        for i, (pick, weight, split) in enumerate(zip(report.picks, after, fitted, strict=True))
+    ]
+    notice = (
+        limits_notice(
+            settled, before, after, sectors, limits, relaxed, max(idle.values()) > ROUNDING
+        )
+        if recurring
+        else None
+    )
+    return (
+        report.model_copy(update={"picks": settled, "limits_notice": notice}),
+        idle_notice(context, over, idle),
+    )
+
+
+def idle_notice(
+    context: PicksContext, overplanned: Sequence[int], idle: Mapping[int, float]
+) -> str | None:
+    """What to say of a plan for each account that does not use all its money: Claude's
+    doing only where it planned more for an account than it holds (``overplanned``), else
+    the limits', and about how much stays in cash in which account (``idle``, as shares of
+    all the money); ``None`` when every account is used but for rounding."""
+    names = {account.portfolio: account.name for account in context.accounts}
+    total = (context.portfolio_value if context.rebuild else context.profile.amount) or 0.0
+    left = [
+        (f"about ${share * total:,.0f} in {names[n]}" if total else names[n])
+        for n, share in idle.items()
+        if share > ROUNDING
+    ]
+    if overplanned:
+        planned = [names[n] for n in overplanned]
+        text = (
+            f"Claude planned more for {listed(planned)} than "
+            f"{'it holds' if len(planned) == 1 else 'they hold'}, so PyQxel scaled the plan "
+            "there back to fit."
+        )
+        return f"{text} Left in cash: {listed(left)}." if left else text
+    if not left:
+        return None
+    return (
+        "PyQxel's limits on each stock and sector leave some money in cash, since money "
+        f"cannot move between accounts: {listed(left)}."
+    )

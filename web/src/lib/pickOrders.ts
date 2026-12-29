@@ -15,7 +15,7 @@
 // order's last day, which is what a good-'til-canceled order would do.
 
 import type { ClaudePick, PickSell, PicksContext, PicksHolding, PicksReport } from '../api/types'
-import { money, percent, shortDate } from './format'
+import { listed, money, percent, shortDate } from './format'
 
 type Order = NonNullable<ClaudePick['order']>
 
@@ -32,6 +32,8 @@ export interface OrderSizing {
   held?: number
   /** `percent` shows each order as a share of the money, even when dollars are known. */
   units?: 'dollars' | 'percent'
+  /** Whether the plan trims it: a holding a little over its weight is too close for an order. */
+  trimmed?: boolean
   /** What a percentage is of, such as "this account’s value", when not the whole. */
   of?: string
 }
@@ -80,9 +82,9 @@ export function orderSteps(
           ? `Keep ${guards[0]}, and ${guards[1]}, on all your ${pick.symbol} shares, both good 'til canceled, as a one-cancels-the-other (OCO) order: place them, or move ones you already have to these prices.`
           : null
     return [
-      held > 0 && wanted < -REBUILD_TOLERANCE * amount
+      held > 0 && (sizing.trimmed ?? wanted < -REBUILD_TOLERANCE * amount)
         ? `Keep the rest of your ${pick.symbol} once the trim above is done: no buy order.`
-        : `Keep your ${pick.symbol} as it is: it is already at its weight, so no order.`,
+        : `Keep your ${pick.symbol} as it is: it is ${wanted < -REBUILD_TOLERANCE * amount ? 'close enough to' : 'already at'} its weight, so no order.`,
       ...(guard ? [guard] : []),
       ...(end ? [end] : []),
     ]
@@ -280,6 +282,108 @@ export function sellsFractions(
   })
 }
 
+/** What PyQxel's sizing changed about a pick after Claude wrote its text, in words, or
+ * null when the text still says what the orders do. Claude keeps, buys, and sells at the
+ * weight it chose (`claude_weight`); the orders are at the weight PyQxel then sized it to.
+ * Each is compared with what is held, in each account when the plan is made for each. */
+export function sizingChange(
+  pick: ClaudePick,
+  report: PicksReport,
+  context: PicksContext,
+  units: 'dollars' | 'percent' = 'dollars',
+): string | null {
+  if (pick.claude_weight == null) return null
+  const notes: string[] = []
+  const total = (context.rebuild ? context.portfolio_value : context.profile.amount) ?? null
+  if (context.rebuild && total) {
+    const sells = (report.sells ?? []).filter((sell) => sell.symbol === pick.symbol)
+    const places = plannedByAccount(report, context)
+      ? (context.accounts ?? []).map((account) => {
+          const placed = (pick.allocations ?? []).find((a) => a.portfolio === account.portfolio)
+          const now =
+            (account.holdings ?? []).find((h) => h.symbol === pick.symbol && !h.money_market)
+              ?.value ?? 0
+          const weight = placed?.weight ?? 0
+          return {
+            name: account.name,
+            now: now / total,
+            weight,
+            // Lists made before each account kept Claude's own share scale it with the pick.
+            chosen:
+              placed?.claude_weight ??
+              (pick.weight > 0 ? (weight * pick.claude_weight!) / pick.weight : 0),
+            sold: sells.some((s) => s.portfolio === account.portfolio),
+            // A buy is worth an order from half a percent of its own account.
+            least: REBUILD_TOLERANCE * ((account.value ?? total) / total),
+          }
+        })
+      : [
+          {
+            name: null,
+            now:
+              ((context.holdings ?? []).find((h) => h.symbol === pick.symbol && !h.money_market)
+                ?.value ?? 0) / total,
+            weight: pick.weight,
+            chosen: pick.claude_weight,
+            sold: sells.length > 0,
+            least: REBUILD_TOLERANCE,
+          },
+        ]
+    const act = (change: number, least: number) =>
+      change > least ? 'buy' : change < -REBUILD_TOLERANCE ? 'sell' : 'keep'
+    const size = (change: number) =>
+      units === 'dollars'
+        ? `about ${money(Math.abs(change) * total, 'USD', Math.abs(change) * total < 100 ? 2 : 0)}`
+        : `${percent(Math.abs(change), 1)} of all the money`
+    const orders = places.map((place) => ({
+      ...place,
+      claude: act(place.chosen - place.now, place.least),
+      order: place.sold ? 'sell' : act(place.weight - place.now, place.least),
+    }))
+    const changed = orders.filter((place) => place.claude !== place.order)
+    if (changed.length > 0) {
+      const meant = new Set(orders.filter((p) => p.now > 0 || p.chosen > 0).map((p) => p.claude))
+      const plan =
+        meant.size !== 1
+          ? 'other orders for this'
+          : meant.has('keep')
+            ? 'to keep about what you hold'
+            : meant.has('buy')
+              ? 'to buy more'
+              : 'to sell part'
+      const steps = orders
+        .filter((place) => place.order !== 'keep')
+        .map(
+          (place) =>
+            `${place.order} ${size(place.weight - place.now)}${place.name ? ` in ${place.name}` : ''}`,
+        )
+      notes.push(
+        `Claude planned ${plan}, but PyQxel’s sizing changed that: ${
+          steps.length > 0 ? listed(steps) : 'keep what you hold, with no buy or sell'
+        }.`,
+      )
+    }
+  }
+  // "The smallest position" and the like, once another pick is.
+  const words = [pick.thesis, pick.risk, pick.entry, pick.exit].join(' ')
+  const others = report.picks.filter((other) => other.symbol !== pick.symbol)
+  const ranks = [
+    { said: /\b(smallest|lightest|lowest[- ]weight)\b/i, name: 'smallest', sign: 1 },
+    { said: /\b(largest|biggest|heaviest|highest[- ]weight)\b/i, name: 'largest', sign: -1 },
+  ]
+  for (const { said, name, sign } of ranks) {
+    if (!said.test(words) || others.length === 0) continue
+    const was = others.every(
+      (o) => sign * ((o.claude_weight ?? o.weight) - pick.claude_weight!) >= -1e-6,
+    )
+    const first = others.reduce((a, b) => (sign * (b.weight - a.weight) < 0 ? b : a))
+    if (was && sign * (first.weight - pick.weight) < -1e-4)
+      notes.push(`After PyQxel’s sizing, ${first.symbol} is the ${name} position, not this one.`)
+  }
+  if (notes.length === 0) return null
+  return `${notes.join(' ')} Follow the orders where Claude’s text differs.`
+}
+
 /** One account's orders, when the picks were planned for each account apart. */
 export interface AccountOrders {
   portfolio: number
@@ -355,6 +459,7 @@ export function accountOrders(
         context.holding_until,
         {
           held: rebuilt ? (own?.value ?? 0) : undefined,
+          trimmed: sells.some(({ sell }) => sell.symbol === pick.symbol),
           units,
           of: rebuilt ? 'this account’s value' : 'this account’s new money',
         },

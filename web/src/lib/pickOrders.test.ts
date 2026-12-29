@@ -5,6 +5,7 @@ import {
   orderSteps,
   plannedByAccount,
   sellSteps,
+  sizingChange,
   type AccountOrders,
 } from './pickOrders'
 
@@ -199,7 +200,7 @@ describe('accountOrders', () => {
       },
       { ...market, symbol: 'BOND', weight: 0.2, allocations: [{ portfolio: 2, weight: 0.2 }] },
     ],
-    sells: [sell],
+    sells: [sell, { ...sell, symbol: 'ACME', action: 'trim', target_weight: 0.05, portfolio: 2 }],
   } as unknown as PicksReport
   const prices = new Map([
     ['ACME', 100],
@@ -218,7 +219,7 @@ describe('accountOrders', () => {
     expect(taxable.buys.map((b) => b.pick.symbol)).toEqual(['ACME'])
     expect(taxable.buys[0]?.steps[0]).toMatch(/Buy 60 shares of ACME/)
 
-    expect(ira.sells).toEqual([])
+    expect(ira.sells.map((s) => s.sell.symbol)).toEqual(['ACME'])
     // 5% of $10,000 is $500 of ACME in the IRA, which holds $1,000: a trim, no buy.
     expect(ira.buys[0]?.steps[0]).toMatch(/Keep the rest of your ACME/)
     // 20% of $10,000 is $2,000 of BOND: 40 shares at $50.
@@ -240,5 +241,102 @@ describe('accountOrders', () => {
     const combined = { ...report, picks: report.picks.map((p) => ({ ...p, allocations: [] })) }
     expect(plannedByAccount(combined, context)).toBe(false)
     expect(plannedByAccount(report, { ...context, per_account: false })).toBe(false)
+  })
+})
+
+describe('sizingChange', () => {
+  /** The December 28 list: THC and LNG kept by Claude at what is held, then sized by risk. */
+  const kept = (symbol: string, claude: number, weight: number, places: [number, number][]) => ({
+    ...PICK,
+    symbol,
+    weight,
+    claude_weight: claude,
+    allocations: places.map(([portfolio, share]) => ({ portfolio, weight: share })),
+  })
+  const report = (picks: ClaudePick[], sells: Partial<PickSell>[] = []) =>
+    ({ picks, sells }) as unknown as PicksReport
+  const context = {
+    rebuild: true,
+    per_account: true,
+    portfolio_value: 6_000,
+    profile: {},
+    accounts: [
+      {
+        portfolio: 1,
+        name: 'Roth IRA',
+        value: 2_200,
+        holdings: [{ symbol: 'LNG', shares: 1, value: 180 }],
+      },
+      {
+        portfolio: 2,
+        name: 'Weekly Readjusted',
+        value: 3_800,
+        holdings: [
+          { symbol: 'THC', shares: 1.5, value: 300 },
+          { symbol: 'LNG', shares: 1, value: 300 },
+        ],
+      },
+    ],
+  } as unknown as PicksContext
+
+  it('says a kept holding is trimmed after all, and by how much', () => {
+    const thc = kept('THC', 0.05, 0.0422, [[2, 0.0422]])
+    const text = sizingChange(
+      thc,
+      report([thc], [{ symbol: 'THC', portfolio: 2, action: 'trim' }]),
+      context,
+    )
+    expect(text).toBe(
+      'Claude planned to keep about what you hold, but PyQxel’s sizing changed that: sell about ' +
+        '$46.80 in Weekly Readjusted. Follow the orders where Claude’s text differs.',
+    )
+  })
+
+  it('says a kept holding is added to, in each account, by dollars or by share', () => {
+    const lng = kept('LNG', 0.08, 0.0891, [
+      [1, 0.0332],
+      [2, 0.0559],
+    ])
+    expect(sizingChange(lng, report([lng]), context)).toContain(
+      'buy about $19.20 in Roth IRA and buy about $35.40 in Weekly Readjusted.',
+    )
+    expect(sizingChange(lng, report([lng]), context, 'percent')).toContain(
+      'buy 0.3% of all the money in Roth IRA',
+    )
+  })
+
+  it('corrects “the smallest position” once another pick is smaller', () => {
+    const nue = {
+      ...kept('NUE', 0.04, 0.06, [[2, 0.06]]),
+      thesis: 'Volatile, so it is the smallest position.',
+    }
+    const thc = kept('THC', 0.05, 0.05, [[2, 0.05]])
+    expect(sizingChange(nue, report([nue, thc]), context)).toBe(
+      'After PyQxel’s sizing, THC is the smallest position, not this one. Follow the orders ' +
+        'where Claude’s text differs.',
+    )
+  })
+
+  it('says nothing when the orders are what Claude planned, or the weights are its own', () => {
+    const thc = kept('THC', 0.05, 0.051, [[2, 0.051]])
+    expect(sizingChange(thc, report([thc]), context)).toBeNull()
+    const own = { ...thc, claude_weight: null, weight: 0.02 }
+    expect(sizingChange(own, report([own]), context)).toBeNull()
+    // A new list with nothing held only buys, as Claude's text says.
+    const fresh = { rebuild: false, profile: { amount: 1_000 } } as unknown as PicksContext
+    expect(sizingChange(kept('A', 0.05, 0.1, []), report([thc]), fresh)).toBeNull()
+  })
+
+  it('never points to a trim the plan does not hold', () => {
+    // 0.3% of all the money is 0.8% of a small account: too little for the plan to sell.
+    const thc = kept('THC', 0.047, 0.047, [[2, 0.047]])
+    const [group] = accountOrders(
+      report([thc]),
+      { ...context, accounts: [{ ...context.accounts![1]!, value: 1_800 }] } as PicksContext,
+      new Map([['THC', 200]]),
+    )
+    expect(group!.buys[0]!.steps[0]).toBe(
+      'Keep your THC as it is: it is close enough to its weight, so no order.',
+    )
   })
 })

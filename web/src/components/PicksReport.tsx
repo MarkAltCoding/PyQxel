@@ -20,6 +20,7 @@ import {
   plannedByAccount,
   sellsFractions,
   sellSteps,
+  sizingChange,
 } from '../lib/pickOrders'
 import { AccountOrdersList } from './AccountOrdersList'
 import { InfoTip } from './InfoTip'
@@ -185,6 +186,7 @@ export function PicksReport({
                 scale={scale}
                 holdingUntil={context.holding_until}
                 units={shownUnits}
+                changed={sizingChange(pick, report, context, shownUnits)}
                 placed={
                   byAccount
                     ? (pick.allocations ?? []).map((place) => ({

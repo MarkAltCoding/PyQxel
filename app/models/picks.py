@@ -1119,6 +1119,15 @@ class PickAllocation(BaseModel):
     dollars: float | None = Field(
         default=None, description="Set by the app; leave null. The weight in dollars."
     )
+    claude_weight: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Set by the app, and kept out of the schema Claude answers to: the "
+        "share Claude itself planned in this account, when the app sized or limited the "
+        "picks within each account; null when the split is Claude's own.",
+        json_schema_extra=APP_ONLY,
+    )
 
 
 class Pick(BaseModel):
