@@ -1310,13 +1310,13 @@ test('the news articles can be written up in Claude outside the app, batch by ba
   await expect(
     outside.getByText('Found 1 of 60 write-ups. Fewer than asked for BRAVO.'),
   ).toBeVisible()
-  // Links claude.ai refused for too many requests are counted, with how to get them back.
+  // Links claude.ai's limit kept it from are counted, and a batch well short may be run again.
   const limited = outside.getByText(
-    /^2 links were not opened because claude\.ai was asked for too many pages at once\./,
+    /^2 links met claude\.ai’s limit on opening pages; no backup was left to cover them\. This batch is well short/,
   )
   await expect(limited).toBeVisible()
   await expect(
-    outside.getByRole('button', { name: 'About Links not opened: too many at once' }),
+    outside.getByRole('button', { name: 'About Links not opened: claude.ai’s limit' }),
   ).toBeVisible()
   await outside.locator('.outside-articles').screenshot({ path: info.outputPath('limited.png') })
   // Pasted again, whole: a backup takes the place of the page that could not be read.

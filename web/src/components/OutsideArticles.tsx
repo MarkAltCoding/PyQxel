@@ -250,14 +250,20 @@ function BatchStep({
   )
 }
 
-/** What one pasted answer gave, against what its batch asked, and the links claude.ai
- * refused for too many requests, which running fewer chats at once can recover. */
+/** What one pasted answer gave, against what its batch asked, whether it looks cut off,
+ * and the links claude.ai's limit on opening pages kept it from. */
 function BatchCount({ count }: { count: ArticleBatchCount }) {
   const short = count.short ?? []
   const none = count.found === 0
-  const limited = count.unreadable?.rate_limited ?? 0
+  const limited = rateLimitedNote(count)
   return (
     <>
+      {count.unfinished && !none && (
+        <Notice tone="warning">
+          This answer looks cut off: its last line, “=== END,” is missing. Copy Claude’s whole
+          answer again, or ask Claude to go on where it stopped and paste both parts.
+        </Notice>
+      )}
       <Notice tone={none ? 'warning' : undefined}>
         Found {count.found.toLocaleString()} of {count.asked.toLocaleString()} write-ups
         {none ? ': is this the answer to this batch?' : '.'}
@@ -265,10 +271,10 @@ function BatchCount({ count }: { count: ArticleBatchCount }) {
         {(count.ignored ?? 0) > 0 &&
           ` ${count.ignored} ${count.ignored === 1 ? 'link was' : 'links were'} not in this batch and ${count.ignored === 1 ? 'is' : 'are'} left out.`}
       </Notice>
-      {limited > 0 && (
-        <Notice tone="warning">
+      {limited && (
+        <Notice tone={limited.rerun ? 'warning' : undefined}>
           <span className="heading-with-info">
-            <span>{rateLimitedNote(limited)}</span>
+            <span>{limited.text}</span>
             <InfoTip topic="outsideRateLimited" />
           </span>
         </Notice>

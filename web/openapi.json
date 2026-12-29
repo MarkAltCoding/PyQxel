@@ -1782,6 +1782,12 @@
             "title": "Short",
             "type": "array"
           },
+          "unfinished": {
+            "default": false,
+            "description": "Whether the answer looks cut off: it lacks the line every answer ends with, so some of it may not have been pasted, or Claude stopped partway.",
+            "title": "Unfinished",
+            "type": "boolean"
+          },
           "unreadable": {
             "$ref": "#/components/schemas/UnreadableCounts",
             "description": "The links the answer marked as not read, counted by the reason it gave; an answer that gives none counts as ``other``."

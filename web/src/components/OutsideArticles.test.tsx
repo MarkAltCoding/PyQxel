@@ -57,26 +57,50 @@ describe('OutsideArticles', () => {
     expect(keptBatchAnswers('picks', PLAN)).toEqual({})
   })
 
-  it('says every batch can run at once, and how many links were rate limited', async () => {
+  const counted = async (count: object) => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
-      new Response(
-        JSON.stringify({ found: 1, asked: 2, unreadable: { rate_limited: 3, paywall: 1 } }),
-        { status: 200 },
-      ),
+      new Response(JSON.stringify(count), { status: 200 }),
     )
-    render(<OutsideArticles plan={PLAN} onBuild={vi.fn()} />)
-    expect(screen.getByText(/You can run every batch at once/)).toBeInTheDocument()
-    expect(screen.queryByText(/one or two/)).not.toBeInTheDocument()
+    const { unmount } = render(<OutsideArticles plan={PLAN} onBuild={vi.fn()} />)
     await userEvent.click(screen.getByLabelText('Claude’s answer to batch 1'))
     await userEvent.paste('=== https://news.example.com/a\nUNREADABLE: rate limited')
+    await screen.findByText(/^Found/)
+    return unmount
+  }
+
+  it('says every batch can run at once, and calmly what claude.ai’s limit cost', async () => {
+    let unmount = await counted({ found: 49, asked: 50, unreadable: { rate_limited: 3 } })
+    expect(screen.getByText(/You can run every batch at once/)).toBeInTheDocument()
+    const calm = screen.getByText(
+      '3 links met claude.ai’s limit on opening pages; backups covered 2.',
+    )
+    expect(calm.closest('.notice')).not.toHaveClass('warning')
     expect(
-      await screen.findByText(
-        /^3 links were not opened because claude\.ai was asked for too many pages at once\. Running fewer chats at the same time/,
-      ),
+      screen.getByRole('button', { name: 'About Links not opened: claude.ai’s limit' }),
     ).toBeInTheDocument()
+    unmount()
+
+    unmount = await counted({ found: 50, asked: 50, unreadable: { rate_limited: 1 } })
     expect(
-      screen.getByRole('button', { name: 'About Links not opened: too many at once' }),
+      screen.getByText('1 link met claude.ai’s limit on opening pages; backups covered it.'),
     ).toBeInTheDocument()
+    unmount()
+
+    await counted({ found: 30, asked: 50, unreadable: { rate_limited: 12, paywall: 8 } })
+    const short = screen.getByText(
+      /^12 links met .*; no backup was left to cover them\. This batch is well short: paste it into a new chat later/,
+    )
+    expect(short.closest('.notice')).toHaveClass('warning')
+  })
+
+  it('warns that an answer looks cut off, and still builds from it', async () => {
+    const unmount = await counted({ found: 49, asked: 50, unfinished: true })
+    expect(screen.getByText(/^This answer looks cut off/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Build the main prompt' })).toBeEnabled()
+    unmount()
+
+    await counted({ found: 50, asked: 50 })
+    expect(screen.queryByText(/looks cut off/)).not.toBeInTheDocument()
   })
 
   it('keeps nothing without a name to keep it under', async () => {

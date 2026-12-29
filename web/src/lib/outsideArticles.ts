@@ -5,7 +5,7 @@
 // prompt lists its links for Claude to read in the same chat. One choice serves all three,
 // remembered; outside the app is the default, so getting a prompt costs nothing.
 
-import type { OutsideArticles } from '../api/types'
+import type { ArticleBatchCount, OutsideArticles } from '../api/types'
 import { keepExport, keptExport } from './exportedPrompts'
 import { listed } from './format'
 import { readStored, writeStored } from './storage'
@@ -43,10 +43,30 @@ export function batchNames(names: string[], shown = 4): string {
   return listed([...names.slice(0, shown), `${names.length - shown} more`])
 }
 
-/** What an answer's rate-limited links mean, and how to get them back, for a beginner. */
-export function rateLimitedNote(count: number): string {
-  const links = count === 1 ? '1 link was' : `${count.toLocaleString()} links were`
-  return `${links} not opened because claude.ai was asked for too many pages at once. Running fewer chats at the same time, or pasting this batch into a new chat later, can get them back.`
+/** Share of its write-ups below which a batch is well short, and worth running again. */
+const WELL_SHORT = 0.85
+
+/** What an answer's rate-limited links cost its batch, or null with none: most are made up
+ * for by backups, so running it again is suggested only when the batch is well short. */
+export function rateLimitedNote(
+  count: ArticleBatchCount,
+): { text: string; rerun: boolean } | null {
+  const limited = count.unreadable?.rate_limited ?? 0
+  if (limited === 0) return null
+  const links = limited === 1 ? '1 link' : `${limited.toLocaleString()} links`
+  const left = Math.min(limited, Math.max(0, count.asked - count.found))
+  const it = limited === 1 ? 'it' : 'them'
+  const covered =
+    left === 0
+      ? `backups covered ${limited === 1 ? 'it' : 'them all'}`
+      : left === limited
+        ? `no backup was left to cover ${it}`
+        : `backups covered ${(limited - left).toLocaleString()}`
+  const rerun = count.found < WELL_SHORT * count.asked && left > 0
+  return {
+    text: `${links} met claude.ai’s limit on opening pages; ${covered}.${rerun ? ' This batch is well short: paste it into a new chat later to fill it in.' : ''}`,
+    rerun,
+  }
 }
 
 /** What the article step gave the main prompt, in a sentence or two. */

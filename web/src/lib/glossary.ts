@@ -1400,10 +1400,10 @@ const entries = {
     more: `Each chat gets one prompt listing each stock’s links, with backups for pages that cannot be read. Paste each answer back, and the main prompt holds the write-ups, laid out as in the app. ${CLAUDE_ADVICE.articles} does this well and uses less of your plan than Opus.`,
   },
   outsideRateLimited: {
-    title: 'Links not opened: too many at once',
-    what: 'Links Claude could not open because claude.ai refused to fetch more pages for a while, as when many chats run at the same time.',
-    good: 'None is best. A few are fine: each keeps its headline and summary.',
-    note: 'Run fewer chats at once, or paste the batch into a new chat later, to get them back.',
+    title: 'Links not opened: claude.ai’s limit',
+    what: 'claude.ai opens only so many pages in a while. Claude reads a backup article for the stock instead, when one is left.',
+    good: 'Normal, even with several chats at once. An article with no backup keeps its headline and summary.',
+    note: 'Only a batch well short of its write-ups is worth running again.',
   },
   reportOutsideArticles: {
     title: 'Who reads the articles',

@@ -4702,6 +4702,12 @@ export interface components {
        * @description Groups that got fewer write-ups than they asked.
        */
       short?: string[]
+      /**
+       * Unfinished
+       * @description Whether the answer looks cut off: it lacks the line every answer ends with, so some of it may not have been pasted, or Claude stopped partway.
+       * @default false
+       */
+      unfinished?: boolean
       /** @description The links the answer marked as not read, counted by the reason it gave; an answer that gives none counts as ``other``. */
       unreadable?: components['schemas']['UnreadableCounts']
     }

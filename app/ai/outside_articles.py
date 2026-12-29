@@ -469,6 +469,16 @@ def batch_reasons(groups: Sequence[BatchGroup], response: str) -> dict[str, Unre
     return unread_sections(_plain_marks(response), links)
 
 
+_ENDED = re.compile(r"^\W*END\b", re.MULTILINE)
+"""The line that ends an answer (:data:`END_MARK`), however Claude dressed it."""
+
+
+def unfinished(response: str) -> bool:
+    """Whether a pasted answer looks cut off: it never reaches the line every answer is
+    asked to end with, so its last write-up may be half of one."""
+    return _ENDED.search(response) is None
+
+
 def batch_count(groups: Sequence[BatchGroup], response: str) -> ArticleBatchCount:
     """What one pasted answer gave: its write-ups, up to each group's count, against what
     the batch asked, the groups left short, and the links it could not read, by why."""
@@ -489,6 +499,7 @@ def batch_count(groups: Sequence[BatchGroup], response: str) -> ArticleBatchCoun
         short=short,
         ignored=ignored,
         unreadable=unread,
+        unfinished=unfinished(response),
     )
 
 
@@ -612,17 +623,6 @@ def _write_up_for(name: str, link: str, answers: Sequence[_Answered]) -> str | N
     return best[0].texts[link] if best else None
 
 
-def with_write_ups(
-    context: Completed,
-    articles: OutsideArticles,
-    answers: Sequence[ArticleAnswer],
-    effort: OutsideEffort | None = None,
-) -> tuple[Completed, OutsideArticles]:
-    """``context`` (a list of picks' or a review's) with the write-ups in ``answers`` (one
-    per batch pasted, in any order), and ``articles`` saying what they gave. Each answer
-    keeps only the links its batch listed, and a stock takes its own batch's write-up of an
-    article before another batch's (:func:`_write_up_for`); each job's write-ups are then
-    chosen among as the app chooses among the pages it could read
 def _asked_and_written(job: ArticleJob, answers: Sequence[_Answered]) -> set[str]:
     """The links of ``job`` whose write-ups ``answers`` gave as their batches asked: for
     each group of a batch, the most important written, up to its count. The app's choice,
@@ -640,6 +640,17 @@ def _asked_and_written(job: ArticleJob, answers: Sequence[_Answered]) -> set[str
     return asked
 
 
+def with_write_ups(
+    context: Completed,
+    articles: OutsideArticles,
+    answers: Sequence[ArticleAnswer],
+    effort: OutsideEffort | None = None,
+) -> tuple[Completed, OutsideArticles]:
+    """``context`` (a list of picks' or a review's) with the write-ups in ``answers`` (one
+    per batch pasted, in any order), and ``articles`` saying what they gave. Each answer
+    keeps only the links its batch listed, and a stock takes its own batch's write-up of an
+    article before another batch's (:func:`_write_up_for`); each job's write-ups are then
+    chosen among as the app chooses among the pages it could read
     (:func:`~app.data.articles.kept_among`), with every one a batch asked for and got
     (:func:`_asked_and_written`), cut as it cuts a write-up, and made unable to
     close the tags they are given in. A listed article with no write-up keeps its headline
@@ -661,6 +672,7 @@ def _asked_and_written(job: ArticleJob, answers: Sequence[_Answered]) -> set[str
     for job in articles.jobs:
         ranked = [[_headline(link) for link in group.links] for group in job.groups]
         kept = set(kept_among(ranked, job.each, job.total, job.first_groups, job.first_each, found))
+        kept |= _asked_and_written(job, given)
         for group in job.groups:
             for link in group.links:
                 key: Listed = (job.kind, _owner(job.kind, group.name), _key(link))
@@ -672,7 +684,6 @@ def _asked_and_written(job: ArticleJob, answers: Sequence[_Answered]) -> set[str
                     filled[key] = inert(write_up(text, job.max_chars), *INERT_TAGS)
                     links[key] = (group.name, link.link)
     applied: set[Listed] = set()
-        kept |= _asked_and_written(job, given)
 
     def fill(
         headlines: list[NewsHeadline], kind: ArticleKind, name: str = ""

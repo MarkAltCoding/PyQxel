@@ -215,3 +215,8 @@ class ArticleBatchCount(BaseModel):
         description="The links the answer marked as not read, counted by the reason it gave; "
         "an answer that gives none counts as ``other``.",
     )
+    unfinished: bool = Field(
+        default=False,
+        description="Whether the answer looks cut off: it lacks the line every answer ends "
+        "with, so some of it may not have been pasted, or Claude stopped partway.",
+    )
