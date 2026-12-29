@@ -71,6 +71,12 @@ export interface PicksForm {
   splitAmount: boolean
   /** Whether the picks are bought in an account whose sales owe no tax, such as a Roth IRA. */
   untaxed: boolean
+  /** Portfolios whose sales count as untaxed for the next list alone, whatever their
+   * account type says; cleared once that list is saved (`withoutListTicks`). */
+  untaxedNow: number[]
+  /** The background run (when it was asked for) whose list `untaxedNow` is for, so the
+   * ticks end when that list is saved with no browser open; empty while there is none. */
+  untaxedRun: string
   /** Whether orders are shown in dollars, where the money is known, or percentages. */
   units: PicksUnits
   /** Whether a first pass weighs every security in the screener, not only its leaders. */
@@ -111,6 +117,8 @@ export const DEFAULT_PICKS_FORM: PicksForm = {
   amountBy: {},
   splitAmount: true,
   untaxed: false,
+  untaxedNow: [],
+  untaxedRun: '',
   units: 'dollars',
   wholeScreener: false,
   shortlist: 300,
@@ -148,9 +156,7 @@ export function storedPicksForm(): PicksForm {
         kept.stockSizing === 'claude' || kept.stockSizing === 'risk' ? kept.stockSizing : 'auto',
       kinds: kept.kinds === 'stock' || kept.kinds === 'etf' ? kept.kinds : '',
       notes: text(kept.notes, ''),
-      holdings: Array.isArray(kept.holdings)
-        ? kept.holdings.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 5)
-        : [],
+      holdings: portfolioNumbers(kept.holdings),
       added: Array.isArray(kept.added)
         ? [
             ...new Set(
@@ -170,6 +176,8 @@ export function storedPicksForm(): PicksForm {
       amountBy: typedByPortfolio(kept.amountBy),
       splitAmount: kept.splitAmount !== false,
       untaxed: kept.untaxed === true,
+      untaxedNow: portfolioNumbers(kept.untaxedNow),
+      untaxedRun: text(kept.untaxedRun, ''),
       units: kept.units === 'percent' ? 'percent' : 'dollars',
       wholeScreener: kept.wholeScreener === true,
       shortlist: SHORTLIST_CHOICES.includes(kept.shortlist as (typeof SHORTLIST_CHOICES)[number])
@@ -180,6 +188,20 @@ export function storedPicksForm(): PicksForm {
   } catch {
     return DEFAULT_PICKS_FORM
   }
+}
+
+/** `form` with the choices meant for one list alone cleared, once that list is saved. */
+export const withoutListTicks = (form: PicksForm): PicksForm => ({
+  ...form,
+  untaxedNow: [],
+  untaxedRun: '',
+})
+
+/** Portfolio numbers as stored: only whole numbers from 1 to 5 are kept. */
+function portfolioNumbers(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 5)
+    : []
 }
 
 /** Dollars typed for each portfolio, as stored: only portfolio numbers and text are kept. */
@@ -413,13 +435,8 @@ export function sellsNote(sells: readonly Pick<PickSell, 'order_type'>[]): strin
 }
 
 /** What the form's money and accounts choices come to, given the saved portfolios that
- * hold something (`withHoldings`) and the boxes ticked for this list alone (`untaxedNow`):
- * shared by the form's cards and the request they make. */
-export function picksMoney(
-  form: PicksForm,
-  withHoldings: PortfolioSummary[],
-  untaxedNow: Record<number, boolean>,
-) {
+ * hold something (`withHoldings`): shared by the form's cards and the request they make. */
+export function picksMoney(form: PicksForm, withHoldings: PortfolioSummary[]) {
   const shownHoldings = form.holdings.filter((n) => withHoldings.some((p) => p.portfolio === n))
   // Rebuilding needs a portfolio to rebuild; the amount is then the portfolio's value.
   const rebuilding = form.rebuild && shownHoldings.length > 0
@@ -429,7 +446,9 @@ export function picksMoney(
     const type = withHoldings.find((p) => p.portfolio === n)?.account_type
     return type != null && UNTAXED_SALES.has(type)
   }
-  const untaxedPortfolios = shownHoldings.filter((n) => savedUntaxed(n) || untaxedNow[n] === true)
+  const untaxedPortfolios = shownHoldings.filter(
+    (n) => savedUntaxed(n) || form.untaxedNow.includes(n),
+  )
   // Two or more portfolios are planned for each account apart: rebuilt with each one's
   // cash, or given each one's new money unless one combined amount is chosen.
   const several = shownHoldings.length >= 2

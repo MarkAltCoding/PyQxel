@@ -1601,6 +1601,29 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/picks/background/request': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What your latest background run was asked for
+     * @description The request your latest list or prompt made in the background was asked with: its
+     *     accounts, their cash and which count as untaxed, the notes, and the additional context,
+     *     so the app can say what a built prompt holds on any device, whatever its form says now.
+     *     Returns 404 when none was asked for, and 503 when the database is unavailable.
+     */
+    get: operations['read_background_request_api_v1_picks_background_request_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/picks/candidates': {
     parameters: {
       query?: never
@@ -20007,6 +20030,26 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['PicksPromptExport']
+        }
+      }
+    }
+  }
+  read_background_request_api_v1_picks_background_request_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PicksRequest']
         }
       }
     }

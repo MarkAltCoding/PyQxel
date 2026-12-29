@@ -316,6 +316,42 @@ describe('PicksPage', () => {
     expect(screen.getByRole('button', { name: 'Get Claude’s Picks' })).toBeDisabled()
   })
 
+  it('keeps a tax-free tick and a pasted answer until the list is saved', async () => {
+    localStorage.setItem('pyqxel.saved.owner', 'ann')
+    localStorage.setItem('pyqxel.picksProfile', JSON.stringify({ years: '1', holdings: [1] }))
+    const calls = serve({
+      ...STATUS,
+      'GET /api/v1/portfolio/portfolios': () =>
+        json({ portfolios: [{ portfolio: 1, name: 'Weekly', holdings: 2, account_type: null }] }),
+      'POST /api/v1/picks/wait-plans': () => json({ per_minute: 5, choices: [], full: null }),
+      'POST /api/v1/picks/prompt': () =>
+        json({ prompt: '# Picks', filename: 'p.md', prompt_tokens: 10, context: {} }),
+      'POST /api/v1/picks/import': () => json(picks('From outside.')),
+    })
+    const first = renderPage('/picks/new')
+    await userEvent.click(await screen.findByRole('checkbox', { name: /^Weekly/ }))
+    await userEvent.click(screen.getByText('Use Claude outside the app, without API costs'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Get the prompt' }))
+    await screen.findByRole('button', { name: 'Copy prompt' })
+    await userEvent.type(screen.getByLabelText('Claude’s answer'), 'an answer')
+    first.unmount()
+
+    renderPage('/picks/new')
+    expect(await screen.findByRole('checkbox', { name: /^Weekly/ })).toBeChecked()
+    expect(screen.getByLabelText('Claude’s answer')).toHaveValue('an answer')
+    await userEvent.click(screen.getByRole('button', { name: 'Save picks' }))
+    expect(await screen.findByText('From outside.')).toBeInTheDocument()
+
+    const saved = calls.find((call) => call.key === 'POST /api/v1/picks/import')?.body
+    expect(saved).toMatchObject({
+      response: 'an answer',
+      request: { untaxed_portfolios: [1] },
+    })
+    const kept = JSON.parse(localStorage.getItem('pyqxel.picksProfile') ?? '{}')
+    expect(kept).toMatchObject({ untaxedNow: [], holdings: [1] })
+    expect(localStorage.getItem('pyqxel.exportedPrompt.@ann.picks.answer')).toBeNull()
+  })
+
   it('says where to turn on the screener when there is nothing to pick from', async () => {
     serve({
       'GET /api/v1/screener/status': () => json({ stocks: 0 }),

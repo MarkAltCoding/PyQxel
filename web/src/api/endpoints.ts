@@ -485,6 +485,8 @@ export const deletePicksSchedule = () =>
 export const getBackgroundPicks = () => api<BackgroundPicksStatus>(`${V1}/picks/background`)
 export const startBackgroundPicks = (body: BackgroundPicksRequest) =>
   api<BackgroundPicksStatus>(`${V1}/picks/background`, { method: 'POST', body })
+/** What the latest background run was asked for, so any device can say what its prompt holds. */
+export const getBackgroundRequest = () => api<PicksRequest>(`${V1}/picks/background/request`)
 /** The prompt a background run made for Claude outside the app, once it is ready. */
 export const getBackgroundPrompt = () => api<PicksPromptExport>(`${V1}/picks/background/prompt`)
 export const cancelBackgroundPicks = () =>

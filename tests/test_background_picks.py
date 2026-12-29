@@ -228,10 +228,14 @@ def test_a_prompt_is_made_in_the_background_without_the_anthropic_key(
     """A prompt for Claude outside the app gathers the same data with hours to wait,
     stores only the market data keys, and is then read back to paste."""
     body = {**BODY, "kind": "prompt"}
+    assert client.get(f"{URL}/request", headers=_headers(key)).status_code == 404
     response = client.post(
         URL, headers=_headers(key, anthropic=ANTHROPIC, finnhub=FINNHUB), json=body
     )
     assert response.status_code == 200, response.text
+    # Any device can say what the prompt holds, whatever its own form says.
+    held = client.get(f"{URL}/request", headers=_headers(key)).json()
+    assert held["profile"]["risk_tolerance"] == "moderate" and held["wait_seconds"] == 3 * 3600
     record = _stored(user)
     assert record is not None and record.credentials
     assert json.loads(decrypt_secret(record.credentials).get_secret_value()) == {

@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { cancelBackgroundPicks } from '../api/endpoints'
-import type { BackgroundPicksStatus } from '../api/types'
+import type { BackgroundPicksStatus, PicksRequest, PortfolioSummary } from '../api/types'
 import {
   BACKGROUND_PICKS_KEY,
   backgroundGoing,
@@ -12,7 +12,8 @@ import {
   useBackgroundNoteEnded,
   useBackgroundPicks,
 } from '../lib/backgroundPicks'
-import { clockTime, dateTime } from '../lib/format'
+import { clockTime, dateTime, listed } from '../lib/format'
+import { portfolioNames, promptDifferences, promptHolds } from '../lib/promptHolds'
 import { longTime } from '../lib/waitForData'
 import { ErrorNotice, Notice } from './Notice'
 
@@ -196,6 +197,7 @@ export function BuiltPromptNote({
   ready,
   chosen,
   onChoose,
+  holds,
 }: {
   status: BackgroundPicksStatus
   /** Whether the finished prompt can still be had. */
@@ -204,6 +206,8 @@ export function BuiltPromptNote({
   chosen: boolean
   /** Chooses the built prompt (true) or one made from the form now (false). */
   onChoose?: (built: boolean) => void
+  /** What the prompt was asked for (`PromptHolds`). */
+  holds?: ReactNode
 }) {
   if (backgroundGoing(status)) {
     const done = status.state === 'running' ? expectedDone(status) : null
@@ -216,6 +220,7 @@ export function BuiltPromptNote({
         ready; you may close PyQxel meanwhile.
         {status.outside_articles &&
           ' Then its news articles are written up in Claude outside the app, before the prompt.'}
+        {holds}
       </Notice>
     )
   }
@@ -230,7 +235,7 @@ export function BuiltPromptNote({
   return (
     <Notice>
       Your prompt built in the background is ready ({dateTime(status.finished_at)}). It holds what
-      you asked when you built it, whatever the form says now.
+      you asked when you built it.
       {status.articles_pending &&
         ' Its news articles are still to be written up: get it, then paste each batch into its own chat.'}
       {onChoose && (
@@ -243,6 +248,46 @@ export function BuiltPromptNote({
           </button>
         </>
       )}
+      {holds}
     </Notice>
+  )
+}
+
+/** What a built prompt holds, in a line for each account and part, and how the form now
+ * differs: a wrong tax or cash setting would change its orders without a sign. */
+export function PromptHolds({
+  asked,
+  now,
+  portfolios,
+}: {
+  /** What the prompt was asked for. */
+  asked: PicksRequest
+  /** What the form asks for now. */
+  now: PicksRequest
+  portfolios: readonly PortfolioSummary[]
+}) {
+  const nameOf = portfolioNames(portfolios)
+  const differs = promptDifferences(asked, now, nameOf)
+  return (
+    <div className="prompt-holds">
+      <dl aria-label="What the prompt holds">
+        {promptHolds(asked, nameOf).map((line) => (
+          <div key={line.label}>
+            <dt>{line.label}</dt>
+            <dd>{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        {differs.length === 0 ? (
+          'The form asks for the same now.'
+        ) : (
+          <>
+            <strong>The form now differs</strong> in {listed(differs)}. Build a new prompt to use
+            the form as it is.
+          </>
+        )}
+      </p>
+    </div>
   )
 }

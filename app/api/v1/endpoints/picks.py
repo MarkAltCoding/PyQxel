@@ -114,6 +114,7 @@ from app.db.background_picks import (
     BackgroundRunGoingError,
     background_export,
     background_prompt,
+    background_request,
     background_status,
     cancel_background,
     keep_background_prompt,
@@ -866,6 +867,27 @@ async def make_background_picks(
     except SQLAlchemyError as exc:
         raise _database_error(exc) from exc
     await start_background_job()
+    return found
+
+
+@router.get(
+    "/background/request",
+    response_model=PicksRequest,
+    summary="What your latest background run was asked for",
+)
+async def read_background_request(user: CurrentUser, session: Session) -> PicksRequest:
+    """The request your latest list or prompt made in the background was asked with: its
+    accounts, their cash and which count as untaxed, the notes, and the additional context,
+    so the app can say what a built prompt holds on any device, whatever its form says now.
+    Returns 404 when none was asked for, and 503 when the database is unavailable."""
+    try:
+        found = await background_request(session, user.id)
+    except SQLAlchemyError as exc:
+        raise _database_error(exc) from exc
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Nothing was made in the background."
+        )
     return found
 
 

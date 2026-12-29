@@ -13,6 +13,7 @@ import {
   getPicksWaitPlans,
   startBackgroundPicks,
   getBackgroundPrompt,
+  getBackgroundRequest,
   getPicks,
   getPortfolios,
   getUniverseStatus,
@@ -85,6 +86,7 @@ import {
   scopeOf,
   withListScope,
   storePicksForm,
+  withoutListTicks,
   type PicksForm,
   typedDollars,
 } from '../lib/picks'
@@ -105,10 +107,16 @@ import {
   endBackgroundNote,
   markPromptUsed,
   useBackgroundPicks,
+  useBackgroundRequest,
   usePromptUsed,
 } from '../lib/backgroundPicks'
 import { BILLING_QUERY_KEY, creditShortfall } from '../lib/billing'
-import { BackgroundConsent, BackgroundPicksNotice, BuiltPromptNote } from './BackgroundPicks'
+import {
+  BackgroundConsent,
+  BackgroundPicksNotice,
+  BuiltPromptNote,
+  PromptHolds,
+} from './BackgroundPicks'
 import { useWebSearchChoice } from '../lib/webSearch'
 import { Card } from './Card'
 
@@ -160,7 +168,18 @@ const firstPassFingerprint = (asked: PicksRequest, withNotes = false) => ({
 export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
-  const [form, setForm] = useState<PicksForm>(storedPicksForm)
+  const background = useBackgroundPicks()
+  const [typed, setForm] = useState<PicksForm>(storedPicksForm)
+  // The list the tax-free ticks were for may be saved by the server, with no page open.
+  const ticksDone =
+    typed.untaxedRun !== '' &&
+    background.data?.state === 'done' &&
+    background.data.kind !== 'prompt' &&
+    background.data.created_at === typed.untaxedRun
+  const form = ticksDone ? withoutListTicks(typed) : typed
+  useEffect(() => {
+    if (ticksDone) storePicksForm(withoutListTicks(storedPicksForm()))
+  }, [ticksDone])
   const [webSearch, setWebSearch] = useWebSearchChoice()
   const [wait, setWait] = useWaitChoice()
   const [progress, setProgress] = useState<AiProgress | null>(null)
@@ -187,6 +206,11 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     next.delete('list')
     setSearch(next, { replace: true })
   }, [search, setSearch])
+  // The ticks meant for one list end once it is saved, whatever else the form says by then.
+  const endListTicks = () => {
+    storePicksForm(withoutListTicks(storedPicksForm()))
+    setForm(withoutListTicks)
+  }
   const abort = useRef<AbortController | null>(null)
   useEffect(() => () => abort.current?.abort(), [])
 
@@ -233,9 +257,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const shown = opened !== null ? (earlier.data ?? null) : (latest.data ?? null)
 
   const problem = horizonProblem(form)
-  // Sales ticked as untaxed for this list alone, by portfolio.
-  const [untaxedNow, setUntaxedNow] = useState<Record<number, boolean>>({})
-  const sizing = picksMoney(form, withHoldings, untaxedNow)
+  const sizing = picksMoney(form, withHoldings)
   const { shownHoldings, rebuilding, untaxedPortfolios, cashByAccount, moneyByAccount, newMoney } =
     sizing
   const cash = Number(form.cash)
@@ -268,7 +290,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   })
   // "All data" past the app's hour is made in the background, where the server can store
   // the keys for it; the wait sent is the one that gathers everything.
-  const background = useBackgroundPicks()
   const canBackground = background.data?.available ?? false
   const runExtras = {
     webSearch,
@@ -296,6 +317,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   // A prompt built in the background is offered whatever the form says now, since it holds
   // what was asked when it was built; the person may make one from the form instead.
   const builtPrompt = background.data?.kind === 'prompt' ? background.data : null
+  const builtRequest = useBackgroundRequest(builtPrompt)
   const [skipBuilt, setSkipBuilt] = useState(false)
   // Once a list is saved from it, it is no longer offered as ready, unless the form still
   // needs a prompt built in the background, which it remains.
@@ -344,6 +366,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     if (result.id) void queryClient.invalidateQueries({ queryKey: checksKey(result.id) })
     setOpened(null)
     setRunTab('picks')
+    endListTicks()
   }
 
   // A list made in the background: the request goes to the nightly job, and Your Picks
@@ -351,13 +374,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
   const writeInBackground = async () => {
     setError(null)
     try {
-      queryClient.setQueryData(
-        BACKGROUND_PICKS_KEY,
-        await startBackgroundPicks({
-          request: request(true),
-          estimated_seconds: fullRun?.total ?? null,
-        }),
-      )
+      const started = await startBackgroundPicks({
+        request: request(true),
+        estimated_seconds: fullRun?.total ?? null,
+      })
+      queryClient.setQueryData(BACKGROUND_PICKS_KEY, started)
+      change({ untaxedRun: form.untaxedNow.length > 0 ? (started.created_at ?? '') : '' })
       setKeysConsent(false)
       navigate('/picks')
       document.scrollingElement?.scrollTo?.({ top: 0 })
@@ -384,6 +406,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
       )
       // Kept so the pasted answer is saved with what it was asked for.
       keepExport(BACKGROUND_PROMPT_NAME, asked)
+      if (typed.untaxedRun) change({ untaxedRun: '' })
       setPromptConsent(false)
       setSkipBuilt(false)
     } catch (failure) {
@@ -498,7 +521,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
     if (useBuilt) {
       // The prompt PyQxel's server built with all the data, in place of one made now.
       const exported = await getBackgroundPrompt()
-      const asked = keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ?? request(false)
+      // What it was built with: from the server, which every device can ask, or as kept
+      // where it was started.
+      const asked =
+        (await getBackgroundRequest().catch(() => null)) ??
+        keptExport<PicksRequest>(BACKGROUND_PROMPT_NAME) ??
+        request(false)
       keepExport(EXPORT_NAME, {
         request: asked,
         context: exported.context,
@@ -775,8 +803,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         writing={writing}
         withHoldings={withHoldings}
         sizing={sizing}
-        untaxedNow={untaxedNow}
-        onUntaxedNow={setUntaxedNow}
       />
       <PicksSourcesCard
         form={form}
@@ -850,6 +876,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
         opening={PICKS_OPENING}
         openingInfo={webSearch ? 'picksOutsideSearches' : undefined}
         askEffort
+        keepAs={EXPORT_NAME}
         saveLabel="Save picks"
         disabled={
           writing || problem !== null || (promptInBackground && !promptReady) || checkingPlans
@@ -876,7 +903,6 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
             )}
             {(promptInBackground || (builtPrompt && !builtUsed) || checkingPlans) && (
               <div className="stack" style={{ gap: 8 }}>
-        keepAs={EXPORT_NAME}
                 {checkingPlans && (
                   <p className="disclaimer" role="status" style={{ margin: 0 }}>
                     Checking how much data this needs…
@@ -925,6 +951,16 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
                     ready={promptReady}
                     chosen={useBuilt}
                     onChoose={promptInBackground ? undefined : (built) => setSkipBuilt(!built)}
+                    holds={
+                      builtRequest.data &&
+                      portfolios.data && (
+                        <PromptHolds
+                          asked={builtRequest.data}
+                          now={request(false)}
+                          portfolios={portfolios.data.portfolios}
+                        />
+                      )
+                    }
                   />
                 )}
               </div>

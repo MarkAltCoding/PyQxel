@@ -1577,6 +1577,35 @@ table.data .muted {
   background: color-mix(in srgb, var(--warning-mark) 14%, transparent);
 }
 
+/* What a prompt built in the background holds, a line for each account and part. */
+.prompt-holds {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.prompt-holds dl,
+.prompt-holds dd,
+.prompt-holds p {
+  margin: 0;
+}
+
+.prompt-holds dt,
+.prompt-holds dd {
+  display: inline;
+}
+
+.prompt-holds dt {
+  font-weight: 600;
+}
+
+.prompt-holds dt::after {
+  content: ': ';
+}
+
+.prompt-holds p {
+  margin-top: 6px;
+}
+
 /* A link in a warning or an error takes the notice's own color, which is chosen for its
    tinted background; the blue of links is too light on the dark theme's amber. */
 /* What to send Claude with a long prompt, set apart so it can be copied as it is. */

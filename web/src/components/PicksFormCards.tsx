@@ -250,15 +250,11 @@ export function PicksMoneyCard({
   writing,
   withHoldings,
   sizing,
-  untaxedNow,
-  onUntaxedNow,
 }: FormProps & {
   /** The saved portfolios that hold something. */
   withHoldings: PortfolioSummary[]
   /** What the money and accounts choices come to. */
   sizing: PicksMoney
-  untaxedNow: Record<number, boolean>
-  onUntaxedNow: (next: Record<number, boolean>) => void
 }) {
   const { shownHoldings, rebuilding, savedUntaxed, untaxedPortfolios, several } = sizing
   const { cashByAccount, moneyByAccount } = sizing
@@ -319,7 +315,12 @@ export function PicksMoneyCard({
                       checked={untaxedPortfolios.includes(n)}
                       disabled={writing || savedUntaxed(n)}
                       onChange={(event) =>
-                        onUntaxedNow({ ...untaxedNow, [n]: event.target.checked })
+                        change({
+                          untaxedNow: event.target.checked
+                            ? [...form.untaxedNow, n]
+                            : form.untaxedNow.filter((other) => other !== n),
+                          untaxedRun: '',
+                        })
                       }
                     />
                     {portfolio.name} <span className="muted">({type})</span>
@@ -328,8 +329,8 @@ export function PicksMoneyCard({
               })}
             </div>
             <p className="disclaimer" style={{ margin: '4px 0 0' }}>
-              A tick here counts for these picks alone; set each account’s type for good on the{' '}
-              <Link to="/portfolio">Portfolio page</Link>.
+              A tick here counts for these picks alone and clears once they are saved; set each
+              account’s type for good on the <Link to="/portfolio">Portfolio page</Link>.
             </p>
           </fieldset>
         )}

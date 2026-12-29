@@ -1057,6 +1057,19 @@ test('all the data past the hour is gathered in the background, with consent', a
     }
     await route.fulfill({ json: state })
   })
+  // What the prompt was built with, as the server kept it, whatever this form says.
+  await page.route('**/api/v1/picks/background/request', (route) =>
+    route.fulfill({
+      json: {
+        profile: { horizon: { years: 0, months: 0, weeks: 1 }, notes: 'Favor quality.' },
+        holdings_portfolios: [1],
+        rebuild: true,
+        cash_available: 68.25,
+        untaxed_portfolios: [1],
+        extra_context: 'A handoff.',
+      },
+    }),
+  )
   await page.route('**/api/v1/picks/background/prompt', (route) =>
     route.fulfill({
       json: {
@@ -1134,6 +1147,11 @@ test('all the data past the hour is gathered in the background, with consent', a
   await page.goto('/picks/new#outside-claude')
   await expect(outside.getByText(/Your prompt built in the background is ready/)).toBeVisible()
   await expect(get).toBeEnabled()
+  const holds = outside.getByLabel('What the prompt holds')
+  await expect(holds).toContainText('sales tax-free and $68.25 cash to trade')
+  await expect(holds).toContainText('“Favor quality.”')
+  await expect(holds).toContainText('included')
+  await expect(outside.locator('.prompt-holds p')).toContainText('the holding period')
   await outside.screenshot({ path: info.outputPath('built.png') })
   await outside.getByRole('button', { name: 'Make a new prompt from the form instead' }).click()
   await expect(outside.getByRole('button', { name: 'Get the prompt', exact: true })).toBeEnabled()
@@ -1554,24 +1572,6 @@ test('a picks prompt comes with a message to send, and a warning when its week h
   await outside.screenshot({ path: info.outputPath('opening.png') })
 })
 
-test('picks offer no choice of brief article summaries, which every list now uses', async ({
-  page,
-}) => {
-  await page.goto('/picks/new')
-  await expect(page.getByRole('heading', { name: 'Research and Your Context' })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toHaveCount(0)
-})
-
-test('tickers can be added to Claude’s Picks, and every candidate searched', async ({
-  page,
-}, info) => {
-  // The added tickers follow the account, which the phone run shares.
-  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
-  await signIn(page)
-  await page.goto('/picks/new')
-  const form = page.locator('#picks-candidates')
-  await form.getByText(/^See every ticker Claude would weigh/).click()
-  await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toBeVisible()
 test('a prompt kept before PyQxel noted whose it was is asked about, then found again', async ({
   page,
 }) => {
@@ -1590,6 +1590,24 @@ test('a prompt kept before PyQxel noted whose it was is asked about, then found 
   await outside.getByLabel('Claude’s answer').fill('')
 })
 
+test('picks offer no choice of brief article summaries, which every list now uses', async ({
+  page,
+}) => {
+  await page.goto('/picks/new')
+  await expect(page.getByRole('heading', { name: 'Research and Your Context' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Brief article summaries' })).toHaveCount(0)
+})
+
+test('tickers can be added to Claude’s Picks, and every candidate searched', async ({
+  page,
+}, info) => {
+  // The added tickers follow the account, which the phone run shares.
+  test.skip(info.project.name === 'phone', 'Account choices are checked at desktop width.')
+  await signIn(page)
+  await page.goto('/picks/new')
+  const form = page.locator('#picks-candidates')
+  await form.getByText(/^See every ticker Claude would weigh/).click()
+  await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toBeVisible()
   await form.getByRole('searchbox', { name: 'Search the list' }).fill('bravo')
   await expect(form.getByRole('link', { name: 'BRAVO', exact: true })).toBeVisible()
   await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toHaveCount(0)
@@ -1968,10 +1986,15 @@ test('a rebuilt portfolio sells first, in dollars or percentages', async ({ page
   await expect(untaxed).not.toBeChecked()
   await untaxed.check()
   await expect(untaxed).toBeChecked()
+  // Kept with the rest of the form, so a reload does not quietly tax this list's sales.
+  await page.reload()
+  await expect(untaxed).toBeChecked()
   await expect(
     form.getByRole('checkbox', { name: /account whose sales aren’t taxed/ }),
   ).toHaveCount(0)
   await form.screenshot({ path: info.outputPath('rebuild-form.png') })
+  // Left as the other tests expect.
+  await untaxed.uncheck()
 })
 
 /** Serves `/picks/stream` as `answer` makes it from the seeded latest picks, keeping the

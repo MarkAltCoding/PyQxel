@@ -31413,6 +31413,28 @@
         ]
       }
     },
+    "/api/v1/picks/background/request": {
+      "get": {
+        "description": "The request your latest list or prompt made in the background was asked with: its\naccounts, their cash and which count as untaxed, the notes, and the additional context,\nso the app can say what a built prompt holds on any device, whatever its form says now.\nReturns 404 when none was asked for, and 503 when the database is unavailable.",
+        "operationId": "read_background_request_api_v1_picks_background_request_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What your latest background run was asked for",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
     "/api/v1/picks/candidates": {
       "post": {
         "description": "The candidates a list of picks made with ``request`` would be chosen from: the\nscreener's leaders on each measure, with the measures each led on, then each ticker in\n``added_symbols`` the screener holds, and the added tickers it does not hold. It reads\nonly the stored screener, so it costs no request and no Anthropic tokens.\n\nReturns 503 when you have no screener yet or the database is unavailable.",

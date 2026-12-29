@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { getBackgroundPicks } from '../api/endpoints'
+import { getBackgroundPicks, getBackgroundRequest } from '../api/endpoints'
 import type { BackgroundPicksStatus } from '../api/types'
 import { LATEST_PICKS_KEY, PICKS_LIST_KEY } from './picks'
 import { readStored, writeStored } from './storage'
@@ -85,6 +85,17 @@ export function backgroundShown(
 export function expectedDone(status: BackgroundPicksStatus): Date | null {
   if (!status.started_at || status.estimated_seconds == null) return null
   return new Date(new Date(status.started_at).getTime() + status.estimated_seconds * 1000)
+}
+
+/** What the run was asked for, read once for each run, so a prompt built on one device is
+ * described on every other. */
+export function useBackgroundRequest(status: BackgroundPicksStatus | null) {
+  return useQuery({
+    queryKey: [...BACKGROUND_PICKS_KEY, 'request', status ? runOf(status) : null],
+    queryFn: getBackgroundRequest,
+    enabled: status !== null,
+    staleTime: Infinity,
+  })
 }
 
 /** Where the latest list made in the background stands, asked again each minute while it

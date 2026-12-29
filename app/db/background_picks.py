@@ -146,6 +146,15 @@ def _kind(record: BackgroundPicksRecord) -> BackgroundKind:
     return "prompt" if record.kind == "prompt" else "picks"
 
 
+async def background_request(session: AsyncSession, user_id: str) -> PicksRequest | None:
+    """What ``user_id``'s latest background run was asked for, if there was one, reading
+    that column alone: the prompt beside it can be megabytes."""
+    asked = await session.scalar(
+        select(BackgroundPicksRecord.request).where(BackgroundPicksRecord.user_id == user_id)
+    )
+    return None if asked is None else PicksRequest.model_validate(asked)
+
+
 async def background_prompt(session: AsyncSession, user_id: str) -> dict[str, Any] | None:
     """The prompt ``user_id``'s latest background run made, if it made one."""
     record = await session.get(BackgroundPicksRecord, user_id)
