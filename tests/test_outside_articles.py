@@ -355,6 +355,42 @@ def test_sites_claude_outside_cannot_read_give_their_places_to_backups(no_readin
     assert not articles.outside_unreadable("https://news.example/seekingalpha.com")
 
 
+@pytest.mark.parametrize(
+    ("leads_to", "read"),
+    [
+        ("https://seekingalpha.com/article/4888-frontdoor", False),
+        ("https://finance.yahoo.com/m/0fb3e3f5-6c2e/frontdoor-stock.html", False),
+        ("https://www.barchart.com/story/news/36745/frontdoor", False),
+        ("https://www.proactiveinvestors.com/companies/news/1084/frontdoor.html", False),
+        ("https://finance.yahoo.com/news/frontdoor-raises-outlook-143806077.html", True),
+        ("https://finance.yahoo.com/markets/stocks/frontdoor", True),
+    ],
+)
+def test_a_redirect_is_judged_by_the_address_it_finally_leads_to(
+    no_reading: None, monkeypatch: pytest.MonkeyPatch, leads_to: str, read: bool
+) -> None:
+    """On December 27, 2026, 88 of 136 unread links were on sites that never work, and
+    Frontdoor got no article at all: both its links led to such a page through Finnhub."""
+    feed = [
+        NewsHeadline(published_at=MOMENT, source="Wire", headline=f"story {n}").linked(
+            f"https://finnhub.io/api/news?id={n}", n
+        )
+        for n in range(6)
+    ]
+
+    async def resolved(client: object, url: str, patient: bool = False) -> str:
+        number = url.rsplit("=", 1)[-1]
+        return leads_to if number in "0123" else f"https://open.example/{number}"
+
+    monkeypatch.setattr(articles, "_resolved", resolved)
+    plan = asyncio.run(outside.outside_articles([_wanted([feed], 1, names=["FTDR"])]))
+
+    [group] = plan.jobs[0].groups
+    listed = [link.link for link in group.links]
+    assert (leads_to in listed) is read
+    assert group.count == 1 and listed[0] == (leads_to if read else "https://open.example/4")
+
+
 def test_market_news_with_no_write_up_sends_the_backdrop_searches_there(
     screener: list[PicksContext], no_reading: None  # noqa: F811
 ) -> None:

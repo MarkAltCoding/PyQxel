@@ -98,22 +98,42 @@ only Fintel's menus. Their headlines are still given; only reading them is skipp
 
 
 OUTSIDE_UNREADABLE_HOSTS: frozenset[str] = frozenset(
-    {"news.google.com", "bloomberg.com", "seekingalpha.com"}
+    {
+        "news.google.com",
+        "bloomberg.com",
+        "seekingalpha.com",
+        "barchart.com",
+        "proactiveinvestors.com",
+    }
 )
 """Sites whose links claude.ai's web fetch tool never read in the batches of December 21,
 2026, never listed for Claude outside the app: Google News's redirecting links (Reuters's
 stories in Finnhub's market feed), too long or refused by its robots rules, and which the
 server cannot follow (they lead to another Google address, and the publisher's needs
 Google's undocumented decoding); Bloomberg's, blocked; and Seeking Alpha's (nearly all of
-Finnhub's deal feed), refused with a client error in every batch. Their headlines and
-summaries are still given."""
+Finnhub's deal feed), refused with a client error in every batch. Barchart's (13 of 13 not
+found) and Proactive's (4 of 4 blocked) joined them after the ten batches of December 27.
+Their headlines and summaries are still given."""
+
+YAHOO_STUBS: str = "/m/"
+"""How the path of a Yahoo Finance page begins that only opens another publisher's story:
+claude.ai was refused all 6 of them on December 27, 2026, while Yahoo's own pages, the most
+read of any site, open."""
 
 
 def outside_unreadable(link: str | None) -> bool:
     """Whether ``link`` is on a site in :data:`OUTSIDE_UNREADABLE_HOSTS`, or one of its
-    subdomains."""
-    host = (urlsplit(link or "").hostname or "").lower()
-    return any(host == site or host.endswith(f".{site}") for site in OUTSIDE_UNREADABLE_HOSTS)
+    subdomains, or is one of Yahoo's pages that only open another's story
+    (:data:`YAHOO_STUBS`)."""
+    parts = urlsplit(link or "")
+    host = (parts.hostname or "").lower()
+
+    def on(site: str) -> bool:
+        return host == site or host.endswith(f".{site}")
+
+    return any(on(site) for site in OUTSIDE_UNREADABLE_HOSTS) or (
+        on("yahoo.com") and parts.path.startswith(YAHOO_STUBS)
+    )
 
 
 def publisher(source: str) -> str:
@@ -687,8 +707,9 @@ def unlistable(
     """``wanted``'s links never to be listed for Claude outside the app, at the address
     ``placed`` gives them (or their own, when it gives none): a provider's redirect
     (:data:`REDIRECT_HOSTS`), since claude.ai's fetch tool would ask the provider in turn,
-    whose limit then refuses it, and a page on a site in ``failing``, one whose pages
-    claude.ai has nearly always failed to read (:mod:`app.db.publisher_outcomes`). With
+    whose limit then refuses it, a page claude.ai never reads wherever a redirect led to it
+    (:func:`outside_unreadable`), and one on a site in ``failing``, whose pages claude.ai
+    has nearly always failed to read (:mod:`app.db.publisher_outcomes`). With
     ``judged_only``, a redirect not yet in ``placed`` is left to be placed first."""
     unlisted = set()
     for group in wanted.ranked:
@@ -696,7 +717,11 @@ def unlistable(
             if judged_only and h.link not in placed and redirecting(h.link):
                 continue
             address = placed.get(h.link or "", h.link)
-            if h.link and (redirecting(address) or publisher_host(address) in failing):
+            if h.link and (
+                redirecting(address)
+                or outside_unreadable(address)
+                or publisher_host(address) in failing
+            ):
                 unlisted.add(h.link)
     return unlisted
 
