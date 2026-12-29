@@ -121,13 +121,16 @@ the web, and never fetch a link that isn't in this message.
 
 Each section below is one stock (or the market's news, or the deals') and says how many \
 write-ups it needs. Read its first choices. When a page cannot be fetched, is behind a \
-paywall, or holds no article, mark it UNREADABLE and read that section's next unused backup \
+paywall, holds no article, or, in a stock's section, says nothing of substance about that \
+company, mark it UNREADABLE and read that section's next unused backup \
 with the same label in its place (good news for good news, bad news for bad news, neutral \
 for neutral), so each stock keeps its count and both sides of its news. When no backup with \
 that label is left, take the section's next unused backup of any label; when none is left \
 at all, the section ends short. A link listed under more than one section, or marked "also \
 for" other tickers, is written up once, and that write-up covers what the page says about \
-every one of them, each named: their news is given to each from it.
+every one of them, each named: their news is given to each from it. A page counts for a \
+stock when it gives news or figures of its company, even in a story about another; one that \
+only lists its name or ticker, or is about another company with a similar one, does not.
 
 ## How to write each one
 
@@ -149,7 +152,8 @@ reason from this list that fits best:
 - paywall: the page is behind a paywall or a sign-in
 - not found: an error page, a missing page, or a page with no article
 - not reached: you never fetched it, as when the list was left unfinished
-- other: any other reason
+- other: any other reason, such as a page that says nothing of substance about any stock it \
+is listed for
 
 For example: {unreadable}: paywall. Never write any other note, such as "not fetched" or \
 "skipped", in a write-up's place. Write nothing before the first line. After the last \

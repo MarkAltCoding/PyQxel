@@ -42,6 +42,7 @@ from app.stats.news import (
     ABOUT_COMPANY,
     company_focus,
     company_headline_importance,
+    company_articles,
     company_names,
 )
 from app.stats.peers import percentile_in_sorted
@@ -764,6 +765,9 @@ def candidate_events(
     holding period (:func:`app.stats.evidence.news_focus`)."""
     headlines: list[NewsHeadline] = []
     company = company_names(symbol, name)
+    if articles is not None:
+        # Market research ads and another company's stories are no news of this one.
+        articles, company = company_articles(articles, company)
     own = (
         None
         if articles is None

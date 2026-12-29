@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.ai import articles as articles_ai
 from app.ai import outside_articles as outside
-from app.ai.articles import BRIEF_SCOPE
+from app.ai.articles import BRIEF_SCOPE, unread_reason
 from app.ai.picks import picks_messages
 from app.core.cache import configure_cache
 from app.api.v1.endpoints import markets as markets_route
@@ -35,6 +35,7 @@ from app.models.outside_articles import (
     ArticleJob,
     BatchGroup,
     OutsideLink,
+    SITE_REASONS,
 )
 from app.models.picks import CandidateEvents, PicksContext, PicksRequest
 from app.stats.evidence import PICKS_ARTICLE_CHARS, article_shares
@@ -678,6 +679,21 @@ def test_the_batch_prompt_asks_for_unreadable_for_every_link_not_read() -> None:
     assert 'Never write any other note, such as "not fetched" or "skipped"' in batch.prompt
     for words in articles_ai.UNREADABLE_REASONS.values():
         assert f"- {words}: " in batch.prompt, "every reason is offered"
+
+
+def test_a_page_that_says_nothing_of_the_stock_gives_its_place_to_a_backup() -> None:
+    """The prompt has such a page marked unread, with a reason that never counts against
+    its site, and the stock's next backup read in its place."""
+    prompt = " ".join(outside.OUTSIDE_ARTICLES_PROMPT.split())
+
+    assert (
+        "or, in a stock's section, says nothing of substance about that company, mark it "
+        "UNREADABLE and read that section's next unused backup" in prompt
+    )
+    assert "- other: any other reason, such as a page that says nothing of substance" in prompt
+    assert "even in a story about another" in prompt
+    assert unread_reason("UNREADABLE: other") == "other"
+    assert "other" not in SITE_REASONS
 
 
 @pytest.mark.parametrize(

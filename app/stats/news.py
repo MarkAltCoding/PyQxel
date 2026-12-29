@@ -4,7 +4,7 @@ import math
 import re
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from app.core.clock import market_day
@@ -93,9 +93,9 @@ def news_context(
     mine = own_news(news, names)
     overview = summarize_news(mine, now)
     labels = [article_label(article) for article in mine.articles]
-    company = company_names(news.symbol, *names)
+    articles, company = company_articles(news.articles, company_names(news.symbol, *names))
     ranked = sorted(
-        enumerate(news.articles),
+        enumerate(articles),
         key=lambda item: (-company_headline_importance(item[1], company, now, focus), item[0]),
     )
     # The most important good and bad stories are kept even when they rank lower.
@@ -217,6 +217,51 @@ _NOT_TICKERS: frozenset[str] = frozenset(
 )  # fmt: skip
 """Abbreviations headlines put in parentheses that are not another company's ticker."""
 
+FUTURES_SYMBOLS: frozenset[str] = frozenset(
+    {"CC", "CL", "CT", "DX", "ES", "GC", "GF", "HE", "HG", "HO", "KC", "LE", "NG", "NQ",
+     "PA", "PL", "RB", "RTY", "SB", "SI", "VX", "YM", "ZB", "ZC", "ZF", "ZL", "ZM", "ZN",
+     "ZS", "ZT", "ZW"}
+)  # fmt: skip
+"""Tickers that are also symbols of futures, whose news providers mix into the company's:
+Hamilton (HG) was given copper's, and Colgate (CL) oil's."""
+
+_ABROAD = r"\b(?:TSX[\s-]?V|TSX|CSE|CNSX|NEO|ASX|LSE|AIM|NSE|BSE|HKEX|SGX|JSE|FSE|FRA)\s*:\s*"
+_AT_HOME = r"\b(?:NYSE(?:\s+(?:American|Arca))?|NASDAQ|NasdaqG[SM]|AMEX|CBOE)\s*:\s*"
+"""An exchange outside the United States, or inside it, as an article writes it before a
+ticker."""
+
+_OTHERS_WORDS: frozenset[str] = frozenset(
+    {"bancorp", "bancshares", "bankshares", "biosciences", "biotherapeutics", "fintech",
+     "registry", "therapeutics"}
+)  # fmt: skip
+"""Words that, right after a company's first name, make it another company's unless its
+own name has them: Tenet Fintech is not Tenet Healthcare, nor duPont REGISTRY DuPont.
+Only words no headline puts there of the company itself, as it would "energy" or "bank"."""
+
+_RESEARCH_SELLER = re.compile(r"research\s*(?:and|&)\s*markets\b", re.IGNORECASE)
+"""The seller of market research whose releases list dozens of companies each."""
+
+_RESEARCH_REPORT = re.compile(
+    r"(?<!stock )(?<!bond )(?<!labor )(?<!job )(?<!housing )(?<!bull )(?<!bear )(?<!equity )"
+    r"\b(?:market|industry)\b"
+    # "Market Report 2026", "Industry Forecast to 2032", "Market Analysis 2025-2033".
+    r"(?:(?:\W+\w+){0,6}?\W+(?:report|forecasts?|analysis|size|share|research|assessment|"
+    r"opportunities)\b.*\b(?:20[2-4]\d\s*(?:-|\u2013|to)\s*20[2-4]\d|to\s+20[2-4]\d|by\s+20[2-4]\d)"
+    r"|\s+(?:size|share|research|forecast|analysis|insights?)?\s*report\s+20[2-4]\d\b"
+    r"|.*\bCAGR\b)",
+    re.IGNORECASE,
+)
+"""A headline selling a market research report, by its shape: a market or an industry, and
+a report on it with the years it covers, or its yearly growth rate."""
+
+_MARKET_WORTH = re.compile(
+    r"\bmarket\b.*\b(?:reach|worth|surpass|exceed|hit|valued at)\b.*"
+    r"\b(?:million|billion|trillion|[mbt]n)\b.*\bby\s+20[2-4]\d\b",
+    re.IGNORECASE,
+)
+"""A headline on what a market will be worth years from now: a research release, unless it
+names the company, as "Nvidia sees the AI chip market reaching $1 trillion by 2030" does."""
+
 _OTHER_TICKER = re.compile(
     r"\((?:(?:NYSE|NASDAQ|Nasdaq|NYSEARCA|NYSE American|AMEX|OTC|TSX)\s*:\s*)?"
     r"([A-Z]{1,5}(?:[.-][A-Z]{1,2})?)\)"
@@ -252,6 +297,11 @@ def _name_forms(name: str) -> list[str]:
     return forms
 
 
+def _text(article: NewsArticle) -> str:
+    """The words of ``article`` a company is looked for in: its headline and summary."""
+    return f"{article.headline}\n{article.summary or ''}"
+
+
 @dataclass(frozen=True)
 class CompanyNames:
     """How headlines and summaries name a company: its ticker and its names."""
@@ -263,15 +313,58 @@ class CompanyNames:
     """The ticker standing alone, in capitals."""
     names: re.Pattern[str] | None
     """Any of the company's names, in any case."""
+    full: re.Pattern[str] | None = None
+    """Its full name alone, without its first word standing for it."""
+    lookalike: re.Pattern[str] | None = None
+    """Its first word as another company's name begins (:data:`_OTHERS_WORDS`)."""
+    shared: bool = False
+    """Whether its ticker is something else's too (:data:`FUTURES_SYMBOLS`, or a company's
+    abroad, :func:`known_among`), so the ticker alone does not name it."""
 
     def mentions(self, text: str) -> list[int]:
         """Where ``text`` names the company, in order."""
         spots: set[int] = set()
         if self.ticker is not None and not text.isupper():
             spots.update(match.start() for match in self.ticker.finditer(text))
-        if self.names is not None:
-            spots.update(match.start() for match in self.names.finditer(text))
+        # In a text on Tenet Fintech, "Tenet" alone is not Tenet Healthcare.
+        other = self.lookalike is not None and self.lookalike.search(text) is not None
+        names = self.full if other else self.names
+        if names is not None:
+            spots.update(match.start() for match in names.finditer(text))
         return sorted(spots)
+
+    def _listed(self, exchange: str, text: str) -> bool:
+        """Whether ``text`` writes this ticker after such an ``exchange``."""
+        spelled = "|".join(re.escape(ticker) for ticker in self.tickers)
+        return re.search(rf"{exchange}(?:{spelled})(?![\w-])", text) is not None
+
+    def abroad(self, article: NewsArticle) -> bool:
+        """Whether ``article`` writes this ticker as one listed abroad and never names the
+        company: another company's, as Canada Nickel's "(TSXV: CNC)" is not Centene's."""
+        text = _text(article)
+        return (
+            self._listed(_ABROAD, text)
+            and not self._listed(_AT_HOME, text)
+            and not self.named_in(text)
+        )
+
+    def named_in(self, text: str) -> bool:
+        """Whether ``text`` names the company by its name, not its ticker alone."""
+        other = self.lookalike is not None and self.lookalike.search(text) is not None
+        names = self.full if other else self.names
+        return names is not None and names.search(text) is not None
+
+    def mistaken(self, article: NewsArticle) -> bool:
+        """Whether ``article`` was filed under this company by mistake: it names another
+        whose name begins alike, or, when the ticker is ``shared``, never writes the
+        company's name or its ticker on an American exchange. Never for a company whose
+        name is not known, which nothing could tell apart."""
+        if self.names is None:
+            return False
+        text = _text(article)
+        if self.lookalike is not None and self.lookalike.search(text):
+            return not self.mentions(text)
+        return self.shared and not self.named_in(text) and not self._listed(_AT_HOME, text)
 
     def names_another(self, headline: str) -> bool:
         """Whether ``headline`` writes another company's ticker as one, as in "(DELL)"."""
@@ -297,11 +390,71 @@ def company_names(symbol: str, *names: str | None) -> CompanyNames:
     forms = sorted(
         {form for name in names if name for form in _name_forms(name)}, key=len, reverse=True
     )
-    pattern = None
-    if forms:
-        spelled_names = "|".join(r"[\s-]+".join(map(re.escape, form.split())) for form in forms)
-        pattern = re.compile(rf"(?<![\w&])(?:{spelled_names})(?![\w&])", re.IGNORECASE)
-    return CompanyNames(symbol=symbol, tickers=tickers, ticker=ticker, names=pattern)
+    whole = [form for form in forms if " " in form]
+    # The first word of each name, unless the word after it is the name's own next one.
+    words = {word for form in forms for word in form.split()}
+    others = sorted(_OTHERS_WORDS - words)
+    firsts = {form.split()[0] for form in forms}
+    lookalike = None
+    if firsts and others:
+        spelled_firsts = "|".join(map(re.escape, sorted(firsts)))
+        lookalike = re.compile(
+            rf"(?<![\w&])(?:{spelled_firsts})[\s-]+(?:{'|'.join(others)})\b", re.IGNORECASE
+        )
+    return CompanyNames(
+        symbol=symbol,
+        tickers=tickers,
+        ticker=ticker,
+        names=_spelled(forms),
+        full=_spelled(whole),
+        lookalike=lookalike,
+        shared=symbol in FUTURES_SYMBOLS,
+    )
+
+
+def _spelled(forms: Sequence[str]) -> re.Pattern[str] | None:
+    """Any of the names ``forms``, standing alone and in any case; ``None`` for none."""
+    if not forms:
+        return None
+    spelled = "|".join(r"[\s-]+".join(map(re.escape, form.split())) for form in forms)
+    return re.compile(rf"(?<![\w&])(?:{spelled})(?![\w&])", re.IGNORECASE)
+
+
+def known_among(company: CompanyNames, articles: Sequence[NewsArticle]) -> CompanyNames:
+    """``company``, its ticker taken as shared with another's when one of ``articles`` is
+    another company's listed abroad under it (:meth:`CompanyNames.abroad`)."""
+    if company.shared or company.names is None:
+        return company
+    if any(company.abroad(article) for article in articles):
+        return replace(company, shared=True)
+    return company
+
+
+def research_ad(article: NewsArticle, company: CompanyNames | None = None) -> bool:
+    """Whether ``article`` sells a market research report rather than telling news: such a
+    release lists dozens of companies, is filed under each, and says nothing of any. A
+    headline that begins with ``company``'s name is its own news ("Zillow's Market Report
+    2026"), as is one that names it and says what a market will be worth."""
+    if _RESEARCH_SELLER.search(f"{article.source}\n{_text(article)}"):
+        return True
+    if "researchandmarkets" in article.url.lower():
+        return True
+    spots = company.mentions(article.headline) if company is not None else []
+    if _RESEARCH_REPORT.search(article.headline):
+        return 0 not in spots
+    return not spots and _MARKET_WORTH.search(article.headline) is not None
+
+
+def company_articles(
+    articles: Sequence[NewsArticle], company: CompanyNames
+) -> tuple[list[NewsArticle], CompanyNames]:
+    """``articles`` without those that are no news of ``company``: market research ads
+    (:func:`research_ad`), and another's filed under it by mistake
+    (:meth:`CompanyNames.mistaken`); and ``company`` as they show it to be known
+    (:func:`known_among`). A story that only mentions the company stays, ranked low."""
+    company = known_among(company, articles)
+    kept = [a for a in articles if not research_ad(a, company) and not company.mistaken(a)]
+    return kept, company
 
 
 def company_focus(article: NewsArticle, company: CompanyNames) -> float:
@@ -310,8 +463,11 @@ def company_focus(article: NewsArticle, company: CompanyNames) -> float:
     Whether its headline names the company (:data:`HEADLINE_NAMED`), how early and how
     often its summary does, the provider's own relevance score where one is sent, and how
     many other companies the provider tagged it with. A headline that writes another
-    company's ticker and not this one's caps it at :data:`OTHER_COMPANY_FOCUS`.
+    company's ticker and not this one's caps it at :data:`OTHER_COMPANY_FOCUS`, and one
+    that is no news of the company at all has none (:func:`company_articles`).
     """
+    if company.mistaken(article) or research_ad(article, company):
+        return 0.0
     named = bool(company.mentions(article.headline))
     focus = HEADLINE_NAMED if named else 0.0
     spots = company.mentions(article.summary or "")
@@ -380,7 +536,7 @@ def score_company_news(
     """``articles`` with each one's :func:`company_headline_importance`, and whether it is
     about the company (:data:`ABOUT_COMPANY`), in the same order; ``names`` are the
     company's names, as the SEC or a profile writes them."""
-    company = company_names(symbol, *names)
+    company = known_among(company_names(symbol, *names), articles)
     return [
         article.model_copy(
             update={
@@ -398,7 +554,7 @@ def own_news(news: CompanyNews, names: Sequence[str | None] = ()) -> CompanyNews
     """``news`` with only the articles about the company (:func:`company_focus` of at least
     :data:`ABOUT_COMPANY`), for counting how much news it drew: providers tag a company in
     many stories about others."""
-    company = company_names(news.symbol, *names)
+    company = known_among(company_names(news.symbol, *names), news.articles)
     return news.model_copy(
         update={
             "articles": [

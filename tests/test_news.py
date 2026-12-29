@@ -30,6 +30,7 @@ from app.models.news import CompanyNews, NewsArticle
 from app.stats.news import (
     ABOUT_COMPANY,
     CONTEXT_ARTICLES,
+    company_articles,
     company_focus,
     company_headline_importance,
     company_names,
@@ -686,3 +687,145 @@ def test_counts_say_when_they_begin_after_the_window_starts() -> None:
     assert overview.counted_from == NOW - timedelta(hours=72)
     assert overview.daily_average == pytest.approx(3 / 4)
     assert context.counted_from == overview.counted_from and context.provider == "finnhub"
+
+
+def _story(
+    headline: str, summary: str | None = None, source: str = "Yahoo", url: str = ""
+) -> NewsArticle:
+    return NewsArticle(
+        published_at=NVDA_NOW - timedelta(hours=len(headline) % 40),
+        headline=headline,
+        summary=summary,
+        source=source,
+        url=url or f"https://example.com/{abs(hash(headline))}",
+    )
+
+
+ZOETIS = ("ZTS", "ZOETIS INC.")
+
+
+@pytest.mark.parametrize(
+    ("headline", "summary", "source"),
+    [
+        (
+            "Animal Vaccines Market Report 2026: Zoetis, Merck, and Elanco Lead",
+            None,
+            "Yahoo",
+        ),
+        ("Veterinary Medicine Industry Forecast to 2032 with Profiles of Zoetis", None, "Yahoo"),
+        ("Global Pet Care Market Size, Share, and Trends Analysis Report 2025-2033", None, "Yahoo"),
+        ("Companion Animal Diagnostics Market Grows at a CAGR of 8.4%", None, "GlobeNewswire"),
+        ("Animal Health Market to Reach $112.3 Billion by 2031", None, "Yahoo"),
+        (
+            "Livestock Monitoring Opportunities and Strategies",
+            'The "Livestock Monitoring" report has been added to ResearchAndMarkets.com\'s '
+            "offering. Companies include Zoetis.",
+            "Business Wire",
+        ),
+        ("Pet Medicines: Key Players and Trends", None, "Research and Markets"),
+    ],
+)
+def test_market_research_ads_are_no_news_of_a_company(
+    headline: str, summary: str | None, source: str
+) -> None:
+    ad = _story(headline, summary, source)
+    news = _story("Zoetis raises its dividend")
+
+    kept, _ = company_articles([ad, news], company_names(*ZOETIS))
+
+    assert kept == [news]
+    assert company_focus(ad, company_names(*ZOETIS)) == 0
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "headline"),
+    [
+        ("NVDA", "NVIDIA CORP", "Nvidia sees the AI chip market reaching $1 trillion by 2030"),
+        ("NVDA", "NVIDIA CORP", "Stock market forecast: what analysts see from 2027 to 2030"),
+        ("NVDA", "NVIDIA CORP", "Why the market punished chip stocks after a strong report"),
+        ("Z", "ZILLOW GROUP, INC.", "Zillow's Rental Market Report 2026 shows rents cooling"),
+        ("Z", "ZILLOW GROUP, INC.", "Housing market report 2026: prices to slip by 2027"),
+        ("ZTS", "ZOETIS INC.", "Zoetis grows its market share after a strong quarterly report"),
+        ("ZTS", "ZOETIS INC.", "Animal health industry leader raises its 2027 forecast"),
+        ("GRMN", "GARMIN LTD", "Labor market report shows 120,000 jobs added"),
+        ("TSLA", "TESLA, INC.", "Tesla loses market share in Europe, industry report says"),
+        ("TSLA", "TESLA, INC.", "EV price war deepens"),
+    ],
+)
+def test_ordinary_headlines_about_markets_are_kept(symbol: str, name: str, headline: str) -> None:
+    story = _story(headline)
+
+    assert company_articles([story], company_names(symbol, name))[0] == [story]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "headline", "summary"),
+    [
+        # Futures symbols: copper's news for Hamilton, and oil's for Colgate.
+        ("HG", "HAMILTON INSURANCE GROUP, LTD.", "Copper hits a record as supply tightens", None),
+        ("CL", "COLGATE PALMOLIVE CO", "Oil outlook: crude slips below $60", "WTI (CL) fell."),
+        # The same ticker on an exchange abroad.
+        ("CNC", "CENTENE CORP", "Canada Nickel (TSXV: CNC) closes its financing", None),
+        # Another company whose name begins alike.
+        ("THC", "TENET HEALTHCARE CORP", "Tenet Fintech Group Inc. announces results", None),
+        (
+            "DD",
+            "DUPONT DE NEMOURS, INC.",
+            "Miami's finest cars go under the hammer",
+            "The duPont REGISTRY lists the ten most expensive. DuPont said bids open Friday.",
+        ),
+    ],
+)
+def test_stories_filed_under_the_wrong_company_are_left_out(
+    symbol: str, name: str, headline: str, summary: str | None
+) -> None:
+    story = _story(headline, summary)
+
+    assert company_articles([story], company_names(symbol, name))[0] == []
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "headline", "summary"),
+    [
+        ("HG", "HAMILTON INSURANCE GROUP, LTD.", "Hamilton prices its share sale", None),
+        ("HG", "HAMILTON INSURANCE GROUP, LTD.", "Reinsurer lifts payout (NYSE: HG)", None),
+        ("CL", "COLGATE PALMOLIVE CO", "Staples rally as oil slides", "Colgate rose 2%."),
+        ("CNC", "CENTENE CORP", "Centene cuts its outlook; CNC falls 9%", None),
+        ("CNC", "CENTENE CORP", "Is CNC a buy after its slide?", None),
+        ("THC", "TENET HEALTHCARE CORP", "Tenet lifts guidance on strong volumes", None),
+        (
+            "THC",
+            "TENET HEALTHCARE CORP",
+            "Tenet Fintech and Tenet Healthcare: which is which?",
+            None,
+        ),
+        ("DD", "DUPONT DE NEMOURS, INC.", "DuPont to sell its aramids business", None),
+        ("SHOP", "SHOPIFY INC.", "Shopify (TSX: SHOP) tops estimates", None),
+        # An ordinary story that never names the company is kept, ranked low.
+        ("NVDA", "NVIDIA CORP", "Chip stocks slip on export worries", None),
+    ],
+)
+def test_ordinary_news_is_kept_whatever_the_ticker(
+    symbol: str, name: str, headline: str, summary: str | None
+) -> None:
+    story = _story(headline, summary)
+
+    assert company_articles([story], company_names(symbol, name))[0] == [story]
+
+
+def test_a_ticker_seen_abroad_needs_the_company_s_name_in_every_story() -> None:
+    """Once Canada Nickel's "(TSXV: CNC)" is among Centene's stories, one that names
+    neither Centene nor its ticker's exchange may be Canada Nickel's as well."""
+    abroad = _story("Canada Nickel (TSXV: CNC) closes its financing")
+    unnamed = _story("Drilling at Crawford extends the nickel zone")
+    own = _story("Centene cuts its outlook")
+
+    company = company_names("CNC", "CENTENE CORP")
+    assert company_articles([unnamed, own], company)[0] == [unnamed, own]
+    assert company_articles([abroad, unnamed, own], company)[0] == [own]
+
+
+def test_a_company_whose_name_is_unknown_loses_no_story_to_its_ticker() -> None:
+    story = _story("Copper hits a record as supply tightens")
+
+    assert company_articles([story], company_names("HG"))[0] == [story]
