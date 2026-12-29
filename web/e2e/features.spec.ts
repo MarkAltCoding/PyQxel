@@ -1572,6 +1572,24 @@ test('tickers can be added to Claude’s Picks, and every candidate searched', a
   const form = page.locator('#picks-candidates')
   await form.getByText(/^See every ticker Claude would weigh/).click()
   await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toBeVisible()
+test('a prompt kept before PyQxel noted whose it was is asked about, then found again', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.goto('/picks')
+  await page.evaluate(() =>
+    localStorage.setItem('pyqxel.exportedPrompt.picks.answer', JSON.stringify('An old answer')),
+  )
+  await page.goto('/picks/new#outside-claude')
+  const outside = page.locator('#outside-claude')
+  await expect(outside.getByText(/from before PyQxel noted whose/)).toBeVisible()
+  await expect(outside.getByLabel('Claude’s answer')).toHaveValue('')
+  await outside.getByRole('button', { name: 'Yes, keep them' }).click()
+  await expect(outside.getByLabel('Claude’s answer')).toHaveValue('An old answer')
+  await expect(outside.getByText(/from before PyQxel noted whose/)).toHaveCount(0)
+  await outside.getByLabel('Claude’s answer').fill('')
+})
+
   await form.getByRole('searchbox', { name: 'Search the list' }).fill('bravo')
   await expect(form.getByRole('link', { name: 'BRAVO', exact: true })).toBeVisible()
   await expect(form.getByRole('link', { name: 'ALFA', exact: true })).toHaveCount(0)

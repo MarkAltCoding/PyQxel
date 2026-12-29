@@ -147,6 +147,7 @@ export function RunCheckButton({
                   getPrompt={getPrompt}
                   onPaste={pasteAnswer}
                   askEffort
+                  keepAs={exportName}
                   saveLabel="Save the check"
                   beforePrompt={
                     <p className="disclaimer" style={{ margin: 0 }}>

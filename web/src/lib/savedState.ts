@@ -170,6 +170,11 @@ export async function startSavedState(): Promise<void> {
   setStatus('ready')
 }
 
+/** The account signed in here, as the server names it; null until it has answered once. */
+export function accountHere(): string | null {
+  return readStored(OWNER_KEY)
+}
+
 /** Whether this browser holds an account's saved values, left by a sign-in. */
 export function holdsAccountValues(): boolean {
   return readStored(OWNER_KEY) !== null

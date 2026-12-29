@@ -947,6 +947,7 @@ export function PortfolioReviewCard({
         getPrompt={getPrompt}
         onPaste={pasteAnswer}
         askEffort
+        keepAs={exportKey}
         disabled={writing || blocked}
         webSearch={webSearch}
         beforePrompt={

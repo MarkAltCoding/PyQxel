@@ -330,6 +330,7 @@ export function AnalysisPanel({ symbol }: { symbol: string }) {
         getPrompt={getPrompt}
         onPaste={pasteAnswer}
         askEffort
+        keepAs={exportName}
         disabled={writing}
         webSearch={webSearch}
         beforePrompt={

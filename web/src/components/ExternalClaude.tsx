@@ -7,6 +7,13 @@ import {
   storedOutsideEffort,
   type OutsideEffort,
 } from '../lib/outsideClaude'
+import {
+  keepExport,
+  keptExport,
+  settleUnowned,
+  useExportRefused,
+  useUnownedExports,
+} from '../lib/exportedPrompts'
 import { money } from '../lib/format'
 import { LONG_PROMPT_TOKENS, leastApiCost, promptTokens } from '../lib/promptSize'
 import { InfoTip } from './InfoTip'
@@ -27,6 +34,18 @@ export interface ExportedPrompt {
   stepNote?: string | null
   /** Something to do with this prompt outside the app, shown beside it. */
   note?: string | null
+}
+
+/** The answer pasted under `name` and not yet saved. */
+const keptAnswer = (name: string | undefined): string => {
+  const kept = name ? keptExport<string>(`${name}.answer`) : null
+  return typeof kept === 'string' ? kept : ''
+}
+
+/** Takes back what an older version kept, then reads the page again with it in place. */
+function keepUnowned(): void {
+  settleUnowned(true)
+  window.location.reload()
 }
 
 /** The prompt's tokens: the server's measure where it gave one, else an estimate. */
@@ -55,7 +74,11 @@ export function ExternalClaude({
   promptLabel,
   opening,
   promptStep,
+  keepAs,
 }: {
+  /** The name the pasted answer is kept under in this browser until it is saved, one per
+   * kind of prompt, so a reload or a sign-out loses none of it. */
+  keepAs?: string
   /** The step a `pending` prompt needs, drawn in its place; `finish` puts the prompt it
    * makes in place of the pending one, and the step can be gone back to. */
   promptStep?: (exported: ExportedPrompt, finish: (next: ExportedPrompt) => void) => ReactNode
@@ -98,7 +121,25 @@ export function ExternalClaude({
   const [loading, setLoading] = useState(false)
   const [copied, setCopied] = useState(false)
   const [messageCopied, setMessageCopied] = useState(false)
-  const [answer, setAnswer] = useState('')
+  const [answer, setAnswer] = useState(() => keptAnswer(keepAs))
+  // The section can turn to another prompt, such as another kind of report, whose own
+  // unsaved answer it then shows.
+  const [answerOf, setAnswerOf] = useState(keepAs)
+  if (keepAs !== answerOf) {
+    setAnswerOf(keepAs)
+    setAnswer(keptAnswer(keepAs))
+  }
+  // An answer kept from before the page was opened is in view, not behind a closed section.
+  const [restored] = useState(answer !== '')
+  const refused = useExportRefused()
+  const unowned = useUnownedExports()
+  // An answer pasted before the prompt on screen was had may be to another one.
+  const [answerOlder, setAnswerOlder] = useState(false)
+  const type = (text: string) => {
+    setAnswer(text)
+    setAnswerOlder(false)
+    if (keepAs) keepExport(`${keepAs}.answer`, text || null)
+  }
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -111,7 +152,7 @@ export function ExternalClaude({
   // it is in (its article batches), since it holds what was asked when it was made; only a
   // fresh one waits for step 1.
   const waiting = Boolean(firstStep) && waitingForFirstStep
-  const locked = waiting && exported === null
+  const locked = waiting && exported === null && !answer
   const note = (next: OutsideEffort | null) => {
     setEffort(next)
     storeOutsideEffort(next)
@@ -125,6 +166,7 @@ export function ExternalClaude({
     try {
       setStepFrom(null)
       setExported(await getPrompt())
+      setAnswerOlder(answer.trim() !== '')
     } catch (failure) {
       setError(failure)
     } finally {
@@ -179,7 +221,7 @@ export function ExternalClaude({
     setSaved(false)
     try {
       await onPaste(answer, askEffort ? effort : null)
-      setAnswer('')
+      type('')
       setSaved(true)
     } catch (failure) {
       setError(failure)
@@ -189,7 +231,7 @@ export function ExternalClaude({
   }
 
   return (
-    <details className="external-claude" id={id} open={linked || undefined}>
+    <details className="external-claude" id={id} open={linked || restored || undefined}>
       <summary>
         <span className="external-claude-title">
           Use Claude outside the app, without API costs
@@ -205,6 +247,18 @@ export function ExternalClaude({
         </span>
       </summary>
       <div className="stack" style={{ gap: 12, marginTop: 10 }}>
+        {unowned && keepAs && (
+          <Notice>
+            This browser kept a prompt, or answers pasted for one, from before PyQxel noted whose
+            they were. Are they yours?{' '}
+            <button type="button" className="link-button" onClick={keepUnowned}>
+              Yes, keep them
+            </button>{' '}
+            <button type="button" className="link-button" onClick={() => settleUnowned(false)}>
+              No, remove them
+            </button>
+          </Notice>
+        )}
         {firstStep && <section className="outside-step">{firstStep}</section>}
         <MainStep stepped={Boolean(firstStep)}>
           {firstStep && (
@@ -346,11 +400,17 @@ export function ExternalClaude({
                       placeholder="Paste Claude’s whole answer here"
                       value={answer}
                       onChange={(event) => {
-                        setAnswer(event.target.value)
+                        type(event.target.value)
                         setSaved(false)
                       }}
                     />
                   </label>
+                  {answerOlder && (
+                    <Notice tone="warning">
+                      This answer was pasted before you got this prompt. Save it only if Claude
+                      wrote it from this same prompt, since it is saved with this prompt’s data.
+                    </Notice>
+                  )}
                   {askEffort && (
                     <div className="field">
                       <span className="heading-with-info">
@@ -390,6 +450,12 @@ export function ExternalClaude({
             </>
           )}
         </MainStep>
+        {refused && (
+          <Notice tone="warning">
+            This browser would not store what your answer is saved with (its storage may be full or
+            blocked), so keep this page open until the answer is saved.
+          </Notice>
+        )}
         {error !== null &&
           (error instanceof ApiError || !(error instanceof Error) ? (
             <ErrorNotice error={error} />

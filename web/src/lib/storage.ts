@@ -24,13 +24,16 @@ export function readStored(key: string): string | null {
   }
 }
 
-/** Writes to this browser alone, telling no listener: for what the account sent here. */
-export function writeLocal(key: string, value: string | null): void {
+/** Writes to this browser alone, telling no listener: for what the account sent here.
+ * False when the browser refuses, as when its storage is full or blocked: the value then
+ * lasts for this page load only. */
+export function writeLocal(key: string, value: string | null): boolean {
   try {
     if (value === null) window.localStorage.removeItem(key)
     else window.localStorage.setItem(key, value)
+    return true
   } catch {
-    // Not stored; the value lasts for this page load only.
+    return false
   }
 }
 

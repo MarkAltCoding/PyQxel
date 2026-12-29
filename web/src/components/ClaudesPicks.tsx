@@ -876,6 +876,7 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
             )}
             {(promptInBackground || (builtPrompt && !builtUsed) || checkingPlans) && (
               <div className="stack" style={{ gap: 8 }}>
+        keepAs={EXPORT_NAME}
                 {checkingPlans && (
                   <p className="disclaimer" role="status" style={{ margin: 0 }}>
                     Checking how much data this needs…
