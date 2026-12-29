@@ -82,6 +82,12 @@ export function BackgroundPicksNotice({ onOpen }: { onOpen: (id: string) => void
   )
 }
 
+/** Why a run failed, as the end of a sentence; the server's reasons often end their own. */
+const ended = (error: string | null | undefined): string => {
+  const why = error?.trim() || 'the run stopped early'
+  return /[.!?]$/.test(why) ? why : `${why}.`
+}
+
 function BackgroundLine({ status }: { status: BackgroundPicksStatus }) {
   const time = status.estimated_seconds != null ? longTime(status.estimated_seconds) : null
   const prompt = status.kind === 'prompt'
@@ -119,8 +125,7 @@ function BackgroundLine({ status }: { status: BackgroundPicksStatus }) {
     default:
       return (
         <>
-          Your {prompt ? 'prompt' : 'picks'} made in the background failed:{' '}
-          {status.error ?? 'the run stopped early'}.
+          Your {prompt ? 'prompt' : 'picks'} made in the background failed: {ended(status.error)}
         </>
       )
   }
@@ -227,7 +232,7 @@ export function BuiltPromptNote({
   if (status.state === 'failed' && backgroundShown(status)) {
     return (
       <Notice tone="warning">
-        Your prompt made in the background failed: {status.error ?? 'the run stopped early'}.
+        Your prompt made in the background failed: {ended(status.error)}
       </Notice>
     )
   }

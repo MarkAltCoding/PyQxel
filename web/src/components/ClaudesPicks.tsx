@@ -23,6 +23,7 @@ import {
   streamPicks,
 } from '../api/endpoints'
 import type {
+  BackgroundPicksStatus,
   ArticleAnswer,
   FirstPassResult,
   PicksBenchmark,
@@ -509,6 +510,12 @@ export function ClaudesPicks({ tab }: { tab: 'view' | 'make' }) {
           },
     )
     keepExport(EXPORT_NAME, { request: asked, context: made.context, usage: made.usage, built })
+    // The server keeps the finished prompt, so its notice says no articles are left to do.
+    if (built)
+      queryClient.setQueryData<BackgroundPicksStatus>(
+        BACKGROUND_PICKS_KEY,
+        (status) => status && { ...status, articles_pending: false },
+      )
     finish({
       ...withStaleNotice(made),
       pending: false,

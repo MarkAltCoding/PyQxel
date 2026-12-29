@@ -352,6 +352,56 @@ describe('PicksPage', () => {
     expect(localStorage.getItem('pyqxel.exportedPrompt.@ann.picks.answer')).toBeNull()
   })
 
+  it('says no articles are left to write up once a background prompt is completed', async () => {
+    const plan = {
+      pending: true,
+      asked: 1,
+      jobs: [],
+      batches: [
+        {
+          number: 1,
+          of: 1,
+          asked: 1,
+          prompt: '# Articles',
+          filename: 'a.md',
+          groups: [{ name: 'NVDA', count: 1, links: ['https://example.com/a'] }],
+        },
+      ],
+    }
+    const exported = { prompt: '# Picks', filename: 'p.md', prompt_tokens: 10, context: {} }
+    serve({
+      ...STATUS,
+      'POST /api/v1/picks/wait-plans': () => json({ per_minute: 5, choices: [], full: null }),
+      'GET /api/v1/picks/background': () =>
+        json({
+          available: true,
+          state: 'done',
+          kind: 'prompt',
+          created_at: '2026-12-27T01:00:00Z',
+          finished_at: '2026-12-27T03:00:00Z',
+          prompt_ready: true,
+          outside_articles: true,
+          articles_pending: true,
+        }),
+      'GET /api/v1/picks/background/prompt': () => json({ ...exported, outside_articles: plan }),
+      'POST /api/v1/picks/articles/check': () => json({ asked: 1, found: 1 }),
+      'POST /api/v1/picks/articles/import': () =>
+        json({ ...exported, outside_articles: { ...plan, pending: false, found: 1 } }),
+    })
+    renderPage('/picks/new')
+    await userEvent.click(screen.getByText('Use Claude outside the app, without API costs'))
+    const note = /Its news articles are still to be written up/
+    expect(await screen.findByText(note)).toBeInTheDocument()
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Get the prompt built in the background' }),
+    )
+    await userEvent.type(await screen.findByLabelText('Claude’s answer to batch 1'), 'write-ups')
+    await userEvent.click(screen.getByRole('button', { name: 'Build the main prompt' }))
+
+    expect(await screen.findByRole('button', { name: 'Copy prompt' })).toBeInTheDocument()
+    expect(screen.queryByText(note)).toBeNull()
+  })
+
   it('says where to turn on the screener when there is nothing to pick from', async () => {
     serve({
       'GET /api/v1/screener/status': () => json({ stocks: 0 }),
