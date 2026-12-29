@@ -1782,6 +1782,12 @@
             "title": "Short",
             "type": "array"
           },
+          "unfinished": {
+            "default": false,
+            "description": "Whether the answer looks cut off: it lacks the line every answer ends with, so some of it may not have been pasted, or Claude stopped partway.",
+            "title": "Unfinished",
+            "type": "boolean"
+          },
           "unreadable": {
             "$ref": "#/components/schemas/UnreadableCounts",
             "description": "The links the answer marked as not read, counted by the reason it gave; an answer that gives none counts as ``other``."
@@ -4268,7 +4274,7 @@
         "type": "object"
       },
       "CheckPromptExport": {
-        "description": "A Claude check's prompt and the data it holds; send ``context`` back with the answer.",
+        "description": "A Claude check's prompt and the data it holds; send ``prompt_id`` back with the\nanswer, or ``context`` when it is null.",
         "properties": {
           "context": {
             "$ref": "#/components/schemas/CheckContext"
@@ -4282,6 +4288,19 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Names this prompt's data, kept on the server until the answer comes back; null when it could not be kept.",
+            "title": "Prompt Id"
           },
           "prompt_tokens": {
             "anyOf": [
@@ -4425,8 +4444,15 @@
         "description": "An answer Claude wrote outside the app to an exported check prompt.",
         "properties": {
           "context": {
-            "$ref": "#/components/schemas/CheckContext",
-            "description": "The context the export returned."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The context the export returned; not needed with ``prompt_id``."
           },
           "effort_used": {
             "anyOf": [
@@ -4447,6 +4473,19 @@
             "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
             "title": "Effort Used"
           },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export's ``prompt_id``: the answer is saved with the data the server kept for it. With neither this nor ``context``, the list's newest prompt is meant.",
+            "title": "Prompt Id"
+          },
           "response": {
             "maxLength": 200000,
             "minLength": 1,
@@ -4455,7 +4494,6 @@
           }
         },
         "required": [
-          "context",
           "response"
         ],
         "title": "ClaudeCheckImport",
@@ -13175,6 +13213,7 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
@@ -13725,7 +13764,7 @@
               }
             ],
             "app_only": true,
-            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.",
+            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) or held them within its limits, and ``weight`` is the app's; null when the weight is Claude's own.",
             "title": "Claude Weight"
           },
           "conviction": {
@@ -13836,6 +13875,21 @@
       "PickAllocation": {
         "description": "How much of a pick goes into one account, when the plan is made for each account.",
         "properties": {
+          "claude_weight": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "app_only": true,
+            "description": "Set by the app, and kept out of the schema Claude answers to: the share Claude itself planned in this account, when the app sized or limited the picks within each account; null when the split is Claude's own.",
+            "title": "Claude Weight"
+          },
           "dollars": {
             "anyOf": [
               {
@@ -14669,6 +14723,18 @@
             ],
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
+          },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
           },
           "return_6m": {
             "anyOf": [
@@ -16833,6 +16899,12 @@
             ],
             "description": "Who sets the stocks' weights: ``risk`` for the app, in proportion to Claude's conviction (high counts 1.5 times, low 0.6) over each stock's volatility, funds keeping Claude's weights; ``claude`` for Claude's own. Null (as older apps send) means ``risk`` for a recurring list and ``claude`` otherwise.",
             "title": "Sizing"
+          },
+          "skip_small_trades": {
+            "default": false,
+            "description": "With ``sizing`` ``risk`` in a rebuild: leave a holding Claude keeps as it is when the app's sizing alone would trade less than 1% of its account, the other stocks there sharing the difference. Changes nothing with ``clean`` weights.",
+            "title": "Skip Small Trades",
+            "type": "boolean"
           },
           "weights": {
             "default": "ideal",
@@ -20915,6 +20987,18 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
           "return_6m": {
             "anyOf": [
               {
@@ -22132,7 +22216,7 @@
               }
             ],
             "app_only": true,
-            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) and ``weight`` is the app's; null when the weight is Claude's own.",
+            "description": "Set by the app, and kept out of the schema Claude answers to: the weight Claude gave the pick, when the app sized the stocks by risk (``PicksProfile.sizing``) or held them within its limits, and ``weight`` is the app's; null when the weight is Claude's own.",
             "title": "Claude Weight"
           },
           "conviction": {
@@ -23637,6 +23721,18 @@
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
           },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
+          },
           "return_6m": {
             "anyOf": [
               {
@@ -23821,6 +23917,7 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
@@ -23885,7 +23982,7 @@
             "items": {
               "$ref": "#/components/schemas/ScreenFilter"
             },
-            "maxItems": 36,
+            "maxItems": 37,
             "title": "Filters",
             "type": "array"
           },
@@ -24041,6 +24138,7 @@
               "forward_eps_change_3m",
               "return_1w",
               "return_1m",
+              "return_3m",
               "return_6m",
               "momentum_12_1",
               "high_52w_ratio",
@@ -24497,6 +24595,18 @@
             ],
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
+          },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
           },
           "return_6m": {
             "anyOf": [
@@ -25247,6 +25357,18 @@
             ],
             "description": "Return over 5 trading days; without a price history, the provider's 5-day return.",
             "title": "Return 1W"
+          },
+          "return_3m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Return over 63 trading days; without a price history, the provider's 13-week price return.",
+            "title": "Return 3M"
           },
           "return_6m": {
             "anyOf": [
@@ -28563,7 +28685,7 @@
   },
   "info": {
     "title": "PyQxel",
-    "version": "0.5.13"
+    "version": "0.5.14"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -31167,6 +31289,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31398,6 +31521,28 @@
         ]
       }
     },
+    "/api/v1/picks/background/request": {
+      "get": {
+        "description": "The request your latest list or prompt made in the background was asked with: its\naccounts, their cash and which count as untaxed, the notes, and the additional context,\nso the app can say what a built prompt holds on any device, whatever its form says now.\nReturns 404 when none was asked for, and 503 when the database is unavailable.",
+        "operationId": "read_background_request_api_v1_picks_background_request_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PicksRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What your latest background run was asked for",
+        "tags": [
+          "picks"
+        ]
+      }
+    },
     "/api/v1/picks/candidates": {
       "post": {
         "description": "The candidates a list of picks made with ``request`` would be chosen from: the\nscreener's leaders on each measure, with the measures each led on, then each ticker in\n``added_symbols`` the screener holds, and the added tickers it does not hold. It reads\nonly the stored screener, so it costs no request and no Anthropic tokens.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
@@ -31427,6 +31572,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31521,6 +31667,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31608,7 +31755,7 @@
     },
     "/api/v1/picks/first-pass/prompt": {
       "post": {
-        "description": "Return the first pass over the whole screener as one prompt per part, each to paste\ninto its own chat with Claude (a cheaper model such as Sonnet does well), and the\nanswers to send, in order, to ``/picks/first-pass/import``. When every eligible\nsecurity is already among the candidates, ``needed`` is false and there is nothing to\npaste: the main prompt weighs them all. No Anthropic key is needed.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
+        "description": "Return the first pass over the whole screener as one prompt per part, each to paste\ninto its own chat with Claude (Sonnet at High effort does well), and the\nanswers to send, in order, to ``/picks/first-pass/import``. When every eligible\nsecurity is already among the candidates, ``needed`` is false and there is nothing to\npaste: the main prompt weighs them all. No Anthropic key is needed.\n\nReturns 503 when you have no screener yet or the database is unavailable.",
         "operationId": "export_first_pass_prompts_api_v1_picks_first_pass_prompt_post",
         "requestBody": {
           "content": {
@@ -31635,6 +31782,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -31931,6 +32079,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32045,6 +32194,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32263,6 +32413,7 @@
                     },
                     "recurring": false,
                     "sell_at_end": true,
+                    "skip_small_trades": false,
                     "weights": "ideal"
                   },
                   "rebuild": false,
@@ -32485,7 +32636,7 @@
     },
     "/api/v1/picks/{picks_id}/checks/claude/import": {
       "post": {
-        "description": "Check Claude's answer to an exported check prompt, settle it as a check made in the\napp is (advice only on holdings still held, one each), and store it under the list,\nwith the model Claude named and the effort you used.\n\nReturns 404 for unknown lists or a context from another list, 409 once the holding\nperiod ended, 422 when the answer does not match the check's format, and 503 when\nthe database is unavailable.",
+        "description": "Check Claude's answer to an exported check prompt, settle it as a check made in the\napp is (advice only on holdings still held, one each), and store it under the list,\nwith the model Claude named and the effort you used.\n\nThe answer is settled against the data its prompt was made from: the one kept under\n``prompt_id``, else the ``context`` sent, else the list's newest prompt.\n\nReturns 404 for unknown lists, a context from another list, or a prompt no longer\nkept, 409 once the holding\nperiod ended, 422 when the answer does not match the check's format, and 503 when\nthe database is unavailable.",
         "operationId": "import_claude_check_api_v1_picks__picks_id__checks_claude_import_post",
         "parameters": [
           {
@@ -32539,7 +32690,7 @@
     },
     "/api/v1/picks/{picks_id}/checks/claude/prompt": {
       "post": {
-        "description": "Return exactly what a Claude check of the list would send Claude, from the same\nstate, fresh prices, and events. No Anthropic key is needed and nothing counts against\nyour AI limits. Paste ``prompt`` into Claude, then send its answer to\n``/{picks_id}/checks/claude/import`` with the ``context`` returned here.\n\nReturns 404, 409, 502, and 503 as the stream does.",
+        "description": "Return exactly what a Claude check of the list would send Claude, from the same\nstate, fresh prices, and events. No Anthropic key is needed and nothing counts against\nyour AI limits. Paste ``prompt`` into Claude, then send its answer to\n``/{picks_id}/checks/claude/import`` with the ``prompt_id`` returned here: what the\nprompt was made from is kept on the server for it.\n\nReturns 404, 409, 502, and 503 as the stream does.",
         "operationId": "export_check_prompt_api_v1_picks__picks_id__checks_claude_prompt_post",
         "parameters": [
           {
