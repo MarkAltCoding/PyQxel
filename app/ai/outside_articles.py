@@ -24,6 +24,7 @@ import hashlib
 import json
 import re
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -37,7 +38,7 @@ from app.ai.articles import (
     unread_sections,
 )
 from app.core.cache import cache_get, cache_set
-from app.core.text import inert
+from app.core.text import inert, listed
 from app.data.article_links import failing_publishers
 from app.data.articles import (
     WantedArticles,
@@ -88,6 +89,9 @@ Finnhub's, on its own links, which no batch lists any more."""
 GROUP_NAMES: dict[ArticleKind, str] = {"market": "Market news", "deals": "Deal news"}
 """What the market's and the deals' groups are called in a batch."""
 
+GROUP_NAME_CHARS: int = 40
+"""Longest name a group is listed by, as its schema takes."""
+
 SIDES: dict[Sentiment | None, str] = {
     "positive": "good news",
     "negative": "bad news",
@@ -121,7 +125,9 @@ paywall, or holds no article, mark it UNREADABLE and read that section's next un
 with the same label in its place (good news for good news, bad news for bad news, neutral \
 for neutral), so each stock keeps its count and both sides of its news. When no backup with \
 that label is left, take the section's next unused backup of any label; when none is left \
-at all, the section ends short. A link listed under two sections is written up once.
+at all, the section ends short. A link listed under more than one section, or marked "also \
+for" other tickers, is written up once, and that write-up covers what the page says about \
+every one of them, each named: their news is given to each from it.
 
 ## How to write each one
 
@@ -249,7 +255,7 @@ def article_jobs(
             links = sorted([*first, *backups], key=lambda h: h.rank or 0)
             groups.append(
                 ArticleGroup(
-                    name=GROUP_NAMES.get(job.kind, name)[:40],
+                    name=GROUP_NAMES.get(job.kind, name)[:GROUP_NAME_CHARS],
                     count=len(first),
                     links=[_link(h, resolved, id(h) in chosen) for h in links],
                 )
@@ -289,23 +295,41 @@ def _listed_once(
     every stock whose job holds its link. No page is then fetched twice, and a batch asks
     for as many write-ups as it can be credited with. A group left with none is dropped."""
     chosen: set[str] = set()
-    listed = []
+    kept = []
     for job, group in members:
         shared = sum(1 for link in group.links if link.first and link.link in chosen)
         links = [link for link in group.links if link.link not in chosen]
         chosen.update(link.link for link in links if link.first)
         count = min(group.count - shared, len(links))
         if count > 0:
-            listed.append((job, group.model_copy(update={"count": count, "links": links})))
-    return listed
+            kept.append((job, group.model_copy(update={"count": count, "links": links})))
+    return kept
 
 
-def _section(job: ArticleJob, group: ArticleGroup) -> str:
+def stocks_listing(jobs: Sequence[ArticleJob]) -> dict[str, list[str]]:
+    """Every company each link is listed for, by link, over all of ``jobs``: one roundup
+    can hold news of several stocks, and its write-up has to serve each of them."""
+    names: dict[str, list[str]] = {}
+    for job in jobs:
+        for group in job.groups if job.kind == "company" else []:
+            for link in group.links:
+                if group.name not in names.setdefault(link.link, []):
+                    names[link.link].append(group.name)
+    return names
+
+
+def _section(job: ArticleJob, group: ArticleGroup, stocks: Mapping[str, Sequence[str]]) -> str:
     """One group's part of a batch: its count, then its first choices and its backups,
-    each with its label and publisher."""
+    each with its label, its publisher, and the other companies in ``stocks`` it is listed
+    for."""
 
     def line(link: OutsideLink) -> str:
-        return f"- {SIDES[link.sentiment]}, {link.publisher or 'unknown publisher'}: {link.link}"
+        others = [name for name in stocks.get(link.link, []) if name != group.name]
+        also = f" (also for {listed(others)})" if others else ""
+        return (
+            f"- {SIDES[link.sentiment]}, {link.publisher or 'unknown publisher'}{also}: "
+            f"{link.link}"
+        )
 
     words = _words(job.max_chars)
     noun = "write-up" if group.count == 1 else "write-ups"
@@ -321,8 +345,14 @@ def _section(job: ArticleJob, group: ArticleGroup) -> str:
     return "\n".join(parts)
 
 
-def batch_prompt(number: int, of: int, members: Sequence[tuple[ArticleJob, ArticleGroup]]) -> str:
-    """The message to paste into one article chat on claude.ai."""
+def batch_prompt(
+    number: int,
+    of: int,
+    members: Sequence[tuple[ArticleJob, ArticleGroup]],
+    stocks: Mapping[str, Sequence[str]] | None = None,
+) -> str:
+    """The message to paste into one article chat on claude.ai; ``stocks`` names every
+    company each link is listed for, in any batch (:func:`stocks_listing`)."""
     scopes = []
     if any(job.kind == "company" for job, _ in members):
         chars = next(job.max_chars for job, _ in members if job.kind == "company")
@@ -330,7 +360,7 @@ def batch_prompt(number: int, of: int, members: Sequence[tuple[ArticleJob, Artic
     if any(job.kind != "company" for job, _ in members):
         chars = next(job.max_chars for job, _ in members if job.kind != "company")
         scopes.append(MARKET_SCOPE.format(scope=_scope(chars), words=_words(chars)))
-    listing = "\n\n".join(_section(job, group) for job, group in members)
+    listing = "\n\n".join(_section(job, group, stocks or {}) for job, group in members)
     return OUTSIDE_ARTICLES_PROMPT.format(
         number=number,
         of=of,
@@ -349,6 +379,7 @@ def article_batches(
     whole in one batch, the most important first; a group asking more than ``per_chat``
     has a batch of its own. An article is listed under the first stock that chose it
     (:func:`_listed_once`)."""
+    stocks = stocks_listing(jobs)
     chunks: list[list[tuple[ArticleJob, ArticleGroup]]] = []
     count = 0
     for job, group in _listed_once(_ordered(jobs)):
@@ -370,7 +401,7 @@ def article_batches(
                 )
                 for _, group in members
             ],
-            prompt=batch_prompt(number, len(chunks), members),
+            prompt=batch_prompt(number, len(chunks), members, stocks),
             filename=f"pyqxel-articles-batch-{number}-of-{len(chunks)}-prompt.md",
         )
         for number, members in enumerate(chunks, start=1)
@@ -419,10 +450,10 @@ def batch_write_ups(groups: Sequence[BatchGroup], response: str) -> tuple[dict[s
     """The write-ups in one pasted answer, by link, for the links its batch listed alone,
     as the app reads its own answers (:func:`~app.ai.articles.sections`), and how many
     sections named a link the batch did not list, left out."""
-    listed = [link for group in groups for link in group.links]
+    links = [link for group in groups for link in group.links]
     text = _plain_marks(response)
-    found = sections(text, listed)
-    allowed = set(listed)
+    found = sections(text, links)
+    allowed = set(links)
     named = {mark.group(1) for mark in _MARK.finditer(text)} - {END_MARK.split()[-1]}
     return found, len(named - allowed)
 
@@ -430,8 +461,8 @@ def batch_write_ups(groups: Sequence[BatchGroup], response: str) -> tuple[dict[s
 def batch_reasons(groups: Sequence[BatchGroup], response: str) -> dict[str, UnreadableReason]:
     """Why each link of one pasted answer that its batch listed was not read, by link
     (:func:`~app.ai.articles.unread_sections`): the reason it gave, or ``other``."""
-    listed = [link for group in groups for link in group.links]
-    return unread_sections(_plain_marks(response), listed)
+    links = [link for group in groups for link in group.links]
+    return unread_sections(_plain_marks(response), links)
 
 
 def batch_count(groups: Sequence[BatchGroup], response: str) -> ArticleBatchCount:
@@ -483,8 +514,8 @@ def answer_outcomes(
         for link, reason in batch_reasons(groups, answer.response).items():
             if reason in SITE_REASONS:
                 counts.setdefault(publisher_host(link), [0, 0])[1] += 1
-        listed = sorted({link for group in groups for link in group.links})
-        digest = hashlib.sha256(json.dumps([listed, answer.response]).encode()).hexdigest()[:32]
+        links = sorted({link for group in groups for link in group.links})
+        digest = hashlib.sha256(json.dumps([links, answer.response]).encode()).hexdigest()[:32]
         out.append((digest, {host: (read, failed) for host, (read, failed) in counts.items()}))
     return out
 
@@ -526,27 +557,6 @@ def _key(headline: NewsHeadline | OutsideLink) -> tuple[str, str]:
     return headline.headline, _moment(headline.published_at)
 
 
-def _filled(
-    headlines: list[NewsHeadline],
-    texts: Mapping[tuple[str, str], str],
-    cleared: set[tuple[str, str]],
-    applied: set[tuple[str, str]],
-) -> list[NewsHeadline]:
-    """``headlines`` with each listed article's write-up, or none when it has none; the
-    write-ups given a headline are added to ``applied``."""
-    out = []
-    for headline in headlines:
-        key = _key(headline)
-        if key in texts:
-            applied.add(key)
-            out.append(headline.model_copy(update={"text": texts[key]}))
-        elif key in cleared and headline.text is not None:
-            out.append(headline.model_copy(update={"text": None}))
-        else:
-            out.append(headline)
-    return out
-
-
 def _answered_groups(
     answer: ArticleAnswer, batch: ArticleBatch | None, planned: set[str]
 ) -> list[BatchGroup]:
@@ -564,6 +574,39 @@ def _answered_groups(
 Completed = TypeVar("Completed", PicksContext, PortfolioContext)
 """A context whose articles a batch step fills: a list of picks' or a portfolio review's."""
 
+Listed = tuple[ArticleKind, str, tuple[str, str]]
+"""One group's article: its kind, whose it is (:func:`_owner`), and what finds its
+headline."""
+
+
+def _owner(kind: ArticleKind, name: str) -> str:
+    """Whose articles a group's are: a company's, by its ticker; the market's and the
+    deals' have one group each, whatever it is called."""
+    return name if kind == "company" else ""
+
+
+@dataclass(frozen=True)
+class _Answered:
+    """One pasted answer as it is read: the groups it was for, and its write-ups by link."""
+
+    number: int
+    groups: list[BatchGroup]
+    texts: dict[str, str]
+
+    def holds(self, name: str) -> bool:
+        """Whether the group called ``name`` is in this answer's batch."""
+        return any(group.name == name for group in self.groups)
+
+
+def _write_up_for(name: str, link: str, answers: Sequence[_Answered]) -> str | None:
+    """The write-up of ``link`` for the group called ``name``: from the answer to the batch
+    that group is in, else from another batch's. One article can be listed for several
+    stocks in several batches, and each answer is written for its own."""
+    given = [answer for answer in answers if link in answer.texts]
+    own = [answer for answer in given if answer.holds(name)]
+    best = (own or given)[:1]
+    return best[0].texts[link] if best else None
+
 
 def with_write_ups(
     context: Completed,
@@ -573,91 +616,94 @@ def with_write_ups(
 ) -> tuple[Completed, OutsideArticles]:
     """``context`` (a list of picks' or a review's) with the write-ups in ``answers`` (one
     per batch pasted, in any order), and ``articles`` saying what they gave. Each answer
-    keeps only the links its batch listed; each job's write-ups are then chosen among as
-    the app chooses among the pages it could read (:func:`~app.data.articles.kept_among`),
-    cut as it cuts a write-up, and made unable to close the tags they are given in. A
-    listed article with no write-up keeps its headline and summary; a batch with no answer
-    is listed in ``skipped``."""
+    keeps only the links its batch listed, and a stock takes its own batch's write-up of an
+    article before another batch's (:func:`_write_up_for`); each job's write-ups are then
+    chosen among as the app chooses among the pages it could read
+    (:func:`~app.data.articles.kept_among`), cut as it cuts a write-up, and made unable to
+    close the tags they are given in. A listed article with no write-up keeps its headline
+    and summary; a batch with no answer is listed in ``skipped``."""
     by_number = {batch.number: batch for batch in articles.batches}
     planned = {link.link for job in articles.jobs for group in job.groups for link in group.links}
-    found: dict[str, str] = {}
-    answered: set[int] = set()
+    given: list[_Answered] = []
     for answer in answers:
         batch = by_number.get(answer.number)
         if batch is None and answer.groups is None:
             continue
-        answered.add(answer.number)
-        texts, _ = batch_write_ups(_answered_groups(answer, batch, planned), answer.response)
-        for address, text in texts.items():
-            found.setdefault(address, text)
-    filled: dict[ArticleKind, dict[tuple[str, str], str]] = {
-        "company": {},
-        "market": {},
-        "deals": {},
-    }
-    cleared: dict[ArticleKind, set[tuple[str, str]]] = {
-        "company": set(),
-        "market": set(),
-        "deals": set(),
-    }
-    links: dict[tuple[ArticleKind, tuple[str, str]], str] = {}
+        groups = _answered_groups(answer, batch, planned)
+        texts, _ = batch_write_ups(groups, answer.response)
+        given.append(_Answered(answer.number, groups, texts))
+    found = {link for answer in given for link in answer.texts}
+    filled: dict[Listed, str] = {}
+    links: dict[Listed, tuple[str, str]] = {}
+    cleared: set[Listed] = set()
     for job in articles.jobs:
         ranked = [[_headline(link) for link in group.links] for group in job.groups]
-        kept = set(
-            kept_among(ranked, job.each, job.total, job.first_groups, job.first_each, set(found))
-        )
+        kept = set(kept_among(ranked, job.each, job.total, job.first_groups, job.first_each, found))
         for group in job.groups:
-            for listed in group.links:
-                key = _key(listed)
-                cleared[job.kind].add(key)
-                if listed.link in kept and key not in filled[job.kind]:
-                    written = write_up(found[listed.link], job.max_chars)
-                    filled[job.kind][key] = inert(written, *INERT_TAGS)
-                    links[(job.kind, key)] = listed.link
-    applied: dict[ArticleKind, set[tuple[str, str]]] = {
-        "company": set(),
-        "market": set(),
-        "deals": set(),
-    }
+            for link in group.links:
+                key: Listed = (job.kind, _owner(job.kind, group.name), _key(link))
+                cleared.add(key)
+                if link.link not in kept or key in filled:
+                    continue
+                text = _write_up_for(group.name, link.link, given)
+                if text is not None:
+                    filled[key] = inert(write_up(text, job.max_chars), *INERT_TAGS)
+                    links[key] = (group.name, link.link)
+    applied: set[Listed] = set()
 
-    def fill(headlines: list[NewsHeadline], kind: ArticleKind) -> list[NewsHeadline]:
-        return _filled(headlines, filled[kind], cleared[kind], applied[kind])
+    def fill(
+        headlines: list[NewsHeadline], kind: ArticleKind, name: str = ""
+    ) -> list[NewsHeadline]:
+        """``headlines`` with each listed article's write-up, or none when it has none."""
+        out = []
+        for headline in headlines:
+            key: Listed = (kind, name, _key(headline))
+            if key in filled:
+                applied.add(key)
+                out.append(headline.model_copy(update={"text": filled[key]}))
+            elif key in cleared and headline.text is not None:
+                out.append(headline.model_copy(update={"text": None}))
+            else:
+                out.append(headline)
+        return out
 
     # A list's companies are its candidates; a review's, its holdings and candidates.
     field = "candidate_events" if isinstance(context, PicksContext) else "holding_events"
     events = [
-        event.model_copy(update={"headlines": fill(event.headlines, "company")})
+        event.model_copy(
+            update={"headlines": fill(event.headlines, "company", event.symbol[:GROUP_NAME_CHARS])}
+        )
         for event in getattr(context, field)
     ]
     market = context.market
     if market is not None:
-        market = market.model_copy(update={"headlines": fill(market.headlines, "market")})
+        stories = fill(market.headlines, "market")
+        market = market.model_copy(update={"headlines": stories})
     deals = fill(context.deal_headlines, "deals")
-    # Only write-ups given a headline the prompt still holds count as found.
-    used = {links[(kind, key)] for kind, keys in applied.items() for key in keys}
+    # Only write-ups given a headline the prompt still holds count as found, and each batch
+    # counts them as its pasted answer was counted (:func:`batch_count`).
+    placed = {links[key] for key in applied}
+    gave = {
+        answer.number: sum(
+            min(group.count, len({link for link in group.links if (group.name, link) in placed}))
+            for group in answer.groups
+        )
+        for answer in given
+    }
     completed = context.model_copy(
         update={field: events, "market": market, "deal_headlines": deals}
     )
     if isinstance(completed, PicksContext):
         completed = with_backdrop_gaps(completed)
     batches = [
-        batch.model_copy(
-            update={
-                "found": (
-                    len({link for group in batch.groups for link in group.links} & used)
-                    if batch.number in answered
-                    else None
-                )
-            }
-        )
-        for batch in articles.batches
+        batch.model_copy(update={"found": gave.get(batch.number)}) for batch in articles.batches
     ]
     return completed, articles.model_copy(
         update={
             "batches": batches,
             "pending": False,
-            "found": sum(len(keys) for keys in applied.values()),
-            "skipped": sorted(set(by_number) - answered),
+            "found": sum(gave.values()),
+            "skipped": sorted(set(by_number) - set(gave)),
             "effort": effort,
         }
     )

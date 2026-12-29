@@ -522,6 +522,55 @@ def test_an_article_two_stocks_chose_is_listed_once_and_credited_to_both(
     assert written == {"S0": 2, "S1": 2, "S2": 2}, "the shared write-up counts for both stocks"
     assert [b.found for b in done.batches] == [b.asked for b in batches], "the counts agree"
     assert done.found == done.asked == 4
+    # Each batch names every stock its article is listed for, wherever that stock is.
+    assert "also for S1 and S2" not in batches[0].prompt
+    assert "(also for S1): https://news.example/S0/0" in batches[0].prompt
+    assert "(also for S2): https://news.example/S0/1" in batches[0].prompt
+    assert "also for" not in batches[1].prompt.split("## The articles")[1]
+
+
+def test_a_shared_articles_write_up_goes_to_the_stock_its_batch_wrote_it_for(
+    screener: list[PicksContext], no_reading: None  # noqa: F811
+) -> None:
+    """On December 27, 2026, the Fly's roundup of December 18 was written up for Hasbro in
+    batch 5 and for CNX, which Mizuho had cut, in batch 7; CNX was given Hasbro's."""
+    assert client.post(PICKS, json={}).status_code == 200
+    fly = _labeled("fly-roundup", 3, "neutral", "The Fly")
+    groups = {
+        name: [*(_labeled(f"{name}{n}", n, "positive") for n in range(2)), fly]
+        for name in ("HAS", "CNX")
+    }
+    wanted = _wanted(list(groups.values()), 2, names=list(groups))
+    [job] = outside.article_jobs([wanted], {})
+    batches = outside.article_batches([job], per_chat=2)
+    assert [[g.name for g in b.groups] for b in batches] == [["HAS"], ["CNX"]]
+    assert all(fly.link in b.groups[0].links for b in batches), "a backup for both stocks"
+    assert "(also for CNX): https://news.example/fly-roundup" in batches[0].prompt
+    assert "(also for HAS): https://news.example/fly-roundup" in batches[1].prompt
+    context = screener[0].model_copy(
+        update={
+            "candidate_events": [
+                CandidateEvents(symbol=name, headlines=found) for name, found in groups.items()
+            ]
+        }
+    )
+    plan = outside.articles_from_jobs([job]).model_copy(update={"batches": batches})
+    hasbro = f"=== {fly.link}\nHasbro was cut to Hold on slower toy sales this quarter.\n"
+    cnx = f"=== {fly.link}\nMizuho cut CNX to Underperform on weaker gas prices ahead.\n"
+
+    def texts(*answers: ArticleAnswer) -> dict[str, str | None]:
+        completed, _ = outside.with_write_ups(context, plan, answers)
+        return {
+            event.symbol: next(h.text for h in event.headlines if h.headline == "fly-roundup")
+            for event in completed.candidate_events
+        }
+
+    both = texts(ArticleAnswer(number=1, response=hasbro), ArticleAnswer(number=2, response=cnx))
+    assert both["CNX"] is not None and "Mizuho" in both["CNX"]
+    assert both["HAS"] is not None and "Hasbro" in both["HAS"]
+    # With none from its own batch, a stock still gets another batch's.
+    alone = texts(ArticleAnswer(number=1, response=hasbro))
+    assert alone["CNX"] is not None and "Hasbro" in alone["CNX"]
 
 
 def test_a_whole_screener_list_with_all_its_data_may_name_hundreds_of_stocks() -> None:
