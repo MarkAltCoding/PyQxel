@@ -212,6 +212,58 @@ test('Settings says an Anthropic key is optional, since Claude works outside the
   await expect(page.locator('#provider-keys')).toContainText('this key is not required')
 })
 
+test('a key goes only in the field chosen, hidden, and no field looks like a password', async ({
+  page,
+  context,
+}, info) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await signIn(page)
+  await page.goto('/settings')
+  const card = page.locator('#provider-keys')
+  const anthropic = card.getByLabel('Anthropic API key')
+  await expect(anthropic).toBeVisible()
+  // Phones take password fields side by side for a new password and its confirmation.
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  const fields = card.locator('input[name$=-key]')
+  const names = await fields.evaluateAll((all) =>
+    all.map((field) => [
+      (field as HTMLInputElement).name,
+      field.id,
+      field.getAttribute('autocomplete'),
+    ]),
+  )
+  expect(names.length).toBeGreaterThan(4)
+  expect(new Set(names.map(([name]) => name)).size).toBe(names.length)
+  expect(names.every(([name, id, fill]) => name === id && fill === 'off')).toBe(true)
+
+  await page.evaluate(() => navigator.clipboard.writeText('sk-ant-pasted'))
+  await anthropic.focus()
+  await page.keyboard.press('ControlOrMeta+V')
+  await expect(anthropic).toHaveValue('sk-ant-pasted')
+  expect(
+    await fields.evaluateAll((all) => all.filter((f) => (f as HTMLInputElement).value)),
+  ).toHaveLength(1)
+  await expect(anthropic).toHaveCSS('-webkit-text-security', 'disc')
+  // Hidden as a password is, so it cannot be copied back out.
+  await page.evaluate(() => navigator.clipboard.writeText('before'))
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.press('ControlOrMeta+C')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before')
+  await anthropic.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('key-field.png') })
+})
+
+test('a browser that cannot hide a text field gets a password field for a key', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    CSS.supports = () => false
+  })
+  await signIn(page)
+  await page.goto('/settings')
+  await expect(page.getByLabel('Anthropic API key')).toHaveAttribute('type', 'password')
+})
+
 test('Settings lists the signed-in devices, and revokes one', async ({ page, request }, info) => {
   // A key for a script, named for this run, to revoke from the page.
   const name = `Lost laptop ${info.project.name}`

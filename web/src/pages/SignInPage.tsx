@@ -18,6 +18,7 @@ import {
 import { PasswordSignIn } from '../auth/PasswordSignIn'
 import { TwoFactorStep } from '../auth/TwoFactorStep'
 import { useAuth } from '../auth/useAuth'
+import { KeyField } from '../components/KeyField'
 import { ErrorNotice, Notice } from '../components/Notice'
 import { OpenInBrowserDialog } from '../components/OpenInBrowserDialog'
 
@@ -270,11 +271,9 @@ export function SignInPage() {
           )}
           <label className="field">
             <span>API key</span>
-            <input
-              type="password"
-              // Not "current-password", so a password manager fills the email form instead.
-              autoComplete="off"
-              spellCheck={false}
+            {/* Not a password field, so a password manager fills the email form instead. */}
+            <KeyField
+              name="pyqxel-key"
               required
               value={key}
               onChange={(event) => setKey(event.target.value)}

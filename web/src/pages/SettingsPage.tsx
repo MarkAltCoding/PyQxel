@@ -53,6 +53,7 @@ import {
   USAGE_QUERY_KEY,
   type AskingPage,
 } from '../lib/usage'
+import { KeyField } from '../components/KeyField'
 import { CardSkeleton } from '../components/PageSkeleton'
 import { Card } from '../components/Card'
 
@@ -545,10 +546,8 @@ function KeyForm({
             show its whole placeholder. */}
         <label className="field" style={{ flex: '1 1 200px', maxWidth: 420 }}>
           <span className="visually-hidden">{provider.name} API key</span>
-          <input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
+          <KeyField
+            name={`${provider.account.replaceAll('_', '-')}-key`}
             placeholder={current.configured ? 'Paste a new key' : 'Paste your key'}
             value={value}
             onChange={(event) => setValue(event.target.value)}
