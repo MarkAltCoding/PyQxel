@@ -433,6 +433,42 @@ main {
   }
 }
 
+/* ── A page whose code or data is on its way ── */
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 160px;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  animation: skeleton 1.4s ease-in-out infinite alternate;
+}
+
+.skeleton-line:first-child {
+  width: 40%;
+  height: 20px;
+}
+
+.skeleton-line:last-child {
+  width: 70%;
+}
+
+@keyframes skeleton {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
+
 /* ── Page structure ── */
 .page-header {
   display: flex;

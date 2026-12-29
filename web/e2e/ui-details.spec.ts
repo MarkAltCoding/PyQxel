@@ -145,6 +145,50 @@ test('the Stock page explains EWMA when it stands in for GARCH, and GARCH when u
   await expect(page.getByRole('tooltip')).toContainText('big moves tend to follow big moves')
 })
 
+test('a tab shows its page’s heading at once, while its code and the account load', async ({
+  page,
+}, info) => {
+  await signIn(page)
+  // The saved settings and the pages' code are held back, as on a slow connection.
+  let release = () => {}
+  const held = new Promise<void>((go) => (release = go))
+  await page.route('**/api/v1/me/saved', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.route('**/assets/PortfolioPage-*.js', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/')
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  await tabs.getByRole('link', { name: 'Portfolio' }).click()
+  await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible()
+  await expect(page.locator('main').getByRole('status')).toHaveText('Loading…')
+  await expect(tabs.getByRole('link', { name: 'Portfolio' })).toHaveClass(/active/)
+  await page.screenshot({ path: info.outputPath('skeleton.png') })
+  release()
+  await expect(page.getByText(/Your holdings, how they could fare/)).toBeVisible()
+  await expect(page.locator('[data-skeleton]')).toHaveCount(0)
+
+  // One page's place is never left holding another's.
+  await tabs.getByRole('link', { name: 'Markets' }).click()
+  await expect(page.getByRole('heading', { name: 'Markets', level: 1 })).toBeVisible()
+  await expect(page.getByText(/Your holdings, how they could fare/)).toHaveCount(0)
+})
+
+test('a page whose code cannot load says so, and offers a reload', async ({ page }) => {
+  await signIn(page)
+  await page.route('**/assets/BacktestPage-*.js', (route) => route.abort())
+  await page.goto('/')
+  await page
+    .getByRole('navigation', { name: 'Main' })
+    .getByRole('link', { name: 'Backtest' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'This page needs a reload' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible()
+})
+
 test('outside Claude is easy to find, and says why to use it', async ({ page }) => {
   await openSeededPortfolio(page)
   await page

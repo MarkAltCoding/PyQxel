@@ -9,7 +9,14 @@ import { startSavedState, useSavedStateReady } from '../lib/savedState'
  * in, it first brings in what the account has saved (drafts, screens, answers, and
  * choices), so every page opens with them, in any browser.
  */
-export function RequireKey({ children }: { children: ReactNode }) {
+export function RequireKey({
+  children,
+  waiting,
+}: {
+  children: ReactNode
+  /** Shown while the saved settings are on their way; it must read none of them. */
+  waiting: ReactNode
+}) {
   const { apiKey } = useAuth()
   const { pathname, search, hash } = useLocation()
   const ready = useSavedStateReady()
@@ -19,12 +26,5 @@ export function RequireKey({ children }: { children: ReactNode }) {
   if (!apiKey) {
     return <Navigate to="/signin" replace state={{ from: `${pathname}${search}${hash}` }} />
   }
-  if (!ready) {
-    return (
-      <div className="empty" role="status" aria-label="Loading your saved settings">
-        <div className="spinner" style={{ margin: '0 auto' }} />
-      </div>
-    )
-  }
-  return children
+  return ready ? children : waiting
 }

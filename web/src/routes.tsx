@@ -1,10 +1,12 @@
 import { NativeSignInLinks } from './auth/NativeSignInLinks'
 import { RequireKey } from './components/RequireKey'
 import { Layout } from './components/Layout'
+import { LazyPage } from './components/LazyPage'
 import { MovedTo } from './components/MovedTo'
 import { PageTitle } from './components/PageTitle'
 import { PublicLayout } from './components/PublicLayout'
 import { RouteError } from './components/RouteError'
+import { pageCode } from './lib/pageCode'
 import { HomePage } from './pages/HomePage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { PrivacyPage } from './pages/PrivacyPage'
@@ -14,11 +16,22 @@ import { RecoverPage } from './pages/RecoverPage'
 import { SetPasswordPage } from './pages/SetPasswordPage'
 import { SignInPage } from './pages/SignInPage'
 
-/** A page loaded only when it is first opened, so the app's first load carries the page
- * it shows and not every other: each is its own chunk. */
-function page<M extends Record<string, unknown>>(load: () => Promise<M>, name: keyof M) {
-  return async () => ({ Component: (await load())[name] as React.ComponentType })
+/** Each page's code is a chunk of its own, so the app's first load carries the page it
+ * shows and not every other; the rest are fetched once it has settled, in this order. */
+const PAGES = {
+  picks: pageCode(() => import('./pages/PicksPage'), 'PicksPage'),
+  portfolio: pageCode(() => import('./pages/PortfolioPage'), 'PortfolioPage'),
+  markets: pageCode(() => import('./pages/MarketsPage'), 'MarketsPage'),
+  screener: pageCode(() => import('./pages/ScreenerPage'), 'ScreenerPage'),
+  settings: pageCode(() => import('./pages/SettingsPage'), 'SettingsPage'),
+  stock: pageCode(() => import('./pages/StockPage'), 'StockPage'),
+  backtest: pageCode(() => import('./pages/BacktestPage'), 'BacktestPage'),
+  refresh: pageCode(() => import('./pages/RefreshSchedulePage'), 'RefreshSchedulePage'),
 }
+
+/** The page `name`, keyed so that React never takes one page for another that opens in
+ * its place. */
+const lazyPage = (name: keyof typeof PAGES) => <LazyPage key={name} code={PAGES[name]} />
 
 export const routes = [
   {
@@ -49,8 +62,8 @@ export const routes = [
       },
       {
         element: (
-          <RequireKey>
-            <Layout />
+          <RequireKey waiting={<Layout waiting />}>
+            <Layout pages={Object.values(PAGES)} />
           </RequireKey>
         ),
         children: [
@@ -58,34 +71,34 @@ export const routes = [
           {
             // Its tabs are children, so the page stays mounted between them.
             path: '/stocks/:symbol',
-            lazy: page(() => import('./pages/StockPage'), 'StockPage'),
+            element: lazyPage('stock'),
             children: [{ index: true }, { path: 'risk' }, { path: 'news' }, { path: 'report' }],
           },
-          { path: '/markets', lazy: page(() => import('./pages/MarketsPage'), 'MarketsPage') },
+          { path: '/markets', element: lazyPage('markets') },
           {
             // Its tabs are children, so the page stays mounted between them.
             path: '/portfolio',
-            lazy: page(() => import('./pages/PortfolioPage'), 'PortfolioPage'),
+            element: lazyPage('portfolio'),
             children: [{ index: true }, { path: 'risk' }, { path: 'review' }],
           },
-          { path: '/backtest', lazy: page(() => import('./pages/BacktestPage'), 'BacktestPage') },
-          { path: '/screener', lazy: page(() => import('./pages/ScreenerPage'), 'ScreenerPage') },
+          { path: '/backtest', element: lazyPage('backtest') },
+          { path: '/screener', element: lazyPage('screener') },
           {
             // Its two tabs are children, so the page stays mounted between them.
             path: '/picks',
-            lazy: page(() => import('./pages/PicksPage'), 'PicksPage'),
+            element: lazyPage('picks'),
             children: [{ index: true }, { path: 'new' }],
           },
           // Claude's Picks was a tab of the Screener before it had its own page.
           { path: '/screener/picks', element: <MovedTo to="/picks" /> },
           {
             path: '/screener/refresh',
-            lazy: page(() => import('./pages/RefreshSchedulePage'), 'RefreshSchedulePage'),
+            element: lazyPage('refresh'),
           },
           {
             // Its tabs are children, so the page stays mounted between them.
             path: '/settings',
-            lazy: page(() => import('./pages/SettingsPage'), 'SettingsPage'),
+            element: lazyPage('settings'),
             children: [{ index: true }, { path: 'billing' }, { path: 'account' }],
           },
           { path: '*', element: <NotFoundPage /> },

@@ -53,6 +53,7 @@ import {
   USAGE_QUERY_KEY,
   type AskingPage,
 } from '../lib/usage'
+import { CardSkeleton } from '../components/PageSkeleton'
 import { Card } from '../components/Card'
 
 type ProviderAccount = ProviderName
@@ -280,6 +281,7 @@ export function SettingsPage() {
         </nav>
       </header>
       {account.error !== null && <ErrorNotice error={account.error} />}
+      {account.isLoading && <CardSkeleton />}
       {data && tab === 'keys' && (
         <>
           <FeatureSummary account={data} />

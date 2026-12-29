@@ -20,8 +20,15 @@ const TITLES: [prefix: string, title: string][] = [
   ['/settings', 'Settings'],
 ]
 
-/** The title for the page at `pathname`: a stock's page is named by its symbol. */
+/** The title for the page at `pathname`. */
 export function pageTitle(pathname: string): string {
+  const name = pageName(pathname)
+  return name ? `${name} · ${SITE}` : SITE
+}
+
+/** The name of the page at `pathname`, a stock's page being named by its symbol; null for
+ * the home page and any address with no page. */
+export function pageName(pathname: string): string | null {
   const stock = /^\/stocks\/([^/]+)/.exec(pathname)
   if (stock) {
     let symbol = stock[1] ?? ''
@@ -30,8 +37,8 @@ export function pageTitle(pathname: string): string {
     } catch {
       // A malformed address keeps its symbol as written.
     }
-    return `${symbol.toUpperCase()} · ${SITE}`
+    return symbol.toUpperCase()
   }
   const found = TITLES.find(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`))
-  return found ? `${found[1]} · ${SITE}` : SITE
+  return found ? found[1] : null
 }
