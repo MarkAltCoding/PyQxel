@@ -101,7 +101,10 @@ def news_context(
     # The most important good and bad stories are kept even when they rank lower.
     kept = balance_sentiment([article_label(a) for _, a in ranked], CONTEXT_ARTICLES)
     ranked = [ranked[position] for position in kept]
-    order = {index: rank for rank, (index, _) in enumerate(ranked)}
+    # What is read is chosen by rank: one article an event, before any second.
+    places = {id(article): index for index, article in ranked}
+    by_event = events_first([article for _, article in ranked], company)
+    order = {places[id(article)]: rank for rank, article in enumerate(by_event)}
     chosen = [(order[index], article) for index, article in sorted(ranked)]
     return NewsContext(
         start=news.start,
@@ -445,15 +448,112 @@ def research_ad(article: NewsArticle, company: CompanyNames | None = None) -> bo
     return not spots and _MARKET_WORTH.search(article.headline) is not None
 
 
+EVENT_HOURS: float = 72.0
+"""Furthest apart two articles may be published and still tell of one event."""
+
+EVENT_SHARED: float = 0.5
+"""Share of the shorter headline's telling words the other must hold, two at least, for the
+two to tell of one event."""
+
+_EVENT_WORD = re.compile(r"\$?(\d[\d,.]*)\s*(b|bn|billion|m|mn|million)\b|([a-z]+|\d+)")
+
+_SAME_WORDS: dict[str, str] = {
+    **dict.fromkeys(("acquire", "acquisition", "buy", "merger", "purchase", "takeover"), "deal"),
+    **dict.fromkeys(("appoint", "hire", "tap"), "name"),
+    "earning": "result",
+    "profit": "result",
+}
+"""Words headlines use for the same thing, told apart from no other here."""
+
+_PLAIN_WORDS: frozenset[str] = frozenset(
+    {"a", "after", "ahead", "all", "amid", "an", "analyst", "and", "are", "as", "at", "back",
+     "be", "beat", "buyer", "by", "can", "company", "corp", "could", "cut", "day", "down",
+     "drop", "fall", "for", "from", "gain", "get", "group", "ha", "high", "hold", "how", "in",
+     "inc", "into", "investor", "is", "it", "jump", "low", "lower", "ltd", "market", "may",
+     "more", "new", "news", "no", "not", "now", "of", "off", "on", "or", "out", "outlook",
+     "over", "price", "raise", "rating", "report", "rise", "say", "see", "sell", "set",
+     "share", "slip", "stock", "target", "than", "that", "the", "thi", "to", "today", "top",
+     "up", "update", "upgrade", "wa", "wall", "street", "what", "why", "will", "with", "year",
+     "you"}
+)  # fmt: skip
+"""Words that say nothing of which event a headline tells of, each without its ending."""
+
+
+def _event_words(headline: str, company: CompanyNames) -> set[str]:
+    """The words of ``headline`` that tell which event it is about: without the company's
+    own names, plain words, and endings, and with a sum of money as one word."""
+    text = headline
+    for pattern in (company.names, company.ticker):
+        if pattern is not None:
+            text = pattern.sub(" ", text)
+    words = set()
+    for amount, unit, word in _EVENT_WORD.findall(text.lower()):
+        if amount:
+            words.add(f"{amount.rstrip('.,')}{unit[0]}")
+            continue
+        for ending in ("ing", "ed", "es", "s"):
+            if len(word) > len(ending) + 2 and word.endswith(ending):
+                word = word.removesuffix(ending)
+                break
+        word = next((same for full, same in _SAME_WORDS.items() if word in (full, full[:-1])), word)
+        if len(word) > 1 and word not in _PLAIN_WORDS and f"{word}e" not in _PLAIN_WORDS:
+            words.add(word)
+    return words
+
+
+def events_first(articles: Sequence[NewsArticle], company: CompanyNames) -> list[NewsArticle]:
+    """``articles`` of ``company``, the most important first, with each one that tells of
+    the same event as one before it (:data:`EVENT_HOURS`, :data:`EVENT_SHARED`) moved after
+    the rest: the articles read are the first few, and two on one deal would cost the
+    company the news of another. The repeats stay, as backups."""
+    first: list[tuple[NewsArticle, set[str]]] = []
+    again: list[NewsArticle] = []
+    for article in articles:
+        words = _event_words(article.headline, company)
+
+        def same(other: NewsArticle, others: set[str]) -> bool:
+            hours = abs((article.published_at - other.published_at).total_seconds()) / 3600
+            shared = len(words & others)
+            fewest = min(len(words), len(others))
+            return hours <= EVENT_HOURS and shared >= 2 and shared >= EVENT_SHARED * fewest
+
+        if any(same(other, others) for other, others in first):
+            again.append(article)
+        else:
+            first.append((article, words))
+    return [article for article, _ in first] + again
+
+
+_YAHOO_STUB = re.compile(
+    r"^https?://(?:[\w-]+\.)*yahoo\.com/m/([0-9a-f-]{16,})(?:/|$)", re.IGNORECASE
+)
+"""The address of a Yahoo page that opens another publisher's story, and the story's id."""
+
+
+def _once(articles: Sequence[NewsArticle]) -> list[NewsArticle]:
+    """``articles`` with one link for each story Yahoo gives the same id."""
+    seen: set[str] = set()
+    kept = []
+    for article in articles:
+        stub = _YAHOO_STUB.match(article.url)
+        if stub and stub[1].lower() in seen:
+            continue
+        if stub:
+            seen.add(stub[1].lower())
+        kept.append(article)
+    return kept
+
+
 def company_articles(
     articles: Sequence[NewsArticle], company: CompanyNames
 ) -> tuple[list[NewsArticle], CompanyNames]:
     """``articles`` without those that are no news of ``company``: market research ads
     (:func:`research_ad`), and another's filed under it by mistake
     (:meth:`CompanyNames.mistaken`); and ``company`` as they show it to be known
-    (:func:`known_among`). A story that only mentions the company stays, ranked low."""
+    (:func:`known_among`). A story that only mentions the company stays, ranked low, and
+    one Yahoo links twice is given once."""
     company = known_among(company, articles)
-    kept = [a for a in articles if not research_ad(a, company) and not company.mistaken(a)]
+    kept = [a for a in _once(articles) if not research_ad(a, company) and not company.mistaken(a)]
     return kept, company
 
 

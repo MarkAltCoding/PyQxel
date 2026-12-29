@@ -34,6 +34,7 @@ from app.stats.news import (
     company_focus,
     company_headline_importance,
     company_names,
+    events_first,
     news_context,
     score_company_news,
     summarize_news,
@@ -829,3 +830,71 @@ def test_a_company_whose_name_is_unknown_loses_no_story_to_its_ticker() -> None:
     story = _story("Copper hits a record as supply tightens")
 
     assert company_articles([story], company_names("HG"))[0] == [story]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "name", "first", "again"),
+    [
+        (
+            "FIS",
+            "FIDELITY NATIONAL INFORMATION SERVICES, INC.",
+            "FIS names Jane Roe chief financial officer",
+            "FIS stock slips as finance chief exits, with Jane Roe to take over",
+        ),
+        (
+            "RKLB",
+            "ROCKET LAB CORP",
+            "Rocket Lab to buy Iridium for $8 billion",
+            "Rocket Lab shares fall on Iridium deal",
+        ),
+        (
+            "JLL",
+            "JONES LANG LASALLE INC",
+            "JLL closes $2 billion property fund",
+            "JLL raises $2bn for its latest property fund, topping its target",
+        ),
+    ],
+)
+def test_two_articles_on_one_event_do_not_take_two_places(
+    symbol: str, name: str, first: str, again: str
+) -> None:
+    """The second is kept as a backup, after every other event's article."""
+    stories = [_story(first), _story(again), _story("Regulators open a safety review")]
+    stories = [story.model_copy(update={"published_at": NVDA_NOW}) for story in stories]
+
+    ordered = events_first(stories, company_names(symbol, name))
+
+    assert [story.headline for story in ordered] == [first, stories[2].headline, again]
+    # Weeks apart, they are two events.
+    late = stories[1].model_copy(update={"published_at": NVDA_NOW - timedelta(days=9)})
+    apart = [stories[0], late, stories[2]]
+    assert events_first(apart, company_names(symbol, name)) == apart
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("Mizuho raises Nvidia price target to $300", "Barclays raises Nvidia price target"),
+        ("Nvidia wins $2 billion Navy contract", "Nvidia sets $2 billion buyback"),
+        ("Nvidia's third-quarter results top estimates", "Nvidia names a new finance chief"),
+        ("Why Nvidia stock is falling today", "Nvidia stock: is it a buy now?"),
+    ],
+)
+def test_different_events_keep_their_places(one: str, other: str) -> None:
+    stories = [_story(one), _story(other), _story("Nvidia sued over its patents")]
+    stories = [story.model_copy(update={"published_at": NVDA_NOW}) for story in stories]
+
+    assert events_first(stories, company_names("NVDA", NVDA_NAME)) == stories
+
+
+def test_a_story_yahoo_links_twice_is_given_once() -> None:
+    stub = "https://finance.yahoo.com/m/1c2d3e4f-aaaa-bbbb-cccc-0123456789ab"
+    stories = [
+        _story("Nvidia unveils a chip", url=f"{stub}/nvidia-unveils-a-chip.html"),
+        _story("Nvidia Unveils a New Chip", url=f"{stub}/nvidia-unveils.html?guccounter=1"),
+        _story("Nvidia opens a lab", url=stub.replace("1c2d", "9f8e")),
+    ]
+
+    kept, _ = company_articles(stories, company_names("NVDA", NVDA_NAME))
+
+    assert kept == [stories[0], stories[2]]

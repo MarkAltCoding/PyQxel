@@ -44,6 +44,7 @@ from app.stats.news import (
     company_headline_importance,
     company_articles,
     company_names,
+    events_first,
 )
 from app.stats.peers import percentile_in_sorted
 from app.stats.sentiment import article_label, balance_sentiment
@@ -782,7 +783,8 @@ def candidate_events(
         # The most important good and bad stories are kept even when they rank lower.
         labels = [article_label(article) for article in ranked]
         positions = balance_sentiment(labels, headlines_kept)
-        scored = [ranked[position] for position in positions]
+        # What is read is chosen by rank: one article an event, before any second.
+        scored = events_first([ranked[position] for position in positions], company)
         headlines = [
             NewsHeadline(
                 published_at=article.published_at,
