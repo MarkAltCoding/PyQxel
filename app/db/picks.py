@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.version import __version__
 from app.db.tables import (
+    PicksCheckPromptRecord,
     PicksCheckRecord,
     PicksCheckSettingsRecord,
     PicksRecord,
@@ -362,7 +363,7 @@ async def delete_picks(session: AsyncSession, user_id: str, picks_id: UUID) -> b
     if record is None or record.user_id != user_id:
         return False
     # Explicitly, since SQLite does not enforce the foreign keys' cascades.
-    for table in (PicksCheckRecord, PicksCheckSettingsRecord):
+    for table in (PicksCheckRecord, PicksCheckPromptRecord, PicksCheckSettingsRecord):
         await session.execute(delete(table).where(table.picks_id == record.id))
     # Portfolios that followed it keep their holdings and stop following.
     await session.execute(

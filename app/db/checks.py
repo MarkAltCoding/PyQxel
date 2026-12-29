@@ -14,7 +14,7 @@ from datetime import date, datetime, timezone
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.credentials import ProviderKeys
@@ -23,6 +23,7 @@ from app.db.picks import forget_outcome
 from app.db.tables import (
     CheckCredentialsRecord,
     NightlyRefreshRecord,
+    PicksCheckPromptRecord,
     PicksCheckRecord,
     PicksCheckSettingsRecord,
     ScheduledPicksRecord,
@@ -31,6 +32,7 @@ from app.db.tables import (
 from app.models.checks import (
     CheckAdvice,
     CheckBuy,
+    CheckContext,
     CheckFlag,
     CheckKeys,
     CheckKind,
@@ -419,3 +421,56 @@ async def mark_emailed(session: AsyncSession, check_ids: list[str]) -> None:
         if record is not None:
             record.emailed_at = now
     await session.commit()
+
+
+CHECK_PROMPTS_KEPT: int = 5
+"""Prompts kept for each list: an answer comes back within minutes, or a day at most, so
+the last few cover a prompt fetched again before its first answer is saved."""
+
+
+async def keep_check_prompt(session: AsyncSession, user_id: str, context: CheckContext) -> UUID:
+    """Store what a check's prompt was made from, under its list and day; return the ID its
+    answer is saved with. The list's oldest beyond :data:`CHECK_PROMPTS_KEPT` are deleted."""
+    kept = uuid4()
+    session.add(
+        PicksCheckPromptRecord(
+            id=str(kept),
+            picks_id=str(context.picks_id),
+            user_id=user_id,
+            day=context.today,
+            created_at=datetime.now(timezone.utc),
+            context=context.model_dump(mode="json"),
+        )
+    )
+    await session.flush()
+    mine = (
+        PicksCheckPromptRecord.picks_id == str(context.picks_id),
+        PicksCheckPromptRecord.user_id == user_id,
+    )
+    newest = (
+        select(PicksCheckPromptRecord.id)
+        .where(*mine)
+        .order_by(PicksCheckPromptRecord.created_at.desc())
+        .limit(CHECK_PROMPTS_KEPT)
+    )
+    ids = list(await session.scalars(newest))
+    await session.execute(
+        delete(PicksCheckPromptRecord).where(*mine, PicksCheckPromptRecord.id.not_in(ids))
+    )
+    await session.commit()
+    return kept
+
+
+async def kept_check_prompt(
+    session: AsyncSession, user_id: str, picks_id: UUID, prompt_id: UUID | None = None
+) -> CheckContext | None:
+    """What the prompt ``prompt_id`` of the user's list was made from, or the list's newest
+    prompt with none named; ``None`` when it is not kept."""
+    asked = select(PicksCheckPromptRecord.context).where(
+        PicksCheckPromptRecord.picks_id == str(picks_id),
+        PicksCheckPromptRecord.user_id == user_id,
+    )
+    if prompt_id is not None:
+        asked = asked.where(PicksCheckPromptRecord.id == str(prompt_id))
+    row = await session.scalar(asked.order_by(PicksCheckPromptRecord.created_at.desc()).limit(1))
+    return None if row is None else CheckContext.model_validate(row)

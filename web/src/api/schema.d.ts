@@ -2117,7 +2117,11 @@ export interface paths {
      *     app is (advice only on holdings still held, one each), and store it under the list,
      *     with the model Claude named and the effort you used.
      *
-     *     Returns 404 for unknown lists or a context from another list, 409 once the holding
+     *     The answer is settled against the data its prompt was made from: the one kept under
+     *     ``prompt_id``, else the ``context`` sent, else the list's newest prompt.
+     *
+     *     Returns 404 for unknown lists, a context from another list, or a prompt no longer
+     *     kept, 409 once the holding
      *     period ended, 422 when the answer does not match the check's format, and 503 when
      *     the database is unavailable.
      */
@@ -2142,7 +2146,8 @@ export interface paths {
      * @description Return exactly what a Claude check of the list would send Claude, from the same
      *     state, fresh prices, and events. No Anthropic key is needed and nothing counts against
      *     your AI limits. Paste ``prompt`` into Claude, then send its answer to
-     *     ``/{picks_id}/checks/claude/import`` with the ``context`` returned here.
+     *     ``/{picks_id}/checks/claude/import`` with the ``prompt_id`` returned here: what the
+     *     prompt was made from is kept on the server for it.
      *
      *     Returns 404, 409, 502, and 503 as the stream does.
      */
@@ -6006,7 +6011,8 @@ export interface components {
     }
     /**
      * CheckPromptExport
-     * @description A Claude check's prompt and the data it holds; send ``context`` back with the answer.
+     * @description A Claude check's prompt and the data it holds; send ``prompt_id`` back with the
+     *     answer, or ``context`` when it is null.
      */
     CheckPromptExport: {
       context: components['schemas']['CheckContext']
@@ -6020,6 +6026,11 @@ export interface components {
        * @description Markdown to paste into one message to Claude.
        */
       prompt: string
+      /**
+       * Prompt Id
+       * @description Names this prompt's data, kept on the server until the answer comes back; null when it could not be kept.
+       */
+      prompt_id?: string | null
       /**
        * Prompt Tokens
        * @description The tokens the prompt holds, counted on the Anthropic key the request carries, else estimated; null where not measured.
@@ -6099,13 +6110,18 @@ export interface components {
      * @description An answer Claude wrote outside the app to an exported check prompt.
      */
     ClaudeCheckImport: {
-      /** @description The context the export returned. */
-      context: components['schemas']['CheckContext']
+      /** @description The context the export returned; not needed with ``prompt_id``. */
+      context?: components['schemas']['CheckContext'] | null
       /**
        * Effort Used
        * @description The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.
        */
       effort_used?: ('low' | 'medium' | 'high' | 'xhigh' | 'max') | null
+      /**
+       * Prompt Id
+       * @description The export's ``prompt_id``: the answer is saved with the data the server kept for it. With neither this nor ``context``, the list's newest prompt is meant.
+       */
+      prompt_id?: string | null
       /** Response */
       response: string
     }

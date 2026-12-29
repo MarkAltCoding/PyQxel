@@ -893,6 +893,28 @@ class PicksCheckRecord(Base):
     app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
+class PicksCheckPromptRecord(Base):
+    """What the prompt of a Claude check outside the app was made from, by list and day,
+    kept until the answer comes back: the last few of each list
+    (:data:`app.db.checks.CHECK_PROMPTS_KEPT`). ``context`` is a
+    :class:`~app.models.checks.CheckContext`, read only when an answer is saved."""
+
+    __tablename__ = "picks_check_prompts"
+    __table_args__ = (Index("ix_picks_check_prompts_picks_day", "picks_id", "day"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    picks_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("claude_picks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    day: Mapped[date] = mapped_column(Date)
+    """The day the prompt was made, in New York."""
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    context: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class CheckCredentialsRecord(Base):
     """Market data keys stored for automatic checks alone, when neither the nightly refresh
     nor scheduled picks stores some: JSON encrypted with

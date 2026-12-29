@@ -45,6 +45,7 @@ from app.db.tables import (
     NightlyRefreshRecord,
     ScheduledPicksRecord,
     BackgroundPicksRecord,
+    PicksCheckPromptRecord,
     PicksCheckRecord,
     PicksCheckSettingsRecord,
     PicksRecord,
@@ -603,6 +604,16 @@ def _give_data(user: User) -> None:
                 )
             )
             session.add(
+                PicksCheckPromptRecord(
+                    id=f"check-prompt-{user.id}",
+                    picks_id=f"picks-{user.id}",
+                    user_id=user.id,
+                    day=now.date(),
+                    created_at=now,
+                    context={},
+                )
+            )
+            session.add(
                 CheckCredentialsRecord(
                     user_id=user.id,
                     credentials="encrypted",
@@ -816,6 +827,7 @@ def test_deleting_an_account_removes_everything_it_holds(
         "claude_picks": 1,
         "picks_check_settings": 1,
         "picks_checks": 1,
+        "picks_check_prompts": 1,
         "check_credentials": 1,
         "saved_state": 1,
         "assistant_requests": 1,
@@ -1125,6 +1137,7 @@ def test_no_route_reads_or_changes_another_accounts_rows_by_id(
         "portfolio_analyses",
         "claude_picks",
         "picks_checks",
+        "picks_check_prompts",
         "api_keys",
         "identities",
     ]

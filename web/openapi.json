@@ -4274,7 +4274,7 @@
         "type": "object"
       },
       "CheckPromptExport": {
-        "description": "A Claude check's prompt and the data it holds; send ``context`` back with the answer.",
+        "description": "A Claude check's prompt and the data it holds; send ``prompt_id`` back with the\nanswer, or ``context`` when it is null.",
         "properties": {
           "context": {
             "$ref": "#/components/schemas/CheckContext"
@@ -4288,6 +4288,19 @@
             "description": "Markdown to paste into one message to Claude.",
             "title": "Prompt",
             "type": "string"
+          },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Names this prompt's data, kept on the server until the answer comes back; null when it could not be kept.",
+            "title": "Prompt Id"
           },
           "prompt_tokens": {
             "anyOf": [
@@ -4431,8 +4444,15 @@
         "description": "An answer Claude wrote outside the app to an exported check prompt.",
         "properties": {
           "context": {
-            "$ref": "#/components/schemas/CheckContext",
-            "description": "The context the export returned."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The context the export returned; not needed with ``prompt_id``."
           },
           "effort_used": {
             "anyOf": [
@@ -4453,6 +4473,19 @@
             "description": "The effort used outside the app; null to take an ``Effort: high`` line at the end of the pasted answer, or to record none.",
             "title": "Effort Used"
           },
+          "prompt_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export's ``prompt_id``: the answer is saved with the data the server kept for it. With neither this nor ``context``, the list's newest prompt is meant.",
+            "title": "Prompt Id"
+          },
           "response": {
             "maxLength": 200000,
             "minLength": 1,
@@ -4461,7 +4494,6 @@
           }
         },
         "required": [
-          "context",
           "response"
         ],
         "title": "ClaudeCheckImport",
@@ -32528,7 +32560,7 @@
     },
     "/api/v1/picks/{picks_id}/checks/claude/import": {
       "post": {
-        "description": "Check Claude's answer to an exported check prompt, settle it as a check made in the\napp is (advice only on holdings still held, one each), and store it under the list,\nwith the model Claude named and the effort you used.\n\nReturns 404 for unknown lists or a context from another list, 409 once the holding\nperiod ended, 422 when the answer does not match the check's format, and 503 when\nthe database is unavailable.",
+        "description": "Check Claude's answer to an exported check prompt, settle it as a check made in the\napp is (advice only on holdings still held, one each), and store it under the list,\nwith the model Claude named and the effort you used.\n\nThe answer is settled against the data its prompt was made from: the one kept under\n``prompt_id``, else the ``context`` sent, else the list's newest prompt.\n\nReturns 404 for unknown lists, a context from another list, or a prompt no longer\nkept, 409 once the holding\nperiod ended, 422 when the answer does not match the check's format, and 503 when\nthe database is unavailable.",
         "operationId": "import_claude_check_api_v1_picks__picks_id__checks_claude_import_post",
         "parameters": [
           {
@@ -32582,7 +32614,7 @@
     },
     "/api/v1/picks/{picks_id}/checks/claude/prompt": {
       "post": {
-        "description": "Return exactly what a Claude check of the list would send Claude, from the same\nstate, fresh prices, and events. No Anthropic key is needed and nothing counts against\nyour AI limits. Paste ``prompt`` into Claude, then send its answer to\n``/{picks_id}/checks/claude/import`` with the ``context`` returned here.\n\nReturns 404, 409, 502, and 503 as the stream does.",
+        "description": "Return exactly what a Claude check of the list would send Claude, from the same\nstate, fresh prices, and events. No Anthropic key is needed and nothing counts against\nyour AI limits. Paste ``prompt`` into Claude, then send its answer to\n``/{picks_id}/checks/claude/import`` with the ``prompt_id`` returned here: what the\nprompt was made from is kept on the server for it.\n\nReturns 404, 409, 502, and 503 as the stream does.",
         "operationId": "export_check_prompt_api_v1_picks__picks_id__checks_claude_prompt_post",
         "parameters": [
           {

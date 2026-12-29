@@ -2,15 +2,23 @@
 start from, the advice they save, and the run's end. Claude, prices, and events are faked."""
 
 import asyncio
+import json
+import os
+import subprocess
+import sys
 from collections.abc import AsyncIterator
 from datetime import date
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
+from app.ai.checks import settle_check
 from app.ai.claude import Written
 from app.api.v1.endpoints import checks as route
 from app.api.v1.endpoints import picks as picks_route
@@ -28,6 +36,7 @@ from app.models.checks import (
 )
 from app.models.research import AnalysisDelta
 from tests.test_api import _sse_events
+from tests.test_nightly_refresh import _key_for
 from tests.test_picks import PICKS, screener  # noqa: F401
 from tests.test_picks_checks import _list
 
@@ -369,3 +378,113 @@ def test_a_checks_overview_developments_and_watch_list_are_stored_alike_in_and_o
         },
     ).json()
     assert older["summary"] == "Most of the list holds up."
+
+
+SAVE_IN_A_NEW_SERVER = """
+import json, sys
+from fastapi.testclient import TestClient
+from app.main import app
+
+url, key, body = sys.argv[1:]
+answer = TestClient(app).post(url, headers={"Authorization": f"Bearer {key}"}, json=json.loads(body))
+print(json.dumps({"status": answer.status_code, "body": answer.json()}))
+"""
+
+
+@pytest.mark.usefixtures("sources")
+def test_an_answer_is_saved_after_the_server_restarts_between_the_prompt_and_it(
+    screener: Any, user: User, tmp_path: Path  # noqa: F811
+) -> None:
+    """On December 28, 2026, a browser that had not stored the prompt's data refused to save
+    the answer. The server now keeps it: here the prompt comes from one server process and
+    the answer goes to another, which share nothing but the database."""
+    picks_id = _list()
+    url = f"{PICKS}/{picks_id}/checks/claude"
+    exported = client.post(f"{url}/prompt", json={}).json()
+    key = _key_for(user)
+    database = tmp_path / "restarted.db"
+
+    async def leave() -> None:
+        async with get_sessionmaker()() as session:
+            await session.execute(text(f"VACUUM INTO '{database}'"))
+
+    asyncio.run(leave())
+    body = {"prompt_id": exported["prompt_id"], "response": REPORT.model_dump_json()}
+    done = subprocess.run(
+        [sys.executable, "-c", SAVE_IN_A_NEW_SERVER, f"{url}/import", key, json.dumps(body)],
+        env={**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{database}"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr[-2_000:]
+    answer = json.loads(done.stdout.strip().splitlines()[-1])
+    assert answer["status"] == 200, answer
+    assert answer["body"]["kind"] == "claude"
+    held = {h["symbol"] for h in exported["context"]["state"]["holdings"] if h["status"] == "held"}
+    assert {a["symbol"] for a in answer["body"]["advice"]} == held
+
+
+@pytest.mark.usefixtures("sources")
+def test_an_answer_goes_with_the_prompt_it_names_else_the_lists_newest(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    saved: list[CheckContext] = []
+    settle = settle_check
+
+    def settled(context: CheckContext, report: ClaudeCheckReport) -> ClaudeCheckReport:
+        saved.append(context)
+        return settle(context, report)
+
+    monkeypatch.setattr(route, "settle_check", settled)
+    picks_id = _list()
+    other = _list(profile={"horizon": {"weeks": 1}, "recurring": True, "sell_at_end": False})
+    url = f"{PICKS}/{picks_id}/checks/claude"
+
+    def prompt(words: str, of: str = url) -> str:
+        made = client.post(f"{of}/prompt", json={"extra_context": words}).json()
+        return str(made["prompt_id"])
+
+    def save(**named: Any) -> int:
+        body = {"response": REPORT.model_dump_json(), **named}
+        return client.post(f"{url}/import", json=body).status_code
+
+    assert save() == 404, "no prompt was ever made"
+    first, second = prompt("the first"), prompt("the second")
+    elsewhere = prompt("another list's", f"{PICKS}/{other}/checks/claude")
+    assert save(prompt_id=first) == save(prompt_id=second) == save() == 200
+    assert [c.additional_context for c in saved] == ["the first", "the second", "the second"]
+    assert save(prompt_id=elsewhere) == save(prompt_id=str(uuid4())) == 404
+    # Only the last few are kept, and only this list's make way.
+    for number in range(storage.CHECK_PROMPTS_KEPT):
+        prompt(f"later {number}")
+    assert save(prompt_id=first) == 404
+    assert saved[-1].additional_context == "the second"
+
+    async def kept(of: str) -> CheckContext | None:
+        async with get_sessionmaker()() as session:
+            return await storage.kept_check_prompt(session, user.id, UUID(of))
+
+    left = asyncio.run(kept(other))
+    assert left is not None and left.additional_context == "another list's"
+    # A deleted list's prompts go with it.
+    assert client.delete(f"{PICKS}/{other}").status_code == 204
+    assert asyncio.run(kept(other)) is None
+
+
+@pytest.mark.usefixtures("sources")
+def test_a_prompt_that_cannot_be_kept_is_still_given_with_its_context(
+    screener: Any, user: User, monkeypatch: pytest.MonkeyPatch  # noqa: F811
+) -> None:
+    async def refused(*args: Any) -> UUID:
+        raise SQLAlchemyError("the database is asleep")
+
+    monkeypatch.setattr(route, "keep_check_prompt", refused)
+    url = f"{PICKS}/{_list()}/checks/claude"
+
+    exported = client.post(f"{url}/prompt", json={})
+
+    assert exported.status_code == 200 and exported.json()["prompt_id"] is None
+    body = {"context": exported.json()["context"], "response": REPORT.model_dump_json()}
+    assert client.post(f"{url}/import", json=body).status_code == 200

@@ -382,13 +382,27 @@ class ClaudeCheckReport(BaseModel):
 
 
 class CheckPromptExport(PromptExport):
-    """A Claude check's prompt and the data it holds; send ``context`` back with the answer."""
+    """A Claude check's prompt and the data it holds; send ``prompt_id`` back with the
+    answer, or ``context`` when it is null."""
 
     context: CheckContext
+    prompt_id: UUID | None = Field(
+        default=None,
+        description="Names this prompt's data, kept on the server until the answer comes "
+        "back; null when it could not be kept.",
+    )
 
 
 class ClaudeCheckImport(OutsideSettings):
     """An answer Claude wrote outside the app to an exported check prompt."""
 
-    context: CheckContext = Field(description="The context the export returned.")
+    context: CheckContext | None = Field(
+        default=None,
+        description="The context the export returned; not needed with ``prompt_id``.",
+    )
+    prompt_id: UUID | None = Field(
+        default=None,
+        description="The export's ``prompt_id``: the answer is saved with the data the server "
+        "kept for it. With neither this nor ``context``, the list's newest prompt is meant.",
+    )
     response: str = Field(min_length=1, max_length=MAX_RESPONSE_LENGTH)

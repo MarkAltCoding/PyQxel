@@ -42,7 +42,7 @@ from app.db.checks import (
     stored_keys,
 )
 from app.data.fetcher import DataFetchError
-from app.db.checks import save_check
+from app.db.checks import keep_check_prompt, kept_check_prompt, save_check
 from app.db.picks import get_picks
 from app.db.screener import universe_stocks, visible_universe
 from app.db.session import get_session, get_sessionmaker
@@ -456,7 +456,8 @@ async def export_check_prompt(
     """Return exactly what a Claude check of the list would send Claude, from the same
     state, fresh prices, and events. No Anthropic key is needed and nothing counts against
     your AI limits. Paste ``prompt`` into Claude, then send its answer to
-    ``/{picks_id}/checks/claude/import`` with the ``context`` returned here.
+    ``/{picks_id}/checks/claude/import`` with the ``prompt_id`` returned here: what the
+    prompt was made from is kept on the server for it.
 
     Returns 404, 409, 502, and 503 as the stream does.
     """
@@ -465,7 +466,14 @@ async def export_check_prompt(
     except SQLAlchemyError as exc:
         raise _unavailable(exc) from exc
     context, tokens, counted = await _fitted(context, outside=True)
+    prompt_id: UUID | None = None
+    try:
+        prompt_id = await keep_check_prompt(session, user.id, context)
+    except SQLAlchemyError as exc:
+        # The prompt is still good: its answer comes back with the context instead.
+        logger.warning("A check's prompt could not be kept: %s", type(exc).__name__)
     return CheckPromptExport(
+        prompt_id=prompt_id,
         prompt=check_prompt(context),
         prompt_tokens=tokens,
         tokens_counted=counted,
@@ -490,11 +498,15 @@ async def import_claude_check(
     app is (advice only on holdings still held, one each), and store it under the list,
     with the model Claude named and the effort you used.
 
-    Returns 404 for unknown lists or a context from another list, 409 once the holding
+    The answer is settled against the data its prompt was made from: the one kept under
+    ``prompt_id``, else the ``context`` sent, else the list's newest prompt.
+
+    Returns 404 for unknown lists, a context from another list, or a prompt no longer
+    kept, 409 once the holding
     period ended, 422 when the answer does not match the check's format, and 503 when
     the database is unavailable.
     """
-    if body.context.picks_id != picks_id:
+    if body.context is not None and body.context.picks_id != picks_id:
         raise _no_list(picks_id)
     try:
         report = parse_response(body.response, ClaudeCheckReport)
@@ -502,9 +514,18 @@ async def import_claude_check(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     try:
         await _running_list(session, user.id, picks_id)
+        context = body.context
+        if body.prompt_id is not None or context is None:
+            context = await kept_check_prompt(session, user.id, picks_id, body.prompt_id) or context
+        if context is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                "PyQxel no longer has the data this check’s prompt was made from. Get the "
+                "prompt again, then paste the same answer.",
+            )
         return await _save(
             user.id,
-            body.context,
+            context,
             report,
             pasted_model(report.written_by),
             outside_effort(body.effort_used, body.response) or PASTED_MODEL,

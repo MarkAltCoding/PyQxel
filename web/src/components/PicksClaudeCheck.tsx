@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { readAiStream, type AiProgress, NO_PROGRESS } from '../api/aiStream'
 import { exportCheckPrompt, importClaudeCheck, streamClaudeCheck } from '../api/endpoints'
-import type { CheckContext, PicksCheck } from '../api/types'
+import type { CheckContext, ClaudeCheckImport, PicksCheck } from '../api/types'
 import { checksKey, usePicksChecks } from '../lib/checks'
 import { keepExport, keptExport } from '../lib/exportedPrompts'
 import type { OutsideEffort } from '../lib/outsideClaude'
@@ -10,6 +10,9 @@ import { ExternalClaude } from './ExternalClaude'
 import { InfoTip } from './InfoTip'
 import { ErrorNotice } from './Notice'
 import { AiProgressDetail } from './WebSearch'
+
+/** What a check's answer is saved with: the ID of the data the server kept, or the data. */
+type KeptCheck = Pick<ClaudeCheckImport, 'prompt_id' | 'context'>
 
 /**
  * The run's "Run a check" button, kept small beside its automatic-checks switch. Its
@@ -77,14 +80,19 @@ export function RunCheckButton({
 
   const getPrompt = async () => {
     const exported = await exportCheckPrompt(id, { for_next_picks: forNextPicks })
-    keepExport<CheckContext>(exportName, exported.context)
+    // The server keeps the prompt's data, so its short ID is all a full or cleared browser
+    // could lose; without one, the data itself is kept here.
+    const { prompt_id, context } = exported
+    keepExport<KeptCheck>(exportName, prompt_id ? { prompt_id } : { context })
     return exported
   }
 
   const pasteAnswer = async (response: string, effort: OutsideEffort | null) => {
-    const context = keptExport<CheckContext>(exportName)
-    if (!context) throw new Error('Get the prompt first: the answer is saved with its data.')
-    finished(await importClaudeCheck(id, { context, response, effort_used: effort }))
+    // Kept by an older version, it is the context itself. With nothing here, as in another
+    // browser, the server saves the answer with the list's newest prompt.
+    const kept = keptExport<KeptCheck | CheckContext>(exportName)
+    const from = kept === null ? {} : 'picks_id' in kept ? { context: kept } : kept
+    finished(await importClaudeCheck(id, { ...from, response, effort_used: effort }))
   }
 
   const data = checks.data
@@ -144,6 +152,8 @@ export function RunCheckButton({
               <details>
                 <summary>Run it outside the app (copy the prompt)</summary>
                 <ExternalClaude
+                  // Another list opened meanwhile has a prompt of its own.
+                  key={id}
                   getPrompt={getPrompt}
                   onPaste={pasteAnswer}
                   askEffort
