@@ -8,7 +8,7 @@ uvicorn[standard]>=0.54.0
 pydantic>=2.13.5
 pydantic-settings>=2.15.0
 python-dotenv>=1.2.4
-httpx2>=2.13.1
+httpx2>=2.18.2
 anyio>=4.15.1
 
 # --- Storage & Caching ---
